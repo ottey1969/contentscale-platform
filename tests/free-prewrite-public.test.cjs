@@ -14,6 +14,11 @@ test('the public Pre-Write entry is available in EN, NL and ES without a Tracker
     const page = await request(app).get('/free-pre-write?lang=' + lang).expect(200);
     assert.match(page.text, new RegExp('<html lang="' + lang + '"'));
     assert.match(page.text, /name="website"/);
+    assert.match(page.text, /<h1>Free Pre-Write Brief<\/h1>/);
+    const result = await request(app).get('/free-pre-write/r?lang=' + lang).expect(200);
+    assert.match(result.text, /<h1>Free Pre-Write Brief<\/h1>/);
+    assert.match(result.text, /id="private-report-link" hidden/);
+    assert.match(result.text, /<a id="private-report-url"><\/a>/);
   }
   await request(app).get('/api/free-pre-write/result').expect(404);
   await request(app).post('/api/free-pre-write').send({ website: 'https://localhost/', keyword: 'test' }).expect(400);
@@ -48,6 +53,7 @@ test('private public briefs in Chromium use the canonical publication history fo
     app.use(express.json());
     app.use(express.static(require('node:path').join(__dirname, '../public')));
     let generationCalls = 0;
+    const reason = 'Create a new page that answers the planning question.';
     const priceTopic = 'Wat kost SEO advies?';
     const pricePage = '<h1>SEO advies en diensten</h1><p>Prijzen voor SEO advies op aanvraag.</p>';
     registerFreePrewrite(app, pool, {
@@ -56,7 +62,7 @@ test('private public briefs in Chromium use the canonical publication history fo
       generate: async ({ id, keyword, intentOverride, pricingSource }) => {
         generationCalls++;
         const decision = keyword === 'Existing' ? { recommended_treatment: 'EXPAND_EXISTING_PAGE', closest_existing_url: existingUrl }
-          : { recommended_treatment: 'CREATE_NEW_PAGE' };
+          : { recommended_treatment: 'CREATE_NEW_PAGE', reason };
         await pool.query("UPDATE prewrite_briefs SET status='open',brief_json=$2 WHERE id=$1", [
           id, { keyword, search_intent: { primary: intentOverride || 'transactional', user_override: intentOverride }, pricing_fixture: pricingSource, search_scope: { query: keyword },
             ...(keyword === priceTopic ? { missing_information: { state: 'needs_input', field: 'pricing' } } : {}), content_decision: decision, meta_package: { url_slug: 'planning-guide' }, generation_usage: { tokens: 123 } }
@@ -118,6 +124,12 @@ test('private public briefs in Chromium use the canonical publication history fo
       }
       const privateUrl = page.url();
       assert.match(privateUrl, /#[a-f0-9]{64}$/);
+      const privateLink = page.locator('#private-report-url');
+      await privateLink.waitFor();
+      assert.equal(await privateLink.getAttribute('href'), privateUrl);
+      assert.equal(await privateLink.textContent(), privateUrl);
+      assert.equal(await page.getByText(reason, { exact: true }).count(), 1);
+      assert.equal(await page.locator('#decision').getByText(reason, { exact: true }).count(), 1);
       const auth = 'Bearer ' + new URL(privateUrl).hash.slice(1);
       await api.get(endpoint + '/implementation-report').expect(404);
       await api.get(endpoint + '/result').set('Authorization', 'Bearer ' + randomBytes(32).toString('hex')).expect(404);
@@ -137,9 +149,10 @@ test('private public briefs in Chromium use the canonical publication history fo
       await page.locator('#verify:enabled').waitFor();
       await page.locator('#verify').click();
       await page.waitForFunction(() => document.querySelector('#entries').textContent.includes('LIVE_PUBLIC_HTTPS'));
+      const savedUrl = await privateLink.getAttribute('href');
       await page.close();
       const reopened = await browser.newPage();
-      await reopened.goto(privateUrl);
+      await reopened.goto(savedUrl);
       await reopened.waitForFunction(() => document.querySelector('#entries').textContent.includes('LIVE_PUBLIC_HTTPS'));
       await reopened.close();
       if (lang === 'en') {

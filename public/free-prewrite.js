@@ -212,7 +212,6 @@
     const create = String(b.content_decision?.recommended_treatment || '').toUpperCase() !== 'EXPAND_EXISTING_PAGE';
     section(t.decision);
     pairs([[create ? t.create : t.expand, result.target?.url || '']]);
-    if (str(b.content_decision?.reason)) addText(box, 'p', b.content_decision.reason);
     const m = b.meta_package || {};
     section(t.page);
     pairs([[t.h1, m.h1 || b.recommended_title_h1 || ''], [t.title, m.seo_title || ''], [t.description, m.meta_description || ''], [t.slug, m.url_slug || ''],
@@ -351,6 +350,10 @@
   }
   async function render() {
     const result = await call('/result');
+    const privateLink = element('private-report-url');
+    privateLink.href = location.href;
+    privateLink.textContent = privateLink.href;
+    element('private-report-link').hidden = false;
     if (result.status === 'generating') {
       status.textContent = labels[6];
       showProgress(result.progress);
