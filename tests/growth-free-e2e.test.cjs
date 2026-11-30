@@ -500,3 +500,44 @@ test('the first-screen tool evidence respects viewport size, hidden controls and
   assert.equal((await page.evaluate(observeToolControls)).inline,'first_screen');
  } finally { await browser.close(); }
 });
+
+test('long imported source URLs stay inside Free Growth cards at desktop and mobile widths', {
+  skip: !chromium && 'Playwright not installed', timeout: 20000
+}, async () => {
+  const app = require('express')();
+  const { registerFreeGrowth } = require('../src/growth-free/routes.cjs');
+  registerFreeGrowth(app, null);
+  const server = app.listen(0);
+  let browser;
+  try {
+    browser = await chromium.launch();
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    const sourceUrl = 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/' + 'A'.repeat(420);
+    const url = 'https://customer.example/checker/';
+    const page = await browser.newPage();
+    await page.route('**/api/free-growth/checks/overflow?*', route => route.fulfill({ json: {
+      success: true, status: 'DONE', ui_lang: 'es', url,
+      summary: { url, decision: 'NO_CHANGE', headline: 'Conserva la página', checked: { search_term: 'seo checker gratis' },
+        tasks: [], steps: [], limitations: [], gaps: { status: 'NO_CHANGE', items: [], ranking_pages_read: 0 } },
+      proof_history: { baseline: { url }, prewrite: { brief: {}, additions: [{ position: 1, gap: sourceUrl, add: 'Comprueba la fuente.' }] } }
+    } }));
+    await page.goto(origin + '/free-growth/r/overflow?k=fixture&lang=es');
+    const citation = page.locator('#prewriteAdditions li').filter({ hasText: sourceUrl });
+    await citation.waitFor({ timeout: 5000 }).catch(async error => { throw Error((await page.locator('#out').innerText()).slice(0,350), { cause: error }); });
+    for (const width of [1024, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await citation.evaluate(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const right = el.closest('#growthOneBrief').getBoundingClientRect().right;
+        return Array.from(range.getClientRects()).every(rect => rect.right <= right);
+      }), 'source fits its card at ' + width);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth),
+        'report fits the viewport at ' + width);
+    }
+    assert.ok((await citation.textContent()).includes(sourceUrl), 'the full source is retained');
+  } finally {
+    await browser?.close();
+    server.close();
+  }
+});
