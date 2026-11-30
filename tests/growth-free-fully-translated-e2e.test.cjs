@@ -109,6 +109,7 @@ test('an existing Free Growth report can switch language and clarify a search wi
       seenLanguages.push(new URL(route.request().url()).searchParams.get('lang'));
       return route.fulfill({ json: {
         success: true, status: 'DONE', ui_lang: 'en', url, topic_mismatch: true,
+        search_market: { countries: ['ES'], language: 'es', location: 'Madrid' },
         new_check_url: '/free-growth?key=' + key,
         summary: { url, decision: 'DATA_BLOCKED', headline: 'Different meaning', checked: { search_term: 'consultor geo' },
           tasks: [], steps: [], limitations: [], gaps: { status: 'NO_CHANGE', items: [] } },
@@ -132,6 +133,9 @@ test('an existing Free Growth report can switch language and clarify a search wi
     assert.equal(after.searchParams.get('query'), refined);
     assert.equal(after.searchParams.get('url'), url);
     assert.equal(after.searchParams.get('lang'), 'es');
+    assert.equal(after.searchParams.get('market'), 'ES');
+    assert.equal(after.searchParams.get('language'), 'es');
+    assert.equal(after.searchParams.get('search_location'), 'Madrid');
   } finally {
     await browser?.close();
     server.close();
