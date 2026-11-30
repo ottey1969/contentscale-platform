@@ -15,7 +15,7 @@ test('the page loads the same prompt builder as the Tracker and has a prompt box
  for(const [lang,copy] of [['en','Copy prompt'],['nl','Kopieer prompt'],['es','Copiar prompt']]){
   for(const p of ['/free-pre-write','/free-pre-write/r']){
    const html=(await request(a).get(p+'?lang='+lang).expect(200)).text;
-   assert.match(html,/<script src="\/prewrite-ai-answer-research\.js" defer><\/script>\s*<script src="\/free-prewrite\.js\?v=expand-research" defer>/,p);
+   assert.match(html,/<script src="\/prewrite-ai-answer-research\.js" defer><\/script>\s*<script src="\/free-prewrite\.js\?v=report-layout" defer>/,p);
    assert.match(html,/<textarea class="ai-prompt" rows="12" readonly/,p);
    assert.ok(html.includes('>'+copy+'</button>'),p+' '+lang);
   }
