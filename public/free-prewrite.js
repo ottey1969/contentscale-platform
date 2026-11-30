@@ -295,7 +295,13 @@
         row.append(who);
         addText(row, 'td', c.what_they_have || ''); addText(row, 'td', c.the_gap || ''); addText(row, 'td', c.what_to_add || '');
       });
-      box.append(table);
+      const scroll = document.createElement('div');
+      scroll.className = 'readable-table';
+      scroll.tabIndex = 0;
+      scroll.setAttribute('role', 'region');
+      scroll.setAttribute('aria-label', t.competitors);
+      scroll.append(table);
+      box.append(scroll);
     }
     const ai = b.ai_systems_analysis && typeof b.ai_systems_analysis === 'object' ? b.ai_systems_analysis : null;
     // The Google AI Overview gap: a list of cited sources from the generator ({source, what_they_do_well, our_gap, what_to_do}),
