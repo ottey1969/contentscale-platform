@@ -325,3 +325,14 @@ test('gap review identifies observed evidence separately from proposals and miss
   assert.equal(report.evidence, 'limited');
   assert.equal(report.conversion, 'proposed');
 });
+
+test('the SEO Checker SERP distinguishes actionable tools from roundups', () => {
+  const rows = [
+    { url: 'https://test-tool.example/', title: 'SEO Checker | Test your website for free', snippet: 'The SEO checker scans any web page' },
+    { url: 'https://test-analyzer.example/', title: 'SEO Analyzer', snippet: 'Analyze your website SEO for free' },
+    { url: 'https://test-review.example/', title: 'Las mejores herramientas SEO gratuitas', snippet: 'Las 10 mejores herramientas para analizar tu web' }
+  ];
+  const formats = quality.serpFormats(rows);
+  assert.equal(formats.primary, 'interactive_tool');
+  assert.deepEqual(formats.evidence.filter(item => item.format === 'interactive_tool').map(item => item.url), rows.slice(0, 2).map(item => item.url));
+});

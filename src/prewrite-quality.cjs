@@ -13,8 +13,9 @@ const hasTopic = (topic, text) => {
   const found = new Set(words(text));
   return terms.length > 0 && terms.every(word => found.has(word));
 };
-const tool = /\b(?:checker|scanner|scan|calculator|check tool|controletool|comprobador|esc[aá]ner|calculadora)\b/i;
-const toolAction = /\b(?:enter|paste|submit|start|run|vul|plak|start|invoer|introduce|pega|ejecuta)\b.{0,70}\b(?:url|website|scan|result|dominio|escaneo)\b/i;
+const tool = /\b(?:checker|scanner|scan|calculator|analy[sz]er|analizador|check tool|controletool|comprobador|esc[aá]ner|calculadora)\b/i;
+const toolAction = /\b(?:enter|paste|submit|start|run|vul|plak|invoer|introduce|pega|ejecuta|checks?|scans?|tests?|analy[sz]es?|analiza|comprueba)\b.{0,70}\b(?:url|website|web page|webpagina|site|scan|result|dominio|tu web|escaneo)\b/i;
+const toolRoundup = /\b(?:best|top\s*\d+|mejores|beste|reviews?|compared|vergelijking|comparativa)\b/i;
 const service = /\b(?:diensten|service|servicios|consultant|consultor|advies|asesor[ií]a|offerte|quote|presupuesto)\b/i;
 const pricing = /\b(?:kost|kosten|prijs|prijzen|tarief|tarieven|price|pricing|cost|cu[aá]nto|cuesta|precio|tarifa)\b/i;
 const quote = /\b(?:op aanvraag|op offertebasis|on request|by quote|upon request|bajo consulta|previa consulta|a consultar)\b/i;
@@ -28,7 +29,7 @@ function serpFormats(rows) {
     const snippet = String(row?.snippet || '');
     const url = row?.url || row?.link;
     if (!url || evidence.some(item => item.url === url)) continue;
-    const format = tool.test(title) && toolAction.test(snippet) ? 'interactive_tool'
+    const format = tool.test(title) && !toolRoundup.test(title) && toolAction.test(snippet) ? 'interactive_tool'
       : /\b(?:guide|tutorial|explained|gids|uitleg|gu[ií]a|wat is|what is)\b/i.test(title) ? 'editorial_help'
       : service.test(title + ' ' + snippet) ? 'service' : null;
     if (!format) continue;
