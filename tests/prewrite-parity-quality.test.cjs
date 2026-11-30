@@ -190,3 +190,59 @@ test('PWB-04 and PWB-06 — a verified price excerpt preserves decimal and thous
   const page = quality.websitePage(services, '<h1>SEO advies</h1><p>De prijs voor SEO advies is €1.299,95. Bekijk de voorwaarden.</p>');
   assert.equal(page.pricing.passage, 'De prijs voor SEO advies is €1.299,95.');
 });
+
+test('offer discovery distinguishes unobserved, partial and reviewed inputs', () => {
+  const pages = [quality.websitePage(scan, '<h1>SEO checker</h1><form><input type="url"><button>Scan</button></form>')];
+  const verified = quality.offerResearch('seo checker gratis', pages, 1);
+  assert.equal(verified.state, 'relevant_offer_observed');
+  assert.equal(verified.offers[0].url, scan);
+  assert.equal(verified.offers[0].verification, 'page_observed');
+  assert.equal(quality.offerResearch('seo checker', [], 2).state, 'discovery_failed');
+  assert.equal(quality.offerResearch('seo checker', [], 0).state, 'discovery_incomplete');
+  assert.equal(quality.offerResearch('roofing estimates', pages, 3).state, 'discovery_incomplete');
+  assert.equal(quality.offerResearch('roofing estimates', pages, 1).state, 'no_relevant_offer_observed');
+});
+
+test('intent guidance keeps tool access primary and recommends only relevant complementary material', () => {
+  const formats = quality.serpFormats([{ url: scan, title: 'SEO Checker', snippet: 'Enter your URL to see results' }]);
+  const scanOffer = { url: scan, type: 'interactive_tool', verification: 'page_observed' };
+  const tool = quality.intentPlan('transactional', formats, [scanOffer], 'CREATE_NEW_PAGE');
+  assert.equal(tool.page_type, 'interactive_tool');
+  assert.equal(tool.primary_action.url, scan);
+  assert.equal(tool.primary_action.placement, 'above_the_fold');
+  assert.equal(quality.intentPlan('transactional', formats, [], 'CREATE_NEW_PAGE').primary_action, null);
+  const info = quality.intentPlan('informational', { evidence: [] }, [scanOffer], 'CREATE_NEW_PAGE');
+  assert.equal(info.complementary, null, 'unobserved SERP cannot establish the strategy');
+  const known = { primary: 'editorial_help', evidence: [{ url: scan, format: 'editorial_help' }] };
+  assert.equal(quality.intentPlan('informational', known, [scanOffer], 'CREATE_NEW_PAGE').complementary.approximate_max_share, 0.25);
+  assert.equal(quality.intentPlan('informational', known, [], 'CREATE_NEW_PAGE').complementary, null);
+  assert.equal(quality.intentPlan('informational', known, [scanOffer], 'EXPAND_EXISTING_PAGE').complementary, null);
+});
+
+test('tool schema is suggested only for functionality on the exact page', () => {
+  const tool = quality.websitePage(scan, '<h1>SEO checker</h1><form><input type="url"><button>Scan</button></form>');
+  assert.deepEqual(quality.schemaAdvice(['Service', 'Product'], tool, { primary: 'interactive_tool' }).add, ['WebApplication']);
+  assert.deepEqual(quality.schemaAdvice(['WebApplication', 'Service'], undefined, { primary: 'interactive_tool' }).add, []);
+  const already = { ...tool, schema: ['SoftwareApplication'] };
+  assert.deepEqual(quality.schemaAdvice(['WebApplication'], already, { primary: 'interactive_tool' }).add, []);
+});
+
+test('a verified tool page gets an actionable image brief with no synthetic results', () => {
+  const plan = quality.intentPlan('transactional', { primary: 'interactive_tool', evidence: [{}] },
+    [{ type: 'interactive_tool', url: scan, verification: 'page_observed' }], 'CREATE_NEW_PAGE');
+  const [image] = quality.imageBrief(plan, 'es');
+  assert.equal(image.kind, 'actual_product_screenshot');
+  assert.equal(image.language, 'es');
+  assert.equal(image.source_url, scan);
+  assert.equal(image.filename, 'herramienta.webp');
+  assert.match(image.instructions, /sin datos personales/);
+  assert.deepEqual(quality.imageBrief({ ...plan, primary_action: null }, 'es'), []);
+  assert.deepEqual(quality.imageBrief({ ...plan, preserve_existing: true }, 'es'), []);
+});
+
+test('own page reads retain a large application shell without treating a partial capture as a verified offer', async () => {
+  const html = '<style>' + ' '.repeat(440000) + '</style><h1>SEO checker</h1><form><input type="url"><button>Scan</button></form>';
+  const reader = async (url, { limit }) => ({ status: 200, final_url: url, html: html.slice(0, limit), truncated: html.length > limit });
+  assert.equal((await quality.readOwnPage(scan, reader)).type, 'interactive_tool');
+  assert.equal(await quality.readOwnPage(scan, async () => ({ ...(await reader(scan, { limit: 500000 })), truncated: true })), null);
+});

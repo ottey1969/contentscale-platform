@@ -61236,19 +61236,32 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
     // The site's sister subdomains (the scanner on app.) are read from their start page too, so a tool question finds the
     // site's own tool (owner 2026-11-28).
     const _pwbSisterRoots=[...new Set(clientSitemapUrls.map(url=>{try{const u=new URL(url);return u.origin!==new URL(_pwbOwnOrigin).origin?u.origin+'/':null}catch{return null}}).filter(Boolean))].slice(0,4);
-    const _pwbOwnCandidates=[...new Set([_pwbPricingUrl,..._pwbSisterRoots,..._pwbAuthorizedPageMatches,..._pwbSameIntent.map(x=>x.url),
+    const _pwbOwnCandidates=[...new Set([_pwbPricingUrl,..._pwbAuthorizedPageMatches,..._pwbSameIntent.map(x=>x.url),
+      ...clientSitemapUrls.filter(url=>{try{return new URL(url).origin!==_pwbOwnOrigin}catch{return false}}).slice(0,6),
+      ..._pwbSisterRoots,
       ...clientSitemapUrls.filter(url=>{try{return /\/(?:[^/]*(?:seo|scan|checker|diensten|services|servicios)[^/]*)/i.test(new URL(url).pathname)}catch{return false}}),
       ...clientSitemapUrls.slice().sort((a,b)=>_pwbTopicHits(b)-_pwbTopicHits(a))])].filter(url=>{
         // Owner 2026-11-28: a sister subdomain (the scanner on app.) is the own site too.
-        try{return _pwbQuality.sameSite(url,_pwbOwnOrigin)}catch{return false}
+        try{return _pwbQuality.publicDiscoveryUrl(new URL(url),_pwbOwnOrigin)}catch{return false}
       }).slice(0,16);
-    const _pwbOwnPages=(await Promise.all(_pwbOwnCandidates.map(async url=>{
+    const _pwbReadOwnPages=async urls=>(await Promise.all(urls.map(async url=>{
       try{
-        const page=await _pwbFallbackReader(url,{timeout:8000,redirects:3,limit:300000});
-        return _pwbQuality.ownPageFromRead(url,page,require('./gsc-report/site-audit.cjs').isBotCheck);
+        return await _pwbQuality.readOwnPage(url,_pwbFallbackReader,require('./gsc-report/site-audit.cjs').isBotCheck);
       }catch{return null}
     }))).filter(Boolean);
-    const _pwbOwnOffers=_pwbQuality.firstPartyOffers(keyword,_pwbOwnPages);
+    const _pwbOwnPages=await _pwbReadOwnPages(_pwbOwnCandidates);
+    // Exact destinations linked from verified pages may be more useful than the app homepage.
+    const _pwbLinkedTools=[...new Set(_pwbOwnPages.flatMap(page=>page.links))].filter(url=>{
+      if(_pwbOwnCandidates.includes(url)||_pwbOwnPages.some(page=>page.url===url))return false;
+      try{
+        const link=new URL(url);
+        const market=_pwbQuality.marketOfUrl(url);
+        return link.origin!==_pwbOwnOrigin&&(!market||market===_pwbSerpMarket.hl)&&_pwbQuality.publicDiscoveryUrl(link,_pwbOwnOrigin);
+      }catch{return false}
+    }).sort((a,b)=>_pwbTopicHits(b)-_pwbTopicHits(a)).slice(0,_pwbOwnCandidates.length>12?16-_pwbOwnCandidates.length:4);
+    _pwbOwnPages.push(...await _pwbReadOwnPages(_pwbLinkedTools));
+    const _pwbOfferResearch=_pwbQuality.offerResearch(keyword,_pwbOwnPages,_pwbOwnCandidates.length+_pwbLinkedTools.length,_pwbSerpMarket.hl);
+    const _pwbOwnOffers=_pwbOfferResearch.offers;
     // Competitor names (live results, AI answers, later the competitor table) never reach the reader-facing brief.
     let _pwbBrands=[];
     const _pwbSameContent=_pwbQuality.contentMatch(keyword,_pwbOwnPages,{region:_pwbSerpMarket.gl});
@@ -61686,6 +61699,7 @@ Return ONLY valid JSON, no markdown, no preamble.
             +(_pwbBrands.map(b=>b.name).join(', ')||'none listed')+'. They are research only. Do not write "best tools" lists or comparison tables of named competitors; compare criteria instead.'
             +(_pwbOwnOffers.length?' The answer to which tool or service to use is the site\'s own offer: '+JSON.stringify(_pwbOwnOffers.map(o=>({url:o.url,heading:o.heading})))+'. Put it in the opening and give it its own section.':'');})()
       + (_pwbDesiredSlug?'\nThe owner fixed the page address of a new page: '+_pwbDesiredSlug+' (use it as meta_package.url_slug).':'')
+      + '\nKeep the dominant user task first. When the approved intent is transactional and the SERP shows interactive tools, prioritize immediate access to verified functionality above the fold, followed by usage and limitations. If there is no verified offer, flag the dependency instead of promising or inventing a tool. For new pages, use approximately three quarters of the content focus on the dominant intent; complementary advice or conversion can occupy up to about one quarter when useful. This is an editorial guideline; do not force sections, word counts, or changes to successful existing content.'
       + '\nUse relevant first-party functionality in the blueprint. Competitor names and URLs are research only. If a verified existing page answers the same intent, expand it. Flag overlapping CREATE plans for review. Ask for missing business facts. Preserve quoted-only pricing when verified. No minimum link count.'
       + '\n\nFINAL URL VALIDATION — REQUIRED BEFORE YOU RETURN JSON:'
       + '\n- Every supplied competitor must be represented in competitor_table.'
@@ -62795,6 +62809,8 @@ ${sourceText}`;
       if(brief.meta_package)brief.meta_package.url_slug=new URL(_pwbSameContent.url).pathname;
     }
     brief.first_party_offers=_pwbOwnOffers;
+    const {offers:_offers,..._pwbOfferCoverage}=_pwbOfferResearch;
+    brief.offer_research=_pwbOfferCoverage;
     // Last resort after the repair: sentences and outline sections that still name a competitor are removed.
     const _pwbStillNamed=_pwbQuality.competitorFields(brief,_pwbBrands);
     const _pwbScrubbed=_pwbStillNamed.length?_pwbQuality.scrubCompetitorSentences(brief,_pwbBrands):0;
@@ -62807,12 +62823,13 @@ ${sourceText}`;
     brief.missing_information=_pwbMissingInfo;
     brief.cannibalization_review=_pwbOverlappingPlan&&brief.content_decision.recommended_treatment==='CREATE_NEW_PAGE'
       ?{state:'needs_review',reason:'same_market_create_plan'}:{state:'no_authorized_conflict_observed'};
-    const _schemaTarget=_pwbOwnPages.find(page=>page.url===brief.content_decision.closest_existing_url);
-    brief.schema_advice=_pwbQuality.schemaAdvice(brief.recommended_structure?.recommended_schema||[],_schemaTarget,_observedFormats);
-    if(brief.recommended_structure)brief.recommended_structure.recommended_schema=brief.schema_advice.add;
-
     _prewriteExistingPage.applyExistingPageDecision(brief,_pwbSameIntent);
     const _finalTreatment=String(brief.content_decision.recommended_treatment||'').toUpperCase();
+    brief.intent_plan=_pwbQuality.intentPlan(_chosenIntent,_observedFormats,_pwbOwnOffers,_finalTreatment);
+    brief.image_brief=_pwbQuality.imageBrief(brief.intent_plan,_pwbSerpMarket.hl);
+    const _schemaTarget=_finalTreatment==='CREATE_NEW_PAGE'?null:_pwbOwnPages.find(page=>page.url===brief.content_decision.closest_existing_url);
+    brief.schema_advice=_pwbQuality.schemaAdvice(brief.recommended_structure?.recommended_schema||[],_schemaTarget,_observedFormats);
+    if(brief.recommended_structure)brief.recommended_structure.recommended_schema=brief.schema_advice.add;
     if(_finalTreatment==='CREATE_NEW_PAGE'){
       brief.preserve_sections=[];brief.surgical_changes=[];
       if(!brief.content_decision.closest_existing_url)brief.content_decision.closest_existing_url='none';
