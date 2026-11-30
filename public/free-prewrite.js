@@ -202,7 +202,7 @@
     if (!box || !t) return;
     const b = Object.assign({}, editor || {}, result.brief || {});
     box.replaceChildren();
-    addText(box, 'p', t.intro).className = 'note';
+    if (!result.growth_url) addText(box, 'p', t.intro).className = 'note';
     const arr = value => Array.isArray(value) ? value.filter(x => x !== null && x !== undefined && x !== '') : [];
     const str = value => typeof value === 'string' ? value.trim() : '';
     const section = title => addText(box, 'h3', title);
@@ -526,6 +526,10 @@
     if (result.growth_url) {
       const link = addText(card, 'a', labels[8]);
       link.href = result.growth_url + '#prewrite=' + key;
+      const researchSection = element('expand-reading');
+      researchSection.append(element('brief-readable'));
+      renderReadable({}, result);
+      researchSection.hidden = false;
       return;
     }
     const display = await call('/implementation-report');
