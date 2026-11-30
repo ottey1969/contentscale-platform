@@ -224,6 +224,30 @@
       if (arr(a.key_takeaways).length) { addText(box, 'h4', t.takeaways); list(arr(a.key_takeaways).map(textOf)); }
       pairs([[t.who, str(a.who_is_it_for)], [t.why, str(a.why_it_matters)]]);
     }
+    const offerText = window.prewriteOffers;
+    if (offerText && b.offer_research && Object.hasOwn(offerText, b.offer_research.state)) {
+      section(offerText.title);
+      addText(box, 'p', offerText[b.offer_research.state]).className = 'note';
+      for (const offer of arr(b.first_party_offers)) {
+        if (offer?.verification !== 'page_observed') continue;
+        const p = addText(box, 'p', offer.heading || offer.url);
+        if (offer.url === b.intent_plan?.primary_action?.url && /^https?:\/\//i.test(offer.url)) {
+          p.append(' ');
+          addText(p, 'a', offerText.access).href = offer.url;
+          addText(box, 'p', offerText.position);
+        }
+      }
+      if (b.intent_plan?.complementary) addText(box, 'p', offerText.focus);
+      const images = arr(b.image_brief);
+      if (images.length) {
+        section(offerText.image);
+        for (const image of images) {
+          addText(box, 'h4', image.filename);
+          addText(box, 'p', image.instructions);
+          addText(box, 'p', [image.caption, image.aspect_ratio].filter(Boolean).join(' · '));
+        }
+      }
+    }
     const facts = arr(b.quick_facts).filter(f => f && (f.label || f.value));
     if (facts.length) { section(t.facts); pairs(facts.map(f => [f.label || '', f.value || ''])); }
     const outline = arr(b.definitive_outline).length ? arr(b.definitive_outline) : arr(b.page_blueprint);

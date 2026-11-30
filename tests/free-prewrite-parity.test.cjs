@@ -154,6 +154,17 @@ test('site discovery reads a sitemap index (Rank Math, Yoast) and keeps sister s
   assert.equal(found.sitemap_urls, 3);
 });
 
+test('discovery retains exact same-site app destinations with a public language selector', async () => {
+  const { discoverSite } = require('../src/free-prewrite.cjs');
+  const site = 'https://es.customer.example/';
+  const html = '<a href="/analizar/?lang=es">Analizar</a><a href="https://app.customer.example/check?lang=es">Comprobar</a>' +
+    '<a href="https://app.customer.example/check?lang=nl&token=private">Private</a><a href="https://unrelated.example/check?lang=es">External</a>';
+  const found = await discoverSite(site, { fetchHtml: async url => ({
+    final_url: url, status: url === site ? 200 : 404, html: url === site ? html : ''
+  }) });
+  assert.deepEqual(found.urls.sort(), ['https://app.customer.example/check?lang=es', site + 'analizar/?lang=es']);
+});
+
 test('Free Pre-Write: intent follows the SERP first and is corrected afterwards; the five AI systems can be pasted', async () => {
   const { registerFreePrewrite } = require('../src/free-prewrite.cjs');
   const app = express();
