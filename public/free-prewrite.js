@@ -216,6 +216,25 @@
     section(t.page);
     pairs([[t.h1, m.h1 || b.recommended_title_h1 || ''], [t.title, m.seo_title || ''], [t.description, m.meta_description || ''], [t.slug, m.url_slug || ''],
       [t.intent, (window.prewriteIntentTexts?.labels?.[b.search_intent?.primary] || b.search_intent?.primary || '')]]);
+    const quality = window.prewriteQuality;
+    if (quality && m.recommendations?.status === 'proposed') {
+      const details = document.createElement('details');
+      const { open_graph, twitter, canonical } = m.recommendations;
+      addText(details, 'summary', quality.metadata);
+      pairs([['Open Graph', [open_graph?.title, open_graph?.description, open_graph?.image_brief].filter(Boolean).join(' · ')],
+        ['X / Twitter', [twitter?.title, twitter?.description, twitter?.image_brief].filter(Boolean).join(' · ')],
+        [quality.canonical, canonical]], details);
+      box.append(details);
+    }
+    if (quality && b.gap_review) {
+      const details = document.createElement('details');
+      addText(details, 'summary', quality.gaps);
+      const categories = ['content', 'search_intent', 'entities', 'competitors', 'ai_answers_and_citations',
+        'commercial', 'actionability', 'evidence', 'conversion'];
+      const statuses = { evidence_observed: quality.observed, proposed: quality.proposed, limited: quality.limited };
+      pairs(categories.map((key, index) => [quality.categories[index], statuses[b.gap_review[key]]]), details);
+      box.append(details);
+    }
     const a = b.ai_answer || {};
     const opening = str(b.opening_passage?.direct_answer) || str(a.direct_answer);
     if (opening || arr(a.key_takeaways).length) {

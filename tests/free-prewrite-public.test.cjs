@@ -225,8 +225,9 @@ test('private public briefs in Chromium use the canonical publication history fo
     const report = await api.get(growthPath + '/report.json?k=' + accepted.body.key).expect(200);
     assert.deepEqual(report.body.proof_history.prewrite, result.body.proof_history.prewrite);
 
-    const { rows } = await pool.query('SELECT client_id, tracker_page_id FROM prewrite_briefs');
-    assert.equal(rows.length, 5);
+    const { rows } = await pool.query('SELECT client_id, tracker_page_id, keyword FROM prewrite_briefs');
+    assert.equal(rows.length, 6);
+    assert.equal(rows.filter(row => row.keyword === 'Planning guide').length, 1);
     const draft = await start('nl', priceTopic);
     const original = draft.url();
     await draft.locator('#intent-adjust [name=pricing-source]').fill(existingUrl);
