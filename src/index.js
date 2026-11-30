@@ -60581,7 +60581,10 @@ function _pwbReadiness(b) {
   const _outline = (Array.isArray(b.definitive_outline)&&b.definitive_outline.length)?b.definitive_outline:(Array.isArray(b.page_blueprint)?b.page_blueprint:[]);
   const _mustH2s = b.recommended_structure&&Array.isArray(b.recommended_structure.must_have_h2s)?b.recommended_structure.must_have_h2s.filter(_s):[];
   const _outlineIssues = [];
-  if(_outline.length<5)_outlineIssues.push('fewer_than_5_sections');
+  const _shortOutline=b.intent_plan?.preserve_existing===true||
+    (b.intent_plan?.page_type==='interactive_tool'&&b.intent_plan?.evidence_status==='serp_formats_observed');
+  if(!_outline.length&&_shortOutline)_outlineIssues.push('missing_outline');
+  if(_outline.length<5&&!_shortOutline)_outlineIssues.push('fewer_than_5_sections');
   _outline.forEach((x,i)=>{
     if(!x||!_s(x.h2))_outlineIssues.push('section_'+(i+1)+'_missing_h2');
     if(!x||!_s(x.purpose))_outlineIssues.push('section_'+(i+1)+'_missing_purpose');
@@ -61291,6 +61294,7 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
       ? 'BRAND & AUTHOR FACTS \u2014 owner-provided, treat as ground truth. Use these real details (brand name, author, credentials, numbers, USPs) wherever the brief names the business or its author. Do NOT invent brand facts, author bios, company size, or metrics that contradict or go beyond this:\n' + _pwbBrand
       : 'BRAND & AUTHOR FACTS: none provided. Do NOT invent a brand backstory, author bio, team size, client counts, or metrics \u2014 keep the brief free of unverifiable business claims.';
     let serpUrls = [];
+    let _pwbRelatedSearches = [];
     let aioDetected = false;
     let peopleAlsoAsk = [];
     let _pwbSerperStatus=0,_pwbSerperError='',_pwbSerperAttempts=0;
@@ -61332,6 +61336,7 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
               title: r.title || '',
               snippet: r.snippet || ''
             })).filter(r => r.url);
+            _pwbRelatedSearches = serpUrls.length && Array.isArray(d1.relatedSearches) ? d1.relatedSearches.slice(0, 20) : [];
             peopleAlsoAsk = (d1.peopleAlsoAsk || []).slice(0, 8).map(function(q){ return { question: q.question || '', snippet: q.snippet || '' }; }).filter(function(q){ return q.question; });
             aioDetected = aioManualText ? true : !!(d1.answerBox || d1.knowledgeGraph);
             console.log('[prewrite-brief] Serper.dev attempt',_attempt,'returned', serpUrls.length, 'results for:', keyword, '| gl=' + glParam, '| location=' + (_pwbSerpLocation||'country default'), '| answerBox=' + !!d1.answerBox);
@@ -62434,6 +62439,7 @@ ${claimsBlock.slice(0,2400)}`;
     const _pwbMetaForUrl=function(u){return (_pwbExternalCandidates||[]).find(function(x){try{return new URL(x.exact_url).href===u}catch(_e){return false}})||{};};
     const _pwbCorpusMap=new Map();
     const _pwbInitialUrls=Array.from(new Set([].concat(
+      _pwbQuality.sourceCaptureOrder(_pwbExternalCandidates,Array.isArray(brief.external_link_targets)?brief.external_link_targets:[]).slice(0,4),
       Array.from(_pwbStatCandidateUrls||[]).slice(0,8),
       Array.from(_pwbQuoteCandidateUrls||[]).slice(0,10),
       (_pwbExternalCandidates||[]).filter(function(x){return /authority|serp/.test(String(x&&x.source_type||''));}).map(function(x){return x.exact_url;}).slice(0,4)
@@ -62656,14 +62662,9 @@ ${sourceText}`;
     brief.external_link_targets=brief.external_link_targets.filter(x=>!_pwbCompLinks.isCompetitorLink(x.exact_url,_pwbCompSites)).slice(0,6);
     const _pwbNonCompetitorCandidates=_pwbExternalCandidates.filter(x=>!_pwbCompLinks.isCompetitorLink(x.exact_url,_pwbCompSites));
 
-    if(!brief.external_link_targets.length && _pwbNonCompetitorCandidates.length){
-      brief.external_link_targets=_pwbNonCompetitorCandidates.slice(0,3).map(src=>({anchor_text:src.title||src.domain,source_name:src.title||src.domain,exact_url:_pwbNormExactUrl(src.exact_url),why:'Verified exact source page discovered automatically during Prewrite research.',supports_claim:'Use only where the source actually supports the statement being cited.',source_type:src.source_type})).filter(x=>x.exact_url);
-    }
-
-    const _unverifiedExternal=brief.external_link_targets;
-    brief.external_link_targets=_pwbQuality.verifiedSourceTargets(_unverifiedExternal,_pwbCorpusMap);
-    brief.source_review={state:_unverifiedExternal.length===brief.external_link_targets.length?'checked':'missing_evidence',
-      unverified_count:_unverifiedExternal.length-brief.external_link_targets.length};
+    const _pwbSourceReview=_pwbQuality.reviewSourceTargets(_pwbNonCompetitorCandidates,brief.external_link_targets,_pwbCorpusMap);
+    brief.external_link_targets=_pwbSourceReview.links;
+    brief.source_review=_pwbSourceReview.coverage;
     // Owner 2026-11-28: internal links from pages that were read and share the topic, plus the own tool or service.
     brief.internal_link_targets=_pwbQuality.suggestInternalLinks(brief.internal_link_targets,_pwbOwnPages,keyword,
       _pwbSameContent?.url||brief.content_decision?.closest_existing_url,
@@ -62827,6 +62828,7 @@ ${sourceText}`;
     const _finalTreatment=String(brief.content_decision.recommended_treatment||'').toUpperCase();
     brief.intent_plan=_pwbQuality.intentPlan(_chosenIntent,_observedFormats,_pwbOwnOffers,_finalTreatment);
     brief.image_brief=_pwbQuality.imageBrief(brief.intent_plan,_pwbSerpMarket.hl);
+    brief.seed_research=_pwbQuality.seedResearch(keyword,_pwbRelatedSearches,publicBrief?.seedRevision);
     const _schemaTarget=_finalTreatment==='CREATE_NEW_PAGE'?null:_pwbOwnPages.find(page=>page.url===brief.content_decision.closest_existing_url);
     brief.schema_advice=_pwbQuality.schemaAdvice(brief.recommended_structure?.recommended_schema||[],_schemaTarget,_observedFormats);
     if(brief.recommended_structure)brief.recommended_structure.recommended_schema=brief.schema_advice.add;
@@ -63003,6 +63005,19 @@ ${sourceText}`;
     // A stale year and a cut-off meta description are repaired, not only flagged (owner 2026-11-29).
     _pwbQuality.repairMetadata(brief.meta_package,keyword,new Date().getUTCFullYear());
     brief.metadata_review={issues:_pwbQuality.metadataIssues(brief.meta_package,keyword,new Date().getUTCFullYear())};
+    let _pwbOwnerTarget=null;
+    if(brief.slug_source==='owner'&&_finalTreatment==='CREATE_NEW_PAGE'){
+      try{_pwbOwnerTarget=require('./prewrite-implementation.cjs').resolveTarget(brief,_pwbOwnOrigin).url;}catch{}
+    }
+    if(brief.meta_package)brief.meta_package.recommendations=_pwbQuality.metadataRecommendations(brief.meta_package,{
+      language:_pwbSerpMarket.hl,treatment:_finalTreatment,ownerTarget:_pwbOwnerTarget,image:brief.image_brief?.[0]
+    });
+    brief.gap_review=_pwbQuality.gapReview(brief);
+    // Store exact search scope, never generated by the model.
+    brief.search_scope={provider:'SERPER_GOOGLE_ORGANIC',query:String(keyword),country:_pwbSerpMarket.gl,language:_pwbSerpMarket.hl,requested_location:_pwbSerpLocation||null,
+     location_parameter_sent:!!_pwbSerpLocation,serp_http_status:_pwbSerperStatus||null,serp_organic_results:serpUrls.length,
+     status:serpUrls.length?'SERP_RESULTS_RECEIVED':'NO_READABLE_SERP_RESULTS',
+     note:'This is the location requested from Serper, not independent proof of rankings across an entire state.'};
     Object.assign(brief.generation_usage,_pwbUsageSnapshot());
     if(!brief.ai_quality_check.ready_for_generation){
       const _missingFinal=Array.isArray(brief.ai_quality_check.missing)?brief.ai_quality_check.missing:[];
@@ -63026,11 +63041,6 @@ ${sourceText}`;
     // if it is actually saved, and concurrent successful requests cannot exceed the allowance.
     let savedBriefId = null;
     let committedBriefsUsed = briefsUsed;
-    // Store exact search scope, never generated by the model.
-    brief.search_scope={provider:'SERPER_GOOGLE_ORGANIC',query:String(keyword),country:_pwbSerpMarket.gl,language:_pwbSerpMarket.hl,requested_location:_pwbSerpLocation||null,
-     location_parameter_sent:!!_pwbSerpLocation,serp_http_status:_pwbSerperStatus||null,serp_organic_results:serpUrls.length,
-     status:serpUrls.length?'SERP_RESULTS_RECEIVED':'NO_READABLE_SERP_RESULTS',
-     note:'This is the location requested from Serper, not independent proof of rankings across an entire state.'};
     if (publicBrief) {
       const { resolveTarget } = require('./prewrite-implementation.cjs');
       const target = resolveTarget(brief, publicBrief.site);

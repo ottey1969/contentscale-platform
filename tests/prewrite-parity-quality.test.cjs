@@ -246,3 +246,93 @@ test('own page reads retain a large application shell without treating a partial
   assert.equal((await quality.readOwnPage(scan, reader)).type, 'interactive_tool');
   assert.equal(await quality.readOwnPage(scan, async () => ({ ...(await reader(scan, { limit: 500000 })), truncated: true })), null);
 });
+
+test('seed suggestions come from the exact Google related queries and do not silently change the active seed', () => {
+  const research = quality.seedResearch('seo checker', [
+    { query: 'SEO Checker' }, { query: 'seo checker gratis' }, { query: 'seo checkers reviews' },
+    { query: 'seo checker gratis' }, { query: 'unrelated free tool' }, { query: 'mejor seo checker' }
+  ]);
+  assert.equal(research.approved_seed, 'seo checker');
+  assert.equal(research.original_seed, 'seo checker');
+  assert.deepEqual(research.suggestions.map(item => item.query), ['seo checker gratis', 'mejor seo checker']);
+  assert.ok(research.suggestions.every(item => item.source === 'google_related_search'));
+  const revised = quality.seedResearch('seo checker gratis', [], { original_seed: 'seo checker', previous_seed: 'seo checker' });
+  assert.equal(revised.approved_seed, 'seo checker gratis');
+  assert.equal(revised.original_seed, 'seo checker');
+  assert.equal(revised.previous_seed, 'seo checker');
+});
+
+test('source verification prioritizes selected official pages and reports candidate limits', () => {
+  const official = 'https://developers.google.com/search/docs/appearance/';
+  const second = 'https://www.w3.org/TR/example/';
+  const unsupported = 'https://schema.org/WebApplication';
+  const candidates = [
+    { exact_url: second, source_type: 'official_search' },
+    { exact_url: official, source_type: 'official_search' },
+    { exact_url: unsupported, source_type: 'official_search' }
+  ];
+  const proposed = [
+    { exact_url: official, supports_claim: 'The published documentation establishes this claim.' },
+    { exact_url: unsupported, supports_claim: 'The documentation says nothing about this.' }
+  ];
+  assert.deepEqual(quality.sourceCaptureOrder(candidates, proposed), [official, unsupported, second]);
+  const captures = new Map([
+    [official, { text: 'The published documentation establishes this claim.', title: 'Captured title' }],
+    [unsupported, { text: 'Other evidence.' }]
+  ]);
+  const { links, coverage } = quality.reviewSourceTargets(candidates, proposed, captures);
+  assert.equal(links.length, 1);
+  assert.equal(links[0].exact_url, official);
+  assert.equal(links[0].source_name, 'Captured title');
+  assert.equal(links[0].verification, 'claim_found_on_source');
+  assert.equal(coverage.state, 'partial');
+  assert.equal(coverage.discovered_count, 3);
+  assert.equal(coverage.read_count, 2);
+  assert.equal(coverage.unverified_count, 1);
+  assert.equal(quality.reviewSourceTargets(candidates, [], captures).coverage.state, 'no_sources_selected');
+});
+
+test('metadata for a new brief proposes social text and preserves existing canonical decisions', () => {
+  const metadata = { seo_title: 'Free SEO checker', meta_description: 'Use the site checker to review a page.', url_slug: 'seo-checker' };
+  const draft = quality.metadataRecommendations(metadata, { language: 'es', treatment: 'CREATE_NEW_PAGE' });
+  assert.equal(draft.open_graph.title, metadata.seo_title);
+  assert.equal(draft.twitter.description, metadata.meta_description);
+  assert.equal(draft.canonical, null);
+  assert.equal(draft.robots, 'check_indexability_on_publication');
+  assert.equal(quality.metadataRecommendations(metadata, {
+    treatment: 'CREATE_NEW_PAGE', ownerTarget: scan
+  }).canonical, scan);
+  const existing = quality.metadataRecommendations(metadata, { treatment: 'EXPAND_EXISTING_PAGE', ownerTarget: scan });
+  assert.equal(existing.canonical, null);
+  assert.equal(existing.robots, 'preserve_current_directives');
+  assert.equal(existing.language, null);
+});
+
+test('gap review identifies observed evidence separately from proposals and missing research', () => {
+  const report = quality.gapReview({
+    competitor_gap_evidence: { status: 'page_specific_grounded' },
+    ai_observations: { chatgpt: { answer: 'unknown', citation: 'unknown' } },
+    offer_research: { state: 'discovery_failed' },
+    intent_plan: { primary_action: { url: scan, verification: 'page_observed' }, evidence_status: 'serp_formats_observed' },
+    source_review: { state: 'missing_evidence', verified_count: 0 },
+    definitive_outline: [{ h2: 'Use the scanner', purpose: 'Help the reader start' }]
+  });
+  assert.equal(report.search_intent, 'evidence_observed');
+  assert.equal(report.competitors, 'evidence_observed');
+  assert.equal(report.ai_answers_and_citations, 'limited');
+  assert.equal(report.commercial, 'limited');
+  assert.equal(report.actionability, 'proposed');
+  assert.equal(report.evidence, 'limited');
+  assert.equal(report.conversion, 'proposed');
+});
+
+test('the SEO Checker SERP distinguishes actionable tools from roundups', () => {
+  const rows = [
+    { url: 'https://test-tool.example/', title: 'SEO Checker | Test your website for free', snippet: 'The SEO checker scans any web page' },
+    { url: 'https://test-analyzer.example/', title: 'SEO Analyzer', snippet: 'Analyze your website SEO for free' },
+    { url: 'https://test-review.example/', title: 'Las mejores herramientas SEO gratuitas', snippet: 'Las 10 mejores herramientas para analizar tu web' }
+  ];
+  const formats = quality.serpFormats(rows);
+  assert.equal(formats.primary, 'interactive_tool');
+  assert.deepEqual(formats.evidence.filter(item => item.format === 'interactive_tool').map(item => item.url), rows.slice(0, 2).map(item => item.url));
+});

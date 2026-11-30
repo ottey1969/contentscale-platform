@@ -163,8 +163,13 @@ test('Free Pre-Write: one brief per week per e-mail, browser or IP; corrections 
   assert.match(es.body.error,/^Ya usaste tu brief de Pre-Write gratuito de esta semana/);
   // Correcting the intent of your own brief is not a new brief: three corrections, then the limit applies.
   let prevKey=k1;
-  for(let i=0;i<3;i++){const k=key();await post(k,'203.0.113.1',body('piet@example.com',{intentOverride:'informational',revisionOf:prevKey}),device).expect(202);prevKey=k;await settle()}
-  assert.equal((await post(key(),'203.0.113.1',body('piet@example.com',{intentOverride:'commercial',revisionOf:prevKey}),device)).status,429);
+  for(const keyword of ['roof repair', 'roof repair quotes', 'roof repair quotes']){
+   const k=key();
+   await post(k,'203.0.113.1',body('piet@example.com',{keyword,intentOverride:'informational',revisionOf:prevKey}),device).expect(202);
+   prevKey=k;
+   await settle();
+  }
+  assert.equal((await post(key(),'203.0.113.1',body('piet@example.com',{keyword:'emergency roof repair',intentOverride:'commercial',revisionOf:prevKey}),device)).status,429);
   // Someone else's brief key is not a free correction for you.
   assert.equal((await post(key(),'203.0.113.1',body('piet@example.com',{revisionOf:key()}),device)).status,429);
   // Two requests at the same moment from one new browser: one brief.
