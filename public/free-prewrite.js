@@ -420,6 +420,27 @@
     const adjust = element('intent-adjust');
     adjust.hidden = result.status === 'published';
     if (!adjust.__updatePrompt) { adjust.__draft = remember(adjust, 'cs-free-prewrite:adjust:' + key); wirePrompt(adjust, () => result.keyword || ''); wireFetch(adjust, () => result.keyword || '', () => result.region || ''); }
+    const seedField = adjust.elements['refined-seed'];
+    if (!seedField.value) seedField.value = result.keyword || '';
+    const seedResearch = result.brief.seed_research;
+    const seedText = window.prewriteSeeds;
+    const original = element('seed-original');
+    original.hidden = !seedResearch?.original_seed || seedResearch.original_seed === result.keyword;
+    if (!original.hidden) original.textContent = seedText.original + ': ' + seedResearch.original_seed;
+    const suggestions = element('seed-suggestions');
+    suggestions.replaceChildren();
+    suggestions.hidden = !seedResearch?.suggestions?.length;
+    if (!suggestions.hidden) {
+      addText(suggestions, 'p', seedText.suggested);
+      for (const item of seedResearch.suggestions) {
+        const option = addText(suggestions, 'button', item.query);
+        option.type = 'button';
+        option.onclick = () => { seedField.value = item.query; seedField.dispatchEvent(new Event('input', { bubbles: true })); };
+      }
+      const keep = addText(suggestions, 'button', seedText.keep);
+      keep.type = 'button';
+      keep.onclick = () => { seedField.value = result.keyword; seedField.dispatchEvent(new Event('input', { bubbles: true })); };
+    }
     adjust.elements.intent.value = result.brief.search_intent?.user_override || '';
     // A correction starts from the AI answers of this brief (owner 2026-11-28: "weer handmatig plakken is niet slim").
     // Only empty fields are filled, so a draft the visitor already changed is kept; every answer can still be replaced.
@@ -439,7 +460,12 @@
       current.textContent = parts.join(' · ');
     }
     const repair = element('repair-pricing');
-    repair.hidden = pricing?.state !== 'needs_input' || result.status !== 'open';
+    seedField.oninput = () => {
+      const changed = seedField.value.trim() !== result.keyword;
+      element('same-seed-adjustments').disabled = changed;
+      repair.hidden = changed || pricing?.state !== 'needs_input' || result.status !== 'open';
+    };
+    seedField.oninput();
     repair.onclick = async () => {
       const source = adjust.elements['pricing-source'];
       if (!source.value || !source.reportValidity()) { source.focus(); return; }
@@ -460,7 +486,7 @@
       key = newKey();
       busy(adjust.querySelector('button[type=submit]'), true);
       try {
-        await call('', { website: result.website, keyword: result.keyword, region: result.region, language: result.language,
+        await call('', { website: result.website, keyword: seedField.value.trim(), region: result.region, language: result.language,
           intentOverride: adjust.elements.intent.value, pricingSource: adjust.elements['pricing-source'].value, manualAiEvidence: evidence(new FormData(adjust)),
           // A correction keeps the page address of the brief it corrects.
           slug: result.target && result.target.mode === 'CREATE' ? (() => { try { return new URL(result.target.url).pathname; } catch { return ''; } })() : '',

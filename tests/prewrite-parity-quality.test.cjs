@@ -246,3 +246,48 @@ test('own page reads retain a large application shell without treating a partial
   assert.equal((await quality.readOwnPage(scan, reader)).type, 'interactive_tool');
   assert.equal(await quality.readOwnPage(scan, async () => ({ ...(await reader(scan, { limit: 500000 })), truncated: true })), null);
 });
+
+test('seed suggestions come from the exact Google related queries and do not silently change the active seed', () => {
+  const research = quality.seedResearch('seo checker', [
+    { query: 'SEO Checker' }, { query: 'seo checker gratis' }, { query: 'seo checkers reviews' },
+    { query: 'seo checker gratis' }, { query: 'unrelated free tool' }, { query: 'mejor seo checker' }
+  ]);
+  assert.equal(research.approved_seed, 'seo checker');
+  assert.equal(research.original_seed, 'seo checker');
+  assert.deepEqual(research.suggestions.map(item => item.query), ['seo checker gratis', 'mejor seo checker']);
+  assert.ok(research.suggestions.every(item => item.source === 'google_related_search'));
+  const revised = quality.seedResearch('seo checker gratis', [], { original_seed: 'seo checker', previous_seed: 'seo checker' });
+  assert.equal(revised.approved_seed, 'seo checker gratis');
+  assert.equal(revised.original_seed, 'seo checker');
+  assert.equal(revised.previous_seed, 'seo checker');
+});
+
+test('source verification prioritizes selected official pages and reports candidate limits', () => {
+  const official = 'https://developers.google.com/search/docs/appearance/';
+  const second = 'https://www.w3.org/TR/example/';
+  const unsupported = 'https://schema.org/WebApplication';
+  const candidates = [
+    { exact_url: second, source_type: 'official_search' },
+    { exact_url: official, source_type: 'official_search' },
+    { exact_url: unsupported, source_type: 'official_search' }
+  ];
+  const proposed = [
+    { exact_url: official, supports_claim: 'The published documentation establishes this claim.' },
+    { exact_url: unsupported, supports_claim: 'The documentation says nothing about this.' }
+  ];
+  assert.deepEqual(quality.sourceCaptureOrder(candidates, proposed), [official, unsupported, second]);
+  const captures = new Map([
+    [official, { text: 'The published documentation establishes this claim.', title: 'Captured title' }],
+    [unsupported, { text: 'Other evidence.' }]
+  ]);
+  const { links, coverage } = quality.reviewSourceTargets(candidates, proposed, captures);
+  assert.equal(links.length, 1);
+  assert.equal(links[0].exact_url, official);
+  assert.equal(links[0].source_name, 'Captured title');
+  assert.equal(links[0].verification, 'claim_found_on_source');
+  assert.equal(coverage.state, 'partial');
+  assert.equal(coverage.discovered_count, 3);
+  assert.equal(coverage.read_count, 2);
+  assert.equal(coverage.unverified_count, 1);
+  assert.equal(quality.reviewSourceTargets(candidates, [], captures).coverage.state, 'no_sources_selected');
+});
