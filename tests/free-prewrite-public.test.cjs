@@ -144,11 +144,17 @@ test('private public briefs in Chromium use the canonical publication history fo
       await page.locator('#entries summary').first().waitFor();
       const publication = { ...report, status: 'published', published_at: '2026-01-01T10:00:00Z' };
       await api.post(endpoint + '/publish').set('Authorization', auth).send({ report: { ...publication, url: publishedUrl + 'other' } }).expect(400);
-      await page.locator('#report').fill(JSON.stringify(publication));
+      const actualUrl = lang === 'es' ? site + 'planning-guide-free/' : publishedUrl;
+      await page.locator('#report').fill(JSON.stringify(lang === 'es'
+        ? { ...publication, url: actualUrl, original_target_url: publishedUrl }
+        : publication));
       await page.locator('#publish').click();
       await page.locator('#verify:enabled').waitFor();
       await page.locator('#verify').click();
       await page.waitForFunction(() => document.querySelector('#entries').textContent.includes('LIVE_PUBLIC_HTTPS'));
+      const evidence = await api.get(endpoint + '/implementation-report').set('Authorization', auth).expect(200);
+      assert.equal((await api.get(endpoint + '/result').set('Authorization', auth).expect(200)).body.target.url, publishedUrl);
+      assert.equal(evidence.body.history.find(item => item.report.status === 'published').live_verification.url, actualUrl);
       const savedUrl = await privateLink.getAttribute('href');
       await page.close();
       const reopened = await browser.newPage();
