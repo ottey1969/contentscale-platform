@@ -140,6 +140,28 @@ function offerResearch(topic, pages, attempted, market = '') {
   return { state, pages_attempted: attempted, pages_observed: pages.length, offers };
 }
 
+function seedResearch(seed, relatedSearches, revision) {
+  const original = revision?.original_seed || seed;
+  const current = words(seed);
+  const phrase = ' ' + current.join(' ') + ' ';
+  const seen = new Set();
+  const suggestions = [];
+  for (const item of relatedSearches) {
+    const query = typeof item?.query === 'string' ? item.query.trim() : '';
+    if (!query || query.length > 300) continue;
+    const candidate = words(query);
+    const key = candidate.join(' ');
+    if (!current.length || candidate.length <= current.length || !(' ' + key + ' ').includes(phrase) || seen.has(key)) continue;
+    seen.add(key);
+    suggestions.push({ query, source: 'google_related_search' });
+    if (suggestions.length === 3) break;
+  }
+  return {
+    original_seed: original, approved_seed: seed, suggestions,
+    ...(revision?.previous_seed ? { previous_seed: revision.previous_seed } : {})
+  };
+}
+
 function intentPlan(intent, formats, offers, treatment) {
   const tool = intent === 'transactional' && formats.primary === 'interactive_tool';
   const newPage = treatment === 'CREATE_NEW_PAGE';
@@ -460,6 +482,37 @@ function verifiedSourceTargets(targets, captures) {
   });
 }
 
+function sourceCaptureOrder(candidates, proposed) {
+  const official = new Set(candidates.filter(item => isOfficial(item.exact_url)).map(item => item.exact_url));
+  return [...new Set([...proposed.map(item => item?.exact_url).filter(url => official.has(url)), ...official])];
+}
+
+function reviewSourceTargets(candidates, proposed, captures) {
+  const sources = new Set(candidates.map(item => item.exact_url));
+  const eligible = proposed.filter(item => {
+    const source = captures.get(item.exact_url);
+    return sources.has(item.exact_url) && source && (isOfficial(item.exact_url) ||
+      ['government_primary', 'academic_primary', 'standards_primary', 'original_research_report', 'official_first_party'].includes(source.authority?.authority_class));
+  });
+  const links = verifiedSourceTargets(eligible, captures).map(item => ({
+    ...item,
+    source_name: captures.get(item.exact_url).title || item.source_name,
+    verification: 'claim_found_on_source'
+  }));
+  const unverified = proposed.length - links.length;
+  return {
+    links,
+    coverage: {
+      state: links.length ? (unverified ? 'partial' : 'checked') : proposed.length ? 'missing_evidence' : 'no_sources_selected',
+      discovered_count: sources.size,
+      read_count: [...sources].filter(url => captures.has(url)).length,
+      selected_count: proposed.length,
+      verified_count: links.length,
+      unverified_count: unverified
+    }
+  };
+}
+
 // Questions are what people ask, never a claim made by the page (owner 2026-11-28: PAA questions were "removed claims").
 function isQuestionField(path, value) {
   return typeof value === 'string' && /\?\s*$/.test(value) &&
@@ -569,8 +622,8 @@ function linkResearch({ sitemapUrls = 0, pagesRead = 0, internal = [], external 
 }
 
 const writerFields = new Set(['keyword','language','search_intent','content_decision','meta_package','ai_answer','opening_passage',
-  'definitive_outline','page_blueprint','fact_safety','internal_link_targets','external_link_targets','surgical_changes',
-  'preserve_sections','action_plan','quick_facts','paa_questions','conclusion','first_party_offers','offer_research','intent_plan','image_brief','schema_advice','missing_information','metadata_review','cannibalization_review',
+  'definitive_outline','page_blueprint','fact_safety','internal_link_targets','external_link_targets','source_review','surgical_changes',
+  'preserve_sections','action_plan','quick_facts','paa_questions','conclusion','first_party_offers','offer_research','seed_research','intent_plan','image_brief','schema_advice','missing_information','metadata_review','cannibalization_review',
   'entity_strategy','ai_systems_analysis','aio_citation_gap','ai_overview_citation_strategy','link_research']);
 function writerBrief(brief) {
   const ownUrl = brief.website_evidence?.origin || brief.first_party_offers?.[0]?.url || brief.content_decision?.closest_existing_url;
@@ -650,8 +703,8 @@ function geminiUsage(model, response) {
 }
 
 module.exports = { ownPageFromRead, metricRiskAnyLanguage, marketOfUrl, wholeAnchor, repairMetadata,
-  serpFormats, websitePage, firstPartyOffers, offerResearch, intentPlan, imageBrief, publicDiscoveryUrl, readOwnPage, contentMatch, pricingEvidenceUrl, missingInformation, repairPricingDraft, alignOpening, overlappingPlan,
-  prewritePublicationBlockers, metadataIssues, schemaAdvice, relevantInternalLinks, verifiedSourceTargets, writerBrief, googleObservation, aiObservations,
+  serpFormats, websitePage, firstPartyOffers, offerResearch, seedResearch, intentPlan, imageBrief, publicDiscoveryUrl, readOwnPage, contentMatch, pricingEvidenceUrl, missingInformation, repairPricingDraft, alignOpening, overlappingPlan,
+  prewritePublicationBlockers, metadataIssues, schemaAdvice, relevantInternalLinks, verifiedSourceTargets, sourceCaptureOrder, reviewSourceTargets, writerBrief, googleObservation, aiObservations,
   cutOff, isQuestionField, cleanPaa, sameSite, siteOf, suggestInternalLinks, linkResearch,
   competitorBrands, namedCompetitors, competitorFields, scrubCompetitorSentences, alignH1,
   selectIntent, zeroThinkingModel, geminiUsage

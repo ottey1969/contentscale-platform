@@ -1,0 +1,7 @@
+# Search seed and source review in Pre-Write
+
+The shared generator captures suggestions from Google's related-search response for the active query and market. Only longer queries containing the full original phrase are suggested. Suggestions carry no implied search volume, intent, or ranking opportunity.
+
+Free Pre-Write shows the original term and lets the report holder keep the current term, select a suggestion, or enter a new term in the existing correction form. Saving a different term creates a separate brief under the existing correction allowance. The new brief keeps the original and previous terms. It reruns research for its approved term and does not carry over submitted AI answers, the pricing source, or the previous intent override. The original brief remains available through its private link. This uses the existing brief JSON and needs no migration. Tracker and Network share the Google suggestion capture; their approval interfaces continue to use their existing flows.
+
+Source review uses the existing capture budget. Official source proposals move to the front of that budget, and the published brief distinguishes candidates, pages read, selected sources, verified claims and missing evidence. A candidate never becomes a writer link simply because a search found it. The stated claim must be present on the captured primary source. Claims with no support remain absent from the verified link list.

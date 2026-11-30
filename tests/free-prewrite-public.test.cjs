@@ -59,12 +59,13 @@ test('private public briefs in Chromium use the canonical publication history fo
     registerFreePrewrite(app, pool, {
       dailyLimit: 8,
       discover: async () => ({ site, urls: [existingUrl] }),
-      generate: async ({ id, keyword, intentOverride, pricingSource }) => {
+      generate: async ({ id, keyword, intentOverride, pricingSource, seedRevision, manualAiEvidence }) => {
         generationCalls++;
         const decision = keyword === 'Existing' ? { recommended_treatment: 'EXPAND_EXISTING_PAGE', closest_existing_url: existingUrl }
           : { recommended_treatment: 'CREATE_NEW_PAGE', reason };
         await pool.query("UPDATE prewrite_briefs SET status='open',brief_json=$2 WHERE id=$1", [
-          id, { keyword, search_intent: { primary: intentOverride || 'transactional', user_override: intentOverride }, pricing_fixture: pricingSource, search_scope: { query: keyword },
+          id, { keyword, seed_research: require('../src/prewrite-quality.cjs').seedResearch(keyword, [{ query: 'Planning guide' }], seedRevision),
+            research_ai_fixture: manualAiEvidence, search_intent: { primary: intentOverride || 'transactional', user_override: intentOverride }, pricing_fixture: pricingSource, search_scope: { query: keyword },
             ...(keyword === priceTopic ? { missing_information: { state: 'needs_input', field: 'pricing' } } : {}), content_decision: decision, meta_package: { url_slug: 'planning-guide' }, generation_usage: { tokens: 123 } }
         ]);
       },
@@ -121,6 +122,34 @@ test('private public briefs in Chromium use the canonical publication history fo
         const key = new URL(page.url()).hash.slice(1);
         const updated = await api.get(endpoint + '/result').set('Authorization', 'Bearer ' + key).expect(200);
         assert.equal(updated.body.brief.pricing_fixture, existingUrl);
+      }
+      if (lang === 'nl') {
+        const original = page.url();
+        const originalKey = new URL(original).hash.slice(1);
+        const nextKey = randomBytes(32).toString('hex');
+        await api.post(endpoint).set('Authorization', 'Bearer ' + nextKey).send({
+          website: 'https://different.example/', keyword: 'Planning guide', language: 'nl', region: 'nl',
+          revisionOf: originalKey
+        }).expect(400);
+        const adjustment = page.locator('#intent-adjust');
+        await adjustment.getByRole('button', { name: 'Planning guide', exact: true }).click();
+        await adjustment.getByRole('button', { name: 'Behoud het huidige zoekwoord', exact: true }).click();
+        assert.equal(await adjustment.locator('[name=refined-seed]').inputValue(), 'Planning');
+        assert.equal(page.url(), original);
+        await adjustment.locator('[name=ai-chatgpt]').fill('Previous query evidence.');
+        await adjustment.getByRole('button', { name: 'Planning guide', exact: true }).click();
+        assert.equal(await adjustment.locator('[name=ai-chatgpt]').isDisabled(), true);
+        await adjustment.locator('button[type=submit]').click();
+        await page.waitForURL(url => url.href !== original);
+        await page.locator('#decision h2').waitFor();
+        const active = new URL(page.url()).hash.slice(1);
+        const updated = (await api.get(endpoint + '/result').set('Authorization', 'Bearer ' + active).expect(200)).body;
+        assert.equal(updated.brief.search_scope.query, 'Planning guide');
+        assert.equal(updated.brief.seed_research.original_seed, 'Planning');
+        assert.equal(updated.brief.seed_research.approved_seed, 'Planning guide');
+        assert.equal(updated.brief.research_ai_fixture.chatgpt, '');
+        const previous = (await api.get(endpoint + '/result').set('Authorization', 'Bearer ' + originalKey).expect(200)).body;
+        assert.equal(previous.brief.search_scope.query, 'Planning');
       }
       const privateUrl = page.url();
       assert.match(privateUrl, /#[a-f0-9]{64}$/);
