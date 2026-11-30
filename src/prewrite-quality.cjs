@@ -13,8 +13,9 @@ const hasTopic = (topic, text) => {
   const found = new Set(words(text));
   return terms.length > 0 && terms.every(word => found.has(word));
 };
-const tool = /\b(?:checker|scanner|scan|calculator|check tool|controletool|comprobador|esc[aá]ner|calculadora)\b/i;
-const toolAction = /\b(?:enter|paste|submit|start|run|vul|plak|start|invoer|introduce|pega|ejecuta)\b.{0,70}\b(?:url|website|scan|result|dominio|escaneo)\b/i;
+const tool = /\b(?:checker|scanner|scan|calculator|analy[sz]er|analizador|check tool|controletool|comprobador|esc[aá]ner|calculadora)\b/i;
+const toolAction = /\b(?:enter|paste|submit|start|run|vul|plak|invoer|introduce|pega|ejecuta|checks?|scans?|tests?|analy[sz]es?|analiza|comprueba)\b.{0,70}\b(?:url|website|web page|webpagina|site|scan|result|dominio|tu web|escaneo)\b/i;
+const toolRoundup = /\b(?:best|top\s*\d+|mejores|beste|reviews?|compared|vergelijking|comparativa)\b/i;
 const service = /\b(?:diensten|service|servicios|consultant|consultor|advies|asesor[ií]a|offerte|quote|presupuesto)\b/i;
 const pricing = /\b(?:kost|kosten|prijs|prijzen|tarief|tarieven|price|pricing|cost|cu[aá]nto|cuesta|precio|tarifa)\b/i;
 const quote = /\b(?:op aanvraag|op offertebasis|on request|by quote|upon request|bajo consulta|previa consulta|a consultar)\b/i;
@@ -28,7 +29,7 @@ function serpFormats(rows) {
     const snippet = String(row?.snippet || '');
     const url = row?.url || row?.link;
     if (!url || evidence.some(item => item.url === url)) continue;
-    const format = tool.test(title) && toolAction.test(snippet) ? 'interactive_tool'
+    const format = tool.test(title) && !toolRoundup.test(title) && toolAction.test(snippet) ? 'interactive_tool'
       : /\b(?:guide|tutorial|explained|gids|uitleg|gu[ií]a|wat is|what is)\b/i.test(title) ? 'editorial_help'
       : service.test(title + ' ' + snippet) ? 'service' : null;
     if (!format) continue;
@@ -138,6 +139,28 @@ function offerResearch(topic, pages, attempted, market = '') {
     : !attempted || pages.length < attempted ? 'discovery_incomplete'
     : 'no_relevant_offer_observed';
   return { state, pages_attempted: attempted, pages_observed: pages.length, offers };
+}
+
+function seedResearch(seed, relatedSearches, revision) {
+  const original = revision?.original_seed || seed;
+  const current = words(seed);
+  const phrase = ' ' + current.join(' ') + ' ';
+  const seen = new Set();
+  const suggestions = [];
+  for (const item of relatedSearches) {
+    const query = typeof item?.query === 'string' ? item.query.trim() : '';
+    if (!query || query.length > 300) continue;
+    const candidate = words(query);
+    const key = candidate.join(' ');
+    if (!current.length || candidate.length <= current.length || !(' ' + key + ' ').includes(phrase) || seen.has(key)) continue;
+    seen.add(key);
+    suggestions.push({ query, source: 'google_related_search' });
+    if (suggestions.length === 3) break;
+  }
+  return {
+    original_seed: original, approved_seed: seed, suggestions,
+    ...(revision?.previous_seed ? { previous_seed: revision.previous_seed } : {})
+  };
 }
 
 function intentPlan(intent, formats, offers, treatment) {
@@ -432,6 +455,39 @@ function repairMetadata(meta, topic, year) {
   return meta;
 }
 
+function metadataRecommendations(meta, { language, treatment, ownerTarget, image } = {}) {
+  const newPage = treatment === 'CREATE_NEW_PAGE';
+  const social = {
+    title: String(meta?.seo_title || '').trim() || null,
+    description: String(meta?.meta_description || '').trim() || null
+  };
+  return {
+    status: 'proposed',
+    language: language || null,
+    open_graph: { ...social, image_brief: image?.filename || null },
+    twitter: { ...social, image_brief: image?.filename || null },
+    canonical: newPage ? ownerTarget || null : null,
+    robots: newPage ? 'check_indexability_on_publication' : 'preserve_current_directives'
+  };
+}
+
+function gapReview(brief) {
+  const has = list => Array.isArray(list) && list.length > 0;
+  const proposed = value => value ? 'proposed' : 'limited';
+  const observed = value => value ? 'evidence_observed' : 'limited';
+  return {
+    content: proposed(has(brief.definitive_outline) || has(brief.page_blueprint)),
+    search_intent: observed(brief.intent_plan?.evidence_status === 'serp_formats_observed'),
+    entities: proposed(has(brief.entity_strategy?.primary)),
+    competitors: observed(brief.competitor_gap_evidence?.status === 'page_specific_grounded'),
+    ai_answers_and_citations: observed(Object.values(brief.ai_observations || {}).some(item => item?.answer === 'captured')),
+    commercial: observed(brief.offer_research?.state === 'relevant_offer_observed'),
+    actionability: proposed(has(brief.action_plan) || has(brief.definitive_outline)),
+    evidence: observed(brief.source_review?.verified_count > 0),
+    conversion: proposed(Boolean(brief.intent_plan?.primary_action))
+  };
+}
+
 function schemaAdvice(types, page, format, actualSteps = false) {
   const present = page?.schema || [];
   const article = ['Article','BlogPosting','NewsArticle','TechArticle'];
@@ -458,6 +514,37 @@ function verifiedSourceTargets(targets, captures) {
     const claim = String(link.supports_claim || '').trim();
     return source && claim.length >= 8 && fold(source.text).replace(/\s+/g, ' ').includes(fold(claim).replace(/\s+/g, ' '));
   });
+}
+
+function sourceCaptureOrder(candidates, proposed) {
+  const official = new Set(candidates.filter(item => isOfficial(item.exact_url)).map(item => item.exact_url));
+  return [...new Set([...proposed.map(item => item?.exact_url).filter(url => official.has(url)), ...official])];
+}
+
+function reviewSourceTargets(candidates, proposed, captures) {
+  const sources = new Set(candidates.map(item => item.exact_url));
+  const eligible = proposed.filter(item => {
+    const source = captures.get(item.exact_url);
+    return sources.has(item.exact_url) && source && (isOfficial(item.exact_url) ||
+      ['government_primary', 'academic_primary', 'standards_primary', 'original_research_report', 'official_first_party'].includes(source.authority?.authority_class));
+  });
+  const links = verifiedSourceTargets(eligible, captures).map(item => ({
+    ...item,
+    source_name: captures.get(item.exact_url).title || item.source_name,
+    verification: 'claim_found_on_source'
+  }));
+  const unverified = proposed.length - links.length;
+  return {
+    links,
+    coverage: {
+      state: links.length ? (unverified ? 'partial' : 'checked') : proposed.length ? 'missing_evidence' : 'no_sources_selected',
+      discovered_count: sources.size,
+      read_count: [...sources].filter(url => captures.has(url)).length,
+      selected_count: proposed.length,
+      verified_count: links.length,
+      unverified_count: unverified
+    }
+  };
 }
 
 // Questions are what people ask, never a claim made by the page (owner 2026-11-28: PAA questions were "removed claims").
@@ -568,9 +655,9 @@ function linkResearch({ sitemapUrls = 0, pagesRead = 0, internal = [], external 
   };
 }
 
-const writerFields = new Set(['keyword','language','search_intent','content_decision','meta_package','ai_answer','opening_passage',
-  'definitive_outline','page_blueprint','fact_safety','internal_link_targets','external_link_targets','surgical_changes',
-  'preserve_sections','action_plan','quick_facts','paa_questions','conclusion','first_party_offers','offer_research','intent_plan','image_brief','schema_advice','missing_information','metadata_review','cannibalization_review',
+const writerFields = new Set(['keyword','language','search_intent','content_decision','meta_package','gap_review','ai_answer','opening_passage',
+  'definitive_outline','page_blueprint','fact_safety','internal_link_targets','external_link_targets','source_review','surgical_changes',
+  'preserve_sections','action_plan','quick_facts','paa_questions','conclusion','first_party_offers','offer_research','seed_research','intent_plan','image_brief','schema_advice','missing_information','metadata_review','cannibalization_review',
   'entity_strategy','ai_systems_analysis','aio_citation_gap','ai_overview_citation_strategy','link_research']);
 function writerBrief(brief) {
   const ownUrl = brief.website_evidence?.origin || brief.first_party_offers?.[0]?.url || brief.content_decision?.closest_existing_url;
@@ -650,8 +737,8 @@ function geminiUsage(model, response) {
 }
 
 module.exports = { ownPageFromRead, metricRiskAnyLanguage, marketOfUrl, wholeAnchor, repairMetadata,
-  serpFormats, websitePage, firstPartyOffers, offerResearch, intentPlan, imageBrief, publicDiscoveryUrl, readOwnPage, contentMatch, pricingEvidenceUrl, missingInformation, repairPricingDraft, alignOpening, overlappingPlan,
-  prewritePublicationBlockers, metadataIssues, schemaAdvice, relevantInternalLinks, verifiedSourceTargets, writerBrief, googleObservation, aiObservations,
+  serpFormats, websitePage, firstPartyOffers, offerResearch, seedResearch, intentPlan, imageBrief, publicDiscoveryUrl, readOwnPage, contentMatch, pricingEvidenceUrl, missingInformation, repairPricingDraft, alignOpening, overlappingPlan,
+  prewritePublicationBlockers, metadataIssues, metadataRecommendations, gapReview, schemaAdvice, relevantInternalLinks, verifiedSourceTargets, sourceCaptureOrder, reviewSourceTargets, writerBrief, googleObservation, aiObservations,
   cutOff, isQuestionField, cleanPaa, sameSite, siteOf, suggestInternalLinks, linkResearch,
   competitorBrands, namedCompetitors, competitorFields, scrubCompetitorSentences, alignH1,
   selectIntent, zeroThinkingModel, geminiUsage

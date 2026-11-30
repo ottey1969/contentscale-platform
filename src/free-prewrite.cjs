@@ -67,6 +67,19 @@ function manualEvidence(raw) {
 const intents = ['', 'informational', 'commercial', 'transactional', 'navigational'];
 // The brief in plain words, above Copy brief and Download (owner 2026-11-29: "er moet eerst iets staan zodat ik het kan
 // lezen en begrijpen, want de copy is JSON" and "een editor is niet altijd een AI").
+const seedTexts = {
+  en: { edit: 'Search keyword', original: 'Original search keyword', suggested: 'Related searches observed on Google', keep: 'Keep the current keyword', refresh: 'Changing the keyword starts new research. The previous report stays available and its AI answers are kept with that report.' },
+  nl: { edit: 'Zoekwoord', original: 'Oorspronkelijk zoekwoord', suggested: 'Gerelateerde zoekopdrachten uit Google', keep: 'Behoud het huidige zoekwoord', refresh: 'Een ander zoekwoord start nieuw onderzoek. Het vorige rapport blijft beschikbaar met de bijbehorende AI-antwoorden.' },
+  es: { edit: 'Palabra clave', original: 'Palabra clave original', suggested: 'Búsquedas relacionadas observadas en Google', keep: 'Mantener la palabra clave actual', refresh: 'Cambiar la palabra clave inicia una nueva investigación. El informe anterior conserva sus respuestas de IA y sigue disponible.' }
+};
+const qualityTexts = {
+  en: { gaps: 'Evidence and recommendations', metadata: 'Proposed metadata', canonical: 'Proposed canonical URL', observed: 'Evidence available', proposed: 'Recommendation', limited: 'Limited evidence',
+    categories: ['Content', 'Search intent', 'Entities', 'Competitors', 'AI answers and citations', 'First-party offers', 'Practical steps', 'Supporting sources', 'Conversion'] },
+  nl: { gaps: 'Bewijs en aanbevelingen', metadata: 'Voorgestelde metadata', canonical: 'Voorgestelde canonieke URL', observed: 'Bewijs beschikbaar', proposed: 'Aanbeveling', limited: 'Beperkt bewijs',
+    categories: ['Inhoud', 'Zoekintentie', 'Entiteiten', 'Concurrenten', 'AI-antwoorden en citaten', 'Eigen aanbod', 'Praktische stappen', 'Ondersteunende bronnen', 'Conversie'] },
+  es: { gaps: 'Evidencias y recomendaciones', metadata: 'Metadatos propuestos', canonical: 'URL canónica propuesta', observed: 'Evidencias disponibles', proposed: 'Recomendación', limited: 'Evidencias limitadas',
+    categories: ['Contenido', 'Intención de búsqueda', 'Entidades', 'Competidores', 'Respuestas y citas de IA', 'Ofertas propias', 'Pasos prácticos', 'Fuentes de respaldo', 'Conversión'] }
+};
 const offerTexts = {
   en: { title: 'Relevant offers from your site', access: 'Open the tool', position: 'Give users access to the tool near the top of the page.', focus: 'Keep the main search intent central. Use up to about a quarter of the page focus for useful complementary content.', image: 'Image brief',
     no_relevant_offer_observed: 'No relevant offer was found on the pages reviewed.', discovery_failed: 'The candidate pages could not be read.', discovery_incomplete: 'Some site evidence is still missing.', relevant_offer_observed: 'These pages were reviewed. Check functionality and access conditions before making claims.' },
@@ -244,6 +257,7 @@ const credentials = req => /^Bearer ([a-f0-9]{64})$/.exec(req.get('authorization
 function page(lang, result) {
   const t = texts[lang];
   const labels = intentLabels[lang];
+  const seed = seedTexts[lang];
   const intent = `<label>${labels[0]}<select name="intent">${intents.map((value, index) => `<option value="${value}">${labels[index + 1]}</option>`).join('')}</select></label>`;
   const price = {
     en: ['Public URL for prices or quote policy (optional)', 'Add a public page showing your prices or that you quote on request.', 'Repair draft with pricing evidence'],
@@ -273,7 +287,7 @@ function page(lang, result) {
       <label>${t[13]}<textarea id="report" rows="7" maxlength="16000"></textarea></label><button id="save" type="button">${t[14]}</button>
       <h2>${w.step4}</h2><p class="note">${w.step4Why}</p><p class="note">${changedAddress}</p>
       <button id="publish" type="button">${t[15]}</button> <button id="verify" type="button">${t[16]}</button></section>
-    <form id="intent-adjust" hidden><h2>${w.correct}</h2><p class="note">${w.correctWhy}</p><p id="intent-current" class="current-intent" role="status"></p>${intent}${priceInput}${aiFields(lang)}<button type="submit">${labels[0]}</button> <button type="button" id="repair-pricing" hidden>${price[2]}</button></form>
+    <form id="intent-adjust" hidden><h2>${w.correct}</h2><p class="note">${w.correctWhy}</p><p id="intent-current" class="current-intent" role="status"></p><label>${seed.edit}<input name="refined-seed" maxlength="300" required></label><p id="seed-original" class="note" hidden></p><div id="seed-suggestions" hidden></div><p class="note">${seed.refresh}</p><fieldset id="same-seed-adjustments">${intent}${priceInput}${aiFields(lang)}</fieldset><button type="submit">${labels[0]}</button> <button type="button" id="repair-pricing" hidden>${price[2]}</button></form>
     <section id="history" hidden><h2>${t[10]}</h2><div id="entries"></div><details><summary>${t[0]}</summary><pre id="research"></pre></details></section>` :
     `<p id="availability" class="note" role="status"></p><form id="intake"><label>${t[1]}<input name="website" type="url" placeholder="https://" maxlength="500" required></label>
     <label>${t[2]}<input name="keyword" maxlength="300" required></label>
@@ -284,8 +298,8 @@ function page(lang, result) {
     <form id="reopen"><h2>${t[19]}</h2><label>${t[20]}<input name="link" type="url" required></label><button>${t[21]}</button></form>`;
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${t[0]}</title>
     <style>#private-report-url{overflow-wrap:anywhere}.not-passed{background:#fff7ed;border:1px solid #fed7aa;border-left:4px solid #c2410c;border-radius:10px;padding:12px 16px;margin:12px 0;color:#431407}.not-passed ul{margin:6px 0 6px 18px;padding:0}.readable{background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:14px 18px;margin:12px 0}.readable h3{margin:18px 0 6px;font-size:15px;padding-top:12px;border-top:1px solid #e2e8f0}.readable h4{margin:10px 0 2px;font-size:14px}.readable table{width:100%;border-collapse:collapse;font-size:13px}.readable td,.readable th{border:1px solid #e2e8f0;padding:6px;vertical-align:top;text-align:left}.readable .url{word-break:break-all;color:#475569}.readable dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:6px 0}.readable dt{font-weight:600}.readable dd{margin:0}.current-intent{font-weight:600;background:#eef2ff;border-left:4px solid #4338ca;border-radius:6px;padding:10px 12px;margin:10px 0}button{transition:transform .12s ease,box-shadow .2s ease,filter .2s ease;cursor:pointer}button:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 6px 16px rgba(67,56,202,.28);filter:brightness(1.06)}button:active:not(:disabled){transform:translateY(0) scale(.97);box-shadow:none}button:disabled{cursor:default;opacity:.75}button[aria-busy=true]{opacity:1;cursor:progress}button[aria-busy=true]::before{content:'';display:inline-block;width:12px;height:12px;margin-right:8px;vertical-align:-2px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:pw-spin .7s linear infinite}@keyframes pw-spin{to{transform:rotate(360deg)}}.ai-prompt-copy.done,#copy-brief.done{animation:pw-pop .45s ease}@keyframes pw-pop{0%{transform:scale(1)}40%{transform:scale(1.08)}100%{transform:scale(1)}}@media (prefers-reduced-motion:reduce){button,button:hover,button:active{transition:none;transform:none}button[aria-busy=true]::before{animation-duration:2s}.ai-prompt-copy.done,#copy-brief.done{animation:none}}#progress{background:white;border:1px solid #cbd5e1;border-radius:10px;padding:20px;margin:16px 0}#progress .kicker{font-weight:700;color:#4338ca;margin:8px 0}.pulse{display:flex;gap:8px;height:18px;align-items:center}.pulse span{width:12px;height:12px;border-radius:50%;background:#4338ca;animation:pw-bounce 1.2s ease-in-out infinite}.pulse span:nth-child(2){animation-delay:.15s}.pulse span:nth-child(3){animation-delay:.3s}@keyframes pw-bounce{0%,80%,100%{transform:scale(.6);opacity:.4}40%{transform:scale(1);opacity:1}}#progress-list{padding-left:22px;margin:12px 0}#progress-list li{margin:6px 0;color:#64748b}#progress-list li.done{color:#15803d}#progress-list li.done::marker{content:'✓  '}#progress-list li.now{color:#172337;font-weight:700}.bar{height:8px;background:#e2e8f0;border-radius:99px;overflow:hidden}#progress-bar{height:100%;width:8%;border-radius:99px;transition:width .8s ease;background:linear-gradient(90deg,#4338ca,#818cf8,#4338ca);background-size:200% 100%;animation:pw-shine 1.6s linear infinite}@keyframes pw-shine{from{background-position:200% 0}to{background-position:0 0}}.note{color:#64748b;font-size:14px}#availability{margin:12px 0 0}#handoff{border:2px solid #4338ca}#handoff h2,#implementation h2,#intent-adjust h2{font-size:1.1rem;margin:18px 0 4px}#handoff h2{margin-top:0}.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.button-link{display:inline-block;padding:8px 12px;border:1px solid #1d4ed8;color:#1d4ed8;border-radius:6px;text-decoration:none;font-weight:600}#editor{width:100%;box-sizing:border-box}#availability.blocked{color:#b91c1c;font-weight:700;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px}@media (prefers-reduced-motion:reduce){.pulse span,#progress-bar{animation:none}#progress-bar{transition:none}}body{margin:0;padding:24px;background:#f5f7fc;color:#172337;font:16px system-ui}main{margin:auto;max-width:750px}form,section{background:white;border:1px solid #cbd5e1;border-radius:10px;padding:20px;margin:16px 0}label{display:block;margin:12px 0}fieldset{border:1px solid #cbd5e1;border-radius:8px;margin:12px 0}input,textarea,select{display:block;width:100%;box-sizing:border-box;padding:8px;border:1px solid #64748b;border-radius:4px;font:inherit}button{padding:8px 12px;background:#1d4ed8;color:white;border:0;border-radius:6px;cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#1d4ed8}</style></head>
-    <body><main><nav aria-label="Language">${["en","nl","es"].map(code => `<a href="${ROOT}${result ? "/r" : ""}?lang=${code}" data-lang-switch="${code}">${code.toUpperCase()}</a>`).join(" · ")}</nav><h1>${t[0]}</h1>${control}</main><script>window.prewriteOffers=${JSON.stringify(offerTexts[lang])};window.prewriteLabels=${JSON.stringify(t)};window.prewritePricingHelp=${JSON.stringify(price[1])};window.prewriteSteps=${JSON.stringify(steps || stepTexts[lang])};window.prewritePromptTexts=${JSON.stringify(promptLabels[lang])};window.prewriteReadable=${JSON.stringify(readableTexts[lang])};window.prewriteNotPassed=${JSON.stringify(notPassedLabels(lang))};window.prewriteIntentTexts=${JSON.stringify({ ...currentIntentTexts[lang], labels: Object.fromEntries(intents.slice(1).map((value, index) => [value, intentLabels[lang][index + 2]])) })};window.prewriteFetchTexts=${JSON.stringify(fetchLabels[lang])};window.prewriteWorkflow=${JSON.stringify({ copied: workflowTexts[lang].copied })};</script><script src="/prewrite-ai-answer-research.js" defer></script>
-    <script src="/free-prewrite.js?v=offer-evidence" defer></script></body></html>`;
+    <body><main><nav aria-label="Language">${["en","nl","es"].map(code => `<a href="${ROOT}${result ? "/r" : ""}?lang=${code}" data-lang-switch="${code}">${code.toUpperCase()}</a>`).join(" · ")}</nav><h1>${t[0]}</h1>${control}</main><script>window.prewriteQuality=${JSON.stringify(qualityTexts[lang])};window.prewriteSeeds=${JSON.stringify(seed)};window.prewriteOffers=${JSON.stringify(offerTexts[lang])};window.prewriteLabels=${JSON.stringify(t)};window.prewritePricingHelp=${JSON.stringify(price[1])};window.prewriteSteps=${JSON.stringify(steps || stepTexts[lang])};window.prewritePromptTexts=${JSON.stringify(promptLabels[lang])};window.prewriteReadable=${JSON.stringify(readableTexts[lang])};window.prewriteNotPassed=${JSON.stringify(notPassedLabels(lang))};window.prewriteIntentTexts=${JSON.stringify({ ...currentIntentTexts[lang], labels: Object.fromEntries(intents.slice(1).map((value, index) => [value, intentLabels[lang][index + 2]])) })};window.prewriteFetchTexts=${JSON.stringify(fetchLabels[lang])};window.prewriteWorkflow=${JSON.stringify({ copied: workflowTexts[lang].copied })};</script><script src="/prewrite-ai-answer-research.js" defer></script>
+    <script src="/free-prewrite.js?v=research-review" defer></script></body></html>`;
 }
 
 function view(row, strip) {
@@ -473,17 +487,27 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
     let db;
     let row;
     let weekly = null;
+    let seedRevision = null;
+    let changedSeed = false;
     try {
       // The same private link sent twice is the same brief.
       if ((await pool.query('SELECT id FROM prewrite_briefs WHERE public_access_hash=$1', [hash(key)])).rows[0]) return res.status(202).json({ success: true });
-      // One free brief per person per week. Correcting the intent of your own brief (revisionOf = its private key) is free,
-      // up to three times. The owner is not limited.
+      const previous = revisionOf ? (await pool.query(
+        `SELECT id, public_site, keyword, language, region, status, brief_json->'seed_research' AS seed_research
+           FROM prewrite_briefs WHERE public_access_hash=$1 AND client_id IS NULL`, [hash(revisionOf)])).rows[0] : null;
+      const validRevision = previous && previous.public_site === site && previous.language === briefLanguage &&
+        previous.region === briefRegion && ['open', 'approved', 'failed'].includes(previous.status);
+      if (!validRevision && !emailOk) return refuse('EMAIL');
+      if (validRevision) {
+        changedSeed = previous.keyword !== keyword.trim();
+        seedRevision = {
+          original_seed: previous.seed_research?.original_seed || previous.keyword,
+          previous_seed: changedSeed ? previous.keyword : previous.seed_research?.previous_seed
+        };
+      }
+      // Both intent and seed corrections use the existing per-report correction allowance.
       if (!owner && perWeek > 0) {
-        let rootRef = null;
-        if (revisionOf) {
-          const previous = (await pool.query('SELECT id,public_site,keyword FROM prewrite_briefs WHERE public_access_hash=$1 AND client_id IS NULL', [hash(revisionOf)])).rows[0];
-          if (previous && previous.public_site === site && previous.keyword === keyword.trim()) rootRef = 'prewrite:' + previous.id;
-        }
+        const rootRef = validRevision ? 'prewrite:' + previous.id : null;
         weekly = await weeklyLimit.reserve(pool, { tool: 'FREE_PREWRITE', id: weeklyLimit.identity(req, res, { email }), limit: perWeek, rootRef });
         if (!weekly.ok) {
           return res.status(429).json({ success: false, code: 'WEEKLY_LIMIT', retry_at: weekly.retry_at,
@@ -528,7 +552,9 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
       if (discovered.site !== site) {
         await pool.query("UPDATE prewrite_briefs SET public_site=$2 WHERE id=$1 AND status='generating'", [row.id, discovered.site]);
       }
-      await generate({ id: row.id, site: discovered.site, urls: discovered.urls, sitemapUrls: discovered.sitemap_urls || 0, keyword: keyword.trim(), language: briefLanguage, region: briefRegion, intentOverride, pricingSource: priceSource, manualAiEvidence, stage, slug });
+      await generate({ id: row.id, site: discovered.site, urls: discovered.urls, sitemapUrls: discovered.sitemap_urls || 0, keyword: keyword.trim(), language: briefLanguage, region: briefRegion,
+        intentOverride: changedSeed ? '' : intentOverride, pricingSource: changedSeed ? null : priceSource,
+        manualAiEvidence: changedSeed ? manualEvidence({}) : manualAiEvidence, stage, slug, seedRevision });
     } catch (error) {
       console.warn('[free-prewrite] generation failed', error.code || error.name);
     } finally {
