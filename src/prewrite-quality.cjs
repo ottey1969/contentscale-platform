@@ -454,6 +454,39 @@ function repairMetadata(meta, topic, year) {
   return meta;
 }
 
+function metadataRecommendations(meta, { language, treatment, ownerTarget, image } = {}) {
+  const newPage = treatment === 'CREATE_NEW_PAGE';
+  const social = {
+    title: String(meta?.seo_title || '').trim() || null,
+    description: String(meta?.meta_description || '').trim() || null
+  };
+  return {
+    status: 'proposed',
+    language: language || null,
+    open_graph: { ...social, image_brief: image?.filename || null },
+    twitter: { ...social, image_brief: image?.filename || null },
+    canonical: newPage ? ownerTarget || null : null,
+    robots: newPage ? 'check_indexability_on_publication' : 'preserve_current_directives'
+  };
+}
+
+function gapReview(brief) {
+  const has = list => Array.isArray(list) && list.length > 0;
+  const proposed = value => value ? 'proposed' : 'limited';
+  const observed = value => value ? 'evidence_observed' : 'limited';
+  return {
+    content: proposed(has(brief.definitive_outline) || has(brief.page_blueprint)),
+    search_intent: observed(brief.intent_plan?.evidence_status === 'serp_formats_observed'),
+    entities: proposed(has(brief.entity_strategy?.primary)),
+    competitors: observed(brief.competitor_gap_evidence?.status === 'page_specific_grounded'),
+    ai_answers_and_citations: observed(Object.values(brief.ai_observations || {}).some(item => item?.answer === 'captured')),
+    commercial: observed(brief.offer_research?.state === 'relevant_offer_observed'),
+    actionability: proposed(has(brief.action_plan) || has(brief.definitive_outline)),
+    evidence: observed(brief.source_review?.verified_count > 0),
+    conversion: proposed(Boolean(brief.intent_plan?.primary_action))
+  };
+}
+
 function schemaAdvice(types, page, format, actualSteps = false) {
   const present = page?.schema || [];
   const article = ['Article','BlogPosting','NewsArticle','TechArticle'];
@@ -621,7 +654,7 @@ function linkResearch({ sitemapUrls = 0, pagesRead = 0, internal = [], external 
   };
 }
 
-const writerFields = new Set(['keyword','language','search_intent','content_decision','meta_package','ai_answer','opening_passage',
+const writerFields = new Set(['keyword','language','search_intent','content_decision','meta_package','gap_review','ai_answer','opening_passage',
   'definitive_outline','page_blueprint','fact_safety','internal_link_targets','external_link_targets','source_review','surgical_changes',
   'preserve_sections','action_plan','quick_facts','paa_questions','conclusion','first_party_offers','offer_research','seed_research','intent_plan','image_brief','schema_advice','missing_information','metadata_review','cannibalization_review',
   'entity_strategy','ai_systems_analysis','aio_citation_gap','ai_overview_citation_strategy','link_research']);
@@ -704,7 +737,7 @@ function geminiUsage(model, response) {
 
 module.exports = { ownPageFromRead, metricRiskAnyLanguage, marketOfUrl, wholeAnchor, repairMetadata,
   serpFormats, websitePage, firstPartyOffers, offerResearch, seedResearch, intentPlan, imageBrief, publicDiscoveryUrl, readOwnPage, contentMatch, pricingEvidenceUrl, missingInformation, repairPricingDraft, alignOpening, overlappingPlan,
-  prewritePublicationBlockers, metadataIssues, schemaAdvice, relevantInternalLinks, verifiedSourceTargets, sourceCaptureOrder, reviewSourceTargets, writerBrief, googleObservation, aiObservations,
+  prewritePublicationBlockers, metadataIssues, metadataRecommendations, gapReview, schemaAdvice, relevantInternalLinks, verifiedSourceTargets, sourceCaptureOrder, reviewSourceTargets, writerBrief, googleObservation, aiObservations,
   cutOff, isQuestionField, cleanPaa, sameSite, siteOf, suggestInternalLinks, linkResearch,
   competitorBrands, namedCompetitors, competitorFields, scrubCompetitorSentences, alignH1,
   selectIntent, zeroThinkingModel, geminiUsage

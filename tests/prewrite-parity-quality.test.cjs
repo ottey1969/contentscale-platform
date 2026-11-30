@@ -291,3 +291,37 @@ test('source verification prioritizes selected official pages and reports candid
   assert.equal(coverage.unverified_count, 1);
   assert.equal(quality.reviewSourceTargets(candidates, [], captures).coverage.state, 'no_sources_selected');
 });
+
+test('metadata for a new brief proposes social text and preserves existing canonical decisions', () => {
+  const metadata = { seo_title: 'Free SEO checker', meta_description: 'Use the site checker to review a page.', url_slug: 'seo-checker' };
+  const draft = quality.metadataRecommendations(metadata, { language: 'es', treatment: 'CREATE_NEW_PAGE' });
+  assert.equal(draft.open_graph.title, metadata.seo_title);
+  assert.equal(draft.twitter.description, metadata.meta_description);
+  assert.equal(draft.canonical, null);
+  assert.equal(draft.robots, 'check_indexability_on_publication');
+  assert.equal(quality.metadataRecommendations(metadata, {
+    treatment: 'CREATE_NEW_PAGE', ownerTarget: scan
+  }).canonical, scan);
+  const existing = quality.metadataRecommendations(metadata, { treatment: 'EXPAND_EXISTING_PAGE', ownerTarget: scan });
+  assert.equal(existing.canonical, null);
+  assert.equal(existing.robots, 'preserve_current_directives');
+  assert.equal(existing.language, null);
+});
+
+test('gap review identifies observed evidence separately from proposals and missing research', () => {
+  const report = quality.gapReview({
+    competitor_gap_evidence: { status: 'page_specific_grounded' },
+    ai_observations: { chatgpt: { answer: 'unknown', citation: 'unknown' } },
+    offer_research: { state: 'discovery_failed' },
+    intent_plan: { primary_action: { url: scan, verification: 'page_observed' }, evidence_status: 'serp_formats_observed' },
+    source_review: { state: 'missing_evidence', verified_count: 0 },
+    definitive_outline: [{ h2: 'Use the scanner', purpose: 'Help the reader start' }]
+  });
+  assert.equal(report.search_intent, 'evidence_observed');
+  assert.equal(report.competitors, 'evidence_observed');
+  assert.equal(report.ai_answers_and_citations, 'limited');
+  assert.equal(report.commercial, 'limited');
+  assert.equal(report.actionability, 'proposed');
+  assert.equal(report.evidence, 'limited');
+  assert.equal(report.conversion, 'proposed');
+});

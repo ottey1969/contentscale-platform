@@ -91,3 +91,15 @@ test('Free Pre-Write: the readable brief names the warning under "check this fir
     }
   } finally { await browser.close(); srv.close(); }
 });
+
+test('a tool brief can pass with a short coherent outline while the older default still requires five sections', () => {
+  const { readiness: check } = readiness();
+  const brief = BRIEF([]);
+  brief.definitive_outline = brief.definitive_outline.slice(0, 2);
+  brief.recommended_structure.must_have_h2s = h2s.slice(0, 2);
+  assert.equal(check(brief).definitive_outline, false);
+  brief.intent_plan = { page_type: 'interactive_tool', evidence_status: 'serp_formats_observed' };
+  assert.equal(check(brief).definitive_outline, true);
+  brief.definitive_outline[0].purpose = '';
+  assert.equal(check(brief).definitive_outline, false);
+});
