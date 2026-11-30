@@ -665,6 +665,12 @@ function gapBrief(g,s,all,d){var picked={},o=outcomeOf(s,d||{});if(!all)document
  var aq=d&&d.ai&&d.ai.ai_question&&d.ai.ai_question.text?String(d.ai.ai_question.text):'';
  var L=['# Complete Growth editorial brief: '+s.url,'','Search term: '+(s.checked.search_term||'—')].concat(aq&&aq.toLowerCase()!==String(s.checked.search_term||'').toLowerCase()?['AI systems were asked: “'+aq+'” (Google’s own question for this search term)']:[]).concat(['Outcome: '+o.title,o.line].concat(d&&d.content_priorities&&d.content_priorities.best_own_page?['',d.content_priorities.best_own_page.line]:[]).concat(['',all?'Complete research dossier — no manual topic selection required.':'Selected topics only.','Ranking pages compared: '+g.ranking_pages_read,'Only verified content opportunities may be published. Unverified findings are research observations; no ranking or AI citation outcome is guaranteed.','']));
  if(all&&d&&d.content_priorities)prioritiesText(d.content_priorities).forEach(function(l){L.push(l)});
+ var handoff=all?prewriteAdditions(d):null;
+ if(handoff){
+  L.push('## '+handoff.t.title,'',handoff.t.note,'');
+  handoff.items.forEach(function(x){L.push(x.position+'. '+handoff.t.gap+' — '+x.gap+' · '+handoff.t.add+' — '+x.add)});
+  L.push('');
+ }
  GAP_GROUPS.forEach(function(gr){var list=items.filter(function(x){return x.group===gr[0]});if(!list.length)return;L.push('## '+gr[1],'');
   list.forEach(function(x){L.push('### '+x.title+(x.recommended?' — editorial priority':' — research observation'), '');
    L.push('  - Editorial assessment: '+(x.recommended?'Verified research priority':'Observation only; not approved as content advice'));
@@ -1121,6 +1127,24 @@ function prioritiesHtml(cp){
  h+='<details><summary>How the order is calculated</summary><p class="muted">'+esc(cp.method)+'</p></details></section>';
  return h;
 }
+function prewriteAdditions(d){
+ var prewrite=d&&d.proof_history&&d.proof_history.prewrite,items=prewrite&&prewrite.additions;
+ if(!Array.isArray(items)||!items.length)return null;
+ var t=({
+  en:{title:'What to add from the Pre-Write research',note:'Compare these earlier findings with the current Free Growth evidence before editing.',gap:'Gap',add:'Suggested addition'},
+  nl:{title:'Wat je volgens het Pre-Write-onderzoek kunt toevoegen',note:'Vergelijk deze eerdere bevindingen met het actuele Free Growth-bewijs voordat je de pagina aanpast.',gap:'Hiaat',add:'Voorgestelde toevoeging'},
+  es:{title:'Qué añadir según la investigación de Pre-Write',note:'Contrasta estos hallazgos anteriores con las evidencias actuales de Free Growth antes de editar.',gap:'Carencia',add:'Mejora propuesta'}
+ })[PAGE_LANG];
+ return t?{t:t,items:items}:null;
+}
+function prewriteAdditionsHtml(d){
+ var handoff=prewriteAdditions(d);
+ if(!handoff)return '';
+ var t=handoff.t;
+ return '<section id="prewriteAdditions"><h3>'+esc(t.title)+'</h3><p>'+esc(t.note)+'</p><ol>'+handoff.items.map(function(x){
+  return '<li value="'+esc(x.position)+'"><strong>'+esc(t.gap)+'</strong> · '+esc(x.gap)+'<br><strong>'+esc(t.add)+'</strong> · '+esc(x.add)+'</li>';
+ }).join('')+'</ol></section>';
+}
 function prioritiesText(cp){
  if(!cp||!((cp.items||[]).length||(cp.trim||[]).length||cp.best_own_page))return [];
  var L=['## What to put in your content — most to least important','',cp.status==='RESEARCH_ONLY'?'Ideas to check, most useful first. None of them is a must-have: use one only if it fits your business.':'Most important first. Check every point and the facts; nothing is published automatically.',''];
@@ -1157,7 +1181,7 @@ function growthBriefHtml(s,d){
  return '<section class="growth-brief" id="growthOneBrief" aria-label="Result">'+
   '<div class="growth-brief-head"><small>ONE RESEARCH · ONE RESULT</small><h2>'+esc(o.title)+'</h2><p>'+esc(o.line)+'</p></div>'+
   '<p class="growth-brief-jump"><a href="#briefExport">↓ Download the brief for an editor or another AI tool</a></p>'+
-  prioritiesHtml(d.content_priorities)+'</section>';
+  prioritiesHtml(d.content_priorities)+prewriteAdditionsHtml(d)+'</section>';
 }
 // Sources and full detail per topic: part of the evidence at the bottom of the result, not a second list at the top.
 function briefSourcesHtml(s,d){

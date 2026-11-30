@@ -111,3 +111,48 @@ test('the verified CTA and image brief are readable in EN, NL and ES', { skip: !
     server.close();
   }
 });
+
+test('EXPAND shows concrete gaps before handoff without offering CREATE publication actions', {
+  skip: !chromium && 'Playwright not installed', timeout: 30000
+}, async () => {
+  const server = app().listen(0);
+  let browser;
+  try {
+    browser = await chromium.launch();
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    for (const [lang, title] of [
+      ['en', 'Research and recommendations for this page'],
+      ['nl', 'Onderzoek en aanbevelingen voor deze pagina'],
+      ['es', 'Investigación y recomendaciones para esta página']
+    ]) {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      let implementationReads = 0;
+      const url = 'https://customer.example/seo-checker-gratis/';
+      const brief = { ...BRIEF, content_decision: {
+        recommended_treatment: 'EXPAND_EXISTING_PAGE', closest_existing_url: url
+      } };
+      const growth = '/free-growth?' + new URLSearchParams({ url, query: brief.keyword, lang });
+      await page.route('**/api/free-pre-write/result', route => route.fulfill({ json: {
+        status: 'open', language: lang, keyword: brief.keyword, brief, website: 'https://customer.example/',
+        target: { mode: 'EXPAND', url }, growth_url: growth
+      } }));
+      await page.route('**/api/free-pre-write/implementation-report', route => {
+        implementationReads++;
+        return route.fulfill({ status: 409 });
+      });
+      await page.goto(origin + '/free-pre-write/r?lang=' + lang + '#' + KEY);
+      await page.getByRole('heading', { name: title, exact: true }).waitFor({ timeout: 4000 });
+      const gaps = page.locator('#expand-reading #brief-readable');
+      assert.equal(await gaps.getByText('No da un método para saber si ya te menciona.', { exact: true }).isVisible(), true);
+      assert.equal(await gaps.getByText('Un método paso a paso de verificación.', { exact: true }).isVisible(), true);
+      assert.equal(await page.locator('#decision a').getAttribute('href'), growth + '#prewrite=' + KEY);
+      assert.equal(await page.locator('#implementation').isVisible(), false);
+      assert.equal(await page.locator('#copy-brief').isVisible(), false);
+      assert.equal(implementationReads, 0);
+      await page.close();
+    }
+  } finally {
+    await browser?.close();
+    server.close();
+  }
+});
