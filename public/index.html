@@ -641,10 +641,10 @@
                   </div>
                </div>
                <div class="mode-toggle-container flex flex-wrap justify-center gap-3 mb-8" style="max-width:450px;margin-left:auto;margin-right:auto;">
-                  <button id="quick-modeSingleBtn" onclick="setScanMethod('url', 'quick-'); document.getElementById('quick-singleUrlInput').focus();" class="mode-toggle active" style="flex:1;min-width:120px;">
+                  <button id="quick-modeSingleBtn" onclick="switchMode('single', true)" class="mode-toggle active" style="flex:1;min-width:120px;">
                   <i class="fas fa-search mr-2"></i> Scan a Page
                   </button>
-                  <button id="quick-modeBulkBtn" onclick="openFullScanner('bulk')" class="mode-toggle" style="flex:1;min-width:120px;">
+                  <button id="quick-modeBulkBtn" onclick="switchMode('bulk', true)" class="mode-toggle" style="flex:1;min-width:120px;">
                   <i class="fas fa-list mr-2"></i> Bulk / List
                   </button>
                </div>
@@ -1065,6 +1065,7 @@
                      <div id="singleResult" class="hidden mt-4"></div>
                   </div>
                </div>
+               <div id="bulk-mode-position" hidden></div>
                <div id="bulkMode" class="hidden">
                   <div class="card max-w-4xl mx-auto" style="border:2px solid #3b82f6;">
                      <div class="flex flex-wrap items-center gap-3 mb-2 mode-card-header">
@@ -2910,10 +2911,19 @@
          else { alert('❌ ' + (data.error || 'Failed')); }
          } catch (error) { alert('❌ Error: ' + error.message); }
          }
-         function switchMode(mode) {
+         function switchMode(mode, inQuickScanner = false) {
          window.switchMode = switchMode; document._switchMode = switchMode;
          const singleMode = document.getElementById('singleMode');
          const bulkMode = document.getElementById('bulkMode');
+         const quickSingle = document.getElementById('quick-singleMode');
+         const showQuickBulk = inQuickScanner && mode === 'bulk';
+         const bulkPosition = showQuickBulk ? quickSingle : document.getElementById('bulk-mode-position');
+         if (bulkPosition.nextElementSibling !== bulkMode) {
+           bulkPosition.after(bulkMode);
+         }
+         quickSingle.classList.toggle('hidden', showQuickBulk);
+         document.getElementById('quick-modeSingleBtn').classList.toggle('active', !showQuickBulk);
+         document.getElementById('quick-modeBulkBtn').classList.toggle('active', showQuickBulk);
          const singleBtn = document.getElementById('modeSingleBtn');
          const bulkBtn = document.getElementById('modeBulkBtn');
          [singleMode, bulkMode].forEach(el => el && el.classList.add('hidden'));
@@ -2923,7 +2933,12 @@
            if (singleBtn) singleBtn.classList.add('active');
          } else if (mode === 'bulk') {
            if (bulkMode) bulkMode.classList.remove('hidden');
-           if (bulkBtn) bulkBtn.classList.add('active');
+           if (showQuickBulk) {
+             if (singleMode) singleMode.classList.remove('hidden');
+             if (singleBtn) singleBtn.classList.add('active');
+           } else if (bulkBtn) {
+             bulkBtn.classList.add('active');
+           }
            updateBulkCount();
            // Re-render results if we have them (user switched away and came back)
            if (bulkResults.length > 0) renderBulkResults();
@@ -4610,7 +4625,7 @@
          if (scanner) {
          ['singleMode','bulkMode'].forEach(id => {
          const el = document.getElementById(id);
-         if (el) el.classList.add('hidden');
+         if (el && scanner.contains(el)) el.classList.add('hidden');
          });
          }
          } else {
