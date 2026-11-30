@@ -42,6 +42,25 @@ test('publication requires an explicit report with UTC time and exact page ident
   assert.throws(() => publicationReport({ ...published, url: url + '?preview=1' }, expand, site));
 });
 
+test('CREATE reconciles an explicitly recorded manual slug on the same origin', () => {
+  const actual = 'https://example.com/Services/emergency-help/';
+  const published = { ...report, url: actual, original_target_url: url, status: 'published', published_at: '2026-01-01T10:00:00Z' };
+  const result = publicationReport(JSON.stringify(published), create, site, 'es');
+  assert.equal(result.target.url, url);
+  assert.equal(result.report.original_target_url, url);
+  assert.equal(result.report.url, actual);
+  assert.equal(result.report.verified, false);
+  assert.match(result.owner_report, /emergency-help/);
+  assert.match(result.owner_report, /emergency\//);
+  assert.throws(() => readReport(published, create, site));
+  assert.throws(() => publicationReport(published, expand, site));
+  assert.throws(() => publicationReport({ ...published, original_target_url: undefined }, create, site));
+  assert.throws(() => publicationReport({ ...published, original_target_url: actual }, create, site));
+  for (const unsafe of [actual + '?preview=true', actual.replace('example.com', 'other.example'), actual.replace('https:', 'http:')]) {
+    assert.throws(() => publicationReport({ ...published, url: unsafe }, create, site));
+  }
+});
+
 test('the external editor gets the exact target and approved surgical changes', () => {
   const { editorInstructions } = require('../src/prewrite-implementation.cjs');
   const brief = { ...expand, surgical_changes: [{ where: 'Emergency section', change: 'Add the approved contact instructions' }] };
@@ -153,6 +172,30 @@ test('HTTP import and publication on isolated PostgreSQL preserve history and te
     assert.deepEqual(stored.brief_json.search_scope, priceDraft.search_scope);
     assert.equal(stored.brief_json.content_decision.closest_existing_url, pricingUrl);
     assert.deepEqual((await pool.query('SELECT brief_json FROM prewrite_briefs WHERE id=3')).rows[0].brief_json, priceDraft);
+    const actual = 'https://example.com/seo-checker-gratis/';
+    const alternate = { ...published, url: actual, original_target_url: newUrl };
+    await pool.query(
+      "INSERT INTO prewrite_briefs(id,client_id,status,keyword,language,brief_json,specialist_html) VALUES (4,1,'approved','seo checker','es',$1,$2)",
+      [newBrief, approvedHtml]);
+    const declaration = await api.post(base + '4/publish').send({ report: alternate }).expect(200);
+    assert.equal(declaration.body.tracker_page_id, null);
+    const tracked = () => pool.query('SELECT * FROM tracker_pages WHERE url=$1', [actual]);
+    assert.equal((await tracked()).rowCount, 0);
+    live.final_url = actual;
+    live.html = '<link rel="canonical" href="' + newUrl + '">' + approvedHtml;
+    await api.post(base + '4/verify-live').expect(422);
+    assert.equal((await tracked()).rowCount, 0);
+    live.html = '<link rel="canonical" href="' + actual + '">' + approvedHtml;
+    await api.post(base.replace('owner', 'other') + '4/verify-live').expect(404);
+    const confirmations = await Promise.all([1, 2].map(() => api.post(base + '4/verify-live').expect(200)));
+    assert.ok(confirmations.every(res => res.body.verification.canonical_url === actual));
+    const { rows: trackedPages } = await tracked();
+    assert.equal(trackedPages.length, 1);
+    assert.equal(trackedPages[0].tracker_client_id, 1);
+    const { rows: [reconciled] } = await pool.query('SELECT * FROM prewrite_briefs WHERE id=4');
+    assert.equal(reconciled.tracker_page_id, trackedPages[0].id);
+    assert.equal(resolveTarget(reconciled.brief_json, site).url, newUrl);
+
 
   } finally {
     await pool.end();

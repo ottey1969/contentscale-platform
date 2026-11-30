@@ -248,6 +248,11 @@ function page(lang, result) {
     <p id="progress-step" class="kicker"></p><ol id="progress-list">${steps.slice(0, 5).map(x => `<li>${x}</li>`).join('')}</ol>
     <div class="bar" aria-hidden="true"><div id="progress-bar"></div></div><p id="progress-time" class="note">${steps[6]}</p></section>`;
   const w = workflowTexts[lang];
+  const changedAddress = {
+    en: 'If you chose another path on the same site for a new page, put the live URL in <code>url</code> and the original research URL in <code>original_target_url</code> in the publication report.',
+    nl: 'Heb je voor een nieuwe pagina een ander pad op dezelfde site gekozen? Zet in het publicatierapport de live URL in <code>url</code> en de oorspronkelijke onderzoeks-URL in <code>original_target_url</code>.',
+    es: 'Si elegiste otra ruta en el mismo sitio para una página nueva, indica la URL publicada en <code>url</code> y la URL original de la investigación en <code>original_target_url</code> en el informe de publicación.'
+  }[lang];
   const control = result ? `<div id="private-report-link" hidden><p>${t[5]}</p><p><a id="private-report-url"></a></p></div><p id="status" role="status"></p>${progress}<section id="decision" hidden></section><div id="not-passed" class="not-passed" role="note" hidden></div>
     <section id="handoff" hidden><h2>${w.step1}</h2><p class="note">${w.step1Why}</p>
       <div id="brief-readable" class="readable"></div>
@@ -258,7 +263,7 @@ function page(lang, result) {
       <label>${t[11]}<textarea id="copy" rows="5" minlength="200" maxlength="12000"></textarea></label><button id="approve" type="button">${t[12]}</button>
       <h2>${w.step3}</h2><p class="note">${w.step3Why}</p>
       <label>${t[13]}<textarea id="report" rows="7" maxlength="16000"></textarea></label><button id="save" type="button">${t[14]}</button>
-      <h2>${w.step4}</h2><p class="note">${w.step4Why}</p>
+      <h2>${w.step4}</h2><p class="note">${w.step4Why}</p><p class="note">${changedAddress}</p>
       <button id="publish" type="button">${t[15]}</button> <button id="verify" type="button">${t[16]}</button></section>
     <form id="intent-adjust" hidden><h2>${w.correct}</h2><p class="note">${w.correctWhy}</p><p id="intent-current" class="current-intent" role="status"></p>${intent}${priceInput}${aiFields(lang)}<button type="submit">${labels[0]}</button> <button type="button" id="repair-pricing" hidden>${price[2]}</button></form>
     <section id="history" hidden><h2>${t[10]}</h2><div id="entries"></div><details><summary>${t[0]}</summary><pre id="research"></pre></details></section>` :
