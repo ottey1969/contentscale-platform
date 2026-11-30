@@ -1139,6 +1139,19 @@ function prioritiesText(cp){
  return L;
 }
 // The result in one place: the outcome in plain words, then what to put in your content, most to least important.
+function toolAccessHtml(access){
+ if(!access||!access.viewports)return '';
+ var t=({
+  en:{title:'Tool access on the first screen',intro:'Most of the Google results reviewed for this search were tool pages.',desktop:'Desktop',mobile:'Mobile',INLINE:'Tool controls are visible immediately.',DIRECT_LINK:'A visible link leads directly to a page with tool controls.',DIRECT_JUMP:'A visible link jumps straight to the tool on this page.',BELOW_FIRST_SCREEN:'The controls appear further down. Move them up or add a direct button near the heading.',NOT_OBSERVED:'No direct access was observed. Add the tool or a direct button near the heading.',UNVERIFIED:'Direct access could not be verified in this view.'},
+  nl:{title:'Toegang tot de tool op het eerste scherm',intro:'De meeste bekeken Google-resultaten voor deze zoekterm waren toolpagina’s.',desktop:'Desktop',mobile:'Mobiel',INLINE:'De bediening van de tool is meteen zichtbaar.',DIRECT_LINK:'Een zichtbare link leidt rechtstreeks naar een pagina met de tool.',DIRECT_JUMP:'Een zichtbare link springt rechtstreeks naar de tool op deze pagina.',BELOW_FIRST_SCREEN:'De bediening staat lager op de pagina. Verplaats die omhoog of voeg bij de kop een directe knop toe.',NOT_OBSERVED:'Er is geen directe toegang waargenomen. Plaats de tool of een directe knop bij de kop.',UNVERIFIED:'Directe toegang kon in deze weergave niet worden vastgesteld.'},
+  es:{title:'Acceso a la herramienta en la primera pantalla',intro:'La mayoría de los resultados de Google analizados para esta búsqueda eran páginas de herramientas.',desktop:'Ordenador',mobile:'Móvil',INLINE:'Los controles de la herramienta se ven de inmediato.',DIRECT_LINK:'Un enlace visible lleva directamente a una página con la herramienta.',DIRECT_JUMP:'Un enlace visible salta directamente a la herramienta en esta página.',BELOW_FIRST_SCREEN:'Los controles aparecen más abajo. Súbelos o añade un botón de acceso directo junto al encabezado.',NOT_OBSERVED:'No se observó un acceso directo. Coloca la herramienta o un botón directo junto al encabezado.',UNVERIFIED:'No se pudo comprobar el acceso directo en esta vista.'}
+ })[PAGE_LANG]||null;
+ if(!t)return '';
+ return '<section id="toolAccess" class="card"><h2>'+esc(t.title)+'</h2><p>'+esc(t.intro)+'</p><ul>'+['desktop','mobile'].map(function(name){
+  var item=access.viewports[name]||{},target=item.status==='DIRECT_LINK'&&item.url?' <small>'+esc(item.url)+'</small>':'';
+  return '<li><strong>'+esc(t[name])+'</strong> · '+esc(t[item.status]||t.UNVERIFIED)+target+'</li>';
+ }).join('')+'</ul></section>';
+}
 function growthBriefHtml(s,d){
  var o=outcomeOf(s,d);
  return '<section class="growth-brief" id="growthOneBrief" aria-label="Result">'+
@@ -1295,6 +1308,7 @@ function render(d){if(langRedirect(d))return;IMPLEMENTATION=d.implementation||{}
  var selfOpen=(function(){var dn=selfDone();return selfItems(s.gaps,d).filter(function(x){return !(dn[x.id]||x.auto)}).length})();
  NOW_CTX={d:d,canWrite:canWrite,hasConcepts:hasConcepts,hasGaps:hasGaps,published:published,blocker:blocker,selfOpen:selfOpen};
  h+=growthBriefHtml(s,d);
+ h+=toolAccessHtml(d.tool_access);
  if(published||hasConcepts||(chosen&&!blocker&&canWrite))h+='<section class="growth-cockpit '+(blocker?'needs-evidence':noChange?'no-change':'')+'" id="freeNextAction" aria-labelledby="freeActionTitle">'+cockpitInner(NOW_CTX,chosen)+'</section>';
  h+=${js("<style>\n.growth-ai-prominent{--ink:#172337;--muted:#475569;--accent:#1d4ed8;--accent-ink:#fff;--line:#cbd5e1;--bg:#f8fafc;--card:#fff;--warn:#fff7ed;--warn-line:#fed7aa;color:var(--ink)!important;border:2px solid #bfdbfe!important;background:linear-gradient(145deg,#eff6ff,#fff 60%)!important;box-shadow:0 9px 28px rgba(29,78,216,.09);animation:growthAiArrive .3s ease-out;scroll-margin-top:24px}\n.growth-ai-prominent h2,.growth-ai-prominent h3{color:#1e40af}.growth-ai-progress{height:9px;background:#dbeafe;border-radius:99px;overflow:hidden;margin:10px 0 14px}.growth-ai-progress span{display:block;background:#2563eb;height:100%;border-radius:99px;transition:width .4s ease}\n.growth-ai-manual{background:white;border:1px solid #cbd5e1;border-radius:10px;padding:14px;margin:14px 0}.growth-ai-manual>summary{font-weight:700;cursor:pointer}.growth-ai-prominent:focus-within{outline-offset:3px}\n@keyframes growthAiArrive{from{opacity:.45;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}@media(prefers-reduced-motion:reduce){.growth-ai-prominent{animation:none}.growth-ai-progress span{transition:none}}\n</style>")};
  // Free and Tracker have the same visible AI research step, before selecting the editorial changes.
@@ -2135,6 +2149,7 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
    ai:aiPart?{search_term:aiPart.search_term,ai_question:aiPart.ai_question,prompt:aiPart.prompt,engines:aiPart.engines,max_paste:aiPart.max_paste,summary:aiPart.summary,gap:shown.aiGap,saved_answers:(aiPart.answers||[]).map(function(x){return {engine:x.engine,raw_text:x.raw_text,created_at:x.created_at}})}:null,
     automatic_ai_answers:row.report?.automatic_ai_answers||null,
    research_reader:row.report?.research_reader||null,
+   tool_access:row.report?.tool_access||null,
    sitemap_import:row.report?.sitemap_import||null,
    customer_question:row.report&&row.report.customer_question||null,competitors:competitorsOf(row.report,row.summary&&row.summary.gaps),
    // One list, most to least important, from the observed research signals (owner 2026-11-19). Never a publish instruction.

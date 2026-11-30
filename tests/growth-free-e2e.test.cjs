@@ -475,3 +475,28 @@ test('Free Growth: a visitor goes through every step in a browser, against Postg
     }
   } finally { await browser.close(); srv.close(); await pool.end(); }
 });
+
+test('the first-screen tool evidence respects viewport size, hidden controls and in-page shortcuts', {
+ skip: !chromium && 'Playwright not installed', timeout: 15000
+}, async () => {
+ const { observeToolControls, VIEWPORTS } = require('../src/growth-free/tool-access.cjs');
+ const browser = await chromium.launch();
+ try {
+  const page = await browser.newPage({ viewport: VIEWPORTS.desktop });
+  await page.route('https://es.example.com/checker/', route => route.fulfill({contentType:'text/html',body:
+   '<meta name="viewport" content="width=device-width, initial-scale=1"><style>@media(max-width:500px){.desktop{display:none}}</style>' +
+   '<main><h1>SEO checker gratis</h1><a class="desktop" href="https://app.example.com/">Analizar mi web</a>' +
+   '<form hidden><input type="url"><button>Scan</button></form><div style="height:1000px"></div>' +
+   '<section id="checker"><form><input type="url"><button>Analizar</button></form></section></main>'
+  }));
+  await page.goto('https://es.example.com/checker/');
+  const desktop = await page.evaluate(observeToolControls);
+  assert.deepEqual(desktop, {inline:'below_first_screen',jump:false,links:['https://app.example.com/']});
+  await page.setViewportSize(VIEWPORTS.mobile);
+  assert.deepEqual(await page.evaluate(observeToolControls),{inline:'below_first_screen',jump:false,links:[]});
+  await page.locator('h1').evaluate(h=>h.insertAdjacentHTML('afterend','<a href="#checker">Abrir el checker</a>'));
+  assert.equal((await page.evaluate(observeToolControls)).jump,true);
+  await page.locator('div').evaluate(spacer=>spacer.style.height='10px');
+  assert.equal((await page.evaluate(observeToolControls)).inline,'first_screen');
+ } finally { await browser.close(); }
+});
