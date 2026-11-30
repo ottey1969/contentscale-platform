@@ -1147,6 +1147,12 @@ test('Free Growth checks above-the-fold tool access only after a clear Google to
  assert.equal(roof.report.tool_access,undefined);
  const blocked=await runFreeGrowthResearch({url,query:'seo checker gratis'},{...opts,renderToolAccess:async()=>({live:null})});
  assert.equal(blocked.report.tool_access.viewports.desktop.status,'UNVERIFIED');
+ const unrelated=await runFreeGrowthResearch({url,query:'seo checker gratis'},{...opts,fetchLive:async link=>{
+  const page=await fetchLive(link);
+  if(link===destination)page.html='<title>Roof checker</title><form><input type="url"><button>Scan</button></form>';
+  return page;
+ }});
+ assert.equal(unrelated.report.tool_access.viewports.desktop.status,'UNVERIFIED');
  const mixed=await runFreeGrowthResearch({url,query:'seo checker gratis'},{...opts,searchLive:async args=>{
   const result=await searchLive(args);
   result.leads[2].title='Best tools compared';
