@@ -42,9 +42,10 @@ function readReport(raw, brief, domain, language) {
 function publicationReport(raw, brief, domain, language) {
   const [blocker] = prewritePublicationBlockers(brief);
   if (blocker) throw new Error(blocker.message);
-  const result = readReport(raw, brief, domain, language);
-  if (result.report.status !== 'published') throw new Error('An explicit publication report is required');
-  return result;
+  const target = resolveTarget(brief, domain);
+  const report = parseImplementationReport(raw, target.url, new Date(), { allowPublishedPathChange: target.mode === 'CREATE' });
+  if (report.status !== 'published') throw new Error('An explicit publication report is required');
+  return { target, report, owner_report: ownerReport(report, language) };
 }
 
 function editorInstructions(brief, domain) {
@@ -60,6 +61,7 @@ function editorInstructions(brief, domain) {
     ...actions,
     'Return the page content for approval. Perform CMS changes or publication only when authorized.',
     'After execution, return a separate JSON Implementation Report with schema "' + VERSION + '" and url "' + url + '".',
+    ...(mode === 'CREATE' ? ['If the owner chose another path on the same site and it was published, use the actual URL in url and record the original research URL in original_target_url. Never change the path yourself.'] : []),
     'Set status to implemented when edits have been applied, not_published when publication has not occurred and edits are still a draft, or published only after confirmed publication.',
     'Include summary (actual changes, up to 500 characters), change_types (one or more of content, technical_seo, schema, geo, ux, general), and evidence (available editor evidence or null).',
     'Use published_at as the actual UTC timestamp YYYY-MM-DDTHH:mm:ssZ for confirmed publication, and null otherwise. Never infer publication, supply invented evidence, or claim independent verification.'
@@ -114,7 +116,7 @@ function proofHtml(html, url) {
   return { markup, text: normalized(text.join(' ')).toLowerCase(), executableScripts };
 }
 
-async function verifyApprovedContent(url, approvedHtml, fetchHtml, renderHtml) {
+async function verifyApprovedContent(url, approvedHtml, fetchHtml, renderHtml, reconciled = false) {
   const { text: draft, markup: expected } = proofHtml(approvedHtml, url);
   const fields = ['title', 'description', 'canonical'].filter(field => expected[field]);
   if (draft.length < 200 && !fields.length && !expected.nodes.length) return null;
@@ -122,6 +124,8 @@ async function verifyApprovedContent(url, approvedHtml, fetchHtml, renderHtml) {
   const live = await fetchHtml(url, { redirects: 0, limit: 2500000 });
   if (live.status !== 200 || live.final_url !== url || live.redirect_chain?.length || live.truncated || isBotCheck(live.html)) return null;
   const { text: liveText, markup: found, executableScripts } = proofHtml(live.html, url);
+  if (reconciled && ((found.canonical && found.canonical !== url) || (expected.canonical && found.canonical !== url))) return null;
+  if (reconciled && expected.canonical) expected.canonical = url;
   const checks = Object.fromEntries(fields.map(field => [field, expected[field] === found[field]]));
   if (expected.nodes.length) {
     checks.json_ld = expected.nodes.every(node => found.nodes.some(candidate => isDeepStrictEqual(node, candidate)));
@@ -139,11 +143,12 @@ async function verifyApprovedContent(url, approvedHtml, fetchHtml, renderHtml) {
     }
   }
   const matched = Object.values(checks);
-  if (!contentPresent && !matched.includes(true)) return null;
+  if (!contentPresent && (reconciled || !matched.includes(true))) return null;
   return {
     status: contentPresent ? 'approved_content_present' :
       matched.every(Boolean) ? 'approved_markup_present' : 'approved_markup_partially_present',
     url,
+    ...(reconciled ? { canonical_url: found.canonical } : {}),
     observed_at: (renderedEvidence || live).retrieved_at,
     source: renderedEvidence ? 'LIVE_PUBLIC_BROWSER_RENDERED' : 'LIVE_PUBLIC_HTTPS',
     ...(renderedEvidence && matched.length ? { markup_source: 'LIVE_PUBLIC_HTTPS', markup_observed_at: live.retrieved_at } : {}),
@@ -160,6 +165,20 @@ function response(result, trackerPageId, confirmed = Boolean(trackerPageId)) {
     success: true, ...result, status: result.report.status, tracker_page_id: trackerPageId,
     published_url: confirmed ? result.report.url : null, tracker_entered: Boolean(trackerPageId)
   };
+}
+
+async function trackingPage(db, clientId, briefId, row, url) {
+  const intent = row.brief_json.search_intent?.primary || row.brief_json.search_intent;
+  const values = [clientId, url, row.keyword, typeof intent === 'string' ? intent : null, briefId];
+  const inserted = await db.query(
+    `INSERT INTO tracker_pages (tracker_client_id,url,keyword,intent,check_frequency,next_check_at,
+                                is_active,implementation_status,prewrite_brief_id,created_at)
+     VALUES ($1,$2,$3,$4,'weekly',NOW(),TRUE,'baseline_pending',$5,NOW())
+     ON CONFLICT (tracker_client_id,url) WHERE tracker_client_id IS NOT NULL DO NOTHING
+     RETURNING id`, values);
+  const page = inserted.rows[0] || (await db.query(
+    'SELECT id FROM tracker_pages WHERE tracker_client_id=$1 AND url=$2', values.slice(0, 2))).rows[0];
+  return page.id;
 }
 
 function registerRoutes(app, pool, resolveBrief, { fetchHtml = fetchPublicGrowthHtml, renderHtml = renderPublicGrowthPage, publicPath, resolveRepair = resolveBrief } = {}) {
@@ -191,7 +210,7 @@ function registerRoutes(app, pool, resolveBrief, { fetchHtml = fetchPublicGrowth
       } catch (error) {
         return res.status(400).json({ success: false, error: error.message });
       }
-      const { target, report } = result;
+      const { report } = result;
       const reports = row.implementation_reports || [];
       const serializedReport = JSON.stringify(report);
       const seen = (await db.query(
@@ -207,25 +226,12 @@ function registerRoutes(app, pool, resolveBrief, { fetchHtml = fetchPublicGrowth
       }
 
       let trackerPageId = null;
-      if (publishing && !publicPath) {
-        const intent = row.brief_json.search_intent?.primary || row.brief_json.search_intent;
-        const values = [scope.clientId, target.url, row.keyword, typeof intent === 'string' ? intent : null, scope.briefId];
-        const inserted = await db.query(
-          `INSERT INTO tracker_pages (tracker_client_id,url,keyword,intent,check_frequency,next_check_at,
-                                      is_active,implementation_status,prewrite_brief_id,created_at)
-           VALUES ($1,$2,$3,$4,'weekly',NOW(),TRUE,'baseline_pending',$5,NOW())
-           ON CONFLICT (tracker_client_id,url) WHERE tracker_client_id IS NOT NULL DO NOTHING
-           RETURNING id`, values);
-        const page = inserted.rows[0] || (await db.query(
-          'SELECT id FROM tracker_pages WHERE tracker_client_id=$1 AND url=$2', values.slice(0, 2))).rows[0];
-        trackerPageId = page.id;
-        await db.query(
-          "UPDATE prewrite_briefs SET status='published', published_at=$3, published_url=$4, tracker_page_id=$5 WHERE id=$1 AND client_id=$2",
-          [scope.briefId, scope.clientId, report.published_at, report.url, trackerPageId]);
+      if (publishing && !publicPath && !report.original_target_url) {
+        trackerPageId = await trackingPage(db, scope.clientId, scope.briefId, row, report.url);
       }
-      if (publishing && publicPath) {
-        await db.query(`UPDATE prewrite_briefs SET status='published', published_at=$3, published_url=$4
-          WHERE id=$1 AND ${updateScope}`, [scope.briefId, scope.clientId, report.published_at, report.url]);
+      if (publishing) {
+        await db.query(`UPDATE prewrite_briefs SET status='published', published_at=$3, published_url=$4, tracker_page_id=$5
+          WHERE id=$1 AND ${updateScope}`, [scope.briefId, scope.clientId, report.published_at, report.url, publicPath ? row.tracker_page_id : trackerPageId]);
       }
       await db.query(
         `UPDATE prewrite_briefs SET implementation_reports=implementation_reports ||
@@ -338,15 +344,17 @@ function registerRoutes(app, pool, resolveBrief, { fetchHtml = fetchPublicGrowth
       res.status(500).json({ success: false, error: 'Could not load the implementation reports' });
     }
   });
-  const trackerPageJoin = publicPath ? '' : `JOIN tracker_pages p
+  const trackerPageJoin = publicPath ? '' : `LEFT JOIN tracker_pages p
              ON p.id=b.tracker_page_id AND p.tracker_client_id=b.client_id AND p.url=b.published_url`;
   app.post(path + '/verify-live', async (req, res) => {
+    let db, committed = false;
     try {
       const scope = await resolveBrief(req.params.token, req.params.id, req);
       if (scope.error) return res.status(scope.code).json({ success: false, error: scope.error });
       const ids = [scope.briefId, scope.clientId];
       const { rows: [row] } = await pool.query(
-        `SELECT b.specialist_html, b.published_at, b.published_url, b.implementation_reports
+        `SELECT b.specialist_html, b.published_at, b.published_url, b.implementation_reports, b.keyword, b.brief_json
+                ${publicPath ? '' : ', p.id AS tracker_page_id'}
            FROM prewrite_briefs b ${trackerPageJoin}
           WHERE b.id=$1 AND ${condition} AND b.status='published'`, ids);
       const index = row?.implementation_reports.findIndex(item => item.report.status === 'published') ?? -1;
@@ -354,11 +362,15 @@ function registerRoutes(app, pool, resolveBrief, { fetchHtml = fetchPublicGrowth
         return res.status(409).json({ success: false, status: 'verification_pending' });
       }
       const entry = row.implementation_reports[index];
+      const reconciled = Boolean(entry.report.original_target_url);
+      if (!publicPath && !row.tracker_page_id && !reconciled) {
+        return res.status(409).json({ success: false, status: 'verification_pending' });
+      }
       const previous = entry.live_verification;
       let verification = previous;
       if (!previous || previous.content_check === false || Object.values(previous.markup_checks || {}).includes(false)) {
         try {
-          verification = await verifyApprovedContent(row.published_url, row.specialist_html, fetchHtml, renderHtml);
+          verification = await verifyApprovedContent(row.published_url, row.specialist_html, fetchHtml, renderHtml, reconciled);
         } catch {
           return res.status(422).json({ success: false, status: 'verification_pending' });
         }
@@ -373,7 +385,12 @@ function registerRoutes(app, pool, resolveBrief, { fetchHtml = fetchPublicGrowth
           return res.set('Cache-Control', 'no-store').json({ success: true, verification: previous });
         }
         const key = [String(index), 'live_verification'];
-        const saved = await pool.query(
+        if (reconciled && !publicPath) {
+          db = await pool.connect();
+          await db.query('BEGIN');
+        }
+        const transaction = db || pool;
+        const saved = await transaction.query(
           `UPDATE prewrite_briefs SET implementation_reports=jsonb_set(
               CASE WHEN $9::jsonb IS NULL THEN implementation_reports ELSE
                 jsonb_set(implementation_reports,ARRAY[$7::text,'live_verification_history'],
@@ -386,10 +403,17 @@ function registerRoutes(app, pool, resolveBrief, { fetchHtml = fetchPublicGrowth
           [...ids, key, JSON.stringify(verification), row.published_url, row.specialist_html, index,
             JSON.stringify(entry.report), previous ? JSON.stringify(previous) : null]);
         if (!saved.rowCount) {
-          const current = await pool.query(
+          const current = await transaction.query(
             `SELECT implementation_reports #> $3::text[] AS verification FROM prewrite_briefs
               WHERE id=$1 AND ${updateScope} AND status='published' AND published_url=$4`, [...ids, key, row.published_url]);
           verification = current.rows[0]?.verification;
+        } else if (db) {
+          const page = await trackingPage(db, scope.clientId, scope.briefId, row, row.published_url);
+          await db.query(`UPDATE prewrite_briefs SET tracker_page_id=$3 WHERE id=$1 AND ${updateScope}`, [...ids, page]);
+        }
+        if (db) {
+          await db.query('COMMIT');
+          committed = true;
         }
       }
       if (!verification) return res.status(409).json({ success: false, status: 'verification_pending' });
@@ -397,6 +421,12 @@ function registerRoutes(app, pool, resolveBrief, { fetchHtml = fetchPublicGrowth
     } catch (error) {
       console.error('[prewrite-live-verification]', error.message);
       res.status(500).json({ success: false, status: 'verification_pending' });
+    } finally {
+      if (db) {
+        let rollbackError;
+        try { if (!committed) await db.query('ROLLBACK'); } catch (error) { rollbackError = error; }
+        db.release(rollbackError);
+      }
     }
   });
   app.post(path + '/implementation-report', (req, res) => save(req, res, false));
