@@ -1,6 +1,7 @@
 'use strict';
 
 const { parse } = require('parse5');
+const { RESEARCH_HTML_LIMIT } = require('./growth-public-html-reader.cjs');
 const { marketOf, coreWords } = require('./prewrite-existing-page.cjs');
 const { competitorSites, isCompetitorLink, isOfficial } = require('./prewrite-competitor-links.cjs');
 
@@ -44,6 +45,7 @@ function websitePage(url, html) {
   const visible = [];
   const pricePassages = [];
   const schema = new Set();
+  const links = new Set();
   let form = false;
   let websiteInput = false;
   let pairedControls = false;
@@ -76,6 +78,9 @@ function websitePage(url, html) {
       return;
     }
     if (['nav','footer','style','template','noscript','iframe'].includes(tag) || Object.hasOwn(a, 'hidden') || a['aria-hidden'] === 'true') return;
+    if (tag === 'a' && a.href && !a.href.startsWith('#') && links.size < 100) {
+      try { links.add(new URL(a.href, url).href); } catch {}
+    }
     collectType(a.itemtype);
     if (['title','h1','h2'].includes(tag)) titles.push(text(node).trim());
     if (tag === 'h1' && !h1) h1 = text(node).replace(/\s+/g, ' ').trim();
@@ -102,7 +107,7 @@ function websitePage(url, html) {
     else if (!pricePolicy && quote.test(passage)) pricePolicy = { status: 'on_request', passage: passage.trim() };
   }
   return { url, heading, h1, type: tool.test(heading) && ((form && websiteInput) || pairedControls) ? 'interactive_tool' : service.test(heading) ? 'service' : 'content',
-    schema: [...schema], pricing: pricePolicy, text: body.slice(0, 3200) };
+    schema: [...schema], links: [...links], pricing: pricePolicy, text: body.slice(0, 3200) };
 }
 
 // Words that say nothing about the subject of a tool question ("¿Qué seo checker gratis analiza el SEO de mi web?").
@@ -120,6 +125,51 @@ function firstPartyOffers(topic, pages) {
   }
   return pages.filter(page => page.type !== 'content' &&
     hasTopic(topic, page.heading)).map(({ url, heading, type }) => ({ url, heading, type }));
+}
+
+function offerResearch(topic, pages, attempted, market = '') {
+  const offers = firstPartyOffers(topic, pages)
+    .filter(offer => !market || !marketOfUrl(offer.url) || marketOfUrl(offer.url) === market)
+    .sort((a, b) => Number(marketOfUrl(b.url) === market) - Number(marketOfUrl(a.url) === market))
+    .filter((offer, index, list) => list.findIndex(item => item.url === offer.url) === index)
+    .map(offer => ({ ...offer, verification: 'page_observed' }));
+  const state = offers.length ? 'relevant_offer_observed'
+    : attempted && !pages.length ? 'discovery_failed'
+    : !attempted || pages.length < attempted ? 'discovery_incomplete'
+    : 'no_relevant_offer_observed';
+  return { state, pages_attempted: attempted, pages_observed: pages.length, offers };
+}
+
+function intentPlan(intent, formats, offers, treatment) {
+  const tool = intent === 'transactional' && formats.primary === 'interactive_tool';
+  const newPage = treatment === 'CREATE_NEW_PAGE';
+  const observed = Boolean(formats.evidence?.length);
+  const offer = offers.find(item => item.type === 'interactive_tool');
+  const hasComplementaryValue = observed && newPage && !formats.secondary &&
+    (tool || (intent === 'informational' && offer));
+  return {
+    dominant: intent,
+    page_type: tool ? 'interactive_tool' : formats.primary === 'editorial_help' && intent === 'informational' ? 'editorial_help' : null,
+    evidence_status: observed ? 'serp_formats_observed' : 'insufficient_data',
+    preserve_existing: !newPage,
+    complementary: hasComplementaryValue ? { approximate_max_share: 0.25, purpose: tool ? 'tool_instructions' : 'optional_tool' } : null,
+    primary_action: tool && offer ? { url: offer.url, purpose: 'access_tool', placement: 'above_the_fold', verification: offer.verification } : null
+  };
+}
+
+function imageBrief(plan, language) {
+  if (plan.preserve_existing || !plan.primary_action) return [];
+  const options = {
+    en: ['tool.webp', 'Tool interface', 'Where to enter the information and start.', 'Capture the live tool in use with non-personal input. Show the input and main button without inventing any results. Use descriptive alt text and include the essential instructions as visible text.'],
+    nl: ['hulpmiddel.webp', 'Scherm van het hulpmiddel', 'Hier voer je de gegevens in en start je het hulpmiddel.', 'Leg het werkende hulpmiddel vast met niet-persoonlijke invoer. Toon het invoerveld en de startknop zonder resultaten te verzinnen. Gebruik beschrijvende alt-tekst en zet de belangrijkste instructies ook in de zichtbare tekst.'],
+    es: ['herramienta.webp', 'Interfaz de la herramienta', 'Dónde introducir los datos e iniciar la herramienta.', 'Captura la herramienta en funcionamiento sin datos personales. Muestra el campo y el botón de inicio sin inventar resultados. Usa texto alternativo descriptivo y repite las instrucciones esenciales en el texto visible.']
+  };
+  const locale = Object.hasOwn(options, language) ? language : 'en';
+  const [filename, alt_text, caption, instructions] = options[locale];
+  return [{
+    kind: 'actual_product_screenshot', source_url: plan.primary_action.url, section: 'tool_instructions',
+    language: locale, filename, alt_text, caption, instructions, aspect_ratio: '16:9', loading: 'lazy_below_fold'
+  }];
 }
 
 // Competitors are research only (AGENTS.md). Their names must never reach the reader-facing parts of a brief: the
@@ -385,9 +435,13 @@ function repairMetadata(meta, topic, year) {
 function schemaAdvice(types, page, format, actualSteps = false) {
   const present = page?.schema || [];
   const article = ['Article','BlogPosting','NewsArticle','TechArticle'];
+  const application = ['SoftwareApplication', 'WebApplication', 'MobileApplication'];
+  const tool = format?.primary === 'interactive_tool';
   const add = [...new Set(types)].filter(type => typeof type === 'string' && /^[A-Z][a-zA-Z]+$/.test(type) &&
     !present.includes(type) && !(article.includes(type) && (!page || present.some(existing => article.includes(existing)))) &&
+    !(tool && [...application, 'Product', 'Service', 'Offer'].includes(type)) &&
     (type !== 'HowTo' || (actualSteps && format?.primary === 'editorial_help')));
+  if (tool && page?.type === 'interactive_tool' && !present.some(type => application.includes(type))) add.push('WebApplication');
   return { existing: present, add, rich_results: 'not_assessed' };
 }
 
@@ -432,6 +486,12 @@ function sameSite(a, b) {
   return Boolean(one) && one === siteOf(b);
 }
 
+function publicDiscoveryUrl(url, site) {
+  if (!sameSite(url, site) || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.hash) return false;
+  if (url.origin !== new URL(site).origin && url.protocol !== 'https:') return false;
+  return !url.search || /^\?lang=(?:en|nl|es)$/i.test(url.search);
+}
+
 // Internal links from pages that were actually read (owner 2026-11-28: an empty list is not an answer). A page counts when
 // it shares a topic word (stem) with the search, or is the own tool or service for it. Never the target itself.
 const stop = new Set(['how','can','what','why','when','who','which','with','the','and','for','you','your','are','does','make','get',
@@ -444,8 +504,12 @@ const stems = text => new Set(words(text).filter(word => word.length >= 3 && !st
 function ownPageFromRead(url, page, isBotCheck = () => false) {
   if (!page || page.status !== 200 || page.truncated || isBotCheck(page.html)) return null;
   const finalUrl = page.final_url || url;
-  if (!sameSite(finalUrl, url)) return null;
+  if (!publicDiscoveryUrl(new URL(finalUrl), url)) return null;
   return websitePage(finalUrl, page.html);
+}
+async function readOwnPage(url, reader, isBotCheck) {
+  const page = await reader(url, { timeout: 8000, redirects: 3, limit: RESEARCH_HTML_LIMIT });
+  return ownPageFromRead(url, page, isBotCheck);
 }
 // The market of a page: an es./nl./en. subdomain or an /es/ /nl/ /en/ first path segment; '' is the site's default market.
 function marketOfUrl(value) {
@@ -454,7 +518,7 @@ function marketOfUrl(value) {
   const labels = url.hostname.toLowerCase().split('.');
   if (labels.length > 2 && ['es', 'nl', 'en'].includes(labels[0])) return labels[0];
   const segment = url.pathname.toLowerCase().split('/')[1] || '';
-  return ['es', 'nl', 'en'].includes(segment) ? segment : '';
+  return ['es', 'nl', 'en'].includes(segment) ? segment : /^\?lang=(en|nl|es)$/i.exec(url.search)?.[1].toLowerCase() || '';
 }
 // A whole anchor: the heading up to its first ":" "|" or dash, and never ending on "y", "en", "the"… (owner 2026-11-29).
 function wholeAnchor(heading) {
@@ -506,7 +570,7 @@ function linkResearch({ sitemapUrls = 0, pagesRead = 0, internal = [], external 
 
 const writerFields = new Set(['keyword','language','search_intent','content_decision','meta_package','ai_answer','opening_passage',
   'definitive_outline','page_blueprint','fact_safety','internal_link_targets','external_link_targets','surgical_changes',
-  'preserve_sections','action_plan','quick_facts','paa_questions','conclusion','first_party_offers','schema_advice','missing_information','metadata_review','cannibalization_review',
+  'preserve_sections','action_plan','quick_facts','paa_questions','conclusion','first_party_offers','offer_research','intent_plan','image_brief','schema_advice','missing_information','metadata_review','cannibalization_review',
   'entity_strategy','ai_systems_analysis','aio_citation_gap','ai_overview_citation_strategy','link_research']);
 function writerBrief(brief) {
   const ownUrl = brief.website_evidence?.origin || brief.first_party_offers?.[0]?.url || brief.content_decision?.closest_existing_url;
@@ -586,7 +650,7 @@ function geminiUsage(model, response) {
 }
 
 module.exports = { ownPageFromRead, metricRiskAnyLanguage, marketOfUrl, wholeAnchor, repairMetadata,
-  serpFormats, websitePage, firstPartyOffers, contentMatch, pricingEvidenceUrl, missingInformation, repairPricingDraft, alignOpening, overlappingPlan,
+  serpFormats, websitePage, firstPartyOffers, offerResearch, intentPlan, imageBrief, publicDiscoveryUrl, readOwnPage, contentMatch, pricingEvidenceUrl, missingInformation, repairPricingDraft, alignOpening, overlappingPlan,
   prewritePublicationBlockers, metadataIssues, schemaAdvice, relevantInternalLinks, verifiedSourceTargets, writerBrief, googleObservation, aiObservations,
   cutOff, isQuestionField, cleanPaa, sameSite, siteOf, suggestInternalLinks, linkResearch,
   competitorBrands, namedCompetitors, competitorFields, scrubCompetitorSentences, alignH1,

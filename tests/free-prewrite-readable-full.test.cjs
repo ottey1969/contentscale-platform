@@ -73,3 +73,41 @@ test('Step 1: the whole brief in plain words, one block per topic, before Copy b
   assert.deepEqual(errors,[]);
  }finally{await browser.close();srv.close()}
 });
+
+test('the verified CTA and image brief are readable in EN, NL and ES', { skip: !chromium && 'Playwright not installed', timeout: 30000 }, async () => {
+  const server = app().listen(0);
+  let browser;
+  try {
+    browser = await chromium.launch();
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    for (const [lang, label, imageHeading] of [
+      ['en', 'Open the tool', 'Image brief'],
+      ['nl', 'Open het hulpmiddel', 'Beeldbrief'],
+      ['es', 'Abrir la herramienta', 'Guía de imágenes']
+    ]) {
+      const destination = 'https://app.customer.example/check?lang=' + lang;
+      const brief = {
+        ...BRIEF,
+        offer_research: { state: 'relevant_offer_observed' },
+        first_party_offers: [{ url: destination, heading: 'SEO checker', verification: 'page_observed' }],
+        intent_plan: { primary_action: { url: destination } },
+        image_brief: [{ filename: 'tool.webp', instructions: 'Use verified tool evidence.' }]
+      };
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      await page.route('**/api/free-pre-write/result', route => route.fulfill({ json: {
+        status: 'open', language: lang, keyword: brief.keyword, brief, website: 'https://customer.example/',
+        target: { mode: 'CREATE', url: 'https://customer.example/seo-checker/' }
+      } }));
+      await page.route('**/api/free-pre-write/implementation-report', route => route.fulfill({ json: { history: [], editor_brief: brief } }));
+      await page.goto(origin + '/free-pre-write/r?lang=' + lang + '#' + KEY);
+      const tool = page.getByRole('link', { name: label, exact: true });
+      await tool.waitFor({ timeout: 5000 });
+      assert.equal(await tool.getAttribute('href'), destination);
+      assert.equal(await page.getByRole('heading', { name: imageHeading, exact: true }).count(), 1);
+      await page.close();
+    }
+  } finally {
+    await browser?.close();
+    server.close();
+  }
+});
