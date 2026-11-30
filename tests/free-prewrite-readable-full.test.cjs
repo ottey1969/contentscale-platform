@@ -156,3 +156,42 @@ test('EXPAND shows concrete gaps before handoff without offering CREATE publicat
     server.close();
   }
 });
+
+test('long citation URLs stay inside Free Pre-Write cards at desktop and mobile widths', {
+  skip: !chromium && 'Playwright not installed', timeout: 20000
+}, async () => {
+  const server = app().listen(0);
+  let browser;
+  try {
+    browser = await chromium.launch();
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    const sourceUrl = 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/' + 'A'.repeat(420);
+    const brief = { ...BRIEF, ai_systems_analysis: {
+      google_aio: { checked: true, citation_sources: [{ source_name: 'Google', exact_url: sourceUrl }] }
+    } };
+    const page = await browser.newPage();
+    await page.route('**/api/free-pre-write/result', route => route.fulfill({ json: {
+      status: 'open', language: 'es', keyword: brief.keyword, brief, website: 'https://customer.example/',
+      target: { mode: 'CREATE', url: 'https://customer.example/checker/' }
+    } }));
+    await page.route('**/api/free-pre-write/implementation-report', route => route.fulfill({ json: { history: [], editor_brief: brief } }));
+    await page.goto(origin + '/free-pre-write/r?lang=es#' + KEY);
+    const citation = page.locator('#brief-readable li').filter({ hasText: sourceUrl });
+    await citation.waitFor({ timeout: 5000 });
+    for (const width of [1024, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await citation.evaluate(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const right = el.closest('#brief-readable').getBoundingClientRect().right;
+        return Array.from(range.getClientRects()).every(rect => rect.right <= right);
+      }), 'citation fits its card at ' + width);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth),
+        'report fits the viewport at ' + width);
+    }
+    assert.ok((await citation.textContent()).includes(sourceUrl), 'the full source is retained');
+  } finally {
+    await browser?.close();
+    server.close();
+  }
+});
