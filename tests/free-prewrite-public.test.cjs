@@ -246,9 +246,10 @@ test('private public briefs in Chromium use the canonical publication history fo
     assert.equal(savedNew.body.target.url, existingUrl);
     await api.post(endpoint + '/repair-pricing').set('Authorization', oldAuth)
       .send({ pricingSource: existingUrl, revisionKey: revisedKey }).expect(200);
-    assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM prewrite_briefs')).rows[0].n, 7);
-
-    assert.ok(rows.every(row => row.client_id === null && row.tracker_page_id === null));
+    const { rows: finalRows } = await pool.query('SELECT client_id, tracker_page_id, keyword FROM prewrite_briefs');
+    assert.equal(finalRows.length, rows.length + 2);
+    assert.equal(finalRows.filter(row => row.keyword === priceTopic).length, 2);
+    assert.ok(finalRows.every(row => row.client_id === null && row.tracker_page_id === null));
   } finally {
     await browser?.close();
     if (server) await new Promise(resolve => server.close(resolve));
