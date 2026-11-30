@@ -54,6 +54,8 @@ test('private public briefs in Chromium use the canonical publication history fo
     app.use(express.static(require('node:path').join(__dirname, '../public')));
     let generationCalls = 0;
     const reason = 'Create a new page that answers the planning question.';
+    const competitorGap = 'De nummer één laat geen voorbeeld zien van een uitgevoerde controle.';
+    const proposedAddition = 'Voeg een uitgewerkt voorbeeld toe met de uitkomst en de volgende stap.';
     const priceTopic = 'Wat kost SEO advies?';
     const pricePage = '<h1>SEO advies en diensten</h1><p>Prijzen voor SEO advies op aanvraag.</p>';
     registerFreePrewrite(app, pool, {
@@ -66,6 +68,8 @@ test('private public briefs in Chromium use the canonical publication history fo
         await pool.query("UPDATE prewrite_briefs SET status='open',brief_json=$2 WHERE id=$1", [
           id, { keyword, seed_research: require('../src/prewrite-quality.cjs').seedResearch(keyword, [{ query: 'Planning guide' }], seedRevision),
             research_ai_fixture: manualAiEvidence, search_intent: { primary: intentOverride || 'transactional', user_override: intentOverride }, pricing_fixture: pricingSource, search_scope: { query: keyword },
+            ...(keyword === 'Existing' ? { competitor_table: [{ rank: 1, domain: 'rival.example', exact_url: 'https://rival.example/',
+              what_they_have: 'Uitleg over de controle.', the_gap: competitorGap, what_to_add: proposedAddition }] } : {}),
             ...(keyword === priceTopic ? { missing_information: { state: 'needs_input', field: 'pricing' } } : {}), content_decision: decision, meta_package: { url_slug: 'planning-guide' }, generation_usage: { tokens: 123 } }
         ]);
       },
@@ -222,6 +226,16 @@ test('private public briefs in Chromium use the canonical publication history fo
     assert.equal(result.body.status, 'DONE');
     assert.equal(result.body.proof_history.prewrite.target.url, existingUrl);
     assert.equal(result.body.proof_history.prewrite.brief.keyword, 'Existing');
+    assert.deepEqual(result.body.proof_history.prewrite.additions, [{
+      position: 1, has: 'Uitleg over de controle.', gap: competitorGap, add: proposedAddition
+    }]);
+    const growthResult = await browser.newPage();
+    await growthResult.goto(new URL(accepted.body.result_url, origin).href);
+    const carried = growthResult.locator('#growthOneBrief #prewriteAdditions');
+    await carried.getByText(proposedAddition, { exact: false }).waitFor();
+    assert.equal(await carried.getByText(competitorGap, { exact: false }).isVisible(), true);
+    assert.equal(await carried.locator('a').count(), 0);
+    await growthResult.close();
     const report = await api.get(growthPath + '/report.json?k=' + accepted.body.key).expect(200);
     assert.deepEqual(report.body.proof_history.prewrite, result.body.proof_history.prewrite);
 
