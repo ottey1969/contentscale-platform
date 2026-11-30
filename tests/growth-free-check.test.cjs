@@ -72,6 +72,25 @@ test('Free Growth applies the explicit New Jersey location to Google competitor 
  assert.equal(searched.country,'us');
 });
 
+test('the saved result can be opened explicitly in Spanish without changing its saved language', async t => {
+ const service=await server();
+ t.after(()=>service.srv.close());
+ const started=await service.post('/api/free-growth/checks',{...ok,lang:'en'});
+ assert.equal(started.status,202);
+ await service.service.idle();
+ const resultUrl=new URL(started.body.result_url,service.base);
+ resultUrl.searchParams.set('lang','es');
+ const html=await service.get(resultUrl.pathname+resultUrl.search);
+ assert.match(html.body,/id="growthResultLanguages"/);
+ assert.match(html.body,/<html lang="es"/);
+ assert.match(html.body,/Antes de publicar/);
+ assert.match(html.body,/Después de publicar/);
+ const api='/api/free-growth/checks/'+started.body.id+'?k='+started.body.key;
+ assert.equal((await service.get(api+'&lang=es')).body.ui_lang,'es');
+ assert.equal((await service.get(api)).body.ui_lang,'en');
+ assert.equal(service.storage.checks[0].ui_lang,'en');
+});
+
 test('every decision has an honest plain-language summary',()=>{
  const no=summarizeFreeGrowth({editorial_decision_gate:{decision:'NO_CHANGE'}});
  assert.equal(no.headline,'No change needed right now');assert.match(no.steps[0],/Leave the page/);

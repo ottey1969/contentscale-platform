@@ -438,17 +438,19 @@ catch(err){s.textContent=err&&(err.name==='AbortError'||err.name==='TimeoutError
 </script>`,{...cfg,metaDescription:cfg.indexable===true?t.simpleIntro:null});
 }
 
-function resultPage(cfg,api,base,id,key,lang='en'){
+function resultPage(cfg,api,base,id,key,lang='en',explicitLang=false){
  // Brand, contact link and service text come from the access key of the check (API: offer).
- const q=`?k=${encodeURIComponent(key)}`;
+ const q=`?k=${encodeURIComponent(key)}${explicitLang?'&lang='+encodeURIComponent(lang):''}`;
+ const languages=FORM_LANGS.map(code=>`<a href="${esc(base+'/r/'+id+'?k='+encodeURIComponent(key)+'&lang='+code)}"${code===lang?' aria-current="page"':''}>${code.toUpperCase()}</a>`).join(' · ');
  return page('Your Growth check result',`
 <p><a id="back" href="${esc(base)}">← New check</a></p>
+<nav id="growthResultLanguages" aria-label="${esc(({en:'Report language',nl:'Rapporttaal',es:'Idioma del informe'})[lang])}">${languages}</nav>
 ${lang!=='en'?'<script>'+uiTexts.clientScript(lang)+'</script>':''}
 <div id="out" class="card free-research-working" aria-live="polite" aria-busy="true"><p class="kicker">Working</p><h1>Checking your page…</h1><div class="research-progress" role="progressbar" aria-label="Research in progress" aria-valuetext="Research in progress"></div><p id="freeResearchLiveStatus" class="muted" role="status">Reading your page…</p><p class="muted">Reading your page and the pages that rank for your search. This usually takes under a minute. You can keep this page open; the link also works later.</p></div>
 <script>
 var API=${js(api+'/checks/'+id)},Q=${js(q)},CONTACT=${js(cfg.contactUrl)},SERVICE=${js(cfg.serviceText)},BRAND=${js(cfg.brand)},AUTHOR_NAME=${js(cfg.authorName||'')},AUTHOR_IMG=${js(cfg.authorImage||'')},PAGE_LANG=${js(lang)};
 // The check remembers its language: a link without it (an older link, an e-mail) opens in that language.
-function langRedirect(d){try{if(d&&d.ui_lang&&d.ui_lang!==PAGE_LANG){var u=new URL(location.href);u.searchParams.set('lang',d.ui_lang);location.replace(u.toString());return true}}catch(e){}return false}
+function langRedirect(d){try{if(!${js(explicitLang)}&&d&&d.ui_lang&&d.ui_lang!==PAGE_LANG){var u=new URL(location.href);u.searchParams.set('lang',d.ui_lang);location.replace(u.toString());return true}}catch(e){}return false}
 function esc(x){return String(x==null?'':x).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 var ENG_STATE={};
 function openJourney(id){var el=document.getElementById(id);if(!el)return;if(el.matches('details'))el.open=true;var aiPanel=el.closest('#freeAiResearch');if(aiPanel)aiPanel.open=true;var root=el.closest('details.journey-section')||(el.matches('details.journey-section')?el:null);if(root){document.querySelectorAll('details.journey-section').forEach(function(x){if(x!==root)x.open=false});root.open=true}var rt=el.id==='stepResearch'?el:el.closest('#stepResearch');if(rt){rt.open=true;var pane=el.closest('.rtab-pane');if(pane)rtab(pane.getAttribute('data-tab'))}var inner=el.closest('details.research-details');if(inner)inner.open=true}
@@ -543,6 +545,17 @@ function wireAi(){wireAiGap();var b=document.getElementById('aiSave');if(!b)retu
   try{var r=await fetch(API+'/ai'+Q,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({engine:eng,text:txt})});var x=await r.json();if(!x.success)throw Error(x.error||'Not analysed');
    try{localStorage.removeItem(aiDraftKey(eng))}catch(e){}
    var d=await (await fetch(API+Q,{cache:'no-store'})).json();if(d.status==='DONE'){render(d);showStep('freeAiResearch','freeAiResearch')}else{showAiFirst(d,true);showStep('aiFirst','aiFirst')}}catch(err){st.textContent=err.message;b.disabled=false}}}
+function latestAuditHtml(g){
+ var a=g&&g.audit_latest;if(!a||!a.period_end||g.latest&&g.latest.period&&g.latest.period.end>=a.period_end)return '';
+ var labels=({
+  en:['Latest linked GSC Audit period','Clicks','Impressions','Average position','For reference. This period is a before/after measurement only if its dates fit the recorded publication.'],
+  nl:['Nieuwste gekoppelde GSC Audit-periode','Klikken','Vertoningen','Gemiddelde positie','Ter referentie. Deze periode telt alleen mee in de voor- en nameting als de datums bij de geregistreerde publicatie passen.'],
+  es:['Último periodo vinculado de GSC Audit','Clics','Impresiones','Posición media','Como referencia. Este periodo solo cuenta en la comparación si las fechas coinciden con la publicación registrada.']
+ })[PAGE_LANG];
+ var totals=a.totals||{};
+ return '<p class="note" data-no-translate><strong>'+esc(labels[0])+'</strong> · '+esc(a.period_start)+' – '+esc(a.period_end)+'<br>'+
+  [[labels[1],totals.clicks],[labels[2],totals.impressions],[labels[3],totals.position]].map(function(m){return esc(m[0])+' '+esc(m[1]==null?'—':m[1])}).join(' · ')+'<br>'+esc(labels[4])+'</p>';
+}
 function gscHtml(g,declined){var h='<h3 id="gsc">Search Console <small>(optional)</small></h3>';
  if(g&&g.latest){var L=g.latest,T=L.totals||{};
   h+='<p class="lead"><strong>'+(L.status==='VERIFIED_FOR_PAGE'?'Verified for this page':L.status==='PAGE_TOTALS_ONLY'?'Totals of this page; search terms not page-filtered':'Not verified for this page')+'.</strong> '+esc(L.message)+(L.status==='VERIFIED_FOR_PAGE'&&L.source!=='GSC_REPORT'&&!L.used_in_research?' This export was uploaded after the research (or belongs to a reused result), so it was not used to decide the page improvements. Start a new check and upload it before research to include its search queries.':'')+'</p>';
@@ -556,6 +569,7 @@ function gscHtml(g,declined){var h='<h3 id="gsc">Search Console <small>(optional
   if(g.uploads>1)h+='<p class="muted">'+esc(g.uploads)+' exports uploaded for this check; the latest is shown. All are kept for the comparison after publication.</p>';
  }else if(declined)h+='<p>You indicated at the start that this page has no Search Console data. The research ran without it; nothing else is needed.</p>';
  else h+='<p>No Search Console export uploaded. The check works without it; with an export filtered on exactly this page, the research also uses your real search terms.</p>';
+ h+=latestAuditHtml(g);
  h+='<details class="research-details" id="gscUpload"><summary>Upload another Search Console export (optional)</summary><div class="card"><label>Upload a Search Console export (ZIP or CSV)<input id="gscLater" type="file" accept=".zip,.csv,text/csv,application/zip"></label><p class="muted">Performance → filter Page → "Exact URL" → this page → Export → Download CSV. Stored with this check only. The Google research is not run again.</p><p><button type="button" id="gscSave">Upload export</button> <small role="status" id="gscStatus"></small></p></div></details>';
  return h}
 function wireGsc(){var b=document.getElementById('gscSave');if(!b)return;
@@ -871,9 +885,24 @@ function pkgStart(g,last,canWrite){var box=document.getElementById('pkgBox');if(
  box.innerHTML='<h2 id="pkg">CMS package for your editor</h2><p class="muted">A CMS package needs approved factual text, not H2 headings alone. Your complete brief is in step 3.</p>'+(canWrite?'':'<details class="research-details" id="pkgManual"><summary>Advanced: prepare a CMS package with your own verified text (optional)</summary>')+'<p><button type="button" id="pkgOpen" class="'+(canWrite?'action-blue':'ghost')+'"'+(n?'':' disabled')+'>Open the package editor for your selection ('+n+')</button> <small class="muted" id="pkgOpenHelp">'+(n?'Your selections are kept. No content is fabricated or published automatically.':'Choose at least one item in Step 2 first.')+'</small></p>'+(canWrite?'':'</details>');
  document.getElementById('pkgOpen').onclick=function(){showPkg(pkgSections(g,last,true));showStep('stepPrepare','pkg')}}
 function pkgCount(n){var b=document.getElementById('pkgOpen');if(!b)return;b.disabled=!n;b.textContent='Open the package editor for your selection ('+n+')';var h=document.getElementById('pkgOpenHelp');if(h)h.textContent=n?'You write or paste the text per section, then approve and download.':'Choose at least one item in step 2 first.'}
-function questionLink(d,s,q){var b=(d&&d.new_check_url)||${js(base)};if(b.slice(-6)==='/admin')b=${js(base)};return b+(b.indexOf('?')>=0?'&':'?')+'url='+encodeURIComponent(s&&s.url||'')+'&query='+encodeURIComponent(q||'')}
-function newCheckLink(d,s){var b=(d&&d.new_check_url)||${js(base)};if(b.slice(-6)==='/admin')b=${js(base)};var c=s&&s.checked||{};
- return b+(b.indexOf('?')>=0?'&':'?')+'url='+encodeURIComponent(s&&s.url||'')+'&query='+encodeURIComponent(c.search_term||'')}
+function questionLink(d,s,q){
+ var b=(d&&d.new_check_url)||${js(base)};if(b.slice(-6)==='/admin')b=${js(base)};
+ var u=new URL(b,location.origin);u.searchParams.set('url',s&&s.url||'');u.searchParams.set('query',q||'');u.searchParams.set('lang',PAGE_LANG);
+ return u.pathname+u.search;
+}
+function newCheckLink(d,s){return questionLink(d,s,s&&s.checked&&s.checked.search_term||'')}
+function refineQuestionHtml(d,s){
+ if(!d.topic_mismatch)return '';
+ var t=({
+  en:['Clarify the search term','Use the words your customer would type. For GEO, spell out Generative Engine Optimization to clarify the meaning.','Research again'],
+  nl:['Verduidelijk de zoekterm','Gebruik de woorden die je klant zou typen. Schrijf bij GEO bijvoorbeeld Generative Engine Optimization voluit.','Opnieuw onderzoeken'],
+  es:['Aclara la búsqueda','Usa las palabras que escribiría tu cliente. Por ejemplo, escribe Generative Engine Optimization para aclarar qué significa GEO.','Volver a investigar']
+ })[PAGE_LANG],url=new URL(questionLink(d,s,''),location.origin);
+ url.searchParams.delete('query');
+ var fields=Array.from(url.searchParams.entries()).map(function(entry){return '<input type="hidden" name="'+esc(entry[0])+'" value="'+esc(entry[1])+'">'}).join('');
+ return '<form class="card" id="refineGrowthQuestion" action="'+esc(url.pathname)+'" method="get">'+fields+
+  '<label for="refinedGrowthQuery">'+esc(t[0])+'</label><p class="muted">'+esc(t[1])+'</p><input id="refinedGrowthQuery" name="query" required maxlength="300" value="'+esc((s.checked||{}).search_term||'')+'"><button type="submit">'+esc(t[2])+'</button></form>';
+}
 function nextWrite(g,w,n,d){var box=document.getElementById('nextWrite');if(!box)return;var r=null;
  if(g&&g.writing_allowed===false){var ev=g.evidence||{},read=Number(ev.readable_ranking_pages||0);
   box.innerHTML='<strong>AI cannot write text for this check yet</strong><p>'+esc((d&&d.summary&&d.summary.explanation)||ev.plain_reason||ev.reason||'The research found too little evidence to write new text safely.')+'</p>'+
@@ -993,7 +1022,8 @@ function proofOverview(p){
   if(totals.impressions>0&&totals.clicks!=null)metrics.push(['CTR',new Intl.NumberFormat(PAGE_LANG,{style:'percent',maximumFractionDigits:2}).format(totals.clicks/totals.impressions)]);
   if(latest.period)h+='<p>'+esc(latest.period.start)+' – '+esc(latest.period.end)+'</p>';
   h+='<ul data-no-translate>'+metrics.map(function(x){return '<li>'+esc(x[0])+' · '+esc(x[1]==null?'—':x[1])+'</li>'}).join('')+'</ul>';
- }else h+='<p class="muted" data-no-translate>'+esc(l.unknown)+'</p>';
+ }else if(!p.gsc?.audit_latest)h+='<p class="muted" data-no-translate>'+esc(l.unknown)+'</p>';
+ h+=latestAuditHtml(p.gsc);
  h+='<h3 data-no-translate><a href="#freeAiResearch">'+esc(l.ai)+'</a></h3>';
  h+=answers.length?'<ul>'+answers.map(function(x){return '<li>'+esc(x.engine)+' · '+esc(x.recorded_at)+'</li>'}).join('')+'</ul>':'<p class="muted" data-no-translate>'+esc(l.unknown)+'</p>';
  h+='<h3 data-no-translate><a href="#stepReview">'+esc(l.actions)+'</a></h3>';
@@ -1273,7 +1303,12 @@ function graafHtml(d){
  var h=d.contentscore_history||[],x=d.contentscore_comparison||{},a=x.baseline,b=x.current;
  function findings(r){var recs=r.recommendations||[];return '<details><summary>'+recs.length+' '+esc(l.issues)+'</summary><div data-graaf-list><button type="button" data-graaf-all>'+esc(l.all)+'</button><ol>'+recs.map(function(v){return '<li><div data-graaf-text style="white-space:pre-wrap">'+esc(['title','priority','description','action','learning','target'].map(function(k){return v[k]}).filter(Boolean).join(' · '))+'</div><button type="button" data-graaf-copy>'+esc(l.copy)+'</button></li>'}).join('')+'</ol></div></details>'}
  function measurement(r,label){return '<div><small>'+esc(label)+'</small><strong>'+esc(r.score)+'/100</strong><small>'+esc(r.scanned_at)+' UTC</small>'+findings(r)+'</div>'}
- var out='<section class="card" id="graafGrowth"><h2>'+esc(l.title)+'</h2>';
+ var timing=({
+  en:['Before publishing: scan the current page in Free Growth to record its baseline.','After publishing: scan the live page again here to compare it with the first measurement.'],
+  nl:['Vóór publicatie: scan de huidige pagina in Free Growth als nulmeting.','Na publicatie: scan de live pagina hier opnieuw om te vergelijken met de eerste meting.'],
+  es:['Antes de publicar: analiza la página actual en Free Growth para guardar la medición inicial.','Después de publicar: vuelve a analizar aquí la página publicada para compararla con la primera medición.']
+ })[PAGE_LANG];
+ var out='<section class="card" id="graafGrowth"><h2>'+esc(l.title)+'</h2><p class="muted" data-no-translate>'+esc(timing[0])+' '+esc(timing[1])+'</p>';
  if(!a)out+='<p>'+esc(l.none)+'</p>';else{out+='<div class="grid">'+measurement(a,l.first)+(h.length>1?measurement(b,l.current):'')+'</div>';if(h.length>1){out+='<p><strong>'+esc((x.delta>0?'+':'')+x.delta)+'/100</strong></p>'+[[l.less,x.noLongerReported],[l.same,x.remaining],[l.more,x.newlyReported]].map(function(z){return '<details><summary>'+esc(z[0])+' ('+(z[1]||[]).length+')</summary><ul>'+(z[1]||[]).map(function(t){return '<li>'+esc(t)+'</li>'}).join('')+'</ul></details>'}).join('')+'<p class="muted">'+esc(l.note)+'</p>'}out+='<details><summary>'+esc(l.history)+' ('+h.length+')</summary>'+h.slice().reverse().map(function(r){return measurement(r,r.scanned_at)}).join('')+'</details>'}
  return out+'<p><button class="btn" type="button" id="graafScan">'+esc(a?l.again:l.scan)+'</button> <span role="status" id="graafStatus"></span></p></section>';
 }
@@ -1332,6 +1367,7 @@ function render(d){if(langRedirect(d))return;IMPLEMENTATION=d.implementation||{}
  var selfOpen=(function(){var dn=selfDone();return selfItems(s.gaps,d).filter(function(x){return !(dn[x.id]||x.auto)}).length})();
  NOW_CTX={d:d,canWrite:canWrite,hasConcepts:hasConcepts,hasGaps:hasGaps,published:published,blocker:blocker,selfOpen:selfOpen};
  h+=growthBriefHtml(s,d);
+ h+=refineQuestionHtml(d,s);
  h+=toolAccessHtml(d.tool_access);
  if(published||hasConcepts||(chosen&&!blocker&&canWrite))h+='<section class="growth-cockpit '+(blocker?'needs-evidence':noChange?'no-change':'')+'" id="freeNextAction" aria-labelledby="freeActionTitle">'+cockpitInner(NOW_CTX,chosen)+'</section>';
  h+=${js("<style>\n.growth-ai-prominent{--ink:#172337;--muted:#475569;--accent:#1d4ed8;--accent-ink:#fff;--line:#cbd5e1;--bg:#f8fafc;--card:#fff;--warn:#fff7ed;--warn-line:#fed7aa;color:var(--ink)!important;border:2px solid #bfdbfe!important;background:linear-gradient(145deg,#eff6ff,#fff 60%)!important;box-shadow:0 9px 28px rgba(29,78,216,.09);animation:growthAiArrive .3s ease-out;scroll-margin-top:24px}\n.growth-ai-prominent h2,.growth-ai-prominent h3{color:#1e40af}.growth-ai-progress{height:9px;background:#dbeafe;border-radius:99px;overflow:hidden;margin:10px 0 14px}.growth-ai-progress span{display:block;background:#2563eb;height:100%;border-radius:99px;transition:width .4s ease}\n.growth-ai-manual{background:white;border:1px solid #cbd5e1;border-radius:10px;padding:14px;margin:14px 0}.growth-ai-manual>summary{font-weight:700;cursor:pointer}.growth-ai-prominent:focus-within{outline-offset:3px}\n@keyframes growthAiArrive{from{opacity:.45;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}@media(prefers-reduced-motion:reduce){.growth-ai-prominent{animation:none}.growth-ai-progress span{transition:none}}\n</style>")};
@@ -1839,9 +1875,12 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
   const indexable=!sessionValid(req)&&Object.keys(req.query||{}).every(key=>key==='lang');
   res.set('Cache-Control','private, no-store').set('Referrer-Policy','no-referrer').type('html').send(formPage({...config,...entry,htmlLang:langFor(req),indexable},apiPath,basePath,req.query&&req.query.key?entry.key:'',null,{available:!!config.adminKey,signedIn:sessionValid(req)},langFor(req),...await formEvidence(req,{owner:sessionValid(req)})));
  });
- app.get(basePath+'/r/:id',(req,res)=>res.set('Cache-Control','no-store').set('Referrer-Policy','no-referrer').type('html')
-  .set('Content-Security-Policy','frame-ancestors '+(()=>{const o=[...new Set((config.accessKeys||[]).flatMap(k=>k.origins))];return (config.accessKeys||[]).some(k=>!k.origins.length)?'*':"'self' "+o.join(' ')})())
-  .send(resultPage(config,apiPath,basePath,safeToken(req.params.id),safeToken(req.query.k),formLang({query:req.query&&req.query.lang}))));
+ app.get(basePath+'/r/:id',(req,res)=>{
+  const explicitLang=FORM_LANGS.includes(req.query.lang);
+  return res.set('Cache-Control','no-store').set('Referrer-Policy','no-referrer').type('html')
+   .set('Content-Security-Policy','frame-ancestors '+(()=>{const o=[...new Set((config.accessKeys||[]).flatMap(k=>k.origins))];return (config.accessKeys||[]).some(k=>!k.origins.length)?'*':"'self' "+o.join(' ')})())
+   .send(resultPage(config,apiPath,basePath,safeToken(req.params.id),safeToken(req.query.k),formLang({query:req.query.lang}),explicitLang));
+ });
 
  // Customer questions for a page (form helper): one Google search through Serper and one AI call. Only with an active
  // access key (or the owner), and at most 10 per hour per visitor, so the free form cannot be used as a search API.
@@ -2003,12 +2042,13 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
  async function gscFor(row){
   let list=[];try{list=await storage.listGscUploads(pool,row.id)}catch(e){console.warn('[free-growth] GSC uploads unavailable',String(e&&e.code||'unknown'))}
   // Numbers a GSC report already holds for this page come first; a real upload for the same side wins.
-  let fromReports=[];if(row.published_on||(row.publication_history||[]).length){try{fromReports=await require('./gsc-report-numbers.cjs').reportUploadsFor(pool,{url:row.url,checkId:row.id,inviteId:row.invite_id||null})}catch(e){}}
+  let fromReports=[];if(row.status==='DONE'||row.published_on||(row.publication_history||[]).length){try{fromReports=await require('./gsc-report-numbers.cjs').reportUploadsFor(pool,{url:row.url,checkId:row.id,inviteId:row.invite_id||null})}catch(e){}}
+  const auditLatest=fromReports.reduce((latest,period)=>!latest||period.period_end>=latest.period_end?period:latest,null);
   const term=searchTermOf(row),comparison=reminders.compareUploads([...fromReports,...list],row.published_on||null,term);
   const historical_comparisons=reminders.compareHistory(row.publication_history,[...fromReports,...list],term,row.published_on||null);
-  if(!list.length)return {uploads:0,latest:null,comparison,historical_comparisons};
+  if(!list.length)return {uploads:0,latest:null,audit_latest:auditLatest,comparison,historical_comparisons};
   const last=list[list.length-1];
-  return {difference:require('./gsc-audit-handoff.cjs').auditDifference(list),uploads:list.length,latest:{status:last.status,source:last.basis==='GSC_AUDIT_EXACT_PAGE'?'GSC_REPORT':'UPLOAD',message:last.basis==='GSC_AUDIT_EXACT_PAGE'?'Page totals from your GSC Audit. Only directly linked search terms are used as query evidence.':gscExport.MESSAGES[last.status]||'',file_name:last.file_name,uploaded_at:last.created_at,
+  return {audit_latest:auditLatest,difference:require('./gsc-audit-handoff.cjs').auditDifference(list),uploads:list.length,latest:{status:last.status,source:last.basis==='GSC_AUDIT_EXACT_PAGE'?'GSC_REPORT':'UPLOAD',message:last.basis==='GSC_AUDIT_EXACT_PAGE'?'Page totals from your GSC Audit. Only directly linked search terms are used as query evidence.':gscExport.MESSAGES[last.status]||'',file_name:last.file_name,uploaded_at:last.created_at,
    period:last.period_start?{start:last.period_start,end:last.period_end}:null,totals:last.totals,top_queries:(last.queries||[]).slice(0,10),
    search_term:term||null,search_term_row:gscExport.termInExport({queries:last.queries||[]},term),used_in_research:last.status==='VERIFIED_FOR_PAGE'&&(last.basis!=='GSC_AUDIT_EXACT_PAGE'||(last.queries||[]).length>0)&&!row.cached_from&&!!row.finished_at&&new Date(last.created_at).getTime()<=new Date(row.finished_at).getTime()},
    history:list.map(x=>({status:x.status,uploaded_at:x.created_at,period:x.period_start?{start:x.period_start,end:x.period_end}:null,totals:x.totals})),comparison,historical_comparisons};
@@ -2165,14 +2205,16 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
   if(req.query.identity==='page')return res.set('Cache-Control','no-store').json({success:true,url:row.url});
   const [aiPart,gscPart,bestOwn]=await Promise.all([aiFor(row),gscFor(row),bestOwnFor(row)]);
   // AI-written topic names in the language of the check (phase 2 of "Spanish is Spanish"); quotes stay as written.
+  const displayLang=FORM_LANGS.includes(req.query.lang)?req.query.lang:row.ui_lang||'en';
   let shown={summary:row.summary,aiGap:aiPart&&aiPart.gap};
-  if(row.status==='DONE'){try{const map=await topicLang.topicTextsFor({pool,row,lang:row.ui_lang||'en',summary:row.summary,aiGap:aiPart&&aiPart.gap,model:reminders.modelFor(config.textModel!==undefined?config.textModel:config.mailModel)});
+  if(row.status==='DONE'){try{const map=await topicLang.topicTextsFor({pool,row,lang:displayLang,summary:row.summary,aiGap:aiPart&&aiPart.gap,model:reminders.modelFor(config.textModel!==undefined?config.textModel:config.mailModel)});
    shown=topicLang.applyTexts(row.summary,aiPart&&aiPart.gap,map)}catch(e){}}
   const cs=require('./contentscore.cjs'),csHistory=cs.mergeHistory(row.url,row.contentscore_history,await cs.sharedHistory(pool,row));
-  res.set('Cache-Control','no-store').json({success:true,status:row.status,ui_lang:row.ui_lang||'en',url:row.url,query:row.query,decision:row.decision,gsc:gscPart,gsc_declined:!!row.gsc_declined&&!(gscPart&&gscPart.latest),
+  res.set('Cache-Control','no-store').json({success:true,status:row.status,ui_lang:displayLang,url:row.url,query:row.query,decision:row.decision,gsc:gscPart,gsc_declined:!!row.gsc_declined&&!(gscPart&&gscPart.latest),
    ai:aiPart?{search_term:aiPart.search_term,ai_question:aiPart.ai_question,prompt:aiPart.prompt,engines:aiPart.engines,max_paste:aiPart.max_paste,summary:aiPart.summary,gap:shown.aiGap,saved_answers:(aiPart.answers||[]).map(function(x){return {engine:x.engine,raw_text:x.raw_text,created_at:x.created_at}})}:null,
     automatic_ai_answers:row.report?.automatic_ai_answers||null,
    research_reader:row.report?.research_reader||null,
+   topic_mismatch:row.report?.editorial_decision_gate?.blocker_code==='QUERY_MEANS_SOMETHING_ELSE',
    tool_access:row.report?.tool_access||null,
    sitemap_import:row.report?.sitemap_import||null,
    customer_question:row.report&&row.report.customer_question||null,competitors:competitorsOf(row.report,row.summary&&row.summary.gaps),
