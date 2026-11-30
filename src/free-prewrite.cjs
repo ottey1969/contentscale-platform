@@ -257,6 +257,7 @@ const credentials = req => /^Bearer ([a-f0-9]{64})$/.exec(req.get('authorization
 function page(lang, result) {
   const t = texts[lang];
   const labels = intentLabels[lang];
+  const seed = seedTexts[lang];
   const intent = `<label>${labels[0]}<select name="intent">${intents.map((value, index) => `<option value="${value}">${labels[index + 1]}</option>`).join('')}</select></label>`;
   const price = {
     en: ['Public URL for prices or quote policy (optional)', 'Add a public page showing your prices or that you quote on request.', 'Repair draft with pricing evidence'],
@@ -269,7 +270,6 @@ function page(lang, result) {
     <p id="progress-step" class="kicker"></p><ol id="progress-list">${steps.slice(0, 5).map(x => `<li>${x}</li>`).join('')}</ol>
     <div class="bar" aria-hidden="true"><div id="progress-bar"></div></div><p id="progress-time" class="note">${steps[6]}</p></section>`;
   const w = workflowTexts[lang];
-  const seed = seedTexts[lang];
   const changedAddress = {
     en: 'If you chose another path on the same site for a new page, put the live URL in <code>url</code> and the original research URL in <code>original_target_url</code> in the publication report.',
     nl: 'Heb je voor een nieuwe pagina een ander pad op dezelfde site gekozen? Zet in het publicatierapport de live URL in <code>url</code> en de oorspronkelijke onderzoeks-URL in <code>original_target_url</code>.',
