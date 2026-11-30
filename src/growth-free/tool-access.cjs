@@ -1,7 +1,7 @@
 'use strict';
 
 const { validateUrl, fetchPublicGrowthHtml } = require('../growth-public-html-reader.cjs');
-const { sameSite, websitePage } = require('../prewrite-quality.cjs');
+const { firstPartyOffers, sameSite, websitePage } = require('../prewrite-quality.cjs');
 const { isBotCheck } = require('../gsc-report/site-audit.cjs');
 
 const VIEWPORTS = { desktop: { width: 1280, height: 800 }, mobile: { width: 390, height: 844 } };
@@ -69,8 +69,10 @@ async function checkToolAccess({ report, url, render, fetchLive = fetchPublicGro
    let confirmed = false;
    try {
     const page = await fetchLive(target.href, { redirects: 0, timeout: 3500, limit: 600000 });
-    confirmed = page?.status === 200 && page.final_url === target.href && !page.truncated && !page.redirect_chain?.length &&
-     !isBotCheck(page.html) && websitePage(target.href, page.html).type === 'interactive_tool';
+    if (page?.status === 200 && page.final_url === target.href && !page.truncated && !page.redirect_chain?.length && !isBotCheck(page.html)) {
+     const toolPage = websitePage(target.href, page.html);
+     confirmed = toolPage.type === 'interactive_tool' && firstPartyOffers(intent.query, [toolPage]).length > 0;
+    }
    } catch {}
    verified.set(target.href, confirmed);
   }
