@@ -37,7 +37,7 @@ test('the choice is stored with the check',async()=>{
 });
 
 test('the result says the visitor has none, instead of asking for an export',()=>{
- const start=src.indexOf('function gscHtml(g,declined){'),end=src.indexOf('function wireGsc(){');
+ const start=src.indexOf('function latestAuditHtml(g){'),end=src.indexOf('function wireGsc(){');
  const ctx={esc:t=>String(t==null?'':t)};vm.runInNewContext(src.slice(start,end),ctx);
  const declined=ctx.gscHtml({uploads:0,latest:null},true);
  assert.match(declined,/You indicated at the start that this page has no Search Console data/);
