@@ -87,3 +87,57 @@ test('Free Growth in Dutch and Spanish: no English text left on the form or the 
     assert.equal(once, 1, 'mixed-results note is not repeated');
   } finally { await browser.close(); srv.close(); await pool.end(); }
 });
+
+test('an existing Free Growth report can switch language and clarify a search without starting research', {
+  skip: !chromium && 'Playwright not installed', timeout: 24000
+}, async () => {
+  const app = require('express')();
+  const { registerFreeGrowth, freeGrowthConfig } = require('../src/growth-free/routes.cjs');
+  const key = 'fixture-access-for-local-test';
+  registerFreeGrowth(app, null, { config: freeGrowthConfig({
+    GROWTH_FREE_ACCESS_KEYS: JSON.stringify([{ key, label: 'fixture' }])
+  }) });
+  const server = app.listen(0);
+  let browser;
+  try {
+    browser = await chromium.launch();
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    const url = 'https://es.example.com/consultor-geo/';
+    const page = await browser.newPage();
+    const seenLanguages = [];
+    await page.route('**/api/free-growth/checks/locale?*', route => {
+      seenLanguages.push(new URL(route.request().url()).searchParams.get('lang'));
+      return route.fulfill({ json: {
+        success: true, status: 'DONE', ui_lang: 'en', url, topic_mismatch: true,
+        search_market: { countries: ['ES'], language: 'es', location: 'Madrid' },
+        new_check_url: '/free-growth?key=' + key,
+        summary: { url, decision: 'DATA_BLOCKED', headline: 'Different meaning', checked: { search_term: 'consultor geo' },
+          tasks: [], steps: [], limitations: [], gaps: { status: 'NO_CHANGE', items: [] } },
+        proof_history: { baseline: { url }, gsc: { audit_latest: { period_start: '2026-11-01', period_end: '2026-11-28', totals: { clicks: 3 } } } }
+      } });
+    });
+    await page.goto(origin + '/free-growth/r/locale?k=fixture');
+    await page.locator('#refinedGrowthQuery').waitFor();
+    await page.locator('#growthResultLanguages').getByRole('link', { name: 'ES', exact: true }).click();
+    await page.getByText('Aclara la búsqueda', { exact: true }).waitFor();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'es');
+    assert.equal(new URL(page.url()).searchParams.get('k'), 'fixture');
+    assert.deepEqual(seenLanguages, [null, 'es']);
+    assert.match(await page.locator('#graafGrowth').innerText(), /Antes de publicar.*Después de publicar/);
+    assert.match(await page.locator('#freeProofHistory').innerText(), /Último periodo vinculado de GSC Audit · 2026-11-01 – 2026-11-28/);
+    const refined = 'consultor GEO Generative Engine Optimization';
+    await page.locator('#refinedGrowthQuery').fill(refined);
+    await page.locator('#refineGrowthQuestion button').click();
+    const after = new URL(page.url());
+    assert.equal(after.pathname, '/free-growth');
+    assert.equal(after.searchParams.get('query'), refined);
+    assert.equal(after.searchParams.get('url'), url);
+    assert.equal(after.searchParams.get('lang'), 'es');
+    assert.equal(after.searchParams.get('market'), 'ES');
+    assert.equal(after.searchParams.get('language'), 'es');
+    assert.equal(after.searchParams.get('search_location'), 'Madrid');
+  } finally {
+    await browser?.close();
+    server.close();
+  }
+});
