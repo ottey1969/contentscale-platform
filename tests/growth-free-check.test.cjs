@@ -1114,3 +1114,59 @@ test('public Growth has a localized description and capability links stay out of
  assert.equal(privateForm.headers.get('referrer-policy'),'no-referrer');
  assert.equal(pageAudit(privateForm.body,'https://app.contentscale.site/free-growth').noindex,true);
 });
+
+test('Free Growth checks above-the-fold tool access only after a clear Google tool majority', async t => {
+ const url='https://es.example.com/seo-checker-gratis/';
+ const destination='https://app.example.com/';
+ const searchLive=async({query})=>({source:'SERPER_GOOGLE_ORGANIC',status:'FRESH_GOOGLE_ORGANIC_LEADS',query,leads:[
+  {url:'https://one.example/seo-checker/',title:'Free SEO Checker',snippet:'Scan any website'},
+  {url:'https://two.example/seo-checker/',title:'SEO Checker',snippet:'Scan your website'},
+  {url:'https://three.example/seo-checker/',title:'SEO Checker Tool',snippet:'Scan your website'},
+  {url:'https://four.example/seo-checker/',title:'Best SEO checkers compared',snippet:'Compare free tools'}
+ ]});
+ const fetchLive=async link=>({status:200,html:link===destination
+  ?'<title>SEO Checker</title><h1>SEO checker</h1><form><input type="url" name="website"><button>Scan</button></form>'
+  :'<h1>SEO checker gratis</h1><p>'+('Analiza el SEO y el contenido de tu sitio web. ').repeat(35)+'</p>',
+  final_url:link,retrieved_at:'2026-10-24T10:00:00Z'});
+ let renders=0;
+ const renderToolAccess=async (target,options)=>{
+  renders++;
+  assert.equal(options.verifyDocument,true);
+  return {live:{status:200,final_url:target,tool_controls:{
+   desktop:{inline:'below_first_screen',links:[destination]},mobile:{inline:'below_first_screen',links:[]}
+  }}};
+ };
+ const opts={...engineDeps,searchLive,fetchLive,renderToolAccess};
+ const {report}=await runFreeGrowthResearch({url,query:'seo checker gratis'},opts);
+ assert.equal(renders,1);
+ assert.equal(report.tool_access.viewports.desktop.status,'DIRECT_LINK');
+ assert.equal(report.tool_access.viewports.desktop.url,destination);
+ assert.equal(report.tool_access.viewports.mobile.status,'BELOW_FIRST_SCREEN');
+ const roof=await runFreeGrowthResearch({url:URL_,query:'roof repair lodi nj'},{...engineDeps,renderToolAccess});
+ assert.equal(renders,1,'informational and service searches use no extra browser read');
+ assert.equal(roof.report.tool_access,undefined);
+ const blocked=await runFreeGrowthResearch({url,query:'seo checker gratis'},{...opts,renderToolAccess:async()=>({live:null})});
+ assert.equal(blocked.report.tool_access.viewports.desktop.status,'UNVERIFIED');
+ const unrelated=await runFreeGrowthResearch({url,query:'seo checker gratis'},{...opts,fetchLive:async link=>{
+  const page=await fetchLive(link);
+  if(link===destination)page.html='<title>Roof checker</title><form><input type="url"><button>Scan</button></form>';
+  return page;
+ }});
+ assert.equal(unrelated.report.tool_access.viewports.desktop.status,'UNVERIFIED');
+ const mixed=await runFreeGrowthResearch({url,query:'seo checker gratis'},{...opts,searchLive:async args=>{
+  const result=await searchLive(args);
+  result.leads[2].title='Best tools compared';
+  return result;
+ }});
+ assert.equal(mixed.report.tool_access,undefined);
+ const service=await server({engineDeps:opts});
+ t.after(()=>service.srv.close());
+ const accepted=await service.post('/api/free-growth/checks',{...ok,url,query:'seo checker gratis',language:'es'});
+ assert.equal(accepted.status,202);
+ await service.service.idle();
+ const saved=await service.get('/api/free-growth/checks/pub1?k=key1abcdefgh');
+ assert.equal(saved.body.tool_access.viewports.desktop.status,'DIRECT_LINK');
+ assert.equal(saved.body.tool_access.viewports.mobile.status,'BELOW_FIRST_SCREEN');
+ assert.equal((await service.get('/api/free-growth/checks/pub1?k=wrong')).status,404);
+
+});

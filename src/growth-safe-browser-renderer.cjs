@@ -5,7 +5,7 @@
 const dns=require('node:dns').promises;
 const {validateUrl,publicV4,compactPublicHtml,RESEARCH_HTML_LIMIT}=require('./growth-public-html-reader.cjs');
 let busy=false;
-async function renderPublicGrowthPage(raw,{puppeteer=null,lookup=dns.lookup,timeoutMs=11000,verifyDocument=false}={}){
+async function renderPublicGrowthPage(raw,{puppeteer=null,lookup=dns.lookup,timeoutMs=11000,verifyDocument=false,inspectToolControls=false}={}){
  if(busy)return {status:'RENDER_BUSY',live:null};
  busy=true;let browser;
  try{
@@ -51,10 +51,20 @@ async function renderPublicGrowthPage(raw,{puppeteer=null,lookup=dns.lookup,time
    const text=body.innerText;
    return {visibleText:text.slice(0,limit),truncated:text.length>limit};
   },RESEARCH_HTML_LIMIT):null;
+  let toolControls;
+  if (verifyDocument && inspectToolControls) {
+   const { VIEWPORTS, observeToolControls } = require('./growth-free/tool-access.cjs');
+   toolControls = {};
+   for (const [name, size] of Object.entries(VIEWPORTS)) {
+    await page.setViewport(size);
+    toolControls[name] = await page.evaluate(observeToolControls);
+   }
+  }
   if(verifyDocument&&page.url()!==url.href)return {status:'RENDERED_DOCUMENT_NOT_VERIFIED',live:null};
   return {status:'BROWSER_RENDERED_SAME_ORIGIN',live:{
    html:readable.slice(0,RESEARCH_HTML_LIMIT),final_url:finalUrl,status:200,
    ...(visible?{visible_text:visible.visibleText}:{}),
+   ...(toolControls?{tool_controls:toolControls}:{}),
    retrieved_at:new Date().toISOString(),truncated:readable.length>RESEARCH_HTML_LIMIT||visible?.truncated===true,
    capture:{raw_bytes:rendered.length,raw_cap_hit:false,readable_chars:readable.length,readable_limit:RESEARCH_HTML_LIMIT,
     cause:readable.length>RESEARCH_HTML_LIMIT?'READABLE_HTML_EXCEEDED_LIMIT':null},
