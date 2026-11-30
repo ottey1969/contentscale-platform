@@ -567,8 +567,10 @@ function gscHtml(g,declined){var h='<h3 id="gsc">Search Console <small>(optional
   if(g.difference&&g.difference.status==='DIFFERENT_TOTALS'){h+='<p class="note">'+esc({nl:'De cijfers verschillen voor dezelfde meetperiode. Controleer de URL, filters en zoektype in GSC voordat je conclusies trekt.',es:'Las cifras difieren para el mismo periodo. Comprueba la URL, los filtros y el tipo de búsqueda en GSC.',en:'Totals differ for the same period. Check the URL, filters and search type in GSC before drawing conclusions.'}[typeof PAGE_LANG==='string'?PAGE_LANG:'en'])+'</p><ul>'+Object.keys(g.difference.differences).map(function(k){var v=g.difference.differences[k];return '<li>'+esc(k)+': GSC Audit '+esc(v.audit)+' · Page export '+esc(v.page)+'</li>'}).join('')+'</ul>'}else if(g.difference&&g.difference.status==='DIFFERENT_PERIODS')h+='<p class="muted">'+esc({nl:'De exports hebben verschillende meetperioden; vergelijk ze niet als gelijke datasets.',es:'Los archivos corresponden a periodos distintos; no son directamente comparables.',en:'The exports cover different periods; they are not directly comparable.'}[typeof PAGE_LANG==='string'?PAGE_LANG:'en'])+'</p>';
   else if(g.difference&&g.difference.status==='INSUFFICIENT_DATA')h+='<p class="muted">'+esc({nl:'Een of meer meetwaarden ontbreken voor de vergelijking.',es:'Faltan uno o más datos para completar la comparación.',en:'One or more measurements are missing from the comparison.'}[typeof PAGE_LANG==='string'?PAGE_LANG:'en'])+'</p>';
   if(g.uploads>1)h+='<p class="muted">'+esc(g.uploads)+' exports uploaded for this check; the latest is shown. All are kept for the comparison after publication.</p>';
- }else if(declined)h+='<p>You indicated at the start that this page has no Search Console data. The research ran without it; nothing else is needed.</p>';
- else h+='<p>No Search Console export uploaded. The check works without it; with an export filtered on exactly this page, the research also uses your real search terms.</p>';
+ }else if(!(g&&g.audit_latest)){
+  if(declined)h+='<p>You indicated at the start that this page has no Search Console data. The research ran without it; nothing else is needed.</p>';
+  else h+='<p>No Search Console export uploaded. The check works without it; with an export filtered on exactly this page, the research also uses your real search terms.</p>';
+ }
  h+=latestAuditHtml(g);
  h+='<details class="research-details" id="gscUpload"><summary>Upload another Search Console export (optional)</summary><div class="card"><label>Upload a Search Console export (ZIP or CSV)<input id="gscLater" type="file" accept=".zip,.csv,text/csv,application/zip"></label><p class="muted">Performance → filter Page → "Exact URL" → this page → Export → Download CSV. Stored with this check only. The Google research is not run again.</p><p><button type="button" id="gscSave">Upload export</button> <small role="status" id="gscStatus"></small></p></div></details>';
  return h}
@@ -888,6 +890,12 @@ function pkgCount(n){var b=document.getElementById('pkgOpen');if(!b)return;b.dis
 function questionLink(d,s,q){
  var b=(d&&d.new_check_url)||${js(base)};if(b.slice(-6)==='/admin')b=${js(base)};
  var u=new URL(b,location.origin);u.searchParams.set('url',s&&s.url||'');u.searchParams.set('query',q||'');u.searchParams.set('lang',PAGE_LANG);
+ var market=d&&d.search_market;
+ if(market){
+  if(Array.isArray(market.countries)&&market.countries.length)u.searchParams.set('market',market.countries.join(', '));
+  if(market.language)u.searchParams.set('language',market.language);
+  if(market.location)u.searchParams.set('search_location',market.location);
+ }
  return u.pathname+u.search;
 }
 function newCheckLink(d,s){return questionLink(d,s,s&&s.checked&&s.checked.search_term||'')}
@@ -2214,6 +2222,7 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
    ai:aiPart?{search_term:aiPart.search_term,ai_question:aiPart.ai_question,prompt:aiPart.prompt,engines:aiPart.engines,max_paste:aiPart.max_paste,summary:aiPart.summary,gap:shown.aiGap,saved_answers:(aiPart.answers||[]).map(function(x){return {engine:x.engine,raw_text:x.raw_text,created_at:x.created_at}})}:null,
     automatic_ai_answers:row.report?.automatic_ai_answers||null,
    research_reader:row.report?.research_reader||null,
+   search_market:row.market?{countries:row.market.countries,language:row.market.language,location:row.market.location}:null,
    topic_mismatch:row.report?.editorial_decision_gate?.blocker_code==='QUERY_MEANS_SOMETHING_ELSE',
    tool_access:row.report?.tool_access||null,
    sitemap_import:row.report?.sitemap_import||null,
