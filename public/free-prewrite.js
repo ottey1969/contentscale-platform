@@ -32,7 +32,7 @@
       // The weekly limit says until when, in the page language (owner 2026-11-28).
       const failure = Error('Request failed');
       // The weekly limit and an invalid field say what is wrong, in the page language (owner 2026-11-28).
-      try { const body = await response.json(); if (body && typeof body.error === 'string' && body.error) failure.message = body.error, failure.limit = true; } catch {}
+      try { const body = await response.json(); failure.code = body?.code; if (body && typeof body.error === 'string' && body.error) failure.message = body.error, failure.limit = true; } catch {}
       throw failure;
     }
     return response.json();
@@ -573,7 +573,7 @@
     element('verify').disabled = result.status !== 'published';
     element('publish').disabled = result.status !== 'approved' || pricing?.state === 'needs_input';
     element('save').disabled = result.status !== 'approved';
-    element('approve').disabled = result.status === 'published' || !!result.not_passed;
+    element('approve').disabled = published?.live_verification?.content_check === true || !!result.not_passed;
   }
   const reportError = () => { status.textContent = labels[7]; };
   function workflowStatus(id, message, kind) {
@@ -604,7 +604,8 @@
           element('verify').disabled = false;
         }
       } catch (error) {
-        workflowStatus(id, error.limit ? error.message : labels[failure], 'error');
+        const message = id === 'verify' && (feedback.verificationErrors[error.code] || (!error.limit && feedback.verificationErrors.LIVE_PROOF_UNAVAILABLE));
+        workflowStatus(id, message || (error.limit ? error.message : labels[failure]), 'error');
         busy(button, false);
         return;
       }
