@@ -26,3 +26,20 @@ WordPress passwords use AES-256-GCM with a fresh nonce in the existing `content_
 Deploy all credential readers and writers together. New password saves require a configured key. During a rolling migration, `WP_CONNECT_ALLOW_PLAINTEXT=true` temporarily allows reads of older rows. After the new code is active on every instance, run `node scripts/migrate-wordpress-credentials.cjs` with the target deployment's `DATABASE_URL` and keyring. The script commits batches of at most 100 locked rows and can be rerun after an interruption. Disable plaintext reads once the migration has finished. Previously retained database backups may still contain plaintext.
 
 For rotation, distribute the old and new keys to every instance before changing the active key. Update the active ID on all instances, rerun the migration, and confirm older ciphertext is absent before removing old keys from the running service. Retain old keys according to the encrypted database backup retention policy. Use the authenticated Growth admin endpoint `POST /api/growth/wordpress/profile/:profileId/disconnect` to remove the stored credential. To invalidate the password at its source, revoke the Application Password in WordPress.
+
+## Production pilot observations
+
+On 2 December 2026, the normal Dutch and Spanish Content Scaling URLs returned a LiteSpeed cache hit with no hreflang tags. A request to each same URL with a distinct query string returned a cache miss and all four expected links. The English page returned a cache miss and the same four links in both requests. The three fresh responses linked reciprocally to the correct EN, NL and ES URLs, with x-default pointing to EN. Each of the three SEO Checker pages showed its four language tags on both requests. The six pages had self-referencing canonicals.
+
+The proposed first intervention is a targeted cache purge of the affected Content Scaling URLs followed by public checks of both a cache miss and a warm-cache response. The rendered checks do not establish the saved Hreflang Manager configuration or the prior WPVibe observation. No cache purge or page edit was performed.
+
+The following backlink candidates were checked in live HTML. Each candidate lacked an exact link to the listed target. The anchors and placements are proposals for owner review.
+
+| Language | Source | Target | Proposed anchor and placement |
+| --- | --- | --- | --- |
+| EN | [SEO content optimization services](https://contentscale.site/seo-content-optimization-services/) | [Content Scaling](https://contentscale.site/content-scaling/) | “how to scale content” in the discussion of applying optimization across more pages |
+| NL | [SEO-contentoptimalisatie](https://nl.contentscale.site/seo-content-optimalisatie/) | [Content Scaling-gids](https://nl.contentscale.site/content-scaling-gids/) | “content opschalen” in the explanation of repeating the optimization process |
+| ES | [Optimización de contenido SEO](https://es.contentscale.site/optimizacion-de-contenido-seo/) | [Escalar contenido](https://es.contentscale.site/escalar-contenido-sin-perder-calidad/) | “escalar contenido sin perder calidad” where the workflow can be repeated across pages |
+| EN | [SEO ContentScore](https://contentscale.site/seo-contentscore/) | [Free SEO Checker](https://contentscale.site/free-seo-checker/) | “free SEO checker” where a reader can run a broader SEO check after scoring content |
+| NL | [Websiteverkeer gedaald](https://nl.contentscale.site/website-verkeer-gedaald/) | [SEO Check](https://nl.contentscale.site/seo-check/) | “gratis SEO-check” in the diagnostic steps for affected pages |
+| ES | [Caída de tráfico web](https://es.contentscale.site/caida-de-trafico-web/) | [SEO Checker gratis](https://es.contentscale.site/seo-checker-gratis/) | “comprobador SEO gratuito” in the diagnostic steps for affected pages |
