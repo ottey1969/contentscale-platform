@@ -540,6 +540,13 @@
     }
     const display = await call('/implementation-report');
     renderHistory(display.history);
+    const feedback = window.prewriteWorkflow;
+    const history = display.history || [];
+    const published = history.find(item => item.report?.status === 'published');
+    if (['approved', 'published'].includes(result.status)) workflowStatus('approve', feedback.approved, 'success');
+    if (history.length) workflowStatus('save', feedback.saved, 'success');
+    if (result.status === 'published') workflowStatus('publish', feedback.published, 'success');
+    if (published?.live_verification) showVerification(published.live_verification);
     element('implementation').hidden = false;
     element('handoff').hidden = false;
     renderReadable(display.editor_brief || {}, result);
@@ -564,26 +571,54 @@
     element('approve').disabled = result.status === 'published' || !!result.not_passed;
   }
   const reportError = () => { status.textContent = labels[7]; };
+  function workflowStatus(id, message, kind) {
+    const note = element(id + '-status');
+    note.textContent = message;
+    note.dataset.kind = kind;
+    note.hidden = false;
+  }
+  function showVerification(verification) {
+    const matches = verification?.content_check === true;
+    workflowStatus('verify', matches ? window.prewriteWorkflow.verified : window.prewriteWorkflow.mismatch, matches ? 'success' : 'error');
+  }
   function action(id, path, payload, success, failure) {
     const button = element(id);
     button.addEventListener('click', async () => {
+      const feedback = window.prewriteWorkflow;
       busy(button, true);
+      workflowStatus(id, id === 'verify' ? feedback.checking : feedback.working, 'pending');
       try {
-        await call(path, payload());
-        button.removeAttribute('aria-busy');
-        status.textContent = labels[success];
-        await render();
-      } catch {
-        status.textContent = labels[failure];
+        const result = await call(path, payload());
+        if (!result.success) throw Error(labels[failure]);
+        if (id === 'verify') showVerification(result.verification);
+        else workflowStatus(id, feedback[success], 'success');
+      } catch (error) {
+        workflowStatus(id, error.limit ? error.message : labels[failure], 'error');
         busy(button, false);
+        return;
       }
+      busy(button, false);
+      try { await render(); }
+      catch { workflowStatus(id, feedback.retry, 'success'); }
     });
   }
-  const report = () => ({ report: element('report').value });
-  action('approve', '/approve', () => ({ text: element('copy').value }), 17, 7);
-  action('save', '/implementation-report', report, 17, 7);
-  action('publish', '/publish', report, 17, 7);
-  action('verify', '/verify-live', () => ({}), 17, 18);
+  const validationError = message => Object.assign(Error(message), { limit: true });
+  const report = () => {
+    const text = element('report').value.trim();
+    try {
+      const data = JSON.parse(text);
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error();
+    } catch { throw validationError(window.prewriteWorkflow.json); }
+    return { report: text };
+  };
+  action('approve', '/approve', () => {
+    const text = element('copy').value.trim();
+    if (text.length < 200 || text.length > 12000) throw validationError(window.prewriteWorkflow.short);
+    return { text };
+  }, 'approved', 7);
+  action('save', '/implementation-report', report, 'saved', 7);
+  action('publish', '/publish', report, 'published', 7);
+  action('verify', '/verify-live', () => ({}), null, 18);
   if (validKey(key)) render().catch(reportError);
   else reportError();
 })();
