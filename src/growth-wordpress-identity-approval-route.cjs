@@ -1,9 +1,10 @@
 'use strict';
+const {fetchGrowthWordPressJson}=require('./growth-wordpress-https.cjs');
 const {createHash}=require('node:crypto');
 const {createGrowthWordPressEditReader}=require('./growth-wordpress-edit-reader.cjs');
 const {fingerprintWordPressRevision}=require('./growth-wordpress-revision.cjs');
 const sha256=html=>createHash('sha256').update(html).digest('hex');
-function registerGrowthWordPressApprovalRoute({app,pool,verifyGrowthAdmin,fetchImpl=globalThis.fetch}={}){
+function registerGrowthWordPressApprovalRoute({app,pool,verifyGrowthAdmin,fetchImpl=fetchGrowthWordPressJson}={}){
  if(typeof app?.post!=='function'||typeof pool?.connect!=='function'||typeof pool.query!=='function'||
   typeof verifyGrowthAdmin!=='function')throw Error('GROWTH_APPROVAL_DEPENDENCIES_REQUIRED');
  app.post('/api/growth/wordpress/mapping/:clientId/:pageId/approve',verifyGrowthAdmin,async(req,res)=>{

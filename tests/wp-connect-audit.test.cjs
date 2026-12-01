@@ -131,3 +131,25 @@ test('legacy profile API redacts Application Passwords and restricts update to t
   assert.equal(Object.hasOwn(profile,'wp_app_password'),false);
  }
 });
+
+test('WordPress HTTPS uses the validated address and preserves a 404 for page discovery', async () => {
+ const {EventEmitter} = require('node:events');
+ const {PassThrough} = require('node:stream');
+ const {fetchGrowthWordPressJson} = require('../src/growth-wordpress-https.cjs');
+ const response = await fetchGrowthWordPressJson(siteUrl, {}, {
+  lookup:async()=>[{address:'10.0.0.5'},{address:'93.184.216.34'}],
+  request(target, options, onResponse) {
+   assert.equal(target.hostname,'contentscale.site');
+   assert.equal(options.rejectUnauthorized,true);
+   options.lookup(target.hostname,{},(error,address,family)=>{
+    assert.equal(error,null);
+    assert.equal(address,'93.184.216.34');
+    assert.equal(family,4);
+   });
+   const request = new EventEmitter();
+   request.end = () => onResponse(Object.assign(new PassThrough(),{statusCode:404,headers:{}}));
+   return request;
+  }
+ });
+ assert.deepEqual(response,{ok:false,status:404});
+});

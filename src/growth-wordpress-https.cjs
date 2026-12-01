@@ -5,7 +5,7 @@ const dns = require('node:dns').promises;
 const {validateUrl, publicV4} = require('./growth-public-html-reader.cjs');
 
 // Keep the TLS hostname and connect only to an address vetted by Growth's public reader.
-async function fetchGrowthWordPressJson(raw, {headers, signal = AbortSignal.timeout(12000)} = {},
+async function fetchGrowthWordPressJson(raw, {headers, signal = AbortSignal.timeout(12000), limit = 128 * 1024} = {},
  {lookup = dns.lookup, request = https.request} = {}) {
  const url = validateUrl(raw);
  signal.throwIfAborted();
@@ -16,13 +16,13 @@ async function fetchGrowthWordPressJson(raw, {headers, signal = AbortSignal.time
 
  return new Promise((resolve, reject) => {
   const req = request(url, {
-   method: 'GET', headers, signal, agent: false, family: 4, autoSelectFamily: false,
+   method: 'GET', headers, signal, agent: false, family: 4, autoSelectFamily: false, rejectUnauthorized: true,
    lookup(_hostname, _options, callback) { callback(null, address, 4); }
   }, res => {
    res.on('error', reject);
    const mime = String(res.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
    if (res.statusCode !== 200 || mime !== 'application/json') {
-    resolve({ok: false});
+    resolve({ok: false, status: res.statusCode});
     res.destroy();
     return;
    }
@@ -30,7 +30,7 @@ async function fetchGrowthWordPressJson(raw, {headers, signal = AbortSignal.time
    let bytes = 0;
    res.on('data', chunk => {
     bytes += chunk.length;
-    if (bytes > 128 * 1024) {
+    if (bytes > limit) {
      const error = Error('WORDPRESS_RESPONSE_TOO_LARGE');
      reject(error);
      res.destroy(error);
@@ -38,7 +38,7 @@ async function fetchGrowthWordPressJson(raw, {headers, signal = AbortSignal.time
     }
     chunks.push(chunk);
    });
-   res.on('end', () => resolve({ok: true, json: async () => JSON.parse(Buffer.concat(chunks).toString('utf8'))}));
+   res.on('end', () => resolve({ok: true, status: 200, json: async () => JSON.parse(Buffer.concat(chunks).toString('utf8'))}));
   });
   req.on('error', reject);
   req.end();
