@@ -1,7 +1,7 @@
 'use strict';
 const {wordpressCredentialStore}=require('./growth-wordpress-credentials.cjs');
 
-const {hasWordPressApproval,buildStagingExecutionPlan} = require('./growth-wordpress-metadata-execution.cjs');
+const {hasWordPressApproval,findAppliedStagingReport,buildStagingExecutionPlan,createStagingDispatch} = require('./growth-wordpress-metadata-execution.cjs');
 const {parseMetadataProposal,buildMetadataPreview} = require('./growth-wordpress-metadata-preview.cjs');
 const {createHash} = require('node:crypto');
 const {createGrowthWordPressEditReader} = require('./growth-wordpress-edit-reader.cjs');
@@ -16,7 +16,9 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
   const deny = (status, issue) => res.status(status).json({success:false, issues:[issue], publication_allowed:false});
   if (req.engineUser?.isAdmin !== true || !req.engineUser.adminId) return deny(403, 'VERIFIED_ADMIN_REQUIRED');
 
-  const executionCheck = mode === 'metadata-execution-check';
+  const stagingRollback = mode === 'metadata-staging-rollback';
+  const stagingWrite = mode === 'metadata-staging-apply' || stagingRollback;
+  const executionCheck = mode === 'metadata-execution-check' || stagingWrite;
   const approvalMode = mode === 'metadata-approve' || executionCheck;
   const previewMode = mode === 'metadata-preview' || approvalMode;
   const clientId = Number(req.params.clientId);
@@ -141,13 +143,13 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
      proposal,audit,revision,profileId,source:provenance
     });
     if (approvalMode) {
-     if (preview.status !== 'REVIEW_REQUIRED' || preview.review_sha256 !== reviewHash) {
+     if (!stagingRollback && (preview.status !== 'REVIEW_REQUIRED' || preview.review_sha256 !== reviewHash)) {
       return deny(409,'WORDPRESS_PREVIEW_CHANGED');
      }
-     if (!Object.keys(preview.changes).every(key => ['present','absent'].includes(audit.rank_math_storage?.[key]))) {
+     if (!stagingRollback && !Object.keys(preview.changes).every(key => ['present','absent'].includes(audit.rank_math_storage?.[key]))) {
       return deny(409,'WORDPRESS_BACKUP_STATE_UNSUPPORTED');
      }
-     const report = {
+     let report = {
       schema:require('./implementation-report.cjs').VERSION,url:identity.url,status:'not_published',
       published_at:null,published_on:null,verified:false,change_types:['technical_seo'],
       summary:'Rank Math proposal approved. No WordPress changes made.',
@@ -156,24 +158,62 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
        changes:preview.changes,backup:{revision,rank_math:audit.rank_math,rank_math_storage:audit.rank_math_storage}
       }
      };
+     const save = entry => provenance.kind === 'free-growth'
+      ? require('./growth-free/store.cjs').recordImplementationReport(pool,provenance.id,entry,{url:identity.url,key:sourceKey})
+      : require('./free-prewrite.cjs').recordWordPressApproval(pool,{
+       id:provenance.id,key:sourceKey,snapshot:briefSnapshot,report:entry
+      });
      if (executionCheck) {
       try {
-       if (!await hasWordPressApproval(pool,{source:provenance,key:sourceKey,snapshot:briefSnapshot,report})) {
+       if (stagingRollback) {
+        report = await findAppliedStagingReport(pool,{
+         source:provenance,key:sourceKey,snapshot:briefSnapshot,url:identity.url,
+         profileId,adminId:req.engineUser.adminId,reviewHash
+        });
+        if (!report) return deny(409,'WORDPRESS_STAGING_APPLY_NOT_FOUND');
+        const previous = report.wp_connect.backup.revision;
+        if (!['post_id','url','status','modified_gmt','raw_sha256'].every(key=>previous[key] === revision[key]) ||
+         !Object.entries(report.wp_connect.changes).every(([key,change])=>
+          audit.rank_math_storage?.[key] === 'present' && audit.rank_math[key] === change.after)) {
+         return deny(409,'WORDPRESS_STAGING_ROLLBACK_CONFLICT');
+        }
+       } else if (!await hasWordPressApproval(pool,{source:provenance,key:sourceKey,snapshot:briefSnapshot,report})) {
         return deny(409,'WORDPRESS_APPROVAL_NOT_FOUND');
        }
       } catch { return deny(503,'WORDPRESS_APPROVAL_HISTORY_UNAVAILABLE'); }
-      return res.json({success:true,execution:buildStagingExecutionPlan(report),publication_allowed:false});
+      const plan = buildStagingExecutionPlan(report);
+      if (!stagingWrite) return res.json({success:true,execution:plan,publication_allowed:false});
+
+      let dispatch;
+      try { dispatch = createStagingDispatch(connection,plan,process.env,stagingRollback ? 'rollback' : 'apply'); }
+      catch (error) { return deny(409,error.message); }
+      const event = (status,summary) => ({...report,summary,wp_connect:{...report.wp_connect,status}});
+      try {
+       if (!await save(event(stagingRollback ? 'STAGING_ROLLBACK_REQUESTED' : 'STAGING_DISPATCH_REQUESTED',stagingRollback ? 'Staging rollback requested.' : 'Staging change requested.'))) {
+        return deny(409,'WORDPRESS_PROPOSAL_SOURCE_CHANGED');
+       }
+      } catch { return deny(503,'WORDPRESS_APPROVAL_HISTORY_UNAVAILABLE'); }
+      let result;
+      try { result = await dispatch(); }
+      catch {
+       await save(event(stagingRollback ? 'STAGING_ROLLBACK_UNVERIFIED' : 'STAGING_UNVERIFIED','Staging result requires verification in WordPress.')).catch(()=>{});
+       return deny(502,'WORDPRESS_STAGING_WRITE_UNVERIFIED');
+      }
+      let recorded = false;
+      try { recorded = Boolean(await save(event(stagingRollback ? 'STAGING_ROLLED_BACK' : 'STAGING_APPLIED',stagingRollback ? 'Rank Math rollback verified on a staging draft.' : 'Rank Math change verified on a staging draft.'))); }
+      catch {}
+      return res.json({success:true,execution:result,history_recorded:recorded,publication_allowed:false});
      }
      let saved;
-     try {
-      saved = provenance.kind === 'free-growth'
-       ? await require('./growth-free/store.cjs').recordImplementationReport(pool,provenance.id,report,{url:identity.url,key:sourceKey})
-       : await require('./free-prewrite.cjs').recordWordPressApproval(pool,{
-        id:provenance.id,key:sourceKey,snapshot:briefSnapshot,report
-       });
-     } catch { return deny(503,'WORDPRESS_APPROVAL_HISTORY_UNAVAILABLE'); }
+     try { saved = await save(report); }
+     catch { return deny(503,'WORDPRESS_APPROVAL_HISTORY_UNAVAILABLE'); }
      if (!saved) return deny(409,'WORDPRESS_PROPOSAL_SOURCE_CHANGED');
-     return res.json({success:true,approval:{status:'APPROVED',review_sha256:reviewHash},publication_allowed:false});
+     let stagingAvailable = false;
+     try {
+      createStagingDispatch(connection,buildStagingExecutionPlan(report));
+      stagingAvailable = true;
+     } catch {}
+     return res.json({success:true,approval:{status:'APPROVED',review_sha256:reviewHash,staging_available:stagingAvailable},publication_allowed:false});
     }
     return res.json({success:true,preview,publication_allowed:false});
    }
@@ -196,6 +236,8 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
  app.get('/api/growth/wordpress/inventory/:clientId/:pageId',verifyGrowthAdmin,handleRead('inventory'));
  app.get('/api/growth/wordpress/live-inventory/:clientId/:pageId',verifyGrowthAdmin,handleRead('live-inventory'));
  app.get('/api/growth/wordpress/content/:clientId/:pageId',verifyGrowthAdmin,handleRead('content'));
+ app.post('/api/growth/wordpress/metadata-staging-rollback/:profileId/:postId',verifyGrowthAdmin,handleRead('metadata-staging-rollback'));
+ app.post('/api/growth/wordpress/metadata-staging-apply/:profileId/:postId',verifyGrowthAdmin,handleRead('metadata-staging-apply'));
  app.post('/api/growth/wordpress/metadata-execution-check/:profileId/:postId',verifyGrowthAdmin,handleRead('metadata-execution-check'));
  app.post('/api/growth/wordpress/metadata-approve/:profileId/:postId',verifyGrowthAdmin,handleRead('metadata-approve'));
  app.post('/api/growth/wordpress/metadata-preview/:profileId/:postId',verifyGrowthAdmin,handleRead('metadata-preview'));

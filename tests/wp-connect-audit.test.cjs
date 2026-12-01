@@ -45,7 +45,7 @@ test('rejects nonpublic DNS results before opening a WordPress connection', asyn
  }), /WORDPRESS_PUBLIC_ADDRESS_REQUIRED/);
 });
 
-test('Growth audit only uses a reviewed mapping for the requested client and page', async () => {
+test('Growth audit only uses a reviewed mapping for the requested client and page', async t => {
  const {createWordPressCredentialStore} = require('../src/growth-wordpress-credentials.cjs');
  const keys = {fixture:Buffer.alloc(32,1).toString('base64')};
  process.env.WP_CONNECT_CREDENTIAL_KEYS = JSON.stringify(keys);
@@ -59,6 +59,10 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
  };
  let route, inventoryRoute, contentRoute, previewRoute, approveRoute, executionCheckRoute, requests = 0;
  let approvalStored = false;
+ let applyRoute, rollbackRoute, appliedReport;
+ let draft = false;
+ let storedTitle = data.rank_math.title;
+ const events = [];
  const verifyGrowthAdmin = () => {};
  registerGrowthWordPressAuditRoute({
   app:{get(path, middleware, handler) { assert.equal(middleware,verifyGrowthAdmin); if (path.includes('/audit/')) route=handler; else if (path.includes('/inventory/')) inventoryRoute=handler; else if (path.includes('/content/')) contentRoute=handler; }, post(path,middleware,handler) {
@@ -66,8 +70,11 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
    if(path.includes('/metadata-preview/')) previewRoute=handler;
    if(path.includes('/metadata-approve/')) approveRoute=handler;
    if(path.includes('/metadata-execution-check/')) executionCheckRoute=handler;
+   if(path.includes('/metadata-staging-apply/')) applyRoute=handler;
+   if(path.includes('/metadata-staging-rollback/')) rollbackRoute=handler;
   }},
   pool:{async query(sql, params) {
+   if (sql.includes("->>'status'='STAGING_APPLIED'")) return {rows:appliedReport ? [{report:appliedReport}] : []};
    if (sql.includes("entry->'report'->'wp_connect'")) {
     assert.equal(params[0],42);
     return {rows:approvalStored ? [{approved:true}] : []};
@@ -78,6 +85,8 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
     assert.equal(report.status,'not_published');
     assert.equal(report.wp_connect.approved_by,'admin');
     assert.equal(report.wp_connect.backup.rank_math.title,data.rank_math.title);
+    events.push(report.wp_connect.status);
+    if (report.wp_connect.status === 'STAGING_APPLIED') appliedReport = report;
     approvalStored = true;
     return {rows:[{publication_history:[]}]};
    }
@@ -109,11 +118,18 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
   verifyGrowthAdmin,
   readPublication:async () => ({status:'observed'}),
   fetchImpl:async (endpoint,options) => {
-   assert.equal(options.method,'GET');
    requests++;
+   if (options.method === 'POST') {
+    const rollback = endpoint.includes('staging-rollback');
+    assert.ok(options.headers['X-ContentScale-Signature']);
+    assert.equal(events.at(-1),rollback ? 'STAGING_ROLLBACK_REQUESTED' : 'STAGING_DISPATCH_REQUESTED');
+    storedTitle = rollback ? data.rank_math.title : 'Growth SEO title';
+    return {ok:true,status:201,json:async()=>({status:rollback?'ROLLED_BACK':'APPLIED',post_id:12,field:'title'})};
+   }
+   assert.equal(options.method,'GET');
    const payload = endpoint.includes('/wp/v2/') ?
-    {id:12,link:url,status:'publish',modified_gmt:'2026-12-01T05:00:00',type:'post',content:{raw:'<p>Source</p>'},unrelated:'secret'} :
-    {...data,rank_math_storage:{title:'present',description:'absent',focus_keyword:'present'}};
+    {id:12,link:url,status:draft?'draft':'publish',modified_gmt:'2026-12-01T05:00:00',type:'post',content:{raw:'<p>Source</p>'},unrelated:'secret'} :
+    {...data,status:draft?'draft':data.status,rank_math:{...data.rank_math,title:storedTitle},rank_math_storage:{title:'present',description:'absent',focus_keyword:'present'}};
    return {ok:true,json:async()=>payload};
   }
  });
@@ -200,6 +216,29 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
  assert.equal(status,409);
  assert.deepEqual(result.issues,['WORDPRESS_BASELINE_LOCK']);
  assert.equal(requests,beforeDenied);
+
+ record.url=record.wordpress_url=url;
+ draft=true;
+ for (const [name,value] of Object.entries({WP_CONNECT_STAGING_ORIGIN:new URL(siteUrl).origin,WP_CONNECT_STAGING_METADATA_SECRET:'s'.repeat(32)})) {
+  const previous = process.env[name];
+  process.env[name]=value;
+  t.after(()=>{if(previous===undefined) delete process.env[name]; else process.env[name]=previous;});
+ }
+ const {review_sha256,...stagingBody} = approvedRequest.body;
+ await previewRoute({...approvedRequest,body:stagingBody},res);
+ const stagingRequest = {...approvedRequest,body:{...stagingBody,review_sha256:result.preview.review_sha256}};
+ await approveRoute(stagingRequest,res);
+ await applyRoute(stagingRequest,res);
+ assert.equal(result.execution.status,'APPLIED');
+ assert.equal(result.history_recorded,true);
+ storedTitle='An editor changed it';
+ await rollbackRoute(stagingRequest,res);
+ assert.deepEqual(result.issues,['WORDPRESS_STAGING_ROLLBACK_CONFLICT']);
+ storedTitle='Growth SEO title';
+ await rollbackRoute(stagingRequest,res);
+ assert.equal(result.execution.status,'ROLLED_BACK');
+ assert.equal(storedTitle,data.rank_math.title);
+ assert.deepEqual(events.slice(-4),['STAGING_DISPATCH_REQUESTED','STAGING_APPLIED','STAGING_ROLLBACK_REQUESTED','STAGING_ROLLED_BACK']);
 });
 
 test('rendered audit reports canonical conflicts, alternates and exact same-origin links', () => {
@@ -401,4 +440,26 @@ test('metadata previews bind empty versus absent Rank Math values to different h
  const absent = buildMetadataPreview({...input,audit:{rank_math,rank_math_storage:original}});
  const empty = buildMetadataPreview({...input,audit:{rank_math,rank_math_storage:{...original,description:'present'}}});
  assert.notEqual(absent.review_sha256,empty.review_sha256);
+});
+
+test('staging dispatch requires the configured exact origin and signs an unpublished single-field plan', async () => {
+ const {createHmac} = require('node:crypto');
+ const {createStagingDispatch} = require('../src/growth-wordpress-metadata-execution.cjs');
+ const configuration = {WP_CONNECT_STAGING_ORIGIN:'https://stage.example',WP_CONNECT_STAGING_METADATA_SECRET:'s'.repeat(32)};
+ const plan = {
+  revision:{post_id:12,status:'draft'},review_sha256:'a'.repeat(64),
+  fields:{title:{expected:{state:'present',value:'Before'},proposed:'After'}}
+ };
+ const connection = {siteUrl:'https://stage.example/',username:'editor',applicationPassword:'fixture',
+  fetchImpl:async (target,options)=>{
+   assert.equal(target,'https://stage.example/wp-json/contentscale-connect/v1/staging-apply/12');
+   assert.equal(options.method,'POST');
+   const signature = createHmac('sha256',configuration.WP_CONNECT_STAGING_METADATA_SECRET)
+    .update(options.headers['X-ContentScale-Timestamp']+'\napply\n12\n'+options.body).digest('hex');
+   assert.equal(options.headers['X-ContentScale-Signature'],signature);
+   return {ok:true,status:201,json:async()=>({status:'APPLIED',post_id:12,field:'title',unrelated:'private'})};
+  }};
+ assert.throws(()=>createStagingDispatch({...connection,siteUrl:'https://production.example/'},plan,configuration),/STAGING_DISABLED/);
+ assert.throws(()=>createStagingDispatch(connection,{...plan,revision:{...plan.revision,status:'publish'}},configuration),/FIELD_UNSUPPORTED/);
+ assert.deepEqual(await createStagingDispatch(connection,plan,configuration)(),{status:'APPLIED',post_id:12,field:'title'});
 });
