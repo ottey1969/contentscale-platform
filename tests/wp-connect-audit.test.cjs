@@ -49,15 +49,21 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
  const {createHash} = require('node:crypto');
  const {registerGrowthWordPressAuditRoute} = require('../src/growth-wordpress-audit-route.cjs');
  const record = {
-  url, wordpress_url:url, wordpress_post_id:12, wp_url:siteUrl, wp_user:'editor',
+  url, profile_id:22, wordpress_url:url, wordpress_post_id:12, wp_url:siteUrl, wp_user:'editor',
   wp_app_password:'fixture', html_content:'snapshot', locked:false, duplicate:false,
   source_sha256:createHash('sha256').update('snapshot').digest('hex')
  };
- let route, requests = 0;
+ let route, inventoryRoute, requests = 0;
  const verifyGrowthAdmin = () => {};
  registerGrowthWordPressAuditRoute({
-  app:{get(path, middleware, handler) { assert.equal(middleware,verifyGrowthAdmin); route=handler; }},
+  app:{get(path, middleware, handler) { assert.equal(middleware,verifyGrowthAdmin); if (path.includes('/audit/')) route=handler; else inventoryRoute=handler; }},
   pool:{async query(sql, params) {
+   if (sql.includes('starts_with')) {
+    assert.deepEqual(params,[7,22,siteUrl,26]);
+    assert.match(sql,/p.profile_id = \$2/);
+    assert.match(sql,/tracker_case_studies/);
+    return {rows:[{...record,eligible:true}]};
+   }
    assert.deepEqual(params,[7,12]);
    assert.match(sql,/m.tracker_client_id = p.tracker_client_id/);
    return {rows:[record]};
@@ -85,6 +91,10 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
  assert.equal(result.audit.id,12);
  assert.equal(result.publication_allowed,false);
  assert.doesNotMatch(JSON.stringify(result),/fixture/);
+ await inventoryRoute(req,res);
+ assert.deepEqual(result.inventory.pages,[{url,post_id:12}]);
+ assert.equal(result.inventory.links_source,'saved_tracker_snapshots');
+ assert.doesNotMatch(JSON.stringify(result),/fixture|snapshot"/);
 });
 
 test('rendered audit reports canonical conflicts, alternates and exact same-origin links', () => {
@@ -152,4 +162,18 @@ test('WordPress HTTPS uses the validated address and preserves a 404 for page di
   }
  });
  assert.deepEqual(response,{ok:false,status:404});
+});
+
+test('inventory and incoming links use only eligible reviewed snapshots on the selected origin', () => {
+ const {summarizeWordPressInventory} = require('../src/growth-wordpress-inventory.cjs');
+ const guide = siteUrl+'guide/';
+ const rows = [
+  {url,wordpress_url:url,wordpress_post_id:12,eligible:true,html_content:''},
+  {url:guide,wordpress_url:guide,wordpress_post_id:14,eligible:true,html_content:'<a href="/content-scaling/#intro">Read</a>'},
+  {url:siteUrl+'locked/',wordpress_url:siteUrl+'locked/',wordpress_post_id:15,eligible:false,html_content:'<a href="/content-scaling/">Read</a>'},
+  {url:'https://nl.contentscale.site/guide/',wordpress_url:'https://nl.contentscale.site/guide/',wordpress_post_id:16,eligible:true,html_content:'<a href="https://contentscale.site/content-scaling/">Read</a>'}
+ ];
+ const result = summarizeWordPressInventory(rows,url);
+ assert.deepEqual(result.pages,[{url,post_id:12},{url:guide,post_id:14}]);
+ assert.deepEqual(result.incoming_internal_links,[guide]);
 });
