@@ -521,7 +521,7 @@
 @media(max-width:600px){.home-growth-tools > div{grid-template-columns:1fr!important}}
 </style><meta name="robots" content="noindex, follow">
 </head>
-   <body class="bg-gray-900"><nav aria-label="Language" style="display:flex;justify-content:center;gap:18px;padding:10px;background:#111827;color:#fff"><a hreflang="en" href="https://app.contentscale.site/">EN</a><a hreflang="nl" href="https://nl.app.contentscale.site/">NL</a><a hreflang="es" href="https://es.app.contentscale.site/">ES</a></nav>
+   <body class="bg-gray-900"><nav aria-label="Language" style="display:flex;justify-content:center;gap:18px;padding:10px;background:#111827;color:#fff"><a hreflang="en" href="/">EN</a><a hreflang="nl" aria-current="page" href="/nl/">NL</a><a hreflang="es" href="/es/">ES</a></nav>
       <a href="#main-content" class="skip-link">Skip to main content</a>
       <div id="loading-screen" style="position:fixed;top:0;left:0;width:100%;height:100%;background:#030712;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;">
          <div style="width:50px;height:50px;border:5px solid #374151;border-top:5px solid #a855f7;border-radius:50%;animation:spin 1s linear infinite;"></div>
@@ -577,7 +577,7 @@
                <div class="nav-desktop" id="navDesktop">
                   <a href="/" class="nav-link active">Home</a>
                   <a href="#leaderboard" onclick="event.preventDefault();var el=document.getElementById('leaderboard-anchor')||document.getElementById('lead-scanner');if(el){el.scrollIntoView({behavior:'smooth',block:'start'});}" class="nav-link">Scanner</a>
-                  <a href="#leaderboard" onclick="event.preventDefault();var el=document.getElementById('leaderboard-anchor')||document.getElementById('lead-scanner');if(el){el.scrollIntoView({behavior:'smooth',block:'start'});}" class="nav-link">Ranglijst</a>
+                  <a href="#leaderboard" onclick="event.preventDefault();switchPageSection('leaderboard');document.getElementById('leaderboard').scrollIntoView({behavior:'smooth',block:'start'});" class="nav-link">Ranglijst</a>
                   <a href="#growth-tools-heading" class="nav-link">Growth-tools</a>
                   <a href="/blog" class="nav-link">Blog</a>
                   <a href="https://wa.me/31628073996?text=Hi%20Ottmar!" target="_blank" rel="noopener" style="background:linear-gradient(90deg,#15803d,#16a34a);color:white!important;padding:8px 14px;border-radius:8px;font-size:.82rem;font-weight:700;text-decoration:none;">WhatsApp</a>
@@ -594,7 +594,7 @@
             <div id="mobileMenu" style="display:none;flex-direction:column;gap:4px;padding-bottom:12px;border-top:1px solid #374151;margin-top:4px;">
                <a href="/" style="color:#d1d5db!important;padding:10px 4px;font-size:.9rem;font-weight:600;text-decoration:none;border-bottom:1px solid #1f2937;">Home</a>
                <a href="#leaderboard" style="color:#d1d5db!important;padding:10px 4px;font-size:.9rem;font-weight:600;text-decoration:none;border-bottom:1px solid #1f2937;" onclick="document.getElementById('mobileMenu').style.display='none';event.preventDefault();var el=document.getElementById('leaderboard-anchor')||document.getElementById('lead-scanner');if(el){el.scrollIntoView({behavior:'smooth',block:'start'});}">Scanner</a>
-               <a href="#leaderboard" style="color:#d1d5db!important;padding:10px 4px;font-size:.9rem;font-weight:600;text-decoration:none;border-bottom:1px solid #1f2937;" onclick="document.getElementById('mobileMenu').style.display='none';event.preventDefault();var el=document.getElementById('leaderboard-anchor')||document.getElementById('lead-scanner');if(el){el.scrollIntoView({behavior:'smooth',block:'start'});}">Leaderboard</a>
+               <a href="#leaderboard" style="color:#d1d5db!important;padding:10px 4px;font-size:.9rem;font-weight:600;text-decoration:none;border-bottom:1px solid #1f2937;" onclick="document.getElementById('mobileMenu').style.display='none';event.preventDefault();switchPageSection('leaderboard');document.getElementById('leaderboard').scrollIntoView({behavior:'smooth',block:'start'});">Ranglijst</a>
                <a href="#growth-tools-heading" style="color:#d1d5db!important;padding:10px 4px;font-size:.9rem;font-weight:600;text-decoration:none;border-bottom:1px solid #1f2937;" onclick="document.getElementById('mobileMenu').style.display='none'">Growth-tools</a>
                <a href="/blog" style="color:#d1d5db!important;padding:10px 4px;font-size:.9rem;font-weight:600;text-decoration:none;border-bottom:1px solid #1f2937;">Blog</a>
                <a href="https://wa.me/31628073996?text=Hi%20Ottmar!" target="_blank" rel="noopener" style="background:linear-gradient(90deg,#15803d,#16a34a);color:white!important;padding:10px 14px;border-radius:8px;font-size:.9rem;font-weight:700;text-decoration:none;text-align:center;margin-top:4px;">WhatsApp Ottmar</a>
@@ -612,6 +612,87 @@
          </span>
       </div>
       <main id="main-content" class="max-w-7xl mx-auto px-6 py-8">
+         <div id="quick-scanner" class="mb-16">
+            <div class="bg-gradient-to-br from-purple-900 via-indigo-900 to-purple-800 rounded-2xl p-8 border-2 border-purple-500">
+               <div class="text-center mb-8 max-w-3xl mx-auto">
+                  <p class="text-xl text-gray-200 mb-2" style="font-size:0.95rem;font-weight:400;color:#9ca3af!important;">📅 11 maart 2026 &nbsp;·&nbsp; 🔄 Laatst beoordeeld: 1 december 2026 &nbsp;·&nbsp; ⏱️ 9 min leestijd &nbsp;·&nbsp; 👤 Ottmar J.G. Francisca</p>
+                  <div style="display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px 20px;background:rgba(0,0,0,0.25);border:1px solid rgba(255,255,255,0.1);border-radius:99px;padding:10px 24px;margin:0 auto 20px;max-width:600px;">
+                     <span style="font-size:0.8rem;color:#d1d5db;white-space:nowrap;">🛡️ Gratis en veilige scan</span>
+                     <span style="color:#4b5563;font-size:0.7rem;">|</span>
+                     <span style="font-size:0.8rem;color:#d1d5db;white-space:nowrap;">📊 50+ E-E-A-T-signalen</span>
+                     <span style="color:#4b5563;font-size:0.7rem;">|</span>
+                     <span style="font-size:0.8rem;color:#d1d5db;white-space:nowrap;">⚡ Resultaat in &lt; 5 sec</span>
+                  </div>
+                  <div class="flex flex-wrap justify-center gap-x-4 gap-y-2">
+                     <span class="feature-tag">🔍 Gratis paginascan</span>
+                     <span class="feature-tag">•</span>
+                     <span class="feature-tag">📋 Lijst- en sitemapscan</span>
+                     <span class="feature-tag">•</span>
+                     <span class="feature-tag">🏆 Aanmelden voor de ranglijst</span>
+                     <span class="feature-tag">•</span>
+                  </div>
+               </div>
+               <div class="mode-toggle-container flex flex-wrap justify-center gap-3 mb-8" style="max-width:450px;margin-left:auto;margin-right:auto;">
+                  <button id="quick-modeSingleBtn" onclick="switchMode('single', true)" class="mode-toggle active" style="flex:1;min-width:120px;">
+                  <i class="fas fa-search mr-2"></i> Scan een pagina
+                  </button>
+                  <button id="quick-modeBulkBtn" onclick="switchMode('bulk', true)" class="mode-toggle" style="flex:1;min-width:120px;">
+                  <i class="fas fa-list mr-2"></i> Bulk / lijst
+                  </button>
+               </div>
+               <div id="quick-singleMode">
+                  <div class="card max-w-3xl mx-auto">
+
+                     <!-- Scan method toggle -->
+                     <div style="display:flex;gap:0;background:#1f2937;border-radius:10px;padding:4px;margin-bottom:16px;border:1px solid #374151;">
+                        <button id="quick-methodUrlBtn" onclick="setScanMethod('url', 'quick-')" style="flex:1;padding:10px 14px;border-radius:7px;font-size:0.85rem;font-weight:700;border:none;cursor:pointer;background:linear-gradient(135deg,#7e22ce,#be185d);color:white;transition:all .2s;">
+                           🔗 Scannen via URL <span style="font-size:0.7rem;opacity:.85;margin-left:4px;">— aanbevolen</span>
+                        </button>
+                        <button id="quick-methodHtmlBtn" onclick="setScanMethod('html', 'quick-')" style="flex:1;padding:10px 14px;border-radius:7px;font-size:0.85rem;font-weight:700;border:none;cursor:pointer;background:none;color:#9ca3af;transition:all .2s;">
+                           📋 Plak HTML
+                        </button>
+                     </div>
+
+                     <!-- HTML paste method (fallback) -->
+                     <div id="quick-methodHtmlPanel" style="display:none;">
+                        <div style="background:rgba(79,70,229,0.1);border:1px solid rgba(99,102,241,0.3);border-radius:10px;padding:14px 16px;margin-bottom:16px;">
+                           <div style="font-size:0.82rem;font-weight:800;color:#a5b4fc;margin-bottom:8px;">📋 Zo vind je de broncode van je pagina</div>
+                           <ol style="font-size:0.82rem;color:#d1d5db;line-height:2;margin:0;padding-left:18px;">
+                              <li>Open je pagina in de browser</li>
+                              <li>Klik met de rechtermuisknop → <strong style="color:#a5b4fc;">Paginabron bekijken</strong></li>
+                              <li>Druk op <strong style="color:#a5b4fc;">Ctrl+A</strong> en daarna op <strong style="color:#a5b4fc;">Ctrl+C</strong></li>
+                              <li>Plak hieronder en klik op <strong style="color:#a5b4fc;">Scan</strong></li>
+                           </ol>
+                           <div style="margin-top:10px;padding:8px 12px;background:rgba(251,191,36,0.08);border-left:3px solid #fbbf24;border-radius:0 6px 6px 0;font-size:0.78rem;color:#fde68a;">
+                              ⚠️ <strong>Gebruik dit alleen als de scanner je pagina niet kan bereiken</strong> — bijvoorbeeld bij een inlogscherm of botblokkade. Geplakte HTML kan iets hoger scoren doordat de controle van de gerenderde pagina vervalt.
+                           </div>
+                        </div>
+                        <div id="quick-singlePasteWrap">
+                           <textarea id="quick-singlePasteInput" aria-label="Plak hier de HTML-broncode van je pagina" rows="6" style="width:100%;box-sizing:border-box;font-family:monospace;font-size:0.78rem;line-height:1.6;" placeholder="Plak hier de broncode van je pagina" class="w-full p-3 rounded text-sm"></textarea>
+                           <input type="text" id="quick-singlePasteUrl" aria-label="Pagina-URL voor het rapport" placeholder="https://example.com (optioneel, voor het rapport)" style="width:100%;margin-top:10px;padding:12px;border-radius:8px;font-size:0.85rem;display:block;box-sizing:border-box;">
+                           <button onclick="submitQuickScan('html')" id="quick-singlePasteBtn" class="btn btn-primary" style="background:linear-gradient(135deg,#7e22ce,#be185d);width:100%;margin-top:10px;padding:16px;font-size:1.1rem;font-weight:800;border-radius:10px;display:block;text-align:center;">
+                              <i class="fas fa-search"></i>&nbsp; Scan mijn pagina
+                           </button>
+                        </div>
+                     </div>
+
+                     <!-- URL method (default) -->
+                     <div id="quick-methodUrlPanel">
+                        <div style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.3);border-left:4px solid #10b981;border-radius:0 10px 10px 0;padding:12px 16px;margin-bottom:16px;font-size:0.82rem;color:#6ee7b7;">
+                           ✅ <strong>Aanbevolen voor de nauwkeurigste score.</strong> We scannen de live pagina zoals Google die rendert en controleren welke inhoud zichtbaar is. Dit levert de officiële ContentScore op.
+                        </div>
+                        <div id="quick-singleUrlWrap">
+                           <input type="text" id="quick-singleUrlInput" onkeydown="if (event.key === 'Enter') submitQuickScan('url')" aria-label="Voer de URL van je pagina in" placeholder="https://your-website.com/page-to-scan" style="width:100%;padding:14px;border-radius:8px;font-size:0.95rem;box-sizing:border-box;margin-bottom:10px;">
+                           <button onclick="submitQuickScan('url')" id="quick-singleScanBtn" class="btn btn-primary" style="background:linear-gradient(135deg,#7e22ce,#be185d);width:100%;padding:16px;font-size:1.1rem;font-weight:800;border-radius:10px;">
+                              <i class="fas fa-search"></i>&nbsp; Scan URL
+                           </button>
+                        </div>
+                     </div>
+                  </div>
+               </div>
+            </div>
+         </div>
+
         
       <!-- H1 + Direct Answer + GRAAF/CRAFT -->
       <div style="max-width:860px;margin:0 auto 48px;">
@@ -876,33 +957,30 @@
          <div id="lead-scanner" class="mb-16 main-section" data-section="scanner">
             <div class="bg-gradient-to-br from-purple-900 via-indigo-900 to-purple-800 rounded-2xl p-8 border-2 border-purple-500">
                <div class="text-center mb-8 max-w-3xl mx-auto">
-                  <h2 class="text-4xl font-bold mb-3">How to Check Content Quality in 2026 — And Why Nobody Is Doing It</h2>
-                  <p class="text-xl text-gray-200 mb-2" style="font-size:0.95rem;font-weight:400;color:#9ca3af!important;">📅 March 11, 2026 &nbsp;·&nbsp; 🔄 Last reviewed: June 22, 2026 &nbsp;·&nbsp; ⏱️ 9 min read &nbsp;·&nbsp; 👤 Ottmar J.G. Francisca</p>
+                  <h2 class="text-4xl font-bold mb-3">Hoe controleer je contentkwaliteit in 2026, en waarom doet niemand het?</h2>
+                  <p class="text-xl text-gray-200 mb-2" style="font-size:0.95rem;font-weight:400;color:#9ca3af!important;">⏱️ 9 min leestijd &nbsp;·&nbsp; 👤 Ottmar J.G. Francisca</p>
                   <div style="display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px 20px;background:rgba(0,0,0,0.25);border:1px solid rgba(255,255,255,0.1);border-radius:99px;padding:10px 24px;margin:0 auto 20px;max-width:600px;">
-                     <span style="font-size:0.8rem;color:#d1d5db;white-space:nowrap;">🛡️ Free &amp; Secure Scan</span>
+                     <span style="font-size:0.8rem;color:#d1d5db;white-space:nowrap;">🛡️ Gratis en veilige scan</span>
                      <span style="color:#4b5563;font-size:0.7rem;">|</span>
-                     <span style="font-size:0.8rem;color:#d1d5db;white-space:nowrap;">📊 50+ E-E-A-T Signals</span>
+                     <span style="font-size:0.8rem;color:#d1d5db;white-space:nowrap;">📊 50+ E-E-A-T-signalen</span>
                      <span style="color:#4b5563;font-size:0.7rem;">|</span>
-                     <span style="font-size:0.8rem;color:#d1d5db;white-space:nowrap;">⚡ Results in &lt; 5 sec</span>
+                     <span style="font-size:0.8rem;color:#d1d5db;white-space:nowrap;">⚡ Resultaat in &lt; 5 sec</span>
                   </div>
                   <div class="flex flex-wrap justify-center gap-x-4 gap-y-2">
-                     <span class="feature-tag">🔍 Free single scan</span>
+                     <span class="feature-tag">🔍 Gratis paginascan</span>
                      <span class="feature-tag">•</span>
-                     <span class="feature-tag">📋 I Have a List + Sitemap Scan</span>
+                     <span class="feature-tag">📋 Lijst- en sitemapscan</span>
                      <span class="feature-tag">•</span>
-                     <span class="feature-tag">🏆 Leaderboard submission</span>
+                     <span class="feature-tag">🏆 Aanmelden voor de ranglijst</span>
                      <span class="feature-tag">•</span>
                   </div>
                </div>
-               <div class="mode-toggle-container flex flex-wrap justify-center gap-3 mb-8" style="max-width:680px;margin-left:auto;margin-right:auto;">
+               <div class="mode-toggle-container flex flex-wrap justify-center gap-3 mb-8" style="max-width:450px;margin-left:auto;margin-right:auto;">
                   <button id="modeSingleBtn" onclick="switchMode('single')" class="mode-toggle active" style="flex:1;min-width:120px;">
                   <i class="fas fa-search mr-2"></i> Scan een pagina
                   </button>
                   <button id="modeBulkBtn" onclick="switchMode('bulk')" class="mode-toggle" style="flex:1;min-width:120px;">
                   <i class="fas fa-list mr-2"></i> Bulk / lijst
-                  </button>
-                  <button id="modeDiscoverBtn" onclick="switchMode('discover')" class="mode-toggle" style="flex:1;min-width:120px;">
-                  <i class="fas fa-robot mr-2"></i> Vind leads
                   </button>
                </div>
                <div id="singleMode">
@@ -921,20 +999,20 @@
                      <!-- HTML paste method (fallback) -->
                      <div id="methodHtmlPanel" style="display:none;">
                         <div style="background:rgba(79,70,229,0.1);border:1px solid rgba(99,102,241,0.3);border-radius:10px;padding:14px 16px;margin-bottom:16px;">
-                           <div style="font-size:0.82rem;font-weight:800;color:#a5b4fc;margin-bottom:8px;">📋 How to get your page source</div>
+                           <div style="font-size:0.82rem;font-weight:800;color:#a5b4fc;margin-bottom:8px;">📋 Zo vind je de broncode van je pagina</div>
                            <ol style="font-size:0.82rem;color:#d1d5db;line-height:2;margin:0;padding-left:18px;">
-                              <li>Open your page in the browser</li>
-                              <li>Right-click anywhere → <strong style="color:#a5b4fc;">View Page Source</strong></li>
-                              <li>Press <strong style="color:#a5b4fc;">Ctrl+A</strong> then <strong style="color:#a5b4fc;">Ctrl+C</strong></li>
-                              <li>Paste below and click <strong style="color:#a5b4fc;">Scan</strong></li>
+                              <li>Open je pagina in de browser</li>
+                              <li>Klik met de rechtermuisknop → <strong style="color:#a5b4fc;">Paginabron bekijken</strong></li>
+                              <li>Druk op <strong style="color:#a5b4fc;">Ctrl+A</strong> en daarna op <strong style="color:#a5b4fc;">Ctrl+C</strong></li>
+                              <li>Plak hieronder en klik op <strong style="color:#a5b4fc;">Scan</strong></li>
                            </ol>
                            <div style="margin-top:10px;padding:8px 12px;background:rgba(251,191,36,0.08);border-left:3px solid #fbbf24;border-radius:0 6px 6px 0;font-size:0.78rem;color:#fde68a;">
-                              ⚠️ <strong>Use only if the scanner can't reach your page</strong> — e.g. login walls or bot-blocking. Pasted HTML can score slightly higher because it skips live-rendering checks.
+                              ⚠️ <strong>Gebruik dit alleen als de scanner je pagina niet kan bereiken</strong> — bijvoorbeeld bij een inlogscherm of botblokkade. Geplakte HTML kan iets hoger scoren doordat de controle van de gerenderde pagina vervalt.
                            </div>
                         </div>
                         <div id="singlePasteWrap">
-                           <textarea id="singlePasteInput" aria-label="Paste your page source HTML here" rows="6" style="width:100%;box-sizing:border-box;font-family:monospace;font-size:0.78rem;line-height:1.6;" placeholder="Paste your page source here...&#10;&#10;How? Open your page → Right-click → View Page Source → Ctrl+A → Ctrl+C → Ctrl+V here" class="w-full p-3 rounded text-sm"></textarea>
-                           <input type="text" id="singlePasteUrl" aria-label="Page URL for report label" placeholder="https://example.com (optional — for report label)" style="width:100%;margin-top:10px;padding:12px;border-radius:8px;font-size:0.85rem;display:block;box-sizing:border-box;">
+                           <textarea id="singlePasteInput" aria-label="Plak hier de HTML-broncode van je pagina" rows="6" style="width:100%;box-sizing:border-box;font-family:monospace;font-size:0.78rem;line-height:1.6;" placeholder="Plak hier de broncode van je pagina" class="w-full p-3 rounded text-sm"></textarea>
+                           <input type="text" id="singlePasteUrl" aria-label="Pagina-URL voor het rapport" placeholder="https://example.com (optioneel, voor het rapport)" style="width:100%;margin-top:10px;padding:12px;border-radius:8px;font-size:0.85rem;display:block;box-sizing:border-box;">
                            <button onclick="scanPastedHTML()" id="singlePasteBtn" class="btn btn-primary" style="background:linear-gradient(135deg,#7e22ce,#be185d);width:100%;margin-top:10px;padding:16px;font-size:1.1rem;font-weight:800;border-radius:10px;display:block;text-align:center;">
                               <i class="fas fa-search"></i>&nbsp; Scan mijn pagina
                            </button>
@@ -944,10 +1022,10 @@
                      <!-- URL method (default) -->
                      <div id="methodUrlPanel">
                         <div style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.3);border-left:4px solid #10b981;border-radius:0 10px 10px 0;padding:12px 16px;margin-bottom:16px;font-size:0.82rem;color:#6ee7b7;">
-                           ✅ <strong>Recommended — most accurate.</strong> We scan your live page exactly as Google's crawler renders it, with full visibility checks. This is the official ContentScore.
+                           ✅ <strong>Aanbevolen voor de nauwkeurigste score.</strong> We scannen de live pagina zoals Google die rendert en controleren welke inhoud zichtbaar is. Dit levert de officiële ContentScore op.
                         </div>
                         <div id="singleUrlWrap">
-                           <input type="text" id="singleUrlInput" aria-label="Enter website URL to scan" placeholder="https://your-website.com/page-to-scan" style="width:100%;padding:14px;border-radius:8px;font-size:0.95rem;box-sizing:border-box;margin-bottom:10px;">
+                           <input type="text" id="singleUrlInput" aria-label="Voer de URL van je pagina in" placeholder="https://your-website.com/page-to-scan" style="width:100%;padding:14px;border-radius:8px;font-size:0.95rem;box-sizing:border-box;margin-bottom:10px;">
                            <button onclick="scanSingleURL()" id="singleScanBtn" class="btn btn-primary" style="background:linear-gradient(135deg,#7e22ce,#be185d);width:100%;padding:16px;font-size:1.1rem;font-weight:800;border-radius:10px;">
                               <i class="fas fa-search"></i>&nbsp; Scan URL
                            </button>
@@ -980,6 +1058,7 @@
                      <div id="singleResult" class="hidden mt-4"></div>
                   </div>
                </div>
+               <div id="bulk-mode-position" hidden></div>
                <div id="bulkMode" class="hidden">
                   <div class="card max-w-4xl mx-auto" style="border:2px solid #3b82f6;">
                      <div class="flex flex-wrap items-center gap-3 mb-2 mode-card-header">
@@ -993,34 +1072,34 @@
                         <div id="bulkAccessGate" class="hidden">
                            <div class="rounded-xl p-8 text-center" style="background:linear-gradient(135deg,#0f172a,#1e1b4b);border:2px solid #4c1d95;">
                               <div style="font-size:3rem;margin-bottom:12px;">🔒</div>
-                              <h2 class="text-xl font-bold mb-3">Bulk Scanning is Available on Request</h2>
+                              <h2 class="text-xl font-bold mb-3">Bulkscans zijn beschikbaar op aanvraag</h2>
                               <p class="text-sm mb-2" style="color:#9ca3af!important;">
-                                 Bulk scanning and lead generation are available for businesses and freelancers who want to use ContentScale as a lead generation tool.
+                                 Bulkscans zijn beschikbaar voor bedrijven en freelancers.
                               </p>
                               <p class="text-sm mb-6" style="color:#9ca3af!important;">
-                                 Contact me on WhatsApp and I'll get you set up — usually within a few hours.
+                                 Neem contact op via WhatsApp. Meestal regel ik je toegang binnen een paar uur.
                               </p>
                               <div class="flex flex-col sm:flex-row gap-3 justify-center">
                                  <a href="https://wa.me/31628073996?text=Hi%20Ottmar%2C%20I%20want%20access%20to%20ContentScale%20bulk%20scanning" target="_blank" rel="noopener"
                                     style="display:inline-flex;align-items:center;gap:8px;background:linear-gradient(135deg,#25d366,#128c7e);color:white!important;padding:12px 28px;border-radius:10px;font-weight:700;text-decoration:none;font-size:0.95rem;">
-                                 <i class="fab fa-whatsapp"></i> Request Access on WhatsApp
+                                 <i class="fab fa-whatsapp"></i> Vraag toegang aan via WhatsApp
                                  </a>
                                  <a href="/cdn-cgi/l/email-protection#f79e999198b7949899839299838494969b92d9849e8392" style="display:inline-flex;align-items:center;gap:8px;background:#1e293b;color:#e2e8f0!important;padding:12px 28px;border-radius:10px;font-weight:600;text-decoration:none;font-size:0.95rem;border:1px solid #334155;">
-                                 <i class="fas fa-envelope"></i> Email Instead
+                                 <i class="fas fa-envelope"></i> Stuur een e-mail
                                  </a>
                               </div>
                               <div class="mt-6 grid grid-cols-3 gap-4 text-center" style="font-size:0.78rem;color:#6b7280!important;">
                                  <div>
                                     <div style="font-size:1.5rem;color:#a78bfa!important;font-weight:900;">100</div>
-                                    emails / day
+                                    e-mails per dag
                                  </div>
                                  <div>
                                     <div style="font-size:1.5rem;color:#a78bfa!important;font-weight:900;">100</div>
-                                    URLs / batch
+                                    URL’s per batch
                                  </div>
                                  <div>
                                     <div style="font-size:1.5rem;color:#a78bfa!important;font-weight:900;">200</div>
-                                    leads / month
+                                    leads per maand
                                  </div>
                               </div>
                            </div>
@@ -1030,8 +1109,8 @@
                               <div class="flex items-center gap-3">
                                  <span style="font-size:1.5rem;">✅</span>
                                  <div>
-                                    <div class="font-bold" style="color:#34d399!important;">Bulk scanning active</div>
-                                    <div id="dailyLimitBadge" class="text-xs mt-1" style="color:#6b7280!important;">Loading usage...</div>
+                                    <div class="font-bold" style="color:#34d399!important;">Bulkscans actief</div>
+                                    <div id="dailyLimitBadge" class="text-xs mt-1" style="color:#6b7280!important;">Verbruik laden…</div>
                                  </div>
                               </div>
                               <div id="queueBadge" class="hidden text-xs px-3 py-1 rounded-full" style="background:#451a03;color:#fde68a!important;border:1px solid #92400e;"></div>
@@ -1042,63 +1121,63 @@
                            <div class="flex gap-3 mb-5">
                               <button onclick="setBulkMode('manual')" id="modeManualBtn" class="flex-1 rounded-xl text-left" style="padding:14px 16px;background:linear-gradient(135deg,#4f46e5,#7e22ce);color:white;border:2px solid #7e22ce;cursor:pointer;transition:all 0.2s;">
                                  <div style="font-size:1.3rem;margin-bottom:5px;">📋</div>
-                                 <div style="font-weight:800;font-size:0.92rem;margin-bottom:3px;">Manual URLs</div>
+                                 <div style="font-weight:800;font-size:0.92rem;margin-bottom:3px;">URL’s invoeren</div>
                                  <div style="font-size:0.73rem;opacity:0.85;line-height:1.4;">Paste a list of URLs<br>you already have</div>
                               </button>
                               <button onclick="setBulkMode('sitemap')" id="modeSitemapBtn" class="flex-1 rounded-xl text-left" style="padding:14px 16px;background:#111827;color:#9ca3af;border:2px solid #1e293b;cursor:pointer;transition:all 0.2s;">
                                  <div style="font-size:1.3rem;margin-bottom:5px;">🗺️</div>
-                                 <div style="font-weight:800;font-size:0.92rem;margin-bottom:3px;color:#e5e7eb;">Sitemap Scan</div>
-                                 <div style="font-size:0.73rem;line-height:1.4;">Auto-discover all pages<br>from sitemap.xml</div>
+                                 <div style="font-weight:800;font-size:0.92rem;margin-bottom:3px;color:#e5e7eb;">Sitemapscan</div>
+                                 <div style="font-size:0.73rem;line-height:1.4;">Vind automatisch alle pagina’s<br>uit sitemap.xml</div>
                               </button>
                            </div>
                            <!-- MANUAL MODE -->
                            <div id="manualModeSection" class="mb-5">
                               <div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:12px 14px;margin-bottom:10px;">
-                                 <div style="font-weight:700;color:#e5e7eb;font-size:0.85rem;margin-bottom:4px;">📋 Paste your URLs below — one per line</div>
+                                 <div style="font-weight:700;color:#e5e7eb;font-size:0.85rem;margin-bottom:4px;">📋 Plak hieronder één URL per regel</div>
                                  <div style="font-size:0.75rem;color:#6b7280;line-height:1.5;">Use this when you already have a list of websites to scan.<br>Each URL gets its own GRAAF + CRAFT + Technical score.</div>
                               </div>
                               <textarea id="bulkUrlInput" rows="7" placeholder="https://example1.com&#10;https://example2.com&#10;https://example3.com" class="w-full p-3 rounded" oninput="updateBulkCount()"></textarea>
-                              <div class="flex justify-between text-xs mt-1" style="color:#9ca3af!important;"><span>One URL per line</span><span id="bulkCountDisplay">0 URLs</span></div>
+                              <div class="flex justify-between text-xs mt-1" style="color:#9ca3af!important;"><span>Eén URL per regel</span><span id="bulkCountDisplay">0 URLs</span></div>
                            </div>
                            <!-- SITEMAP MODE -->
                            <div id="sitemapModeSection" class="hidden mb-5">
                               <div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:12px 14px;margin-bottom:10px;">
-                                 <div style="font-weight:700;color:#e5e7eb;font-size:0.85rem;margin-bottom:4px;">🗺️ Scan your entire website automatically</div>
+                                 <div style="font-weight:700;color:#e5e7eb;font-size:0.85rem;margin-bottom:4px;">🗺️ Scan je hele website automatisch</div>
                                  <div style="font-size:0.75rem;color:#6b7280;line-height:1.5;">Enter your sitemap URL — we fetch all pages and score each one.<br>Your sitemap is usually at <span style="color:#a78bfa;font-family:monospace;">yourdomain.com/sitemap.xml</span></div>
                               </div>
-                              <label class="block text-sm font-semibold mb-2" style="color:#e5e7eb!important;">Sitemap URL <span style="color:#6b7280;font-weight:400;">(sitemap.xml or sitemap_index.xml)</span></label>
+                              <label class="block text-sm font-semibold mb-2" style="color:#e5e7eb!important;">Sitemap-URL <span style="color:#6b7280;font-weight:400;">(sitemap.xml or sitemap_index.xml)</span></label>
                               <div class="flex gap-2 mb-3">
                                  <input id="sitemapUrlInput" type="url" placeholder="https://example.com/sitemap.xml" class="flex-1 p-3 rounded text-sm" style="background:#1e293b;border:1px solid #374151;color:#e5e7eb;">
                                  <button onclick="fetchSitemapUrls()" id="fetchSitemapBtn" class="btn btn-primary px-4 text-sm" style="white-space:nowrap;">
-                                 <i class="fas fa-download mr-1"></i> Fetch URLs
+                                 <i class="fas fa-download mr-1"></i> URL’s ophalen
                                  </button>
                               </div>
                               <div id="sitemapFetchStatus" class="hidden rounded-lg p-3 text-sm mb-3" style="background:#0f2d1a;border:1px solid #166534;color:#4ade80;"></div>
                               <div id="sitemapUrlPreview" class="hidden">
-                                 <label class="block text-xs font-semibold mb-1" style="color:#6b7280;">Found URLs:</label>
+                                 <label class="block text-xs font-semibold mb-1" style="color:#6b7280;">Gevonden URL’s:</label>
                                  <div id="sitemapUrlList" class="rounded-lg p-3 max-h-48 overflow-y-auto text-xs" style="background:#111827;border:1px solid #1e293b;color:#9ca3af;line-height:2;font-family:monospace;"></div>
-                                 <div class="flex justify-between text-xs mt-1" style="color:#9ca3af;"><span id="sitemapUrlCount">0 URLs</span><button onclick="clearSitemapUrls()" style="color:#f87171;background:none;border:none;cursor:pointer;">✕ Clear</button></div>
+                                 <div class="flex justify-between text-xs mt-1" style="color:#9ca3af;"><span id="sitemapUrlCount">0 URLs</span><button onclick="clearSitemapUrls()" style="color:#f87171;background:none;border:none;cursor:pointer;">✕ Wissen</button></div>
                               </div>
                               <div class="rounded-xl p-4 mt-3" style="background:#0f172a;border:1px solid #4c1d95;">
-                                 <p class="text-xs font-semibold mb-1" style="color:#a78bfa!important;">🗺️ Sitemap Scan works automatically</p>
+                                 <p class="text-xs font-semibold mb-1" style="color:#a78bfa!important;">🗺️ Automatische sitemapscan</p>
                                  <p class="text-xs" style="color:#6b7280!important;line-height:1.6;">All pages from your sitemap are fetched and individually scored — up to 500 pages per domain. The <strong style="color:#a78bfa;">homepage gets the most weight</strong>; supporting pages (blog, service, about) contribute to the overall domain average.<br><span style="color:#4ade80;font-weight:600;">Score 70+</span> → automatically submitted to admin for leaderboard approval.</p>
                               </div>
                            </div>
                            <!-- WHAT HAPPENS WITH RESULTS (manual mode only) -->
                            <div id="manualResultsInfo" class="mb-5 rounded-xl p-4" style="background:#0f172a;border:1px solid #1e293b;">
-                              <p class="text-sm font-semibold mb-3" style="color:#e5e7eb!important;">What do you want to do with the results?</p>
+                              <p class="text-sm font-semibold mb-3" style="color:#e5e7eb!important;">Wat wil je met de resultaten doen?</p>
                               <label class="flex items-start gap-3 mb-3 cursor-default">
                                  <div style="width:20px;height:20px;background:#4ade80;border-radius:4px;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px;">
                                     <i class="fas fa-check" style="font-size:10px;color:#052e16!important;"></i>
                                  </div>
                                  <div>
-                                    <span class="text-sm font-semibold" style="color:#e5e7eb!important;">📊 Scan &amp; score every URL</span>
-                                    <p class="text-xs mt-0.5" style="color:#e5e7eb!important;">Always on — shows GRAAF / CRAFT / Technical breakdown for each site <span style="background:#1e3a5f;color:#93c5fd;border:1px solid #1e40af;border-radius:99px;padding:1px 7px;font-size:0.68rem;font-weight:700;white-space:nowrap;">E-E-A-T approved</span></p>
+                                    <span class="text-sm font-semibold" style="color:#e5e7eb!important;">📊 Scan en beoordeel elke URL</span>
+                                    <p class="text-xs mt-0.5" style="color:#e5e7eb!important;">Toont voor elke pagina de scores voor GRAAF, CRAFT en techniek <span style="background:#1e3a5f;color:#93c5fd;border:1px solid #1e40af;border-radius:99px;padding:1px 7px;font-size:0.68rem;font-weight:700;white-space:nowrap;">E-E-A-T-controle</span></p>
                                  </div>
                               </label>
                            </div>
                            <button onclick="startBulkScan()" id="bulkScanBtn" class="btn btn-primary w-full" style="font-size:1rem;padding:0.9rem;">
-                           <i class="fas fa-rocket mr-2"></i> <span id="bulkBtnLabel">Scan All URLs</span>
+                           <i class="fas fa-rocket mr-2"></i> <span id="bulkBtnLabel">Scan alle URL’s</span>
                            </button>
                            <div id="bulkProgress" class="hidden mt-4">
                               <div class="progress-bar">
@@ -1111,10 +1190,10 @@
                               <div class="bulk-stats-grid" id="bulkStats"></div>
                               <!-- ✅ BULK EXPORT BUTTONS (NEW) -->
                               <div class="flex gap-3 mb-4 justify-end flex-wrap" id="bulkExportButtons" style="display:none;">
-                                 <button onclick="exportBulkCSV()" class="btn" style="background:#1e293b; border:1px solid #4b5563;"><i class="fas fa-file-csv mr-2"></i> Export CSV</button>
-                                 <button onclick="exportBulkPDF()" class="btn btn-primary"><i class="fas fa-file-pdf mr-2"></i> Export Combined PDF</button>
-                                 <button onclick="shareAllResults()" class="btn" style="background:linear-gradient(135deg,#0ea5e9,#0284c7);"><i class="fas fa-share-alt mr-2"></i> Share All</button>
-                                 <button id="domainBadgeBtn" onclick="showBulkDomainBadge()" style="display:none;" class="btn" style="background:linear-gradient(135deg,#f59e0b,#d97706);"><span style="margin-right:6px;">🏅</span> Domain Badge</button>
+                                 <button onclick="exportBulkCSV()" class="btn" style="background:#1e293b; border:1px solid #4b5563;"><i class="fas fa-file-csv mr-2"></i> Exporteer CSV</button>
+                                 <button onclick="exportBulkReport()" class="btn btn-primary"><i class="fas fa-file-alt mr-2"></i> Download adviesrapport</button>
+                                 <button onclick="shareAllResults()" class="btn" style="background:linear-gradient(135deg,#0ea5e9,#0284c7);"><i class="fas fa-share-alt mr-2"></i> Deel alles</button>
+                                 <button id="domainBadgeBtn" onclick="showBulkDomainBadge()" style="display:none;" class="btn" style="background:linear-gradient(135deg,#f59e0b,#d97706);"><span style="margin-right:6px;">🏅</span> Domeinbadge</button>
                               </div>
                               <div id="bulkResultsContainer"></div>
                            </div>
@@ -1156,168 +1235,12 @@
                         style="flex:1;min-width:160px;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#ffffff;color:#5b21b6!important;padding:12px 18px;border-radius:8px;font-size:0.88rem;font-weight:800;text-decoration:none;">
                         <i class="fas fa-calendar-alt"></i> Book Free Strategy Call
                      </a>
-                     <a href="https://wa.me/31628073996?text=Hi%20Ottmar!%20I%20want%20to%20find%20leads%20with%20ContentScale" target="_blank" rel="noopener"
-                        style="flex:1;min-width:160px;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);color:white!important;padding:12px 18px;border-radius:8px;font-size:0.88rem;font-weight:700;text-decoration:none;">
-                        <i class="fas fa-search-location"></i> Find Me Leads
-                     </a>
                   </div>
                </div>
 
-               <!-- ══ LEAD CRAWLER REDIRECT PLACEHOLDER ══ -->
-<div id="discoverMode" class="hidden">
-  <div class="max-w-4xl mx-auto">
-    <div class="card" style="border:2px solid #f59e0b;background:linear-gradient(135deg,#1c0a00,#0f172a);padding:48px 40px;text-align:center;margin-bottom:20px;box-shadow:0 0 40px rgba(245,158,11,0.15);">
-      
-      <!-- Icon -->
-      <div style="font-size:4rem;margin-bottom:16px;filter:drop-shadow(0 0 20px rgba(245,158,11,0.4));">🤖</div>
-      
-      <!-- Title -->
-      <h2 style="font-size:2rem;font-weight:900;color:#fde68a;margin-bottom:16px;letter-spacing:-0.5px;">
-        Lead Crawler
-      </h2>
-      
-      <!-- Subtitle -->
-      <p style="color:#9ca3af;font-size:0.95rem;max-width:600px;margin:0 auto 32px;line-height:1.7;">
-        Pick a niche + location. We scrape Google Maps, score every website with ContentScale, 
-        and deliver clean leads with emails & phones. <strong style="color:#fbbf24;">Zero manual work.</strong>
-      </p>
-      
-      <!-- Feature Grid -->
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-bottom:40px;max-width:640px;margin-left:auto;margin-right:auto;">
-        
-        <!-- Step 1 -->
-        <div style="background:rgba(30,41,59,0.6);border:1px solid rgba(245,158,11,0.3);border-radius:12px;padding:18px 12px;text-align:center;transition:all 0.2s;">
-          <div style="font-size:1.8rem;margin-bottom:8px;">📍</div>
-          <div style="color:#fde68a;font-weight:700;font-size:0.8rem;margin-bottom:4px;">1. You Pick</div>
-          <div style="color:#6b7280;font-size:0.7rem;line-height:1.4;">Niche + Location</div>
-        </div>
-        
-        <!-- Step 2 -->
-        <div style="background:rgba(30,41,59,0.6);border:1px solid rgba(245,158,11,0.3);border-radius:12px;padding:18px 12px;text-align:center;transition:all 0.2s;">
-          <div style="font-size:1.8rem;margin-bottom:8px;">🗺️</div>
-          <div style="color:#fde68a;font-weight:700;font-size:0.8rem;margin-bottom:4px;">2. We Find</div>
-          <div style="color:#6b7280;font-size:0.7rem;line-height:1.4;">Google Maps + Websites</div>
-        </div>
-        
-        <!-- Step 3 -->
-        <div style="background:rgba(30,41,59,0.6);border:1px solid rgba(245,158,11,0.3);border-radius:12px;padding:18px 12px;text-align:center;transition:all 0.2s;">
-          <div style="font-size:1.8rem;margin-bottom:8px;">📊</div>
-          <div style="color:#fde68a;font-weight:700;font-size:0.8rem;margin-bottom:4px;">3. Auto-Scan</div>
-          <div style="color:#6b7280;font-size:0.7rem;line-height:1.4;">ContentScore + Contacts</div>
-        </div>
-        
-        <!-- Step 4 -->
-        <div style="background:rgba(30,41,59,0.6);border:1px solid rgba(245,158,11,0.3);border-radius:12px;padding:18px 12px;text-align:center;transition:all 0.2s;">
-          <div style="font-size:1.8rem;margin-bottom:8px;">⚡</div>
-          <div style="color:#fde68a;font-weight:700;font-size:0.8rem;margin-bottom:4px;">4. Export</div>
-          <div style="color:#6b7280;font-size:0.7rem;line-height:1.4;">CSV · Instantly · Ready</div>
-        </div>
-        
-      </div>
-      
-      <!-- Benefits List -->
-      <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:16px;margin-bottom:36px;max-width:580px;margin-left:auto;margin-right:auto;">
-        <div style="display:flex;align-items:center;gap:8px;color:#9ca3af;font-size:0.85rem;">
-          <span style="color:#4ade80;">✓</span> 100–500 leads per search
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;color:#9ca3af;font-size:0.85rem;">
-          <span style="color:#4ade80;">✓</span> ContentScore on every site
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;color:#9ca3af;font-size:0.85rem;">
-          <span style="color:#4ade80;">✓</span> Email & phone extraction
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;color:#9ca3af;font-size:0.85rem;">
-          <span style="color:#4ade80;">✓</span> Instantly.ai integration
-        </div>
-      </div>
-      
-      <!-- CTA Button -->
-      <a href="/lead-crawler" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:12px;background:linear-gradient(135deg,#b45309,#f59e0b);color:white;padding:18px 48px;border-radius:14px;font-size:1.1rem;font-weight:800;text-decoration:none;box-shadow:0 8px 32px rgba(245,158,11,0.35);transition:all 0.2s;position:relative;overflow:hidden;">
-        <span style="font-size:1.3rem;">🚀</span>
-        <span>Open Lead Crawler</span>
-        <span style="font-size:1.3rem;">→</span>
-      </a>
-      
-      <!-- Helper Text -->
-      <p style="color:#6b7280;font-size:0.78rem;margin-top:16px;">
-        Opens in new tab · Requires activation · 
-        <a href="https://wa.me/31628073996?text=Hi%20Ottmar%2C%20I%20want%20access%20to%20the%20Lead%20Crawler" target="_blank" rel="noopener" style="color:#f59e0b;text-decoration:underline;">Contact Ottmar</a>
-      </p>
-      
-    </div>
-  </div>
-</div>
-<!-- ══ END LEAD CRAWLER REDIRECT ══ -->
-                     
-                 
-
-<!-- ══ LEAD CRAWLER REDIRECT PLACEHOLDER ══ -->
-<div id="discoverMode2" class="hidden">
-  <div class="max-w-4xl mx-auto">
-    <div class="card" style="border:2px solid #f59e0b;background:linear-gradient(135deg,#1c0a00,#0f172a);padding:60px 32px;text-align:center;">
-      <div style="font-size:4rem;margin-bottom:16px;">🚀</div>
-      <h2 style="font-size:1.8rem;font-weight:900;color:#fde68a;margin-bottom:12px;">Lead Crawler</h2>
-      <p style="color:#d1d5db;font-size:1rem;max-width:500px;margin:0 auto 28px;">
-        Pick a niche + city. Apify scrapes Google Maps. ContentScale scores every website. 
-        Export clean data or push directly to Instantly.
-      </p>
-      <a href="/lead-crawler" style="display:inline-flex;align-items:center;gap:10px;background:linear-gradient(135deg,#b45309,#f59e0b);color:white;padding:16px 40px;border-radius:12px;font-size:1.05rem;font-weight:800;text-decoration:none;box-shadow:0 8px 32px rgba(245,158,11,0.3);">
-        🤖 Open Lead Crawler
-      </a>
-      <p style="color:#6b7280;font-size:0.78rem;margin-top:16px;">
-        Opens in new tab · Requires activation
-      </p>
-    </div>
-  </div>
-</div>
-<!-- ══ END LEAD CRAWLER REDIRECT ══ -->
-
-               
-               <div class="mt-8 max-w-3xl mx-auto rounded-xl overflow-hidden border border-purple-400" style="background:linear-gradient(135deg,#5b21b6,#9d174d,#5b21b6);">
-                  <!-- Top section -->
-                  <div style="padding:28px 28px 20px;display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap;">
-                     <!-- Headshot -->
-                     <div style="flex-shrink:0;text-align:center;">
-                        <img src="https://contentscale.site/wp-content/uploads/2025/11/ottmar-francisca-headshot.png" 
-                             alt="Ottmar J.G. Francisca — SEO Specialist Amsterdam" 
-                             width="80" height="80"
-                             style="width:80px;height:80px;border-radius:50%;object-fit:cover;border:3px solid rgba(255,255,255,.4);display:block;margin:0 auto 6px;">
-                        <div style="font-size:10px;color:#f3e8ff;font-weight:700;text-align:center;white-space:nowrap;">Amsterdam, NL</div>
-                     </div>
-                     <!-- Text -->
-                     <div style="flex:1;min-width:200px;">
-                        <div style="font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.12em;color:#f3e8ff;opacity:.8;margin-bottom:6px;">Done-For-You SEO &amp; AI Citation Optimization</div>
-                        <h2 style="font-size:1.2rem;font-weight:900;color:#ffffff;margin-bottom:8px;line-height:1.3;">Work with Ottmar Francisca</h2>
-                        <p style="font-size:0.85rem;color:#e9d5ff;line-height:1.6;margin-bottom:12px;">
-                           Lost traffic after a Google update? Not appearing in AI Overviews? Ottmar handles content recovery, GRAAF rewrites, and AI citation optimization personally — with ongoing checks of search performance.
-                        </p>
-                        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px;">
-                           <span style="background:rgba(255,255,255,.15);border-radius:99px;padding:3px 10px;font-size:11px;color:#fff;">GRAAF Framework</span>
-                           <span style="background:rgba(255,255,255,.15);border-radius:99px;padding:3px 10px;font-size:11px;color:#fff;">AI Citation Briefs</span>
-                           <span style="background:rgba(255,255,255,.15);border-radius:99px;padding:3px 10px;font-size:11px;color:#fff;">Penalty Recovery</span>
-                           <span style="background:rgba(255,255,255,.2);border-radius:99px;padding:3px 10px;font-size:11px;color:#fff;font-weight:700;">From €297/month</span>
-                        </div>
-                     </div>
-                  </div>
-                  <!-- CTA buttons -->
-                  <div style="padding:16px 28px 24px;display:flex;flex-wrap:wrap;gap:10px;border-top:1px solid rgba(255,255,255,.2);">
-                     <a href="https://wa.me/31628073996?text=Hi%20Ottmar!%20I%20want%20help%20with%20my%20SEO" target="_blank" rel="noopener"
-                        style="flex:1;min-width:160px;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:linear-gradient(135deg,#15803d,#16a34a);color:white!important;padding:12px 18px;border-radius:8px;font-size:0.88rem;font-weight:700;text-decoration:none;">
-                        <i class="fab fa-whatsapp"></i> WhatsApp Ottmar
-                     </a>
-                     <a href="https://calendly.com/aioeditors" target="_blank" rel="noopener"
-                        style="flex:1;min-width:160px;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#ffffff;color:#5b21b6!important;padding:12px 18px;border-radius:8px;font-size:0.88rem;font-weight:800;text-decoration:none;">
-                        <i class="fas fa-calendar-alt"></i> Book Free Strategy Call
-                     </a>
-                     <a href="https://wa.me/31628073996?text=Hi%20Ottmar!%20I%20want%20to%20find%20leads%20with%20ContentScale" target="_blank" rel="noopener"
-                        style="flex:1;min-width:160px;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);color:white!important;padding:12px 18px;border-radius:8px;font-size:0.88rem;font-weight:700;text-decoration:none;">
-                        <i class="fas fa-search-location"></i> Find Me Leads
-                     </a>
-                  </div>
-               </div>
             </div>
          </div>
-         
+
          <!-- LEADERBOARD SECTION -->
          <div id="leaderboard" class="mb-16 main-section section-visible" data-section="leaderboard">
             <div style="text-align:center;padding:24px 20px 4px;max-width:680px;margin:0 auto;">
@@ -1688,7 +1611,7 @@
     <div class="author-role">About the Author</div>
     <h4>Ottmar J.G. Francisca</h4>
     <p style="font-size:12px; color:#888; text-transform:uppercase; font-weight:600; margin-bottom:8px;">Creator of ContentScale &middot; GRAAF Framework &middot; Amsterdam &#127475;&#127473;</p>
-    <p>Ottmar J.G. Francisca is an independent SEO consultant in Amsterdam and the creator of ContentScale. With 24+ years in operational management for the City of Amsterdam he brings a systems-first, measurement-driven approach to content, with a focus on SEO and content quality. He created the GRAAF Framework.  <strong>Last reviewed: June 22, 2026.</strong></p>
+    <p>Ottmar J.G. Francisca is an independent SEO consultant in Amsterdam and the creator of ContentScale. With 24+ years in operational management for the City of Amsterdam he brings a systems-first, measurement-driven approach to content, with a focus on SEO and content quality. He created the GRAAF Framework.  <strong>Laatst beoordeeld: 1 december 2026.</strong></p>
     <div class="author-links">
       <a href="https://app.contentscale.site">&#127760; Scanner</a>
       <a href="https://wa.me/31628073996">&#128172; WhatsApp</a>
@@ -1869,15 +1792,40 @@
 
       <script>
          // Global stubs — defined early so onclick attributes work even if rest of script is slow
-         window.switchMode = function(m) { document._switchMode && document._switchMode(m); };
+         window.switchMode = function(m, inQuickScanner) { document._switchMode && document._switchMode(m, inQuickScanner); };
          window.setBulkMode = function(m) { document._setBulkMode && document._setBulkMode(m); };
          window.switchPageSection = function(s) { document._switchPageSection && document._switchPageSection(s); };
          window.cancelBulkJob = function() { document._cancelBulkJob && document._cancelBulkJob(); };
-         window.setScanMethod = function(method) {
-           var htmlPanel = document.getElementById('methodHtmlPanel');
-           var urlPanel = document.getElementById('methodUrlPanel');
-           var htmlBtn = document.getElementById('methodHtmlBtn');
-           var urlBtn = document.getElementById('methodUrlBtn');
+         function openFullScanner(mode) {
+           switchPageSection('scanner');
+           switchMode(mode);
+           document.getElementById('lead-scanner').scrollIntoView({ block: 'start' });
+         }
+
+         function submitQuickScan(method) {
+           const fromTop = id => document.getElementById('quick-' + id).value;
+           const copyValue = id => { document.getElementById(id).value = fromTop(id); };
+           const isHtml = method === 'html';
+           const inputId = isHtml ? 'singlePasteInput' : 'singleUrlInput';
+           if (!fromTop(inputId).trim()) {
+             document.getElementById('quick-' + inputId).focus();
+             return;
+           }
+
+           openFullScanner('single');
+           setScanMethod(method);
+           copyValue(inputId);
+           if (isHtml) {
+             copyValue('singlePasteUrl');
+           }
+           document.getElementById(isHtml ? 'singlePasteBtn' : 'singleScanBtn').click();
+         }
+
+         window.setScanMethod = function(method, prefix = '') {
+           var htmlPanel = document.getElementById(prefix + 'methodHtmlPanel');
+           var urlPanel = document.getElementById(prefix + 'methodUrlPanel');
+           var htmlBtn = document.getElementById(prefix + 'methodHtmlBtn');
+           var urlBtn = document.getElementById(prefix + 'methodUrlBtn');
            if (!htmlPanel || !urlPanel) return;
            if (method === 'html') {
              htmlPanel.style.display = 'block'; urlPanel.style.display = 'none';
@@ -2264,30 +2212,39 @@
          else { alert('❌ ' + (data.error || 'Failed')); }
          } catch (error) { alert('❌ Error: ' + error.message); }
          }
-         function switchMode(mode) {
+         function switchMode(mode, inQuickScanner = false) {
          window.switchMode = switchMode; document._switchMode = switchMode;
          const singleMode = document.getElementById('singleMode');
          const bulkMode = document.getElementById('bulkMode');
-         const discoverMode = document.getElementById('discoverMode');
+         const quickSingle = document.getElementById('quick-singleMode');
+         const showQuickBulk = inQuickScanner && mode === 'bulk';
+         const bulkPosition = showQuickBulk ? quickSingle : document.getElementById('bulk-mode-position');
+         if (bulkPosition.nextElementSibling !== bulkMode) {
+           bulkPosition.after(bulkMode);
+         }
+         quickSingle.classList.toggle('hidden', showQuickBulk);
+         document.getElementById('quick-modeSingleBtn').classList.toggle('active', !showQuickBulk);
+         document.getElementById('quick-modeBulkBtn').classList.toggle('active', showQuickBulk);
          const singleBtn = document.getElementById('modeSingleBtn');
          const bulkBtn = document.getElementById('modeBulkBtn');
-         const discoverBtn = document.getElementById('modeDiscoverBtn');
-         [singleMode, bulkMode, discoverMode].forEach(el => el && el.classList.add('hidden'));
-         [singleBtn, bulkBtn, discoverBtn].forEach(el => el && el.classList.remove('active'));
+         [singleMode, bulkMode].forEach(el => el && el.classList.add('hidden'));
+         [singleBtn, bulkBtn].forEach(el => el && el.classList.remove('active'));
          if (mode === 'single') {
            if (singleMode) singleMode.classList.remove('hidden');
            if (singleBtn) singleBtn.classList.add('active');
          } else if (mode === 'bulk') {
            if (bulkMode) bulkMode.classList.remove('hidden');
-           if (bulkBtn) bulkBtn.classList.add('active');
+           if (showQuickBulk) {
+             if (singleMode) singleMode.classList.remove('hidden');
+             if (singleBtn) singleBtn.classList.add('active');
+           } else if (bulkBtn) {
+             bulkBtn.classList.add('active');
+           }
            updateBulkCount();
            // Re-render results if we have them (user switched away and came back)
            if (bulkResults.length > 0) renderBulkResults();
            // Restore progress bar if scan still running
            if (isScanning && activeBulkJobId) restoreBulkProgressUI();
-         } else if (mode === 'discover') {
-           if (discoverMode) discoverMode.classList.remove('hidden');
-           if (discoverBtn) discoverBtn.classList.add('active');
          }
          }
          
@@ -3153,7 +3110,7 @@
          <div style="font-weight:700;font-size:0.95rem;color:#f1f5f9!important;line-height:1.3;">${rec.title}</div>
          <span style="font-size:0.7rem;color:${p.color}!important;white-space:nowrap;font-weight:600;">${p.label}</span>
          </div>
-         <p style="font-size:0.82rem;color:#94a3b8!important;margin-bottom:10px;">${rec.description.substring(0, 100)}${rec.description.length > 100 ? '...' : ''}</p>
+         <p style="font-size:0.82rem;color:#94a3b8!important;margin-bottom:10px;">${(rec.description || "").substring(0, 100)}${(rec.description || "").length > 100 ? '...' : ''}</p>
          </div>`;
          }).join('');
          return `
@@ -3187,7 +3144,7 @@
          + '<div style="font-weight:700;font-size:0.95rem;color:#f1f5f9!important;line-height:1.3;">' + rec.title + '</div>'
          + '<span style="font-size:0.7rem;color:' + p.color + '!important;white-space:nowrap;font-weight:600;">' + p.label + '</span>'
          + '</div>'
-         + '<p style="font-size:0.82rem;color:#94a3b8!important;margin-bottom:6px;">' + rec.description.substring(0,100) + (rec.description.length>100?'...':'') + '</p>'
+         + '<p style="font-size:0.82rem;color:#94a3b8!important;margin-bottom:6px;">' + (rec.description || "").substring(0,100) + ((rec.description || "").length>100?'...':'') + '</p>'
          + '</div>';
          }).join('');
          return '<div id="' + uid + '" style="display:none;">' + extraCards + '</div>'
@@ -3259,272 +3216,93 @@
          showToast(`✅ Exported ${successful.length} scan${successful.length!==1?'s':''} with up to ${maxRecs} recommendations each`, '#0f7b3a');
          }
          // ✅ EXPORT ALL RESULTS AS ONE COMBINED PDF
-         function exportBulkPDF() {
-         if (!bulkResults || bulkResults.length === 0) {
-         alert('❌ No scan results to export. Run a bulk scan first.');
-         return;
+         function exportBulkReport() {
+           if (!bulkResults.length) return;
+
+           const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+             '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+           }[char]));
+           const priorities = { critical: 'Kritiek', high: 'Hoge prioriteit', medium: 'Middelmatige prioriteit', low: 'Snelle verbetering' };
+           const priorityOrder = Object.keys(priorities);
+           const rank = rec => priorityOrder.includes(rec.priority) ? priorityOrder.indexOf(rec.priority) : priorityOrder.length;
+           const pages = bulkResults.map((result, index) => {
+             const recommendations = result.recommendations?.all ?? result.recommendations;
+             return {
+               ...result,
+               id: 'url-' + (index + 1),
+               recs: result.success && Array.isArray(recommendations)
+                 ? recommendations.filter(Boolean).sort((a, b) => rank(a) - rank(b)) : []
+             };
+           });
+           const successful = pages.filter(page => page.success);
+           const totalRecommendations = successful.reduce((sum, page) => sum + page.recs.length, 0);
+           const today = new Date();
+           const indexRows = pages.map(page => `<tr>
+             <td><a href="#${page.id}">${escape(page.url)}</a></td>
+             <td>${page.success ? escape(page.score) + ' / 100' : 'Scan mislukt'}</td>
+             <td>${page.success ? page.recs.length : '—'}</td>
+           </tr>`).join('');
+           const sections = pages.map(page => {
+             const metrics = page.metrics || {};
+             const metric = (label, value, max) => value == null ? '' : `<span>${label} ${escape(value)}/${max}</span>`;
+             const cards = page.recs.map(rec => {
+               const priority = priorityOrder.includes(rec.priority) ? rec.priority : '';
+               return `<li>
+                 <h3>${escape(rec.title || 'Aanbeveling')} <span class="priority ${priority}">${priorities[priority] || 'Info'}</span></h3>
+                 ${rec.description ? `<p>${escape(rec.description)}</p>` : ''}
+                 ${rec.action ? `<p><strong>Aanbevolen actie</strong><br>${escape(rec.action)}</p>` : ''}
+                 ${rec.learning ? `<p><strong>Waarom dit belangrijk is</strong><br>${escape(rec.learning)}</p>` : ''}
+                 ${rec.target ? `<p><strong>Doel</strong><br>${escape(rec.target)}</p>` : ''}
+               </li>`;
+             }).join('');
+             return `<section id="${page.id}" class="page">
+               <header><h2>${escape(page.url)}</h2>
+               ${page.success ? `<div class="metrics"><strong>ContentScore ${escape(page.score)} / 100</strong>
+                 ${metric('GRAAF', metrics.graaf, 50)}${metric('CRAFT', metrics.craft, 30)}${metric('Technisch', metrics.technical, 20)}
+               </div>` : ''}</header>
+               ${page.success
+                 ? (cards ? `<ol>${cards}</ol>` : '<p>Voor deze URL zijn geen aanbevelingen beschikbaar.</p>')
+                 : `<p><strong>Scan mislukt.</strong> ${escape(page.error || '')}</p>`}
+               <a class="no-print" href="#url-index">Terug naar URL-overzicht ↑</a>
+             </section>`;
+           }).join('');
+           const html = `<!doctype html>
+           <html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+           <title>ContentScale SEO-adviesrapport</title>
+           <style>
+             *{box-sizing:border-box}body{margin:0;background:#f5f3ff;color:#172033;font:15px/1.55 system-ui,sans-serif}
+             main{max-width:1040px;margin:auto;padding:24px}.cover,.page,nav{background:#fff;border:1px solid #ddd6fe;border-radius:14px;padding:clamp(16px,4vw,32px);margin-bottom:20px}
+             .cover{background:#31205c;color:#fff}.cover p{margin:.5rem 0}.cover h1{margin:.3rem 0;line-height:1.2}
+             button{margin-top:12px;padding:10px 16px;border:0;border-radius:8px;background:#fff;color:#4c1d95;font:inherit;font-weight:700;cursor:pointer}
+             h2,h3{margin:0 0 8px;line-height:1.35}a{color:#5b21b6}td,h2,li{overflow-wrap:anywhere}
+             table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:8px;border-bottom:1px solid #e5e7eb}
+             th{background:#f5f3ff}td:nth-child(n+2){white-space:nowrap}.metrics{display:flex;gap:8px 20px;flex-wrap:wrap;color:#4c1d95}
+             ol{margin:14px 0;padding-left:24px}li{padding:12px;margin:8px 0;border:1px solid #e5e7eb;border-radius:8px}
+             li p{margin:6px 0;white-space:pre-wrap}.priority{display:inline-block;font-size:.8rem;color:#334155;background:#f1f5f9;padding:2px 8px;border-radius:2rem}
+             .critical,.high{color:#991b1b;background:#fee2e2}.medium{color:#854d0e;background:#fef3c7}.low{color:#1e40af;background:#dbeafe}
+             @media print{body{background:white}main{max-width:none;padding:0}.no-print{display:none}.cover,.page,nav{padding:14px;border-radius:0}
+             .cover{background:white;color:#31205c}tr,li{break-inside:avoid}section header{break-after:avoid}thead{display:table-header-group}}
+           </style></head><body><main>
+             <header class="cover"><p>ContentScale · ${escape(today.toLocaleDateString('nl-NL', {dateStyle:'long'}))}</p>
+             <h1>SEO-adviesrapport</h1>
+             <p>${pages.length} URLs · ${successful.length} geslaagd · ${pages.length - successful.length} mislukt · ${totalRecommendations} aanbevelingen</p>
+             <button type="button" class="no-print" onclick="window.print()">Afdrukken / opslaan als PDF</button></header>
+             <nav id="url-index" aria-label="URL-overzicht"><h2>URL-overzicht</h2><table>
+             <thead><tr><th scope="col">URL</th><th scope="col">ContentScore</th><th scope="col">Aanbevelingen</th></tr></thead>
+             <tbody>${indexRows}</tbody></table></nav>
+             ${sections}
+           </main></body></html>`;
+
+           const fileUrl = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+           const link = document.createElement('a');
+           link.href = fileUrl;
+           link.download = 'contentscale-recommendations-' + today.toISOString().slice(0, 10) + '.html';
+           document.body.appendChild(link);
+           link.click();
+           link.remove();
+           setTimeout(() => URL.revokeObjectURL(fileUrl), 30000);
          }
-         const successful = bulkResults.filter(r => r.success);
-         if (successful.length === 0) {
-         alert('⚠️ No successful scans to export. All URLs failed to scan.');
-         return;
-         }
-         showToast(`🔄 Building combined PDF for ${successful.length} site${successful.length!==1?'s':''}...`, '#7e22ce');
-         const today = new Date().toLocaleDateString('en-GB', { day:'numeric', month:'long', year:'numeric' });
-         const priorityLabel = { high: '🔴 High Priority', medium: '🟡 Medium', low: '🔵 Quick Win' };
-         const priorityColor = { high: '#dc2626', medium: '#b45309', low: '#2563eb' };
-         const avgScore = Math.round(successful.reduce((s,r) => s + r.score, 0) / successful.length);
-         const eliteCount     = successful.filter(r => r.score >= 95).length;
-         const excellentCount = successful.filter(r => r.score >= 90 && r.score < 95).length;
-         const strongCount    = successful.filter(r => r.score >= 85 && r.score < 90).length;
-         const goodCount      = successful.filter(r => r.score >= 80 && r.score < 85).length;
-         const solidCount     = successful.filter(r => r.score >= 75 && r.score < 80).length;
-         const qualifiedCount = successful.filter(r => r.score >= 70 && r.score < 75).length;
-         const needsWorkCount = successful.filter(r => r.score < 70).length;
-         
-         // Shared header HTML (matches single-scan PDF exactly)
-         const pdfHeader = `
-         <div style="background:linear-gradient(135deg,#5b21b6,#7e22ce,#be185d);padding:32px 40px 28px;color:white;">
-           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">
-             <div>
-               <div style="font-size:22px;font-weight:900;letter-spacing:-0.5px;">ContentScale</div>
-               <div style="font-size:12px;opacity:0.75;margin-top:2px;">SEO Recovery Platform · Amsterdam</div>
-             </div>
-             <div style="text-align:right;">
-               <div style="font-size:12px;opacity:0.75;">Generated</div>
-               <div style="font-size:13px;font-weight:700;">${today}</div>
-             </div>
-           </div>
-         </div>`;
-         
-         // Shared footer HTML (matches single-scan PDF exactly)
-         const pdfFooter = `
-         <div style="background:#111827;padding:24px 40px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
-           <div>
-             <div style="color:white;font-weight:700;font-size:14px;">ContentScale SEO Platform</div>
-             <div style="color:#9ca3af;font-size:12px;margin-top:2px;">Ottmar JG Francisca · Amsterdam, Netherlands</div>
-           </div>
-           <div style="text-align:right;">
-             <div style="color:#9ca3af;font-size:12px;">app.contentscale.site</div>
-             <div style="color:#9ca3af;font-size:12px;">+31 6 2807 3996</div>
-           </div>
-         </div>`;
-         
-         // Build one page per site
-         const sitePages = successful.map((data, idx) => {
-         const score = data.score || 0;
-         const url = data.url || '';
-         const metrics = data.metrics || {};
-         const stats = data.content_stats || {};
-         const recs = (data.recommendations?.all || data.recommendations || []);
-         const scoreLabel = score >= 90 ? 'Elite' : score >= 80 ? 'Strong' : score >= 70 ? 'Qualified' : score >= 50 ? 'Opportunity' : 'Critical';
-         const scoreColor = score >= 85 ? '#16a34a' : score >= 70 ? '#b45309' : '#dc2626';
-         const scoreColorLight = score >= 85 ? '#4ade80' : score >= 70 ? '#fbbf24' : '#f87171';
-         const recRows = recs.map((r, i) => {
-         const pc = priorityColor[r.priority] || '#6b7280';
-         const pl = priorityLabel[r.priority] || 'Info';
-         return `<div style="border:1px solid #e5e7eb;border-radius:10px;padding:16px 18px;margin-bottom:10px;page-break-inside:avoid;">
-         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:8px;">
-         <div style="font-weight:700;font-size:14px;color:#111827;line-height:1.4;flex:1;">${i+1}. ${r.title}</div>
-         <span style="font-size:11px;color:${pc};font-weight:700;white-space:nowrap;padding:3px 10px;border:1px solid ${pc};border-radius:99px;flex-shrink:0;">${pl}</span>
-         </div>
-         <p style="font-size:13px;color:#374151;margin:0 0 10px;line-height:1.6;">${r.description}</p>
-         <div style="background:#f8fafc;border-radius:8px;padding:10px 14px;${r.learning?'margin-bottom:8px;':''}">
-         <div style="font-size:11px;font-weight:700;color:#7e22ce;margin-bottom:4px;">⚡ ACTION</div>
-         <p style="font-size:13px;color:#1e293b;margin:0;line-height:1.5;">${r.action}</p>
-         </div>
-         ${r.learning ? `<div style="background:#f0f9ff;border-radius:8px;padding:10px 14px;">
-         <div style="font-size:11px;font-weight:700;color:#0369a1;margin-bottom:4px;">📚 WHY IT MATTERS</div>
-         <p style="font-size:12px;color:#374151;margin:0;line-height:1.5;">${r.learning}</p>
-         </div>` : ''}
-         ${r.target ? `<p style="font-size:12px;color:#16a34a;margin:8px 0 0;font-weight:600;">🎯 Target: ${r.target}</p>` : ''}
-         </div>`;
-         }).join('');
-         
-         return `
-         <div style="page-break-before:${idx===0?'avoid':'always'};">
-           <!-- Per-site header: same gradient as single scan -->
-           <div style="background:linear-gradient(135deg,#5b21b6,#7e22ce,#be185d);padding:32px 40px 28px;color:white;">
-             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
-               <div>
-                 <div style="font-size:22px;font-weight:900;letter-spacing:-0.5px;">ContentScale</div>
-                 <div style="font-size:12px;opacity:0.75;margin-top:2px;">SEO Recovery Platform · Amsterdam</div>
-               </div>
-               <div style="text-align:right;">
-                 <div style="font-size:11px;opacity:0.65;">Site ${idx+1} of ${successful.length}</div>
-                 <div style="font-size:13px;font-weight:700;">${today}</div>
-               </div>
-             </div>
-             <div style="font-size:13px;opacity:0.7;word-break:break-all;margin-bottom:6px;">${url}</div>
-             <h2 style="font-size:24px;font-weight:900;margin-bottom:6px;line-height:1.2;">Website SEO Report</h2>
-             <p style="font-size:13px;opacity:0.85;">Full GRAAF + CRAFT analysis with ${recs.length} actionable recommendation${recs.length!==1?'s':''}</p>
-           </div>
-           <!-- Score band -->
-           <div style="padding:28px 40px;background:#f9fafb;border-bottom:2px solid #e5e7eb;">
-             <div style="display:flex;align-items:center;gap:40px;flex-wrap:wrap;">
-               <div style="text-align:center;">
-                 <div style="font-size:72px;font-weight:900;color:${scoreColor};line-height:1;">${score}</div>
-                 <div style="font-size:14px;color:#6b7280;margin-top:2px;">out of 100</div>
-                 <div style="display:inline-block;background:${scoreColor};color:white;font-size:12px;font-weight:700;padding:4px 16px;border-radius:99px;margin-top:8px;">${scoreLabel}</div>
-               </div>
-               <div style="flex:1;min-width:200px;">
-                 <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;border-spacing:0 6px;">
-                   <tr><td style="background:#f5f3ff;padding:12px 16px;border-radius:8px 0 0 8px;font-size:14px;font-weight:600;color:#374151;">GRAAF <span style="font-weight:400;color:#9ca3af;font-size:12px;">Credibility &amp; Relevance</span></td><td style="background:#f5f3ff;padding:12px 16px;border-radius:0 8px 8px 0;font-size:18px;font-weight:900;color:#7e22ce;text-align:right;white-space:nowrap;">${metrics.graaf||0} / 50</td></tr>
-                   <tr><td style="background:#eff6ff;padding:12px 16px;border-radius:8px 0 0 8px;font-size:14px;font-weight:600;color:#374151;">CRAFT <span style="font-weight:400;color:#9ca3af;font-size:12px;">ContentScore</span></td><td style="background:#eff6ff;padding:12px 16px;border-radius:0 8px 8px 0;font-size:18px;font-weight:900;color:#1d4ed8;text-align:right;white-space:nowrap;">${metrics.craft||0} / 30</td></tr>
-                   <tr><td style="background:#fefce8;padding:12px 16px;border-radius:8px 0 0 8px;font-size:14px;font-weight:600;color:#374151;">Technical <span style="font-weight:400;color:#9ca3af;font-size:12px;">Speed &amp; Structure</span></td><td style="background:#fefce8;padding:12px 16px;border-radius:0 8px 8px 0;font-size:18px;font-weight:900;color:#b45309;text-align:right;white-space:nowrap;">${metrics.technical||0} / 20</td></tr>
-                 </table>
-               </div>
-             </div>
-           </div>
-           <!-- Recommendations -->
-           <div style="padding:28px 40px;">
-             <div style="font-size:14px;font-weight:700;color:#111827;margin-bottom:14px;">📋 ${recs.length} Recommendation${recs.length!==1?'s':''}</div>
-             ${recRows || '<p style="color:#6b7280;font-size:13px;">No specific recommendations — site is performing well.</p>'}
-           </div>
-           <!-- Per-site footer: same dark footer as single scan -->
-           <div style="background:#111827;padding:20px 40px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-top:8px;">
-             <div>
-               <div style="color:white;font-weight:700;font-size:13px;">ContentScale SEO Platform</div>
-               <div style="color:#9ca3af;font-size:11px;margin-top:2px;">Ottmar JG Francisca · Amsterdam, Netherlands</div>
-             </div>
-             <div style="text-align:right;">
-               <div style="color:#9ca3af;font-size:11px;">app.contentscale.site</div>
-               <div style="color:#9ca3af;font-size:11px;">+31 6 2807 3996</div>
-             </div>
-           </div>
-         </div>`;
-         }).join('');
-         
-         const html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
-         <title>ContentScale Bulk Scan Report — ${today}</title>
-         <style>
-         * { box-sizing:border-box; margin:0; padding:0; }
-         body { font-family:Arial,Helvetica,sans-serif; background:#fff; color:#111827; }
-         @media print {
-           .no-print { display:none !important; }
-           body { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
-         }
-         </style>
-         </head><body>
-         
-         <!-- ═══ COVER PAGE ═══ -->
-         <div style="min-height:100vh;display:flex;flex-direction:column;page-break-after:always;">
-           <!-- Cover header -->
-           <div style="background:linear-gradient(135deg,#5b21b6,#7e22ce,#be185d);padding:40px 40px 36px;color:white;">
-             <div style="display:flex;align-items:center;justify-content:space-between;">
-               <div>
-                 <div style="font-size:22px;font-weight:900;letter-spacing:-0.5px;">ContentScale</div>
-                 <div style="font-size:12px;opacity:0.75;margin-top:2px;">SEO Recovery Platform · Amsterdam</div>
-               </div>
-               <div style="text-align:right;">
-                 <div style="font-size:12px;opacity:0.75;">Generated</div>
-                 <div style="font-size:13px;font-weight:700;">${today}</div>
-               </div>
-             </div>
-           </div>
-           <!-- Cover body -->
-           <div style="flex:1;background:linear-gradient(160deg,#030712,#1e1b4b);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:60px 40px;text-align:center;">
-             <div style="font-size:52px;font-weight:900;color:white;margin-bottom:10px;line-height:1.1;">Bulk SEO Report</div>
-             <div style="font-size:16px;color:#a5b4fc;margin-bottom:52px;">GRAAF + CRAFT + Technical Analysis</div>
-             <div style="display:flex;gap:28px;flex-wrap:wrap;justify-content:center;margin-bottom:52px;">
-               <div style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);border-radius:14px;padding:22px 36px;text-align:center;">
-                 <div style="font-size:44px;font-weight:900;color:#c084fc;">${successful.length}</div>
-                 <div style="font-size:12px;color:#a78bfa;margin-top:6px;">Sites Scanned</div>
-               </div>
-               <div style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);border-radius:14px;padding:22px 36px;text-align:center;">
-                 <div style="font-size:44px;font-weight:900;color:#4ade80;">${avgScore}</div>
-                 <div style="font-size:12px;color:#a78bfa;margin-top:6px;">Avg Score</div>
-               </div>
-               <div style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);border-radius:14px;padding:16px 24px;text-align:center;min-width:160px;">
-                 <div style="font-size:11px;color:#a78bfa;margin-bottom:8px;font-weight:700;letter-spacing:.5px;">SCORE BREAKDOWN</div>
-                 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:3px;"><span style="font-size:11px;color:#d1d5db;">🏅 95+</span><span style="font-size:13px;font-weight:900;color:#c084fc;">${eliteCount}</span></div>
-                 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:3px;"><span style="font-size:11px;color:#d1d5db;">✨ 90+</span><span style="font-size:13px;font-weight:900;color:#4ade80;">${excellentCount}</span></div>
-                 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:3px;"><span style="font-size:11px;color:#d1d5db;">💪 85+</span><span style="font-size:13px;font-weight:900;color:#86efac;">${strongCount}</span></div>
-                 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:3px;"><span style="font-size:11px;color:#d1d5db;">👍 80+</span><span style="font-size:13px;font-weight:900;color:#fbbf24;">${goodCount}</span></div>
-                 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:3px;"><span style="font-size:11px;color:#d1d5db;">📈 75+</span><span style="font-size:13px;font-weight:900;color:#fde68a;">${solidCount}</span></div>
-                 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:3px;"><span style="font-size:11px;color:#d1d5db;">✅ 70+</span><span style="font-size:13px;font-weight:900;color:#fb923c;">${qualifiedCount}</span></div>
-                 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><span style="font-size:11px;color:#d1d5db;">🔴 &lt;70</span><span style="font-size:13px;font-weight:900;color:#f87171;">${needsWorkCount}</span></div>
-               </div>
-             </div>
-             <!-- Summary table -->
-             <table style="border-collapse:collapse;min-width:500px;max-width:680px;background:rgba(255,255,255,0.05);border-radius:12px;overflow:hidden;width:100%;">
-               <thead><tr style="background:rgba(126,34,206,0.5);">
-                 <th style="padding:11px 16px;text-align:left;color:white;font-size:12px;">#</th>
-                 <th style="padding:11px 16px;text-align:left;color:white;font-size:12px;">Domain</th>
-                 <th style="padding:11px 16px;text-align:right;color:white;font-size:12px;">Score</th>
-                 <th style="padding:11px 16px;text-align:right;color:white;font-size:12px;">Label</th>
-               </tr></thead>
-               <tbody>${successful.map((r,i) => {
-               const lbl = r.score>=90?'🏅 Elite':r.score>=80?'💪 Strong':r.score>=70?'✅ Qualified':r.score>=50?'🟡 Opportunity':'🔴 Critical';
-               const sc = r.score>=85?'#4ade80':r.score>=70?'#fbbf24':r.score>=60?'#fb923c':'#f87171';
-               return `<tr style="border-top:1px solid rgba(255,255,255,0.06);">
-               <td style="padding:9px 16px;color:#a5b4fc;font-size:12px;">${i+1}</td>
-               <td style="padding:9px 16px;color:#f1f5f9;font-size:12px;">${r.url.replace(/https?:\/\//,'').split('/')[0]}</td>
-               <td style="padding:9px 16px;text-align:right;font-weight:700;font-size:13px;color:${sc};">${r.score}</td>
-               <td style="padding:9px 16px;text-align:right;font-size:11px;color:${sc};">${lbl}</td>
-               </tr>`;
-               }).join('')}</tbody>
-             </table>
-           </div>
-           <!-- Cover footer -->
-           <div style="background:#111827;padding:24px 40px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
-             <div>
-               <div style="color:white;font-weight:700;font-size:14px;">ContentScale SEO Platform</div>
-               <div style="color:#9ca3af;font-size:12px;margin-top:2px;">Ottmar JG Francisca · Amsterdam, Netherlands</div>
-             </div>
-             <div style="text-align:right;">
-               <div style="color:#9ca3af;font-size:12px;">app.contentscale.site</div>
-               <div style="color:#9ca3af;font-size:12px;">+31 6 2807 3996</div>
-             </div>
-           </div>
-         </div>
-         
-         <!-- ═══ INDIVIDUAL SITE PAGES ═══ -->
-         ${sitePages}
-         
-         <!-- ═══ BACK COVER ═══ -->
-         <div style="page-break-before:always;display:flex;flex-direction:column;min-height:50vh;">
-           <div style="background:linear-gradient(135deg,#5b21b6,#7e22ce,#be185d);padding:32px 40px 28px;color:white;">
-             <div style="display:flex;align-items:center;justify-content:space-between;">
-               <div>
-                 <div style="font-size:22px;font-weight:900;letter-spacing:-0.5px;">ContentScale</div>
-                 <div style="font-size:12px;opacity:0.75;margin-top:2px;">SEO Recovery Platform · Amsterdam</div>
-               </div>
-               <div style="text-align:right;">
-                 <div style="font-size:12px;opacity:0.75;">End of Report</div>
-                 <div style="font-size:13px;font-weight:700;">${today}</div>
-               </div>
-             </div>
-           </div>
-           <div style="flex:1;background:#111827;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:60px 40px;text-align:center;">
-             <div style="font-size:28px;font-weight:900;color:white;margin-bottom:6px;">ContentScale SEO Platform</div>
-             <div style="font-size:14px;color:#9ca3af;margin-bottom:32px;">Ottmar JG Francisca · Amsterdam, Netherlands</div>
-             <div style="display:flex;gap:16px;justify-content:center;flex-wrap:wrap;font-size:13px;color:#6b7280;margin-bottom:40px;">
-               <span>app.contentscale.site</span><span style="color:#374151;">·</span><span>+31 6 2807 3996</span><span style="color:#374151;">·</span><span>info@contentscale.site</span>
-             </div>
-             <div style="background:rgba(255,255,255,0.04);border:1px solid #374151;border-radius:14px;padding:24px 40px;max-width:500px;">
-               <div style="font-size:13px;color:#9ca3af;line-height:1.8;">
-                 <div style="font-weight:700;color:#a78bfa;margin-bottom:8px;">Report Summary</div>
-                 <div>${successful.length} sites scanned · Avg score: ${avgScore}/100</div>
-                 <div style="margin-top:6px;line-height:2;">🏅 ${eliteCount} Elite &nbsp;·&nbsp; ✨ ${excellentCount} Excellent &nbsp;·&nbsp; 💪 ${strongCount} Strong &nbsp;·&nbsp; 👍 ${goodCount} Good &nbsp;·&nbsp; 📈 ${solidCount} Solid &nbsp;·&nbsp; ✅ ${qualifiedCount} Qualified &nbsp;·&nbsp; 🔴 ${needsWorkCount} Opportunity</div>
-               </div>
-             </div>
-           </div>
-         </div>
-         
-         <div class="no-print" style="position:fixed;bottom:24px;right:24px;z-index:999;">
-           <button onclick="window.print()" style="background:linear-gradient(135deg,#7e22ce,#4f46e5);color:white;border:none;padding:14px 32px;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;box-shadow:0 4px 20px rgba(126,34,206,0.5);">🖨️ Print / Save as PDF</button>
-         </div>
-         </body></html>`;
-         
-         const win = window.open('', '_blank');
-         if (!win) { alert('Please allow popups to export the combined PDF report.'); return; }
-         win.document.write(html);
-         win.document.close();
-         window._lastBulkReportHTML = html;
-         setTimeout(() => { win.focus(); showToast('✅ Combined PDF ready — use Print → Save as PDF', '#0f7b3a'); }, 500);
-         }
-         
+
          // ✅ SHARE ALL — copies individual hosted report URLs to clipboard
          function shareAllResults() {
          if (!bulkResults || bulkResults.length === 0) {
@@ -3690,7 +3468,7 @@
          }
          // Owner 2026-11-28: after a scan of 70+, the visitor can add the page to the leaderboard. Nothing is listed
          // without consent: an e-mail confirmation link first, then ContentScale's review in Admin → Pending.
-         const LB_TEXT = {"title": "🏆 Je scoorde {score}/100 — wil je jezelf toevoegen aan het ContentScale-leaderboard?", "intro": "Vanaf 70 kom je in aanmerking. We sturen je één e-mail ter bevestiging; na een korte controle verschijnt je vermelding.", "company": "Bedrijfsnaam", "email": "Je e-mailadres", "send": "Stuur bevestigingsmail", "later": "Nu niet", "reopen": "🏆 Toevoegen aan het leaderboard", "sent": "Kijk in je inbox: klik op de link in de e-mail om te bevestigen. Daarvoor wordt niets gepubliceerd.", "listed": "Deze pagina staat al op het leaderboard.", "fail": "De aanvraag kon niet worden verstuurd. Probeer het later opnieuw.", "need": "Vul je e-mailadres in en vink het vakje aan."};
+         const LB_TEXT = {"title": "🏆 Je scoorde {score}/100 — wil je jezelf toevoegen aan het ContentScale-leaderboard?", "intro": "Vanaf 70 kom je in aanmerking. We sturen je één e-mail ter bevestiging; na een korte controle verschijnt je vermelding.", "company": "Bedrijfsnaam", "email": "Je e-mailadres", "send": "Stuur bevestigingsmail", "later": "Nu niet", "reopen": "🏆 Toevoegen aan het leaderboard", "sent": "Bevestigingsmail verstuurd. Open de mail en klik op de bevestigingslink om je aanmelding ter beoordeling te versturen.", "listed": "Deze pagina staat al op het leaderboard.", "fail": "De aanvraag kon niet worden verstuurd. Probeer het later opnieuw.", "need": "Vul je e-mailadres in en vink het vakje aan."};
          const LB_CONSENT = "Ik ben eigenaar of vertegenwoordiger van deze website. ContentScale mag de bedrijfsnaam, het paginaadres, de score en de bedrijfslocatie die ik invul openbaar tonen op het leaderboard. Ik kan op elk moment om verwijdering vragen.";
          function openLeaderboardPopup(opts) {
          const old = document.getElementById('lbPopup'); if (old) old.remove();
@@ -3733,7 +3511,11 @@
          if (data.success) {
            $('lbStatus').style.color = '#a7f3d0';
            $('lbStatus').textContent = data.already_listed ? LB_TEXT.listed : LB_TEXT.sent;
-           $('lbSend').style.display = 'none'; $('lbLater').textContent = '✓';
+           $('lbSend').style.display = 'none';
+           $('lbLater').textContent = 'Sluiten';
+           $('lbLater').style.color = '#f1f5f9';
+           $('lbLater').parentElement.before($('lbStatus'));
+           $('lbLater').focus();
            if (typeof opts.done === 'function') opts.done(data);
          } else { $('lbStatus').style.color = '#fca5a5'; $('lbStatus').textContent = data.error || LB_TEXT.fail; $('lbSend').disabled = false; }
          } catch (e) { $('lbStatus').style.color = '#fca5a5'; $('lbStatus').textContent = LB_TEXT.fail; $('lbSend').disabled = false; }
@@ -3764,14 +3546,12 @@
          try {
          const response = await fetch('/api/leaderboard');
          const data = await response.json();
-         if (data.success && data.entries && data.entries.length > 0) {
+         if (data.success && Array.isArray(data.entries)) {
          allLeaderboardEntries = data.entries;
-         renderLeaderboard(data.entries);
-         } else {
-         document.getElementById('top3-container').innerHTML = '<p style="color:#6b7280!important;text-align:center;grid-column:1/-1;padding:2rem 0;">No leaderboard entries yet. Be the first to scan your site!</p>';
+         applyLeaderboardFilters();
          }
-         } catch (e) {
-         document.getElementById('top3-container').innerHTML = '<p style="color:#6b7280!important;text-align:center;grid-column:1/-1;">Unable to load leaderboard.</p>';
+         } catch (error) {
+         console.error('Unable to load leaderboard.', error);
          }
          }
          function applyLeaderboardFilters() {
@@ -3816,8 +3596,10 @@
          renderLeaderboard(allLeaderboardEntries);
          }
          function renderLeaderboard(entries) {
-           const pagePool = (entries||[]).filter(e=>!e.page_count||e.page_count<25).sort((a,b)=>b.score-a.score);
-           const sitePool = (entries||[]).filter(e=>e.page_count&&e.page_count>=25).sort((a,b)=>b.score-a.score);
+           const ranked = [...entries].sort((a,b)=>b.score-a.score);
+           const isSite = entry => Number(entry.page_count) >= 25;
+           const pagePool = ranked.filter(entry => !isSite(entry));
+           const sitePool = ranked.filter(isSite);
            window._lbPagePool=pagePool; window._lbSitePool=sitePool;
            renderPool('page',pagePool); renderPool('site',sitePool);
          }
@@ -3972,9 +3754,9 @@
          const scanner = document.getElementById('lead-scanner');
          if (section !== 'scanner') {
          if (scanner) {
-         ['singleMode','bulkMode','discoverMode'].forEach(id => {
+         ['singleMode','bulkMode'].forEach(id => {
          const el = document.getElementById(id);
-         if (el) el.classList.add('hidden');
+         if (el && scanner.contains(el)) el.classList.add('hidden');
          });
          }
          } else {
