@@ -1,9 +1,9 @@
 'use strict';
 
-const {parse} = require('parse5');
 const {fetchPublicGrowthHtml} = require('./growth-public-html-reader.cjs');
 
 function inspectWordPressPublication(html, url) {
+ const {parse} = require('parse5');
  const origin = new URL(url).origin;
  const canonical = [];
  const hreflang = [];
