@@ -55042,22 +55042,46 @@ const _ADMIN_DASHBOARD_HTML = `<!DOCTYPE html>
                         </div>
                         <div id="leaderboard-search-count" class="text-sm" style="color:#9ca3af;"></div>
                     </div>
-                    <div id="top3-container" class="grid-3 mb-10"></div>
-                    <div id="rankings4to15Container" class="mb-10">
+                    <section aria-label="Best Page" class="mb-8">
+                        <h3 class="text-2xl font-bold mb-4">Best Page</h3>
+                        <p id="page-empty" class="text-gray-300 mb-4" hidden></p>
+                    <div id="page-top3-container" class="grid-3 mb-10"></div>
+                    <div id="page-rankings4to15Container" class="mb-10">
                         <h3 class="text-2xl font-bold mb-6">Rankings 4-15</h3>
-                        <div id="rankings4to15Grid" class="grid-3"></div>
+                        <div id="page-rankings4to15Grid" class="grid-3"></div>
                     </div>
                     <div class="bg-gray-800 rounded-lg p-4 mb-6 border border-gray-700">
-                        <button onclick="toggleRankings()" class="w-full bg-gray-700 px-4 py-3 rounded-lg font-semibold flex items-center justify-between">
-                            <span id="rankingsToggleText">📊 Show Rankings 16+</span><span id="rankingsToggleArrow">▼</span>
+                        <button onclick="toggleRankings('page')" class="w-full bg-gray-700 px-4 py-3 rounded-lg font-semibold flex items-center justify-between">
+                            <span id="page-rankingsToggleText">📊 Show Rankings 16+</span><span id="page-rankingsToggleArrow">▼</span>
                         </button>
-                        <div id="rankingsContainer" class="hidden mt-4">
+                        <div id="page-rankingsContainer" class="hidden mt-4">
                             <table class="w-full bg-gray-900 rounded-lg overflow-hidden">
                                 <thead class="bg-gray-800"><tr><th class="p-3 w-10"></th><th class="p-3 text-left">Rank</th><th class="p-3 text-left">Company</th><th class="p-3 text-left">Score</th><th class="p-3 text-left">Actions</th></tr></thead>
-                                <tbody id="rankingsTbody"></tbody>
+                                <tbody id="page-rankingsTbody"></tbody>
                             </table>
                         </div>
                     </div>
+                    </section>
+                    <section aria-label="Best Site" class="mb-8">
+                        <h3 class="text-2xl font-bold mb-4">Best Site</h3>
+                        <p id="site-empty" class="text-gray-300 mb-4" hidden></p>
+                    <div id="site-top3-container" class="grid-3 mb-10"></div>
+                    <div id="site-rankings4to15Container" class="mb-10">
+                        <h3 class="text-2xl font-bold mb-6">Rankings 4-15</h3>
+                        <div id="site-rankings4to15Grid" class="grid-3"></div>
+                    </div>
+                    <div class="bg-gray-800 rounded-lg p-4 mb-6 border border-gray-700">
+                        <button onclick="toggleRankings('site')" class="w-full bg-gray-700 px-4 py-3 rounded-lg font-semibold flex items-center justify-between">
+                            <span id="site-rankingsToggleText">📊 Show Rankings 16+</span><span id="site-rankingsToggleArrow">▼</span>
+                        </button>
+                        <div id="site-rankingsContainer" class="hidden mt-4">
+                            <table class="w-full bg-gray-900 rounded-lg overflow-hidden">
+                                <thead class="bg-gray-800"><tr><th class="p-3 w-10"></th><th class="p-3 text-left">Rank</th><th class="p-3 text-left">Company</th><th class="p-3 text-left">Score</th><th class="p-3 text-left">Actions</th></tr></thead>
+                                <tbody id="site-rankingsTbody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                    </section>
                 </div>
             </div>
 
@@ -55626,49 +55650,63 @@ const _ADMIN_DASHBOARD_HTML = `<!DOCTYPE html>
                 document.getElementById('stat-verified').textContent = data.stats.verifiedCount;
                 const uniqueCountries = [...new Set(window.allLeaderboard.filter(e=>e.country&&e.country.trim()).map(e=>e.country))];
                 document.getElementById('stat-countries').textContent = uniqueCountries.length;
-                document.getElementById('top3-container').innerHTML = window.allLeaderboard.slice(0,3).map((e,i) =>
-                    '<div style="border-radius:1rem;padding:1.5rem;text-align:center;background:linear-gradient(135deg,'+(i===0?'#fbbf24,#d97706':i===1?'#e5e7eb,#6b7280':'#f97316,#c2410c')+');">' +
-                    (e.is_opted_out?'<div style="font-size:9px;background:#ef4444;color:#fff;border-radius:4px;padding:2px 6px;display:inline-block;margin-bottom:4px;">OPTED OUT</div>':(!e.score?'<div style="font-size:9px;background:#6b7280;color:#fff;border-radius:4px;padding:2px 6px;display:inline-block;margin-bottom:4px;">NO SCORE</div>':'')) +
-                    '<div style="font-size:3rem;">'+(i===0?'🥇':i===1?'🥈':'🥉')+'</div>' +
-                    '<h3 style="font-weight:700;font-size:1.1rem;margin:8px 0;">'+(e.company_name||extractDomain(e.url))+'</h3>' +
-                    '<div style="font-size:2.5rem;font-weight:900;">'+(e.score||'-')+'/100</div>' +
-                    '<div style="margin:8px 0;">'+getFlag(e.country)+' '+(e.country||'-')+'</div>' +
-                    '<button onclick="editLeaderboard('+e.id+')" style="width:100%;background:#2563eb;color:white;border:none;border-radius:8px;padding:8px;cursor:pointer;margin-bottom:6px;"><i class="fas fa-edit"></i> Edit</button>' +
-                    '<button onclick="deleteItem(&apos;leaderboard&apos;,'+e.id+')" style="width:100%;background:#dc2626;color:white;border:none;border-radius:8px;padding:8px;cursor:pointer;"><i class="fas fa-trash"></i> Delete</button></div>').join('');
-                document.getElementById('rankings4to15Grid').innerHTML = window.allLeaderboard.slice(3,15).map((e,i) =>
-                    '<div style="background:#1f2937;border:1px solid #374151;border-radius:0.75rem;padding:1rem;text-align:center;">' +
-                    '<div style="font-size:1.5rem;font-weight:700;color:#9ca3af;">#'+(i+4)+'</div>' +
-                    '<div style="font-weight:700;font-size:0.9rem;margin:6px 0;">'+(e.company_name||extractDomain(e.url))+'</div>' +
-                    '<div style="font-size:1.5rem;font-weight:900;color:#4ade80;">'+e.score+'</div>' +
-                    '<div style="font-size:0.75rem;color:#9ca3af;margin:4px 0;">'+getFlag(e.country)+' '+e.country+'</div>' +
-                    '<div style="display:flex;gap:8px;justify-content:center;">' +
-                    '<button onclick="editLeaderboard('+e.id+')" style="color:#60a5fa;background:none;border:none;cursor:pointer;font-size:0.8rem;"><i class="fas fa-edit"></i> Edit</button>' +
-                    '<button onclick="deleteItem(&apos;leaderboard&apos;,'+e.id+')" style="color:#f87171;background:none;border:none;cursor:pointer;font-size:0.8rem;"><i class="fas fa-trash"></i> Del</button>' +
-                    '</div></div>').join('');
-                document.getElementById('rankingsTbody').innerHTML = window.allLeaderboard.slice(15,35).map((e,i) =>
-                    '<tr><td><input type="checkbox" class="lb-checkbox" data-id="'+e.id+'" onchange="toggleSelection(&apos;leaderboard&apos;,'+e.id+')"></td>' +
-                    '<td style="padding:8px;">'+(i+16)+'</td><td style="padding:8px;">'+(e.company_name||extractDomain(e.url))+'</td>' +
-                    '<td style="padding:8px;"><span style="font-weight:700;color:'+(e.score>=85?'#4ade80':'#fbbf24')+';">'+e.score+'</span></td>' +
-                    '<td style="padding:8px;"><button onclick="editLeaderboard('+e.id+')" style="color:#60a5fa;background:none;border:none;cursor:pointer;margin-right:8px;"><i class="fas fa-edit"></i></button>' +
-                    '<button onclick="deleteItem(&apos;leaderboard&apos;,'+e.id+')" style="color:#f87171;background:none;border:none;cursor:pointer;"><i class="fas fa-trash"></i></button></td></tr>').join('');
+                filterLeaderboard(document.getElementById('leaderboard-search').value);
             } catch(e) { console.error(e); }
+        }
+
+        function escapeLeaderboardText(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+
+        function renderAdminLeaderboard(category, rows, searching) {
+            const element = id => document.getElementById(category + '-' + id);
+            const empty = element('empty');
+            empty.hidden = rows.length > 0;
+            empty.textContent = searching ? 'No matching entries.' : 'No entries in this category yet.';
+            element('rankings4to15Container').hidden = !rows.some(row => row.rank > 3 && row.rank <= 15);
+            element('rankingsContainer').parentElement.hidden = !rows.some(row => row.rank > 15);
+            if (searching && rows.some(row => row.rank > 15)) toggleRankings(category, true);
+                element('top3-container').innerHTML = rows.filter(row => row.rank <= 3).map(({entry: e, rank}) =>
+                    '<div style="border-radius:1rem;padding:1.5rem;text-align:center;background:linear-gradient(135deg,'+(rank===1?'#fbbf24,#d97706':rank===2?'#e5e7eb,#6b7280':'#f97316,#c2410c')+');">' +
+                    (e.is_opted_out?'<div style="font-size:9px;background:#ef4444;color:#fff;border-radius:4px;padding:2px 6px;display:inline-block;margin-bottom:4px;">OPTED OUT</div>':(!e.score?'<div style="font-size:9px;background:#6b7280;color:#fff;border-radius:4px;padding:2px 6px;display:inline-block;margin-bottom:4px;">NO SCORE</div>':'')) +
+                    '<div style="font-size:3rem;">'+(rank===1?'🥇':rank===2?'🥈':'🥉')+'</div>' +
+                    '<h3 style="font-weight:700;font-size:1.1rem;margin:8px 0;">'+escapeLeaderboardText(e.company_name||extractDomain(e.url))+'</h3>' +
+                    '<div style="font-size:2.5rem;font-weight:900;">'+escapeLeaderboardText(e.score||'-')+'/100</div>' +
+                    '<div style="margin:8px 0;">'+getFlag(e.country)+' '+escapeLeaderboardText(e.country||'-')+'</div>' +
+                    '<button onclick="editLeaderboard('+Number(e.id)+')" style="width:100%;background:#2563eb;color:white;border:none;border-radius:8px;padding:8px;cursor:pointer;margin-bottom:6px;"><i class="fas fa-edit"></i> Edit</button>' +
+                    '<button onclick="deleteItem(&apos;leaderboard&apos;,'+Number(e.id)+')" style="width:100%;background:#dc2626;color:white;border:none;border-radius:8px;padding:8px;cursor:pointer;"><i class="fas fa-trash"></i> Delete</button></div>').join('');
+                element('rankings4to15Grid').innerHTML = rows.filter(row => row.rank > 3 && row.rank <= 15).map(({entry: e, rank}) =>
+                    '<div style="background:#1f2937;border:1px solid #374151;border-radius:0.75rem;padding:1rem;text-align:center;">' +
+                    '<div style="font-size:1.5rem;font-weight:700;color:#9ca3af;">#'+rank+'</div>' +
+                    '<div style="font-weight:700;font-size:0.9rem;margin:6px 0;">'+escapeLeaderboardText(e.company_name||extractDomain(e.url))+'</div>' +
+                    '<div style="font-size:1.5rem;font-weight:900;color:#4ade80;">'+escapeLeaderboardText(e.score)+'</div>' +
+                    '<div style="font-size:0.75rem;color:#9ca3af;margin:4px 0;">'+getFlag(e.country)+' '+escapeLeaderboardText(e.country)+'</div>' +
+                    '<div style="display:flex;gap:8px;justify-content:center;">' +
+                    '<button onclick="editLeaderboard('+Number(e.id)+')" style="color:#60a5fa;background:none;border:none;cursor:pointer;font-size:0.8rem;"><i class="fas fa-edit"></i> Edit</button>' +
+                    '<button onclick="deleteItem(&apos;leaderboard&apos;,'+Number(e.id)+')" style="color:#f87171;background:none;border:none;cursor:pointer;font-size:0.8rem;"><i class="fas fa-trash"></i> Del</button>' +
+                    '</div></div>').join('');
+                element('rankingsTbody').innerHTML = rows.filter(row => row.rank > 15).map(({entry: e, rank}) =>
+                    '<tr><td><input type="checkbox" class="lb-checkbox" '+(selectedIds.leaderboard.has(Number(e.id))?'checked':'')+' data-id="'+Number(e.id)+'" onchange="toggleSelection(&apos;leaderboard&apos;,'+Number(e.id)+')"></td>' +
+                    '<td style="padding:8px;">'+rank+'</td><td style="padding:8px;">'+escapeLeaderboardText(e.company_name||extractDomain(e.url))+'</td>' +
+                    '<td style="padding:8px;"><span style="font-weight:700;color:'+(e.score>=85?'#4ade80':'#fbbf24')+';">'+escapeLeaderboardText(e.score)+'</span></td>' +
+                    '<td style="padding:8px;"><button onclick="editLeaderboard('+Number(e.id)+')" style="color:#60a5fa;background:none;border:none;cursor:pointer;margin-right:8px;"><i class="fas fa-edit"></i></button>' +
+                    '<button onclick="deleteItem(&apos;leaderboard&apos;,'+Number(e.id)+')" style="color:#f87171;background:none;border:none;cursor:pointer;"><i class="fas fa-trash"></i></button></td></tr>').join('');
         }
 
         function filterLeaderboard(query) {
             const q = query.toLowerCase().trim();
-            const all = window.allLeaderboard || [];
-            const filtered = q ? all.filter(e=>(e.url||'').toLowerCase().includes(q)||(e.company_name||'').toLowerCase().includes(q)||(e.country||'').toLowerCase().includes(q)) : all;
-            document.getElementById('leaderboard-search-count').textContent = q ? filtered.length+' of '+all.length+' results' : '';
-            if (q && !filtered.length) { document.getElementById('top3-container').innerHTML=''; document.getElementById('rankings4to15Grid').innerHTML=''; document.getElementById('rankingsTbody').innerHTML='<tr><td colspan="5" style="text-align:center;padding:20px;color:#9ca3af;">No results for "'+query+'"</td></tr>'; return; }
-            if (q) {
-                document.getElementById('top3-container').innerHTML=''; document.getElementById('rankings4to15Grid').innerHTML='';
-                document.getElementById('rankingsTbody').innerHTML = filtered.map(e =>
-                    '<tr><td><input type="checkbox" data-id="'+e.id+'" onchange="toggleSelection(&apos;leaderboard&apos;,'+e.id+')"></td>' +
-                    '<td style="padding:8px;">#'+(all.indexOf(e)+1)+'</td><td style="padding:8px;">'+(e.company_name||extractDomain(e.url))+'</td>' +
-                    '<td style="padding:8px;"><span style="font-weight:700;color:'+(e.score>=85?'#4ade80':e.score>=70?'#fbbf24':'#f87171')+';">'+e.score+'</span></td>' +
-                    '<td style="padding:8px;"><button onclick="editLeaderboard('+e.id+')" style="color:#60a5fa;background:none;border:none;cursor:pointer;margin-right:8px;"><i class="fas fa-edit"></i></button>' +
-                    '<button onclick="deleteItem(&apos;leaderboard&apos;,'+e.id+')" style="color:#f87171;background:none;border:none;cursor:pointer;"><i class="fas fa-trash"></i></button></td></tr>').join('');
-            } else { loadLeaderboard(); }
+            const entries = window.allLeaderboard || [];
+            const ranked = [...entries].sort((a, b) => Number(b.score || 0) - Number(a.score || 0));
+            const matches = entry => !q || [entry.url, entry.company_name, entry.country]
+                .some(value => String(value || '').toLowerCase().includes(q));
+            let count = 0;
+            for (const category of ['page', 'site']) {
+                const rows = ranked
+                    .filter(entry => (Number(entry.page_count) >= 25 ? 'site' : 'page') === category)
+                    .map((entry, index) => ({entry, rank: index + 1}))
+                    .filter(row => matches(row.entry));
+                renderAdminLeaderboard(category, rows, Boolean(q));
+                count += rows.length;
+            }
+            document.getElementById('leaderboard-search-count').textContent = q ? count + ' of ' + entries.length + ' results' : '';
         }
 
         function showAddLeaderboardModal() {
@@ -55957,7 +55995,13 @@ const _ADMIN_DASHBOARD_HTML = `<!DOCTYPE html>
         function approveLB(id) { apiCall('/api/admin/leaderboard/'+id+'/approve','POST',{final_country:null,city:null,niche:null}).then(()=>{ loadPendingData(); loadLeaderboard(); }); }
         function deleteItem(type, id) { if (!confirm('Delete this item permanently?')) return; apiCall(type==='leaderboard'?'/api/admin/leaderboard/'+id:'/api/admin/freelancers/'+id,'DELETE').then(()=>loadAllData()).catch(e=>alert(e.message)); }
         function closeModal(id) { document.getElementById(id).classList.remove('active'); }
-        function toggleRankings() { const el=document.getElementById('rankingsContainer'); const h=el.classList.toggle('hidden'); document.getElementById('rankingsToggleText').textContent=h?' Show Rankings 16+':' Hide Rankings 16+'; document.getElementById('rankingsToggleArrow').textContent=h?'v':'^'; }
+        function toggleRankings(category, open) {
+            const container = document.getElementById(category + '-rankingsContainer');
+            const show = open ?? container.classList.contains('hidden');
+            container.classList.toggle('hidden', !show);
+            document.getElementById(category + '-rankingsToggleText').textContent = show ? 'Hide Rankings 16+' : 'Show Rankings 16+';
+            document.getElementById(category + '-rankingsToggleArrow').textContent = show ? '▲' : '▼';
+        }
 
         // Scan log state
         let allScanLogs = [], filteredScanLogs = [], selectedScanIds = new Set();
