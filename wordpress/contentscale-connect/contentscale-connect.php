@@ -2,7 +2,7 @@
 /**
  * Plugin Name: ContentScale Connect
  * Description: Read-only SEO audit endpoint for authorized ContentScale integrations.
- * Version: 0.4.0
+ * Version: 0.5.0
  * Requires PHP: 7.4
  */
 if (!defined('ABSPATH')) { exit; }
@@ -56,7 +56,7 @@ add_action('rest_api_init', function () {
 
 /**
  * Apply or restore one existing Rank Math value on an opted-in test site.
- * This worker has no REST registration. The caller must verify the saved
+ * This worker expects its caller to verify the saved
  * approval in ContentScale before invoking it.
  */
 function contentscale_staging_rank_math_change(array $plan, bool $rollback = false) {
@@ -118,3 +118,61 @@ function contentscale_staging_rank_math_change(array $plan, bool $rollback = fal
     }
     return array('status' => $rollback ? 'ROLLED_BACK' : 'APPLIED', 'post_id' => $id, 'field' => $field);
 }
+
+/** Verify a short-lived ContentScale dispatch before performing a staging write. */
+function contentscale_staging_dispatch(WP_REST_Request $request) {
+    $id = filter_var($request->get_url_params()['id'] ?? null, FILTER_VALIDATE_INT);
+    $rollback = strpos($request->get_route(), '/staging-rollback/') !== false;
+    $operation = $rollback ? 'rollback' : 'apply';
+    $timestamp = $request->get_header('x-contentscale-timestamp');
+    $signature = $request->get_header('x-contentscale-signature');
+    $raw = $request->get_body();
+    $secret = defined('CONTENTSCALE_STAGING_METADATA_SECRET') ? CONTENTSCALE_STAGING_METADATA_SECRET : '';
+    if (!$id || !is_string($secret) || strlen($secret) < 32 || strlen($raw) > 8192
+        || !preg_match('/^[0-9]{10}$/D', (string) $timestamp) || abs(time() - (int) $timestamp) > 60
+        || !preg_match('/^[a-f0-9]{64}$/D', (string) $signature)
+        || !hash_equals(hash_hmac('sha256', $timestamp . "\n" . $operation . "\n" . $id . "\n" . $raw, $secret), $signature)) {
+        return new WP_Error('contentscale_dispatch_invalid', 'Invalid staging dispatch.', array('status' => 403));
+    }
+    $plan = json_decode($raw, true);
+    if (!is_array($plan) || ($plan['revision']['post_id'] ?? null) !== $id
+        || !is_string($plan['review_sha256'] ?? null) || !preg_match('/^[a-f0-9]{64}$/D', $plan['review_sha256'])) {
+        return new WP_Error('contentscale_dispatch_invalid', 'Invalid staging dispatch.', array('status' => 400));
+    }
+    $applied_key = 'contentscale_staging_apply_' . $plan['review_sha256'];
+    if ($rollback && get_option($applied_key) !== 'applied') {
+        return new WP_Error('contentscale_dispatch_not_applied', 'The staging change has not been confirmed.', array('status' => 409));
+    }
+    // Each operation is claimed once, including failures that require manual reconciliation.
+    if (!add_option('contentscale_staging_' . $operation . '_' . $plan['review_sha256'], 'claimed', '', false)) {
+        return new WP_Error('contentscale_dispatch_claimed', 'This review already has a staging dispatch.', array('status' => 409));
+    }
+    $result = contentscale_staging_rank_math_change($plan, $rollback);
+    if (is_wp_error($result)) {
+        $result->add_data(array('status' => 409));
+        return $result;
+    }
+    if (!$rollback) {
+        update_option($applied_key, 'applied', false);
+    }
+    $response = new WP_REST_Response($result, 201);
+    $response->header('Cache-Control', 'private, no-store');
+    return $response;
+}
+
+add_action('rest_api_init', function () {
+    if (wp_get_environment_type() !== 'staging'
+        || !defined('CONTENTSCALE_ENABLE_STAGING_METADATA') || CONTENTSCALE_ENABLE_STAGING_METADATA !== true
+        || !defined('CONTENTSCALE_STAGING_METADATA_SECRET')) {
+        return;
+    }
+    register_rest_route('contentscale-connect/v1', '/staging-(?:apply|rollback)/(?P<id>[1-9][0-9]*)', array(
+        'methods' => WP_REST_Server::CREATABLE,
+        'permission_callback' => function (WP_REST_Request $request) {
+            $id = filter_var($request->get_url_params()['id'] ?? null, FILTER_VALIDATE_INT);
+            $post = $id ? get_post($id) : null;
+            return $post && $post->post_status === 'draft' && current_user_can('edit_post', $id);
+        },
+        'callback' => 'contentscale_staging_dispatch',
+    ));
+});
