@@ -1,7 +1,8 @@
 'use strict';
+const {fetchGrowthWordPressJson}=require('./growth-wordpress-https.cjs');
 // Explicit super-admin-only WordPress connection. No credentials in responses,
 // logs, query strings, URLs, or GitHub. Existing content_profiles is canonical.
-function registerGrowthWordPressConnectionRoute({app,pool,verifyGrowthAdmin,fetchImpl=globalThis.fetch}={}){
+function registerGrowthWordPressConnectionRoute({app,pool,verifyGrowthAdmin,fetchImpl=fetchGrowthWordPressJson}={}){
  if(typeof app?.post!=='function'||typeof pool?.connect!=='function'||typeof verifyGrowthAdmin!=='function'||typeof fetchImpl!=='function')
   throw Error('GROWTH_WORDPRESS_CONNECTION_DEPENDENCIES_REQUIRED');
  // Browser-facing setup form. Password never appears in URLs or browser storage.

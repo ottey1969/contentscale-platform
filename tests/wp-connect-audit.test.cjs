@@ -29,3 +29,73 @@ test('does not expose unknown response fields',async()=>{
  const read=createWordPressSeoAuditReader({...config,fetchImpl:async()=>({ok:true,json:async()=>({...data,secret:'never',rank_math:{...data.rank_math,secret:'never'}})})});
  assert.deepEqual(await read({postId:12,url}),{...data,missing:['description']});
 });
+
+test('includes explicitly stored canonical and social metadata when available', async () => {
+ const social = {facebook_title:'OG',facebook_description:'',facebook_image:'',twitter_title:'X',twitter_description:'',twitter_image:'',twitter_use_facebook:'on'};
+ const audit = {...data,canonical:'https://contentscale.site/content-scaling/',social};
+ const read = createWordPressSeoAuditReader({...config,fetchImpl:async()=>({ok:true,json:async()=>audit})});
+ assert.deepEqual(await read({postId:12,url}),{...audit,missing:['description']});
+});
+
+test('rejects nonpublic DNS results before opening a WordPress connection', async () => {
+ const {fetchGrowthWordPressJson} = require('../src/growth-wordpress-https.cjs');
+ await assert.rejects(fetchGrowthWordPressJson(siteUrl, {}, {
+  lookup: async () => [{address:'192.168.1.1'}],
+  request: () => assert.fail('unexpected HTTPS request')
+ }), /WORDPRESS_PUBLIC_ADDRESS_REQUIRED/);
+});
+
+test('Growth audit only uses a reviewed mapping for the requested client and page', async () => {
+ const {createHash} = require('node:crypto');
+ const {registerGrowthWordPressAuditRoute} = require('../src/growth-wordpress-audit-route.cjs');
+ const record = {
+  url, wordpress_url:url, wordpress_post_id:12, wp_url:siteUrl, wp_user:'editor',
+  wp_app_password:'fixture', html_content:'snapshot', locked:false, duplicate:false,
+  source_sha256:createHash('sha256').update('snapshot').digest('hex')
+ };
+ let route, requests = 0;
+ const verifyGrowthAdmin = () => {};
+ registerGrowthWordPressAuditRoute({
+  app:{get(path, middleware, handler) { assert.equal(middleware,verifyGrowthAdmin); route=handler; }},
+  pool:{async query(sql, params) {
+   assert.deepEqual(params,[7,12]);
+   assert.match(sql,/m.tracker_client_id = p.tracker_client_id/);
+   return {rows:[record]};
+  }},
+  verifyGrowthAdmin,
+  readPublication:async () => ({status:'observed'}),
+  fetchImpl:async () => { requests++; return {ok:true,json:async()=>data}; }
+ });
+ let status, result;
+ const res = {set(){},status(code){status=code;return this;},json(body){result=body;}};
+ const req = {params:{clientId:'7',pageId:'12'},engineUser:{isAdmin:true,adminId:'admin'}};
+ await route({...req,engineUser:{isAdmin:false}},res);
+ assert.equal(status,403);
+ record.locked=true;
+ await route(req,res);
+ assert.equal(status,409);
+ record.locked=false;
+ record.wordpress_url=siteUrl+'other/';
+ await route(req,res);
+ assert.equal(status,409);
+ assert.equal(requests,0);
+ record.wordpress_url=url;
+ await route(req,res);
+ assert.equal(requests,1);
+ assert.equal(result.audit.id,12);
+ assert.equal(result.publication_allowed,false);
+ assert.doesNotMatch(JSON.stringify(result),/fixture/);
+});
+
+test('rendered audit reports canonical conflicts, alternates and exact same-origin links', () => {
+ const {inspectWordPressPublication} = require('../src/growth-wordpress-publication.cjs');
+ const html = `<html><head><link rel="canonical" href="${url}">
+ <link rel="canonical" href="/other/"><link rel="alternate" hreflang="es" href="https://es.contentscale.site/guia/">
+ <meta property="og:title" content="OG"><meta name="twitter:title" content="X"></head>
+ <body><a href="/guide/#intro">Guide</a><a href="/guide/">Duplicate</a><a href="https://foreign.test/">Out</a></body></html>`;
+ const observed = inspectWordPressPublication(html, url);
+ assert.equal(observed.canonical_matches, false);
+ assert.deepEqual(observed.hreflang, [{language:'es',url:'https://es.contentscale.site/guia/'}]);
+ assert.deepEqual(observed.outgoing_internal_links, [siteUrl+'guide/']);
+ assert.deepEqual(observed.social, {'og:title':['OG'],'twitter:title':['X']});
+});
