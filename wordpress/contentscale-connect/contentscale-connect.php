@@ -2,7 +2,7 @@
 /**
  * Plugin Name: ContentScale Connect
  * Description: Read-only SEO audit endpoint for authorized ContentScale integrations.
- * Version: 0.2.0
+ * Version: 0.3.0
  * Requires PHP: 7.4
  */
 if (!defined('ABSPATH')) { exit; }
@@ -24,9 +24,13 @@ add_action('rest_api_init', function () {
                 return new WP_Error('contentscale_forbidden', 'Access denied.', array('status' => 403));
             }
             $metadata = array();
+            $storage = array();
             foreach (array('title', 'description', 'focus_keyword') as $key) {
-                $value = get_post_meta($id, 'rank_math_' . $key, true);
+                $values = get_post_meta($id, 'rank_math_' . $key, false);
+                $value = $values[0] ?? '';
                 $metadata[$key] = is_string($value) ? $value : '';
+                $storage[$key] = !$values ? 'absent'
+                    : (count($values) === 1 && is_string($value) ? 'present' : 'unsupported');
             }
             $social = array();
             foreach (array('facebook_title', 'facebook_description', 'facebook_image',
@@ -40,6 +44,7 @@ add_action('rest_api_init', function () {
                 'url' => get_permalink($id),
                 'status' => $post->post_status,
                 'rank_math' => $metadata,
+                'rank_math_storage' => $storage,
                 'canonical' => is_string($canonical) ? $canonical : '',
                 'social' => $social,
             ), 200);

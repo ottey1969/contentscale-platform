@@ -26,6 +26,11 @@ function createWordPressSeoAuditReader({siteUrl,username,applicationPassword,fet
    !fields.every(key=>typeof result.rank_math?.[key]==='string'))throw Error('WP_CONNECT_RESPONSE_INVALID');
   const rank_math=Object.fromEntries(fields.map(key=>[key,result.rank_math[key]]));
   const audit = {id:postId,url,status:result.status,rank_math,missing:fields.filter(key=>!rank_math[key].trim())};
+  if (result.rank_math_storage !== undefined) {
+   if (!fields.every(key => ['absent','present','unsupported'].includes(result.rank_math_storage?.[key]) &&
+    (result.rank_math_storage[key] !== 'absent' || rank_math[key] === ''))) throw Error('WP_CONNECT_RESPONSE_INVALID');
+   audit.rank_math_storage = Object.fromEntries(fields.map(key => [key,result.rank_math_storage[key]]));
+  }
   if (result.canonical !== undefined) {
    if (typeof result.canonical !== 'string') throw Error('WP_CONNECT_RESPONSE_INVALID');
    audit.canonical = result.canonical;
