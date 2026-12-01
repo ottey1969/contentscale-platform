@@ -46,11 +46,15 @@ test('rejects nonpublic DNS results before opening a WordPress connection', asyn
 });
 
 test('Growth audit only uses a reviewed mapping for the requested client and page', async () => {
+ const {createWordPressCredentialStore} = require('../src/growth-wordpress-credentials.cjs');
+ const keys = {fixture:Buffer.alloc(32,1).toString('base64')};
+ process.env.WP_CONNECT_CREDENTIAL_KEYS = JSON.stringify(keys);
+ const store = createWordPressCredentialStore({keys,active:'fixture'});
  const {createHash} = require('node:crypto');
  const {registerGrowthWordPressAuditRoute} = require('../src/growth-wordpress-audit-route.cjs');
  const record = {
   url, profile_id:22, wordpress_url:url, wordpress_post_id:12, wp_url:siteUrl, wp_user:'editor',
-  wp_app_password:'fixture', html_content:'snapshot', locked:false, duplicate:false,
+  wp_app_password:store.seal('credential',{wp_url:siteUrl,wp_user:'editor'}), html_content:'snapshot', locked:false, duplicate:false,
   source_sha256:createHash('sha256').update('snapshot').digest('hex')
  };
  let route, inventoryRoute, requests = 0;
@@ -176,4 +180,45 @@ test('inventory and incoming links use only eligible reviewed snapshots on the s
  const result = summarizeWordPressInventory(rows,url);
  assert.deepEqual(result.pages,[{url,post_id:12},{url:guide,post_id:14}]);
  assert.deepEqual(result.incoming_internal_links,[guide]);
+});
+
+test('WordPress credentials are authenticated, bound to their connection and rotatable', () => {
+ const {createWordPressCredentialStore} = require('../src/growth-wordpress-credentials.cjs');
+ const keys = {old:Buffer.alloc(32,1).toString('base64'),next:Buffer.alloc(32,2).toString('base64')};
+ const connection = {wp_url:siteUrl,wp_user:'editor'};
+ const old = createWordPressCredentialStore({keys,active:'old'});
+ const next = createWordPressCredentialStore({keys,active:'next'});
+ const encrypted = old.seal('test-only',connection);
+ assert.doesNotMatch(encrypted,/test-only/);
+ assert.notEqual(old.seal('test-only',connection),encrypted);
+ assert.equal(next.open(encrypted,connection),'test-only');
+ assert.throws(()=>next.open(encrypted,{...connection,wp_user:'other'}));
+ assert.throws(()=>next.open(encrypted.replace(':old:',':next:'),connection));
+ assert.throws(()=>next.open('test-only',connection));
+ assert.equal(next.open(next.seal(next.open(encrypted,connection),connection),connection),'test-only');
+ assert.throws(()=>createWordPressCredentialStore({keys,active:'unknown'}).seal('test-only',connection));
+});
+
+test('only a verified Growth admin may disconnect a WordPress profile', async () => {
+ const {registerGrowthWordPressConnectionRoute} = require('../src/growth-wordpress-connection-route.cjs');
+ let route, writes = 0;
+ registerGrowthWordPressConnectionRoute({
+  app:{get(){},post(path,_auth,handler){if(path.endsWith('/disconnect'))route=handler;}},
+  pool:{connect(){assert.fail('unexpected transaction');},async query(sql,values){
+   assert.match(sql,/SET wp_app_password=NULL/);
+   assert.deepEqual(values,[4]);
+   writes++;
+   return {rowCount:1};
+  }},
+  verifyGrowthAdmin(){}
+ });
+ let status = 200, response;
+ const res = {set(){},status(value){status=value;return this;},json(value){response=value;return this;}};
+ const req = {params:{profileId:'4'}};
+ await route(req,res);
+ assert.equal(status,403);
+ assert.equal(writes,0);
+ await route({...req,engineUser:{isAdmin:true,adminId:'admin'}},res);
+ assert.equal(writes,1);
+ assert.deepEqual(response,{success:true,status:'WORDPRESS_PROFILE_DISCONNECTED',profile_id:4});
 });

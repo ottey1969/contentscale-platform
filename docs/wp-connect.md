@@ -10,9 +10,17 @@ The companion `GET /api/growth/wordpress/inventory/:clientId/:pageId` accepts th
 
 ## Open integration gates
 
-- The legacy profile list and save APIs expose credential presence only. Profile updates require the verified owner or an admin. Migrate existing Application Passwords out of plaintext application storage and review legacy WordPress publishing and mapping paths before broadening access. The audit route is restricted to Growth super-admins.
+- The legacy profile list and save APIs expose credential presence only. Profile updates require the verified owner or an admin. Review legacy WordPress publishing paths before broadening access. The audit route is restricted to Growth super-admins.
 - Full live WordPress inventory, live incoming-link coverage and native Hreflang Manager integration still need tenant-scoped sources.
 - Writes require backups, revision and conflict checks, rollback, the case-study lock and the central Proof & History workflow. Publication requires the owner's explicit `publiceer` approval. Preserve existing ContentScale language-specific title rules and the Perfect Roofing Team baseline.
 - External MCP access requires a revocable, tenant-scoped authentication and authorization flow with rate limits. Keep WordPress credentials and destinations server-side.
 
 The six Content Scaling and SEO Checker pages in EN, NL and ES form the first live pilot. Public rendered checks and authenticated WordPress checks provide different evidence. Verify mappings and credentials on all three WordPress origins before running the authenticated pilot.
+
+## Credential deployment and rotation
+
+WordPress passwords use AES-256-GCM with a fresh nonce in the existing `content_profiles.wp_app_password` column. Authentication binds the ciphertext to the stored WordPress site URL and username. Configure `WP_CONNECT_CREDENTIAL_KEYS` as a JSON object mapping key IDs to Base64-encoded 32-byte random keys, and set `WP_CONNECT_ACTIVE_KEY` to the destination key ID. Keep the keyring in the deployment secret store.
+
+Deploy all credential readers and writers together. New password saves require a configured key. During a rolling migration, `WP_CONNECT_ALLOW_PLAINTEXT=true` temporarily allows reads of older rows. After the new code is active on every instance, run `node scripts/migrate-wordpress-credentials.cjs` with the target deployment's `DATABASE_URL` and keyring. The script commits batches of at most 100 locked rows and can be rerun after an interruption. Disable plaintext reads once the migration has finished. Previously retained database backups may still contain plaintext.
+
+For rotation, distribute the old and new keys to every instance before changing the active key. Update the active ID on all instances, rerun the migration, and confirm older ciphertext is absent before removing old keys from the running service. Retain old keys according to the encrypted database backup retention policy. Use the authenticated Growth admin endpoint `POST /api/growth/wordpress/profile/:profileId/disconnect` to remove the stored credential. To invalidate the password at its source, revoke the Application Password in WordPress.

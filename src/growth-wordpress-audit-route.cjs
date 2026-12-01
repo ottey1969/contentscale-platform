@@ -1,4 +1,5 @@
 'use strict';
+const {wordpressCredentialStore}=require('./growth-wordpress-credentials.cjs');
 
 const {createHash} = require('node:crypto');
 const {readWordPressInventory} = require('./growth-wordpress-inventory.cjs');
@@ -43,7 +44,7 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
 
   try {
    const read = createWordPressSeoAuditReader({
-    siteUrl:page.wp_url, username:page.wp_user, applicationPassword:page.wp_app_password, fetchImpl
+    siteUrl:page.wp_url, username:page.wp_user, applicationPassword:wordpressCredentialStore().open(page.wp_app_password,page), fetchImpl
    });
    const audit = await read({postId:Number(page.wordpress_post_id), url:page.url});
    if (inventory) {

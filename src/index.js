@@ -34813,7 +34813,7 @@ app.post('/api/content/profiles', verifyEngineAccess, async (req, res) => {
     const codeId = req.engineUser?.codeId || null;
     const r = await pool.query(
       `INSERT INTO content_profiles (name,domain,sitemap_url,niche,target_audience,geo_focus,primary_goal,html_template,wp_url,wp_user,wp_app_password,content_language,years_experience,team_size,pricing_model,free_consultation,guarantee,certifications,unique_selling_points,service_areas,faq,business_info,author_name,author_bio,author_location,owner_code_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26) RETURNING *`,
-      [name,domain,sitemap_url,niche,target_audience,geo_focus,primary_goal||'leads',html_template,wp_url,wp_user,wp_app_password,content_language||'en',years_experience,team_size,pricing_model,free_consultation,guarantee,JSON.stringify(certifications||[]),JSON.stringify(unique_selling_points||[]),JSON.stringify(service_areas||[]),JSON.stringify(faq||[]),JSON.stringify(business_info||{}),author_name||null,author_bio||null,author_location||null,codeId]
+      [name,domain,sitemap_url,niche,target_audience,geo_focus,primary_goal||'leads',html_template,wp_url,wp_user,sealProfileWordPressPassword(wp_app_password,wp_url,wp_user),content_language||'en',years_experience,team_size,pricing_model,free_consultation,guarantee,JSON.stringify(certifications||[]),JSON.stringify(unique_selling_points||[]),JSON.stringify(service_areas||[]),JSON.stringify(faq||[]),JSON.stringify(business_info||{}),author_name||null,author_bio||null,author_location||null,codeId]
     );
     res.json({ success: true, profile: serializeContentProfile(r.rows[0]) });
   } catch(e) { res.status(500).json({ success: false, error: e.message }); }
@@ -34830,7 +34830,7 @@ app.put('/api/content/profiles/:id', verifyEngineAccess, async (req, res) => {
             THEN wp_app_password
           ELSE NULL
         END,content_language=$12,years_experience=$13,team_size=$14,pricing_model=$15,free_consultation=$16,guarantee=$17,certifications=$18,unique_selling_points=$19,service_areas=$20,faq=$21,business_info=$22,author_name=$23,author_bio=$24,author_location=$25,updated_at=NOW() WHERE id=$26 AND (owner_code_id = $27 OR $28::boolean) RETURNING *`,
-      [name,domain,sitemap_url,niche,target_audience,geo_focus,primary_goal,html_template,wp_url,wp_user,wp_app_password,content_language||'en',years_experience,team_size,pricing_model,free_consultation,guarantee,JSON.stringify(certifications||[]),JSON.stringify(unique_selling_points||[]),JSON.stringify(service_areas||[]),JSON.stringify(faq||[]),JSON.stringify(business_info||{}),author_name||null,author_bio||null,author_location||null,req.params.id,req.engineUser?.codeId ?? null,req.engineUser?.isAdmin === true]
+      [name,domain,sitemap_url,niche,target_audience,geo_focus,primary_goal,html_template,wp_url,wp_user,sealProfileWordPressPassword(wp_app_password,wp_url,wp_user),content_language||'en',years_experience,team_size,pricing_model,free_consultation,guarantee,JSON.stringify(certifications||[]),JSON.stringify(unique_selling_points||[]),JSON.stringify(service_areas||[]),JSON.stringify(faq||[]),JSON.stringify(business_info||{}),author_name||null,author_bio||null,author_location||null,req.params.id,req.engineUser?.codeId ?? null,req.engineUser?.isAdmin === true]
     );
     if (!r.rows.length) return res.status(404).json({ success: false, error: 'Profile not found' });
     res.json({ success: true, profile: serializeContentProfile(r.rows[0]) });
@@ -34840,6 +34840,16 @@ app.put('/api/content/profiles/:id', verifyEngineAccess, async (req, res) => {
 function serializeContentProfile(row) {
   const { wp_app_password, ...profile } = row;
   return { ...profile, has_wp_app_password: Boolean(wp_app_password) };
+}
+
+function sealProfileWordPressPassword(password, wp_url, wp_user) {
+  if (password == null || password === '') return null;
+  const site = new URL(wp_url);
+  if (site.protocol !== 'https:' || site.username || site.password || site.search || site.hash ||
+      typeof wp_user !== 'string' || !wp_user.trim() || wp_user.includes(':')) {
+    throw Error('WORDPRESS_CONNECTION_INVALID');
+  }
+  return require('./growth-wordpress-credentials.cjs').wordpressCredentialStore().seal(password,{wp_url,wp_user});
 }
 
 app.patch('/api/content/profiles/:id/template', verifyEngineAccess, async (req, res) => {
@@ -36233,7 +36243,7 @@ app.post('/api/content/articles/:id/publish-wp', verifyEngineAccess, async (req,
     const article = articleR.rows[0];
     if (!article.wp_url || !article.wp_user || !article.wp_app_password) return res.status(400).json({ success: false, error: 'WordPress credentials not configured for this profile' });
     const wpApiUrl = article.wp_url.replace(/\/$/, '') + '/wp-json/wp/v2/posts';
-    const credentials = Buffer.from(`${article.wp_user}:${article.wp_app_password}`).toString('base64');
+    const credentials = Buffer.from(`${article.wp_user}:${require('./growth-wordpress-credentials.cjs').wordpressCredentialStore().open(article.wp_app_password,article)}`).toString('base64');
     const wpResp = await fetch(wpApiUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Basic ${credentials}` },
@@ -36266,7 +36276,7 @@ app.post('/api/content/rewrites/:id/publish-wp', verifyEngineAccess, async (req,
     const rw = rwR.rows[0];
     if (!rw.wp_url || !rw.wp_user || !rw.wp_app_password) return res.status(400).json({ success: false, error: 'WordPress credentials not configured for this profile. Add WP URL, username and app password in the profile settings.' });
     const wpApiUrl = rw.wp_url.replace(/\/$/, '') + '/wp-json/wp/v2/posts';
-    const credentials = Buffer.from(`${rw.wp_user}:${rw.wp_app_password}`).toString('base64');
+    const credentials = Buffer.from(`${rw.wp_user}:${require('./growth-wordpress-credentials.cjs').wordpressCredentialStore().open(rw.wp_app_password,rw)}`).toString('base64');
     const wpResp = await fetch(wpApiUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Basic ${credentials}` },
