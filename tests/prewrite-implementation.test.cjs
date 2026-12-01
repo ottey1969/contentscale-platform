@@ -68,6 +68,8 @@ test('the external editor gets the exact target and approved surgical changes', 
   assert.match(editorInstructions(brief, site), /Emergency section: Add the approved contact instructions/);
   assert.match(editorInstructions(brief, site), /contentscale\.implementation\.v1/);
   assert.match(editorInstructions(create, site), /^CREATE /);
+  assert.match(editorInstructions(create, site), /Step 2 — Verification text.*one continuous passage.*200–12,000/);
+  assert.match(editorInstructions(brief, site), /For edits, choose a passage that contains the actual change/);
 });
 
 const dbUrl = process.env.PREWRITE_E2E_DATABASE_URL || '';
