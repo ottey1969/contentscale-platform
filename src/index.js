@@ -34803,7 +34803,7 @@ app.get('/api/content/profiles', async (req, res, next) => {
         r = { rows: [] };
       }
     }
-    res.json({ success: true, profiles: r.rows });
+    res.json({ success: true, profiles: r.rows.map(serializeContentProfile) });
   } catch(e) { res.status(500).json({ success: false, error: e.message }); }
 });
 
@@ -34815,7 +34815,7 @@ app.post('/api/content/profiles', verifyEngineAccess, async (req, res) => {
       `INSERT INTO content_profiles (name,domain,sitemap_url,niche,target_audience,geo_focus,primary_goal,html_template,wp_url,wp_user,wp_app_password,content_language,years_experience,team_size,pricing_model,free_consultation,guarantee,certifications,unique_selling_points,service_areas,faq,business_info,author_name,author_bio,author_location,owner_code_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26) RETURNING *`,
       [name,domain,sitemap_url,niche,target_audience,geo_focus,primary_goal||'leads',html_template,wp_url,wp_user,wp_app_password,content_language||'en',years_experience,team_size,pricing_model,free_consultation,guarantee,JSON.stringify(certifications||[]),JSON.stringify(unique_selling_points||[]),JSON.stringify(service_areas||[]),JSON.stringify(faq||[]),JSON.stringify(business_info||{}),author_name||null,author_bio||null,author_location||null,codeId]
     );
-    res.json({ success: true, profile: r.rows[0] });
+    res.json({ success: true, profile: serializeContentProfile(r.rows[0]) });
   } catch(e) { res.status(500).json({ success: false, error: e.message }); }
 });
 
@@ -34823,12 +34823,24 @@ app.put('/api/content/profiles/:id', verifyEngineAccess, async (req, res) => {
   try {
     const { name, domain, sitemap_url, niche, target_audience, geo_focus, primary_goal, html_template, wp_url, wp_user, wp_app_password, content_language, years_experience, team_size, pricing_model, free_consultation, guarantee, certifications, unique_selling_points, service_areas, faq, business_info, author_name, author_bio, author_location } = req.body;
     const r = await pool.query(
-      `UPDATE content_profiles SET name=$1,domain=$2,sitemap_url=$3,niche=$4,target_audience=$5,geo_focus=$6,primary_goal=$7,html_template=$8,wp_url=$9,wp_user=$10,wp_app_password=$11,content_language=$12,years_experience=$13,team_size=$14,pricing_model=$15,free_consultation=$16,guarantee=$17,certifications=$18,unique_selling_points=$19,service_areas=$20,faq=$21,business_info=$22,author_name=$23,author_bio=$24,author_location=$25,updated_at=NOW() WHERE id=$26 RETURNING *`,
-      [name,domain,sitemap_url,niche,target_audience,geo_focus,primary_goal,html_template,wp_url,wp_user,wp_app_password,content_language||'en',years_experience,team_size,pricing_model,free_consultation,guarantee,JSON.stringify(certifications||[]),JSON.stringify(unique_selling_points||[]),JSON.stringify(service_areas||[]),JSON.stringify(faq||[]),JSON.stringify(business_info||{}),author_name||null,author_bio||null,author_location||null,req.params.id]
+      `UPDATE content_profiles SET name=$1,domain=$2,sitemap_url=$3,niche=$4,target_audience=$5,geo_focus=$6,primary_goal=$7,html_template=$8,wp_url=COALESCE($9, wp_url),wp_user=COALESCE($10, wp_user),
+        wp_app_password=CASE
+          WHEN $11::text IS NOT NULL THEN $11
+          WHEN COALESCE($9, wp_url) IS NOT DISTINCT FROM wp_url AND COALESCE($10, wp_user) IS NOT DISTINCT FROM wp_user
+            THEN wp_app_password
+          ELSE NULL
+        END,content_language=$12,years_experience=$13,team_size=$14,pricing_model=$15,free_consultation=$16,guarantee=$17,certifications=$18,unique_selling_points=$19,service_areas=$20,faq=$21,business_info=$22,author_name=$23,author_bio=$24,author_location=$25,updated_at=NOW() WHERE id=$26 AND (owner_code_id = $27 OR $28::boolean) RETURNING *`,
+      [name,domain,sitemap_url,niche,target_audience,geo_focus,primary_goal,html_template,wp_url,wp_user,wp_app_password,content_language||'en',years_experience,team_size,pricing_model,free_consultation,guarantee,JSON.stringify(certifications||[]),JSON.stringify(unique_selling_points||[]),JSON.stringify(service_areas||[]),JSON.stringify(faq||[]),JSON.stringify(business_info||{}),author_name||null,author_bio||null,author_location||null,req.params.id,req.engineUser?.codeId ?? null,req.engineUser?.isAdmin === true]
     );
-    res.json({ success: true, profile: r.rows[0] });
+    if (!r.rows.length) return res.status(404).json({ success: false, error: 'Profile not found' });
+    res.json({ success: true, profile: serializeContentProfile(r.rows[0]) });
   } catch(e) { res.status(500).json({ success: false, error: e.message }); }
 });
+
+function serializeContentProfile(row) {
+  const { wp_app_password, ...profile } = row;
+  return { ...profile, has_wp_app_password: Boolean(wp_app_password) };
+}
 
 app.patch('/api/content/profiles/:id/template', verifyEngineAccess, async (req, res) => {
   try {
