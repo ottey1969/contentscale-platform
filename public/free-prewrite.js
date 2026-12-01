@@ -543,10 +543,15 @@
     const feedback = window.prewriteWorkflow;
     const history = display.history || [];
     const published = history.find(item => item.report?.status === 'published');
-    if (['approved', 'published'].includes(result.status)) workflowStatus('approve', feedback.approved, 'success');
-    if (history.length) workflowStatus('save', feedback.saved, 'success');
-    if (result.status === 'published') workflowStatus('publish', feedback.published, 'success');
+    const approved = ['approved', 'published'].includes(result.status);
+    const confirmed = result.status === 'published';
+    const lastReport = published?.report || history.at(-1)?.report;
+    if (!element('report').value.trim() && lastReport) element('report').value = JSON.stringify(lastReport, null, 2);
+    workflowStatus('approve', approved ? feedback.approved : feedback.awaitingApproval, approved ? 'success' : 'pending');
+    workflowStatus('save', history.length ? feedback.saved : feedback.awaitingReport, history.length ? 'success' : 'pending');
+    workflowStatus('publish', confirmed ? feedback.published : pricing?.state === 'needs_input' ? feedback.pricingBlocked : feedback.awaitingPublish, confirmed ? 'success' : 'pending');
     if (published?.live_verification) showVerification(published.live_verification);
+    else workflowStatus('verify', confirmed ? feedback.verifyReady : feedback.verifyLocked, 'pending');
     element('implementation').hidden = false;
     element('handoff').hidden = false;
     renderReadable(display.editor_brief || {}, result);
@@ -576,6 +581,7 @@
     note.textContent = message;
     note.dataset.kind = kind;
     note.hidden = false;
+    if (kind !== 'pending') element(id).dataset.complete = String(kind === 'success');
   }
   function showVerification(verification) {
     const matches = verification?.content_check === true;
@@ -592,6 +598,11 @@
         if (!result.success) throw Error(labels[failure]);
         if (id === 'verify') showVerification(result.verification);
         else workflowStatus(id, feedback[success], 'success');
+        if (id === 'publish' && result.published_url) {
+          workflowStatus('save', feedback.saved, 'success');
+          workflowStatus('verify', feedback.verifyReady, 'pending');
+          element('verify').disabled = false;
+        }
       } catch (error) {
         workflowStatus(id, error.limit ? error.message : labels[failure], 'error');
         busy(button, false);
@@ -603,12 +614,16 @@
     });
   }
   const validationError = message => Object.assign(Error(message), { limit: true });
-  const report = () => {
+  const report = publishing => {
     const text = element('report').value.trim();
+    const feedback = window.prewriteWorkflow;
+    let data;
     try {
-      const data = JSON.parse(text);
+      data = JSON.parse(text);
       if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error();
-    } catch { throw validationError(window.prewriteWorkflow.json); }
+    } catch { throw validationError(publishing ? feedback.publishReport : feedback.json); }
+    if (publishing && data.status !== 'published') throw validationError(feedback.publishReport);
+    if (!publishing && data.status === 'published') throw validationError(feedback.useConfirm);
     return { report: text };
   };
   action('approve', '/approve', () => {
@@ -616,8 +631,8 @@
     if (text.length < 200 || text.length > 12000) throw validationError(window.prewriteWorkflow.short);
     return { text };
   }, 'approved', 7);
-  action('save', '/implementation-report', report, 'saved', 7);
-  action('publish', '/publish', report, 'published', 7);
+  action('save', '/implementation-report', () => report(false), 'saved', 7);
+  action('publish', '/publish', () => report(true), 'published', 7);
   action('verify', '/verify-live', () => ({}), null, 18);
   if (validKey(key)) render().catch(reportError);
   else reportError();
