@@ -33,6 +33,10 @@ jobs:
         run: node --test tests/tracker-domain-guard.test.cjs
       - name: Install dependencies for API regressions
         run: npm ci --ignore-scripts
+      - name: WP Connect audit and PHP syntax
+        run: |
+          node --test tests/wp-connect-audit.test.cjs
+          php -l wordpress/contentscale-connect/contentscale-connect.php
       - name: Gemini Live credentials and provider failure regression
         run: node --test tests/gemini-live-token.test.cjs
       - name: GSC and Brief quality regressions

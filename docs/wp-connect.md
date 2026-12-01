@@ -1,17 +1,16 @@
-# ContentScale WP Connect — read-only foundation
+# ContentScale WP Connect
 
-This is a deliberately unregistered adapter and installable WordPress plugin, not a production MCP service. It reads explicit Rank Math title, description and focus keyword without confusing them with rendered fallback metadata.
+Install the WordPress plugin on the WordPress site. Its REST endpoint returns stored Rank Math values for posts and pages when the authenticated WordPress user can edit the exact resource. Use a dedicated WordPress account and a revocable Application Password over HTTPS.
 
-## Integration
-Use existing canonical content_profiles WordPress credentials, verified Tracker page mapping and growth WordPress authorization; never accept arbitrary destinations or credentials from an external AI. Do not add a parallel credential store or Proof & History database. Before exposing any route, resolve canonical tenant/page identity server-side, enforce authorization and public-network egress restrictions (including DNS rebinding), and avoid logging credentials. Use native WordPress Application Passwords over HTTPS; revoke independently. Install plugin on a staging site first. No writes or publishing are implemented.
+The Growth super-admin route is `GET /api/growth/wordpress/audit/:clientId/:pageId`. It uses the existing Tracker page mapping and `content_profiles` connection. The client and page must match the reviewed mapping and source snapshot. Duplicate Tracker URLs and active case studies are blocked. The site and post ID come from the mapping and profile. The authenticated connection pins a validated public IPv4, verifies TLS, rejects redirects and bounds the JSON response.
 
-## Review and next slices
-- Run node --test tests/wp-connect-audit.test.cjs and golden owner cases; PHP lint and real WordPress REST authorization tests (anonymous, wrong user, authorized editor).
-- Wire read-only audit into existing admin connection/mapping routes, with per-site credential isolation and safe egress. Verify existing credential storage protection before extending access.
-- Add bounded inventory of same-site posts and links, Rank Math social metadata, and Hreflang Manager read support. Compare actual rendered HTML with stored metadata.
-- Add approval-bound changes only after backups, revision/conflict checks, case-study lock and canonical Proof & History integration. No live publication without owner saying publiceer. Keep ContentScale WP title empty, but preserve Perfect Roofing Team title and immutable baseline.
-- Use native plugin APIs; no generic SQL, PHP execution or arbitrary REST proxy. Add safe Elementor handling separately.
-- Add MCP only after scoped auth, revocation, rate limits, tenant isolation and integration tests. No public endpoints for secrets or arbitrary site access.
-- Codex: review implementation and complete integration in separate reviewed slices; do not merge without green CI and owner's explicit squash approval.
+The audit reports stored Rank Math title, description, focus keyword, canonical and social values. For published pages it also checks the exact public permalink for rendered canonical, hreflang, Open Graph and Twitter tags and outgoing same-origin links. A failed, redirected or truncated public read is reported as unverified. An observed public page does not establish that a particular edit has been published.
 
-No WordPress site has been modified or connected by this PR.
+## Open integration gates
+
+- Legacy content-profile APIs currently include the stored WordPress Application Password in profile responses and the legacy profile update lacks an owner constraint. Resolve those paths and migrate credential storage before broadening access. The existing audit route is restricted to Growth super-admins.
+- Inventory, incoming links and native Hreflang Manager integration still need tenant-scoped sources.
+- Writes require backups, revision and conflict checks, rollback, the case-study lock and the central Proof & History workflow. Publication requires the owner's explicit `publiceer` approval. Preserve existing ContentScale language-specific title rules and the Perfect Roofing Team baseline.
+- External MCP access requires a revocable, tenant-scoped authentication and authorization flow with rate limits. Keep WordPress credentials and destinations server-side.
+
+The six Content Scaling and SEO Checker pages in EN, NL and ES form the first live pilot. Public rendered checks and authenticated WordPress checks provide different evidence. Verify mappings and credentials on all three WordPress origins before running the authenticated pilot.
