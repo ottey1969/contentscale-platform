@@ -57,21 +57,28 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
   wp_app_password:store.seal('credential',{wp_url:siteUrl,wp_user:'editor'}), html_content:'snapshot', locked:false, duplicate:false,
   source_sha256:createHash('sha256').update('snapshot').digest('hex')
  };
- let route, inventoryRoute, contentRoute, previewRoute, approveRoute, requests = 0;
+ let route, inventoryRoute, contentRoute, previewRoute, approveRoute, executionCheckRoute, requests = 0;
+ let approvalStored = false;
  const verifyGrowthAdmin = () => {};
  registerGrowthWordPressAuditRoute({
   app:{get(path, middleware, handler) { assert.equal(middleware,verifyGrowthAdmin); if (path.includes('/audit/')) route=handler; else if (path.includes('/inventory/')) inventoryRoute=handler; else if (path.includes('/content/')) contentRoute=handler; }, post(path,middleware,handler) {
    assert.equal(middleware,verifyGrowthAdmin);
    if(path.includes('/metadata-preview/')) previewRoute=handler;
    if(path.includes('/metadata-approve/')) approveRoute=handler;
+   if(path.includes('/metadata-execution-check/')) executionCheckRoute=handler;
   }},
   pool:{async query(sql, params) {
+   if (sql.includes("entry->'report'->'wp_connect'")) {
+    assert.equal(params[0],42);
+    return {rows:approvalStored ? [{approved:true}] : []};
+   }
    if (sql.startsWith('UPDATE growth_free_checks SET publication_history=')) {
     assert.equal(params[0],42);
     const report=JSON.parse(params[1]);
     assert.equal(report.status,'not_published');
     assert.equal(report.wp_connect.approved_by,'admin');
     assert.equal(report.wp_connect.backup.rank_math.title,data.rank_math.title);
+    approvalStored = true;
     return {rows:[{publication_history:[]}]};
    }
    if (sql.includes('FROM prewrite_briefs')) {
@@ -158,8 +165,16 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
  await approveRoute({...approvedRequest,body:{...approvedRequest.body,title:'Edited since preview'}},res);
  assert.equal(status,409);
  assert.deepEqual(result.issues,['WORDPRESS_PREVIEW_CHANGED']);
+ await executionCheckRoute(approvedRequest,res);
+ assert.equal(status,409);
+ assert.deepEqual(result.issues,['WORDPRESS_APPROVAL_NOT_FOUND']);
  await approveRoute(approvedRequest,res);
  assert.equal(result.approval.status,'APPROVED');
+ await executionCheckRoute(approvedRequest,res);
+ assert.equal(result.execution.status,'READY_FOR_STAGING_REVIEW');
+ assert.deepEqual(result.execution.fields.title,{expected:{state:'present',value:data.rank_math.title},proposed:'Growth SEO title'});
+ await executionCheckRoute({...approvedRequest,body:{...approvedRequest.body,title:'Drifted title'}},res);
+ assert.equal(status,409);
  assert.equal(result.publication_allowed,false);
  const sourceRequests = requests;
  await previewRoute({...preview,headers:{authorization:'Bearer '+'x'.repeat(24)},

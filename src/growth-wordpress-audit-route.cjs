@@ -1,6 +1,7 @@
 'use strict';
 const {wordpressCredentialStore}=require('./growth-wordpress-credentials.cjs');
 
+const {hasWordPressApproval,buildStagingExecutionPlan} = require('./growth-wordpress-metadata-execution.cjs');
 const {parseMetadataProposal,buildMetadataPreview} = require('./growth-wordpress-metadata-preview.cjs');
 const {createHash} = require('node:crypto');
 const {createGrowthWordPressEditReader} = require('./growth-wordpress-edit-reader.cjs');
@@ -15,7 +16,8 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
   const deny = (status, issue) => res.status(status).json({success:false, issues:[issue], publication_allowed:false});
   if (req.engineUser?.isAdmin !== true || !req.engineUser.adminId) return deny(403, 'VERIFIED_ADMIN_REQUIRED');
 
-  const approvalMode = mode === 'metadata-approve';
+  const executionCheck = mode === 'metadata-execution-check';
+  const approvalMode = mode === 'metadata-approve' || executionCheck;
   const previewMode = mode === 'metadata-preview' || approvalMode;
   const clientId = Number(req.params.clientId);
   const pageId = Number(req.params.pageId);
@@ -154,6 +156,14 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
        changes:preview.changes,backup:{revision,rank_math:audit.rank_math,rank_math_storage:audit.rank_math_storage}
       }
      };
+     if (executionCheck) {
+      try {
+       if (!await hasWordPressApproval(pool,{source:provenance,key:sourceKey,snapshot:briefSnapshot,report})) {
+        return deny(409,'WORDPRESS_APPROVAL_NOT_FOUND');
+       }
+      } catch { return deny(503,'WORDPRESS_APPROVAL_HISTORY_UNAVAILABLE'); }
+      return res.json({success:true,execution:buildStagingExecutionPlan(report),publication_allowed:false});
+     }
      let saved;
      try {
       saved = provenance.kind === 'free-growth'
@@ -186,6 +196,7 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
  app.get('/api/growth/wordpress/inventory/:clientId/:pageId',verifyGrowthAdmin,handleRead('inventory'));
  app.get('/api/growth/wordpress/live-inventory/:clientId/:pageId',verifyGrowthAdmin,handleRead('live-inventory'));
  app.get('/api/growth/wordpress/content/:clientId/:pageId',verifyGrowthAdmin,handleRead('content'));
+ app.post('/api/growth/wordpress/metadata-execution-check/:profileId/:postId',verifyGrowthAdmin,handleRead('metadata-execution-check'));
  app.post('/api/growth/wordpress/metadata-approve/:profileId/:postId',verifyGrowthAdmin,handleRead('metadata-approve'));
  app.post('/api/growth/wordpress/metadata-preview/:profileId/:postId',verifyGrowthAdmin,handleRead('metadata-preview'));
 }
