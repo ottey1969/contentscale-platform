@@ -1773,7 +1773,6 @@ function competitorsOf(report,gaps){
 }
 
 function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGrowthResearch,engineDeps={},basePath='/free-growth',apiPath='/api/free-growth',fetchImpl=global.fetch,storage=store,sendEmail=null,rankHandoff=null,ensureTrackerCaseSchema}={}){
- app.get('/wp-connect-preview.js',(_req,res)=>res.sendFile(require('node:path').resolve(__dirname,'../../public/wp-connect-preview.js')));
  // Every message to a visitor in the visitor's language (owner 2026-11-12: "Spanish is Spanish"): the check's language,
  // else the language the request names, else the browser's.
  const uiLangOf=req=>formLang({query:(req.body&&req.body.lang)||(req.query&&req.query.lang),acceptLanguage:req.get&&req.get('accept-language')});
@@ -1782,6 +1781,7 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
  // A check opened from the free rank tracker carries a signed handoff for one tracked keyword (src/rank-free/handoff.cjs).
  const attachRank=async(row,ref)=>{if(rankHandoff&&ref&&row&&row.public_id)await rankHandoff.attach(row.public_id,ref).catch(()=>{})};
  if(!config.enabled)return null;
+ app.get('/wp-connect-preview.js',(_req,res)=>res.sendFile(require('node:path').resolve(__dirname,'../../public/wp-connect-preview.js')));
  app.get(DEFAULT_AUTHOR_IMAGE,(req,res)=>res.sendFile(path.join(__dirname,'../../public',DEFAULT_AUTHOR_IMAGE),{maxAge:'1d'}));
  const queue=[];let running=0;
  const treatedFor=async scope=>typeof storage.treatedQuestions==='function'?storage.treatedQuestions(pool,scope):[];
