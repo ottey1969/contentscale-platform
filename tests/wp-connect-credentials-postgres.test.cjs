@@ -49,3 +49,37 @@ test('migration encrypts plaintext, rotates existing ciphertext and rolls back a
   await admin.end();
  }
 });
+
+test('WordPress approval history is scoped to current source records and retries are idempotent', {
+ skip: !disposable && 'Requires disposable local PostgreSQL'
+},async () => {
+ const {Pool} = require('pg');
+ const {createHash} = require('node:crypto');
+ const {recordImplementationReport} = require('../src/growth-free/store.cjs');
+ const {recordWordPressApproval} = require('../src/free-prewrite.cjs');
+ const pool = new Pool({connectionString:database});
+ const db = await pool.connect();
+ const url = 'https://fixture.example/post/';
+ const key = 'fixture-access';
+ const hashed = createHash('sha256').update(key).digest('hex');
+ const report = {summary:'Approved',status:'not_published',wp_connect:{backup:'fixture'}};
+ try {
+  await db.query('CREATE TEMP TABLE growth_free_checks (id int,url text,access_key text,status text,published_on date,published_note text,publication_history jsonb)');
+  await db.query('CREATE TEMP TABLE prewrite_briefs (id int,client_id int,public_access_hash text,status text,brief_json jsonb,implementation_reports jsonb)');
+  await db.query("INSERT INTO growth_free_checks VALUES (1,$1,$2,'DONE',null,null,'[]')",[url,key]);
+  await db.query("INSERT INTO prewrite_briefs VALUES (1,null,$1,'open','{}','[]')",[hashed]);
+  assert.equal(await recordImplementationReport(db,1,report,{url,key:'wrong'}),null);
+  assert.equal(await recordWordPressApproval(db,{id:1,key,snapshot:{changed:true},report}),null);
+  for (let attempt = 0; attempt < 2; attempt++) {
+   const saved = await recordImplementationReport(db,1,report,{url,key});
+   assert.equal(saved.publication_history.length,1);
+   assert.ok(await recordWordPressApproval(db,{id:1,key,snapshot:{},report}));
+  }
+  const {rows:[brief]} = await db.query('SELECT implementation_reports FROM prewrite_briefs');
+  assert.equal(brief.implementation_reports.length,1);
+  assert.equal(brief.implementation_reports[0].report.wp_connect.backup,'fixture');
+ } finally {
+  db.release();
+  await pool.end();
+ }
+});
