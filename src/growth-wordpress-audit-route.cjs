@@ -2,12 +2,14 @@
 const {wordpressCredentialStore}=require('./growth-wordpress-credentials.cjs');
 
 const {createHash} = require('node:crypto');
+const {createGrowthWordPressEditReader} = require('./growth-wordpress-edit-reader.cjs');
+const {fingerprintWordPressRevision} = require('./growth-wordpress-revision.cjs');
 const {readWordPressInventory} = require('./growth-wordpress-inventory.cjs');
 const {readWordPressPublication} = require('./growth-wordpress-publication.cjs');
 const {createWordPressSeoAuditReader} = require('./wp-connect-audit.cjs');
 
 function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchImpl, readPublication = readWordPressPublication}) {
- const handleRead = inventory => async (req, res) => {
+ const handleRead = mode => async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   const deny = (status, issue) => res.status(status).json({success:false, issues:[issue], publication_allowed:false});
   if (req.engineUser?.isAdmin !== true || !req.engineUser.adminId) return deny(403, 'VERIFIED_ADMIN_REQUIRED');
@@ -43,11 +45,19 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
   }
 
   try {
-   const read = createWordPressSeoAuditReader({
-    siteUrl:page.wp_url, username:page.wp_user, applicationPassword:wordpressCredentialStore().open(page.wp_app_password,page), fetchImpl
-   });
-   const audit = await read({postId:Number(page.wordpress_post_id), url:page.url});
-   if (inventory) {
+   const connection = {
+    siteUrl:page.wp_url, username:page.wp_user,
+    applicationPassword:wordpressCredentialStore().open(page.wp_app_password,page), fetchImpl
+   };
+   const identity = {postId:Number(page.wordpress_post_id), url:page.url};
+   if (mode === 'content') {
+    const post = await createGrowthWordPressEditReader(connection)(identity);
+    const revision = fingerprintWordPressRevision(post,page.url);
+    if (!revision.valid || !['page','post'].includes(post.type)) return deny(409,'WORDPRESS_REVISION_NOT_VERIFIED');
+    return res.json({success:true, content:{type:post.type,raw:post.content.raw,revision}, publication_allowed:false});
+   }
+   const audit = await createWordPressSeoAuditReader(connection)(identity);
+   if (mode === 'inventory') {
     const result = await readWordPressInventory(pool,{clientId,profileId:page.profile_id,url:page.url});
     return res.json({success:true, inventory:result, publication_allowed:false});
    }
@@ -57,8 +67,9 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
    return deny(502, 'WORDPRESS_AUDIT_FAILED');
   }
  };
- app.get('/api/growth/wordpress/audit/:clientId/:pageId',verifyGrowthAdmin,handleRead(false));
- app.get('/api/growth/wordpress/inventory/:clientId/:pageId',verifyGrowthAdmin,handleRead(true));
+ app.get('/api/growth/wordpress/audit/:clientId/:pageId',verifyGrowthAdmin,handleRead('audit'));
+ app.get('/api/growth/wordpress/inventory/:clientId/:pageId',verifyGrowthAdmin,handleRead('inventory'));
+ app.get('/api/growth/wordpress/content/:clientId/:pageId',verifyGrowthAdmin,handleRead('content'));
 }
 
 module.exports = {registerGrowthWordPressAuditRoute};
