@@ -57,10 +57,10 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
   wp_app_password:store.seal('credential',{wp_url:siteUrl,wp_user:'editor'}), html_content:'snapshot', locked:false, duplicate:false,
   source_sha256:createHash('sha256').update('snapshot').digest('hex')
  };
- let route, inventoryRoute, requests = 0;
+ let route, inventoryRoute, contentRoute, requests = 0;
  const verifyGrowthAdmin = () => {};
  registerGrowthWordPressAuditRoute({
-  app:{get(path, middleware, handler) { assert.equal(middleware,verifyGrowthAdmin); if (path.includes('/audit/')) route=handler; else inventoryRoute=handler; }},
+  app:{get(path, middleware, handler) { assert.equal(middleware,verifyGrowthAdmin); if (path.includes('/audit/')) route=handler; else if (path.includes('/inventory/')) inventoryRoute=handler; else contentRoute=handler; }},
   pool:{async query(sql, params) {
    if (sql.includes('starts_with')) {
     assert.deepEqual(params,[7,22,siteUrl,26]);
@@ -74,7 +74,12 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
   }},
   verifyGrowthAdmin,
   readPublication:async () => ({status:'observed'}),
-  fetchImpl:async () => { requests++; return {ok:true,json:async()=>data}; }
+  fetchImpl:async endpoint => {
+   requests++;
+   const payload = endpoint.includes('/wp/v2/') ?
+    {id:12,link:url,status:'publish',modified_gmt:'2026-12-01T05:00:00',type:'post',content:{raw:'<p>Source</p>'},unrelated:'secret'} : data;
+   return {ok:true,json:async()=>payload};
+  }
  });
  let status, result;
  const res = {set(){},status(code){status=code;return this;},json(body){result=body;}};
@@ -99,6 +104,11 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
  assert.deepEqual(result.inventory.pages,[{url,post_id:12}]);
  assert.equal(result.inventory.links_source,'saved_tracker_snapshots');
  assert.doesNotMatch(JSON.stringify(result),/fixture|snapshot"/);
+ await contentRoute(req,res);
+ assert.equal(result.content.raw,'<p>Source</p>');
+ assert.equal(result.content.type,'post');
+ assert.match(result.content.revision.raw_sha256,/^[a-f0-9]{64}$/);
+ assert.doesNotMatch(JSON.stringify(result),/secret|fixture/);
 });
 
 test('rendered audit reports canonical conflicts, alternates and exact same-origin links', () => {
