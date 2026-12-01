@@ -1,11 +1,12 @@
 'use strict';
 
 const {createHash} = require('node:crypto');
+const {readWordPressInventory} = require('./growth-wordpress-inventory.cjs');
 const {readWordPressPublication} = require('./growth-wordpress-publication.cjs');
 const {createWordPressSeoAuditReader} = require('./wp-connect-audit.cjs');
 
 function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchImpl, readPublication = readWordPressPublication}) {
- app.get('/api/growth/wordpress/audit/:clientId/:pageId', verifyGrowthAdmin, async (req, res) => {
+ const handleRead = inventory => async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   const deny = (status, issue) => res.status(status).json({success:false, issues:[issue], publication_allowed:false});
   if (req.engineUser?.isAdmin !== true || !req.engineUser.adminId) return deny(403, 'VERIFIED_ADMIN_REQUIRED');
@@ -17,7 +18,7 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
   let page;
   try {
    const match = await pool.query(`
-    SELECT p.url, p.html_content, m.wordpress_url, m.wordpress_post_id, m.source_sha256,
+    SELECT p.url, p.profile_id, p.html_content, m.wordpress_url, m.wordpress_post_id, m.source_sha256,
            cp.wp_url, cp.wp_user, cp.wp_app_password,
            EXISTS (SELECT 1 FROM tracker_case_studies cs WHERE cs.tracker_client_id = p.tracker_client_id
             AND cs.tracker_page_id = p.id AND cs.status = 'active') AS locked,
@@ -45,12 +46,18 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
     siteUrl:page.wp_url, username:page.wp_user, applicationPassword:page.wp_app_password, fetchImpl
    });
    const audit = await read({postId:Number(page.wordpress_post_id), url:page.url});
+   if (inventory) {
+    const result = await readWordPressInventory(pool,{clientId,profileId:page.profile_id,url:page.url});
+    return res.json({success:true, inventory:result, publication_allowed:false});
+   }
    const publication = audit.status === 'publish' ? await readPublication(page.url) : {status:'unpublished'};
    return res.json({success:true, audit, publication, publication_allowed:false});
   } catch {
    return deny(502, 'WORDPRESS_AUDIT_FAILED');
   }
- });
+ };
+ app.get('/api/growth/wordpress/audit/:clientId/:pageId',verifyGrowthAdmin,handleRead(false));
+ app.get('/api/growth/wordpress/inventory/:clientId/:pageId',verifyGrowthAdmin,handleRead(true));
 }
 
 module.exports = {registerGrowthWordPressAuditRoute};
