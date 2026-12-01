@@ -49,6 +49,7 @@ test('an empty comparison reports missing evidence instead of Google disagreemen
  const check=(checked)=>outcome({decision:'DATA_BLOCKED',checked},{});
  assert.match(check({ranking_pages_read:0}).title,/No ranking pages/);
  assert.match(check({ranking_pages_read:0,google_lookup_status:'OPTIONAL_PROVIDER_UNAVAILABLE',google_lookup_error:'HTTP_429'}).line,/unavailable.*429/);
+ assert.match(check({ranking_pages_read:0,google_lookup_status:'OPTIONAL_PROVIDER_UNAVAILABLE',google_lookup_error:'HTTP_400',google_lookup_failure:'CREDITS_EXHAUSTED'}).line,/insufficient search credits.*400/);
  assert.match(check({ranking_pages_read:0,ranking_results_considered:5}).line,/could be read/);
  assert.match(check({ranking_pages_read:1}).title,/Only one/);
  assert.match(check({ranking_pages_read:3}).title,/do not agree/);

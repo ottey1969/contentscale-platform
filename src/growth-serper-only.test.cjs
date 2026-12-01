@@ -51,5 +51,14 @@ async function withEnv(env,fn){
   const failed=await discoverGrowthCompetitorsWithFallback({query:'ai overview optimization',ownUrl:'https://contentscale.site/',fetchFree:noFree});
   assert.equal(failed.optional_google_failure_reason,'HTTP_429');assert.deepEqual(failed.leads,[]);
  });
+ await withEnv({SERPER_API_KEY:'k'},async()=>{
+  for(const [message,category] of [['Not enough credits','CREDITS_EXHAUSTED'],['Invalid API key','ACCESS_REJECTED'],['Invalid location','INVALID_SEARCH_INPUT'],['Unknown response',null]]){
+   global.fetch=async()=>({ok:false,status:400,json:async()=>({message,private_field:'Do not store this'})});
+   const failed=await discoverGrowthCompetitorsWithFallback({query:'seo',ownUrl:'https://contentscale.site/seo',fetchFree:noFree});
+   assert.equal(failed.optional_google_failure_reason,'HTTP_400');
+   assert.equal(failed.optional_google_failure_category,category);
+   assert.ok(!JSON.stringify(failed).includes('Do not store this'));
+  }
+ });
  console.log('PASS Growth Serper.dev-only paid fallback: SERPER_API_KEY only, no serpapi.com, no key no call');
 })().catch(e=>{console.error(e);process.exitCode=1});

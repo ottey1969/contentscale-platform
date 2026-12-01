@@ -65,7 +65,8 @@ function searchDiagnostics(discovery={}){
  const error=discovery.optional_google_failure_reason||(fromGoogle?discovery.reason:null);
  return {
   google_lookup_status:discovery.optional_google_status||(fromGoogle?discovery.status:null),
-  google_lookup_error:/^HTTP_[1-5][0-9]{2}$/.test(error||'')?error:null
+  google_lookup_error:/^HTTP_[1-5][0-9]{2}$/.test(error||'')?error:null,
+  google_lookup_failure:discovery.optional_google_failure_category||(fromGoogle?discovery.failure_category:null)||null
  };
 }
 
