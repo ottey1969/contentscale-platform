@@ -19,12 +19,12 @@ function parseMetadataProposal(body) {
  return proposal;
 }
 
-function buildMetadataPreview({proposal,audit,revision,clientId,pageId,profileId,sourceSha256}) {
+function buildMetadataPreview({proposal,audit,revision,profileId}) {
  const changes = Object.fromEntries(Object.entries(proposal)
   .filter(([key,value]) => audit.rank_math[key] !== value)
   .map(([key,value]) => [key,{before:audit.rank_math[key],after:value}]));
  const evidence = {
-  version:1, client_id:clientId, page_id:pageId, profile_id:profileId, source_sha256:sourceSha256,
+  version:2, profile_id:profileId,
   wordpress_revision:revision, stored_rank_math:audit.rank_math, changes
  };
  return {
