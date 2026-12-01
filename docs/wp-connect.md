@@ -45,3 +45,9 @@ The following backlink candidates were checked in live HTML. Each candidate lack
 | EN | [SEO ContentScore](https://contentscale.site/seo-contentscore/) | [Free SEO Checker](https://contentscale.site/free-seo-checker/) | “free SEO checker” where a reader can run a broader SEO check after scoring content |
 | NL | [Websiteverkeer gedaald](https://nl.contentscale.site/website-verkeer-gedaald/) | [SEO Check](https://nl.contentscale.site/seo-check/) | “gratis SEO-check” in the diagnostic steps for affected pages |
 | ES | [Caída de tráfico web](https://es.contentscale.site/caida-de-trafico-web/) | [SEO Checker gratis](https://es.contentscale.site/seo-checker-gratis/) | “comprobador SEO gratuito” in the diagnostic steps for affected pages |
+
+## Rank Math change preview
+
+`POST /api/growth/wordpress/metadata-preview/:clientId/:pageId` uses the existing Growth admin permission and reviewed Tracker mapping. Submit a JSON object with one or more of `title`, `description` and `focus_keyword`. The endpoint reads the current WordPress content revision and stored Rank Math values, then returns a before/after diff and a SHA-256 review fingerprint scoped to the client, page, profile and Tracker snapshot. Active case studies and Perfect Roofing Team are excluded.
+
+The fingerprint represents the observed review input. It grants no approval or publication rights. WordPress content and metadata are read separately. Any future apply path must revalidate both against fresh data and persist approval and backup evidence in the canonical history before sending a write.
