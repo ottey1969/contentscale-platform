@@ -48,6 +48,6 @@ The following backlink candidates were checked in live HTML. Each candidate lack
 
 ## Rank Math change preview
 
-`POST /api/growth/wordpress/metadata-preview/:clientId/:pageId` uses the existing Growth admin permission and reviewed Tracker mapping. Submit a JSON object with one or more of `title`, `description` and `focus_keyword`. The endpoint reads the current WordPress content revision and stored Rank Math values, then returns a before/after diff and a SHA-256 review fingerprint scoped to the client, page, profile and Tracker snapshot. Active case studies and Perfect Roofing Team are excluded.
+`POST /api/growth/wordpress/metadata-preview/:profileId/:postId` uses the existing Growth admin permission and WordPress credentials stored on the ContentScale profile. Submit the exact WordPress permalink as `url` plus one or more of `title`, `description` and `focus_keyword`. The endpoint verifies the same origin, exact post ID and permalink using authenticated WordPress reads. It returns a before/after diff and a SHA-256 review fingerprint scoped to the profile, WordPress revision and stored Rank Math values. This read-only preview works without a Tracker mapping or snapshot. Perfect Roofing Team is excluded independently of its Tracker status.
 
 The fingerprint represents the observed review input. It grants no approval or publication rights. WordPress content and metadata are read separately. Any future apply path must revalidate both against fresh data and persist approval and backup evidence in the canonical history before sending a write.

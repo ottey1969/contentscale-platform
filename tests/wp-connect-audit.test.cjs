@@ -61,7 +61,7 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
  const verifyGrowthAdmin = () => {};
  registerGrowthWordPressAuditRoute({
   app:{get(path, middleware, handler) { assert.equal(middleware,verifyGrowthAdmin); if (path.includes('/audit/')) route=handler; else if (path.includes('/inventory/')) inventoryRoute=handler; else if (path.includes('/content/')) contentRoute=handler; }, post(path,middleware,handler) {
-   assert.equal(path,'/api/growth/wordpress/metadata-preview/:clientId/:pageId');
+   assert.equal(path,'/api/growth/wordpress/metadata-preview/:profileId/:postId');
    assert.equal(middleware,verifyGrowthAdmin); previewRoute=handler;
   }},
   pool:{async query(sql, params) {
@@ -70,6 +70,10 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
     assert.match(sql,/p.profile_id = \$2/);
     assert.match(sql,/tracker_case_studies/);
     return {rows:[{...record,eligible:true}]};
+   }
+   if (sql.includes('FROM content_profiles cp') && !sql.includes('growth_wordpress_page_mapping')) {
+    assert.deepEqual(params,[22]);
+    return {rows:[record]};
    }
    assert.deepEqual(params,[7,12]);
    assert.match(sql,/m.tracker_client_id = p.tracker_client_id/);
@@ -113,25 +117,25 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
  assert.equal(result.content.type,'post');
  assert.match(result.content.revision.raw_sha256,/^[a-f0-9]{64}$/);
  assert.doesNotMatch(JSON.stringify(result),/secret|fixture/);
- const preview = {...req,body:{title:'New SEO title'}};
+ const preview = {...req,params:{profileId:'22',postId:'12'},body:{url,title:'New SEO title'}};
  await previewRoute(preview,res);
  assert.equal(result.preview.changes.title.after,'New SEO title');
  assert.equal(result.preview.changes.title.before,data.rank_math.title);
  assert.equal(result.publication_allowed,false);
  const digest = result.preview.review_sha256;
  assert.match(digest,/^[a-f0-9]{64}$/);
- await previewRoute({...preview,body:{title:'Different SEO title'}},res);
+ await previewRoute({...preview,body:{url,title:'Different SEO title'}},res);
  assert.notEqual(result.preview.review_sha256,digest);
  const beforeDenied = requests;
  await previewRoute({...preview,body:{post_title:'Forbidden'}},res);
  assert.equal(status,400);
- record.locked=true;
- await previewRoute(preview,res);
+ await previewRoute({...preview,body:{url:'https://other.example/page/',title:'New title'}},res);
  assert.equal(status,409);
+ assert.deepEqual(result.issues,['WORDPRESS_PROFILE_DOMAIN_MISMATCH']);
  assert.equal(requests,beforeDenied);
  record.locked=false;
  record.url=record.wordpress_url='https://www.perfectroofingteam.com/service/';
- await previewRoute(preview,res);
+ await previewRoute({...preview,body:{...preview.body,url:record.url}},res);
  assert.equal(status,409);
  assert.deepEqual(result.issues,['WORDPRESS_BASELINE_LOCK']);
  assert.equal(requests,beforeDenied);
