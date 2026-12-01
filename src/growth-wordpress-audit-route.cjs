@@ -142,13 +142,16 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
      if (preview.status !== 'REVIEW_REQUIRED' || preview.review_sha256 !== reviewHash) {
       return deny(409,'WORDPRESS_PREVIEW_CHANGED');
      }
+     if (!Object.keys(preview.changes).every(key => ['present','absent'].includes(audit.rank_math_storage?.[key]))) {
+      return deny(409,'WORDPRESS_BACKUP_STATE_UNSUPPORTED');
+     }
      const report = {
       schema:require('./implementation-report.cjs').VERSION,url:identity.url,status:'not_published',
       published_at:null,published_on:null,verified:false,change_types:['technical_seo'],
       summary:'Rank Math proposal approved. No WordPress changes made.',
       wp_connect:{
        status:'APPROVED',review_sha256:reviewHash,approved_by:req.engineUser.adminId,profile_id:profileId,
-       changes:preview.changes,backup:{revision,rank_math:audit.rank_math}
+       changes:preview.changes,backup:{revision,rank_math:audit.rank_math,rank_math_storage:audit.rank_math_storage}
       }
      };
      let saved;

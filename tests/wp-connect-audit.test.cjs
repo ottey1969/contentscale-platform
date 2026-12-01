@@ -105,7 +105,8 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
    assert.equal(options.method,'GET');
    requests++;
    const payload = endpoint.includes('/wp/v2/') ?
-    {id:12,link:url,status:'publish',modified_gmt:'2026-12-01T05:00:00',type:'post',content:{raw:'<p>Source</p>'},unrelated:'secret'} : data;
+    {id:12,link:url,status:'publish',modified_gmt:'2026-12-01T05:00:00',type:'post',content:{raw:'<p>Source</p>'},unrelated:'secret'} :
+    {...data,rank_math_storage:{title:'present',description:'absent',focus_keyword:'present'}};
    return {ok:true,json:async()=>payload};
   }
  });
@@ -375,4 +376,14 @@ test('public Proof and History entries omit WordPress approval evidence', () => 
  const entry = {recorded_at:'2026-12-01',report:{status:'not_published',wp_connect:{approved_by:'admin',backup:{rank_math:{title:'private'}}}}};
  assert.deepEqual(publicProofEntry(entry),{recorded_at:'2026-12-01',report:{status:'not_published'}});
  assert.equal(entry.report.wp_connect.approved_by,'admin');
+});
+
+test('metadata previews bind empty versus absent Rank Math values to different hashes', () => {
+ const {buildMetadataPreview} = require('../src/growth-wordpress-metadata-preview.cjs');
+ const input = {proposal:{description:'New description'},revision:{post_id:12},profileId:3};
+ const rank_math = {title:'Example',description:'',focus_keyword:''};
+ const original = {title:'present',description:'absent',focus_keyword:'absent'};
+ const absent = buildMetadataPreview({...input,audit:{rank_math,rank_math_storage:original}});
+ const empty = buildMetadataPreview({...input,audit:{rank_math,rank_math_storage:{...original,description:'present'}}});
+ assert.notEqual(absent.review_sha256,empty.review_sha256);
 });

@@ -24,8 +24,8 @@ function buildMetadataPreview({proposal,audit,revision,profileId,source}) {
   .filter(([key,value]) => audit.rank_math[key] !== value)
   .map(([key,value]) => [key,{before:audit.rank_math[key],after:value}]));
  const evidence = {
-  version:3, profile_id:profileId, source,
-  wordpress_revision:revision, stored_rank_math:audit.rank_math, changes
+  version:4, profile_id:profileId, source,
+  wordpress_revision:revision, stored_rank_math:audit.rank_math, rank_math_storage:audit.rank_math_storage, changes
  };
  return {
   status:Object.keys(changes).length ? 'REVIEW_REQUIRED' : 'NO_CHANGE',
