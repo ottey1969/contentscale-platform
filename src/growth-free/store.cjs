@@ -272,7 +272,7 @@ async function setPublication(pool,{checkId,publishedOn,dueAt,base=null,note=nul
 }
 const DUE_REMINDER_SQL = `reminder_due_at<=$1 AND reminder_sent_at IS NULL AND reminder_opt_out_at IS NULL
    AND reminder_attempts<3 AND reminder_dispatch_state IS NULL AND status='DONE'`;
-async function recordImplementationReport(pool,checkId,report){
+async function recordImplementationReport(pool,checkId,report,scope=null){
  return (await pool.query(`UPDATE growth_free_checks SET publication_history=
    COALESCE(publication_history,'[]'::jsonb)
    || CASE WHEN published_on IS NOT NULL AND jsonb_array_length(COALESCE(publication_history,'[]'::jsonb))=0
@@ -283,7 +283,9 @@ async function recordImplementationReport(pool,checkId,report){
    ) THEN '[]'::jsonb ELSE jsonb_build_array(jsonb_build_object(
      'recorded_at',to_char(NOW() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'published_on',NULL,'summary',$2::jsonb->>'summary','source','external_ai','report',$2::jsonb
    )) END
-   WHERE id=$1 AND status='DONE' RETURNING publication_history`,[checkId,JSON.stringify(report)])).rows[0]||null;
+   WHERE id=$1 AND status='DONE'
+   AND ($3::text IS NULL OR (url=$3 AND access_key=$4))
+   RETURNING publication_history`,[checkId,JSON.stringify(report),scope?.url ?? null,scope?.key ?? null])).rows[0]||null;
 }
 
 async function recordPublicationVerification(pool,checkId,index,record,proof){

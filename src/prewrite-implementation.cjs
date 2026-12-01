@@ -9,7 +9,7 @@ const { fetchPublicGrowthHtml } = require('./growth-public-html-reader.cjs');
 const { renderPublicGrowthPage } = require('./growth-safe-browser-renderer.cjs');
 const { isBotCheck } = require('./gsc-report/site-audit.cjs');
 const { writerBrief, pricingEvidenceUrl, websitePage, repairPricingDraft, prewritePublicationBlockers } = require('./prewrite-quality.cjs');
-const { VERSION, exactUrl, parseImplementationReport, ownerReport } = require('./implementation-report.cjs');
+const { VERSION, exactUrl, parseImplementationReport, ownerReport, publicProofEntry } = require('./implementation-report.cjs');
 
 function resolveTarget(brief, domain) {
   if (typeof domain !== 'string' || !domain.trim()) throw new Error('The Tracker website is missing');
@@ -344,7 +344,7 @@ function registerRoutes(app, pool, resolveBrief, { fetchHtml = fetchPublicGrowth
       res.set('Cache-Control', 'no-store').json({
         success: true, instructions,
         editor_brief: writerBrief(row.brief_json),
-        history: row.implementation_reports.map(item => ({
+        history: row.implementation_reports.map(publicProofEntry).map(item => ({
           ...item, owner_report: ownerReport(item.report, row.language)
         }))
       });
