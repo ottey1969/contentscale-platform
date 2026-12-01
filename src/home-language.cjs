@@ -4,7 +4,7 @@ const path=require('node:path');
 const fs=require('node:fs');
 const publicDir=path.join(__dirname,'..','public');
 function hideLanguageDiscovery(html){
- return html.replace(/<link\b[^>]*\bhreflang="[^"]+"[^>]*>/gi,'').replace(/<nav\b[^>]*aria-label="Language"[^>]*>[\s\S]*?<\/nav>/gi,'');
+ return html.replace(/<link\b[^>]*\bhreflang="[^"]+"[^>]*>/gi,'');
 }
 const hosts={en:'app.contentscale.site',nl:'nl.app.contentscale.site',es:'es.app.contentscale.site'};
 function homeLanguage(host){const h=String(host||'').toLowerCase().replace(/:\d+$/,'');return Object.keys(hosts).find(k=>hosts[k]===h)||null}

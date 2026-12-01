@@ -38,7 +38,9 @@ test('routing is disabled by default and never intercepts API or POST',async()=>
     assert.match(r.text,/<html lang="en"/);
     assert.match(r.text,/<link rel="canonical" href="https:\/\/app\.contentscale\.site\/">/);
     assert.doesNotMatch(r.text,/<link\b[^>]*hreflang=/i);
-    assert.doesNotMatch(r.text,/aria-label="Language"/);
+    assert.match(r.text,/aria-label="Language"/);
+    assert.match(r.text,/hreflang="nl" href="\/nl\/"/);
+    assert.match(r.text,/hreflang="es" href="\/es\/"/);
     assert.doesNotMatch(r.text,/https:\/\/(nl|es)\.app\.contentscale\.site\//);
    }
   }
