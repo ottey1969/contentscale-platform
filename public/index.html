@@ -4167,7 +4167,7 @@
          }
          // Owner 2026-11-28: after a scan of 70+, the visitor can add the page to the leaderboard. Nothing is listed
          // without consent: an e-mail confirmation link first, then ContentScale's review in Admin → Pending.
-         const LB_TEXT = {"title": "🏆 You scored {score}/100 — add yourself to the ContentScale Leaderboard?", "intro": "Scores of 70 or more qualify. We send you one e-mail to confirm; after a short review your entry appears.", "company": "Company name", "email": "Your e-mail address", "send": "Send confirmation e-mail", "later": "Not now", "reopen": "🏆 Add to the Leaderboard", "sent": "Check your inbox: click the link in the e-mail to confirm. Nothing is published before that.", "listed": "This page is already on the leaderboard.", "fail": "Could not send the request. Please try again later.", "need": "Fill in your e-mail and tick the box."};
+         const LB_TEXT = {"title": "🏆 You scored {score}/100 — add yourself to the ContentScale Leaderboard?", "intro": "Scores of 70 or more qualify. We send you one e-mail to confirm; after a short review your entry appears.", "company": "Company name", "email": "Your e-mail address", "send": "Send confirmation e-mail", "later": "Not now", "reopen": "🏆 Add to the Leaderboard", "sent": "Confirmation e-mail sent. Open it and click the confirmation link to submit your leaderboard entry for review.", "listed": "This page is already on the leaderboard.", "fail": "Could not send the request. Please try again later.", "need": "Fill in your e-mail and tick the box."};
          const LB_CONSENT = "I own or represent this website. ContentScale may show the company name, the page address and the score publicly on its leaderboard. I can ask for removal at any time.";
          function openLeaderboardPopup(opts) {
          const old = document.getElementById('lbPopup'); if (old) old.remove();
@@ -4207,7 +4207,11 @@
          if (data.success) {
            $('lbStatus').style.color = '#a7f3d0';
            $('lbStatus').textContent = data.already_listed ? LB_TEXT.listed : LB_TEXT.sent;
-           $('lbSend').style.display = 'none'; $('lbLater').textContent = '✓';
+           $('lbSend').style.display = 'none';
+           $('lbLater').textContent = 'Close';
+           $('lbLater').style.color = '#f1f5f9';
+           $('lbLater').parentElement.before($('lbStatus'));
+           $('lbLater').focus();
            if (typeof opts.done === 'function') opts.done(data);
          } else { $('lbStatus').style.color = '#fca5a5'; $('lbStatus').textContent = data.error || LB_TEXT.fail; $('lbSend').disabled = false; }
          } catch (e) { $('lbStatus').style.color = '#fca5a5'; $('lbStatus').textContent = LB_TEXT.fail; $('lbSend').disabled = false; }
@@ -4238,14 +4242,12 @@
          try {
          const response = await fetch('/api/leaderboard');
          const data = await response.json();
-         if (data.success && data.entries && data.entries.length > 0) {
+         if (data.success && Array.isArray(data.entries)) {
          allLeaderboardEntries = data.entries;
-         renderLeaderboard(data.entries);
-         } else {
-         document.getElementById('top3-container').innerHTML = '<p style="color:#6b7280!important;text-align:center;grid-column:1/-1;padding:2rem 0;">No leaderboard entries yet. Be the first to scan your site!</p>';
+         applyLeaderboardFilters();
          }
-         } catch (e) {
-         document.getElementById('top3-container').innerHTML = '<p style="color:#6b7280!important;text-align:center;grid-column:1/-1;">Unable to load leaderboard.</p>';
+         } catch (error) {
+         console.error('Unable to load leaderboard.', error);
          }
          }
          function applyLeaderboardFilters() {
@@ -4290,8 +4292,10 @@
          renderLeaderboard(allLeaderboardEntries);
          }
          function renderLeaderboard(entries) {
-           const pagePool = (entries||[]).filter(e=>!e.page_count||e.page_count<25).sort((a,b)=>b.score-a.score);
-           const sitePool = (entries||[]).filter(e=>e.page_count&&e.page_count>=25).sort((a,b)=>b.score-a.score);
+           const ranked = [...entries].sort((a,b)=>b.score-a.score);
+           const isSite = entry => Number(entry.page_count) >= 25;
+           const pagePool = ranked.filter(entry => !isSite(entry));
+           const sitePool = ranked.filter(isSite);
            window._lbPagePool=pagePool; window._lbSitePool=sitePool;
            renderPool('page',pagePool); renderPool('site',sitePool);
          }
