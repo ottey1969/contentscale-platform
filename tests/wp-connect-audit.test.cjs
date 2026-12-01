@@ -57,10 +57,13 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
   wp_app_password:store.seal('credential',{wp_url:siteUrl,wp_user:'editor'}), html_content:'snapshot', locked:false, duplicate:false,
   source_sha256:createHash('sha256').update('snapshot').digest('hex')
  };
- let route, inventoryRoute, contentRoute, requests = 0;
+ let route, inventoryRoute, contentRoute, previewRoute, requests = 0;
  const verifyGrowthAdmin = () => {};
  registerGrowthWordPressAuditRoute({
-  app:{get(path, middleware, handler) { assert.equal(middleware,verifyGrowthAdmin); if (path.includes('/audit/')) route=handler; else if (path.includes('/inventory/')) inventoryRoute=handler; else if (path.includes('/content/')) contentRoute=handler; }},
+  app:{get(path, middleware, handler) { assert.equal(middleware,verifyGrowthAdmin); if (path.includes('/audit/')) route=handler; else if (path.includes('/inventory/')) inventoryRoute=handler; else if (path.includes('/content/')) contentRoute=handler; }, post(path,middleware,handler) {
+   assert.equal(path,'/api/growth/wordpress/metadata-preview/:clientId/:pageId');
+   assert.equal(middleware,verifyGrowthAdmin); previewRoute=handler;
+  }},
   pool:{async query(sql, params) {
    if (sql.includes('starts_with')) {
     assert.deepEqual(params,[7,22,siteUrl,26]);
@@ -74,7 +77,8 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
   }},
   verifyGrowthAdmin,
   readPublication:async () => ({status:'observed'}),
-  fetchImpl:async endpoint => {
+  fetchImpl:async (endpoint,options) => {
+   assert.equal(options.method,'GET');
    requests++;
    const payload = endpoint.includes('/wp/v2/') ?
     {id:12,link:url,status:'publish',modified_gmt:'2026-12-01T05:00:00',type:'post',content:{raw:'<p>Source</p>'},unrelated:'secret'} : data;
@@ -109,6 +113,28 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
  assert.equal(result.content.type,'post');
  assert.match(result.content.revision.raw_sha256,/^[a-f0-9]{64}$/);
  assert.doesNotMatch(JSON.stringify(result),/secret|fixture/);
+ const preview = {...req,body:{title:'New SEO title'}};
+ await previewRoute(preview,res);
+ assert.equal(result.preview.changes.title.after,'New SEO title');
+ assert.equal(result.preview.changes.title.before,data.rank_math.title);
+ assert.equal(result.publication_allowed,false);
+ const digest = result.preview.review_sha256;
+ assert.match(digest,/^[a-f0-9]{64}$/);
+ await previewRoute({...preview,body:{title:'Different SEO title'}},res);
+ assert.notEqual(result.preview.review_sha256,digest);
+ const beforeDenied = requests;
+ await previewRoute({...preview,body:{post_title:'Forbidden'}},res);
+ assert.equal(status,400);
+ record.locked=true;
+ await previewRoute(preview,res);
+ assert.equal(status,409);
+ assert.equal(requests,beforeDenied);
+ record.locked=false;
+ record.url=record.wordpress_url='https://www.perfectroofingteam.com/service/';
+ await previewRoute(preview,res);
+ assert.equal(status,409);
+ assert.deepEqual(result.issues,['WORDPRESS_BASELINE_LOCK']);
+ assert.equal(requests,beforeDenied);
 });
 
 test('rendered audit reports canonical conflicts, alternates and exact same-origin links', () => {
