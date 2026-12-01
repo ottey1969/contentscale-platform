@@ -1,0 +1,61 @@
+<?php
+define('CONTENTSCALE_ENABLE_STAGING_METADATA', true);
+if (PHP_SAPI !== 'cli' || empty($argv[1])) {
+    exit("Run with php tests/wordpress/staging-metadata.php /path/to/local/wordpress/wp-load.php\n");
+}
+require $argv[1];
+function fixture_assert($condition, $message) {
+    if (!$condition) {
+        throw new RuntimeException($message);
+    }
+}
+fixture_assert(wp_get_environment_type() === 'local'
+    && in_array(wp_parse_url(home_url(), PHP_URL_HOST), array('127.0.0.1', 'localhost', '[::1]'), true),
+    'Local fixture required');
+fixture_assert(function_exists('contentscale_staging_rank_math_change'), 'Staging writer missing');
+$editor = get_user_by('login', 'fixture-editor');
+fixture_assert($editor instanceof WP_User, 'Create a local fixture-editor user with the Editor role');
+$id = wp_insert_post(array(
+    'post_type' => 'page', 'post_title' => 'WP Connect metadata fixture',
+    'post_content' => '<p>Fixture body</p>', 'post_status' => 'draft', 'post_author' => $editor->ID
+), true);
+fixture_assert(is_int($id) && $id > 0, 'Fixture draft creation failed');
+try {
+    $original = 'Fixture original';
+    $proposed = 'Fixture updated';
+    add_post_meta($id, 'rank_math_title', $original, true);
+    $post = get_post($id);
+    $revision = array(
+        'post_id' => $id, 'url' => get_permalink($id), 'status' => 'draft',
+        'modified_gmt' => str_replace(' ', 'T', $post->post_modified_gmt),
+        'raw_sha256' => hash('sha256', $post->post_content),
+    );
+    $plan = array(
+        'status' => 'READY_FOR_STAGING_REVIEW', 'revision' => $revision,
+        'review_sha256' => str_repeat('a', 64),
+        'fields' => array('title' => array('expected' => array('state' => 'present', 'value' => $original), 'proposed' => $proposed))
+    );
+    wp_set_current_user(0);
+    fixture_assert(is_wp_error(contentscale_staging_rank_math_change($plan)), 'Anonymous write not blocked');
+    wp_set_current_user($editor->ID);
+    $wrong_revision = $plan;
+    $wrong_revision['revision']['raw_sha256'] = str_repeat('b', 64);
+    fixture_assert(is_wp_error(contentscale_staging_rank_math_change($wrong_revision)), 'Stale revision not blocked');
+    $missing = $plan;
+    $missing['fields']['title']['expected'] = array('state' => 'absent');
+    fixture_assert(is_wp_error(contentscale_staging_rank_math_change($missing)), 'Absent field write not blocked');
+    $changed = contentscale_staging_rank_math_change($plan);
+    fixture_assert(!is_wp_error($changed) && $changed['status'] === 'APPLIED', 'Apply failed: ' . (is_wp_error($changed) ? $changed->get_error_code() : ''));
+    fixture_assert(get_post_meta($id, 'rank_math_title', true) === $proposed, 'Applied value differs');
+    update_post_meta($id, 'rank_math_title', 'Independent editor change');
+    fixture_assert(is_wp_error(contentscale_staging_rank_math_change($plan, true)), 'Conflicting rollback not blocked');
+    fixture_assert(get_post_meta($id, 'rank_math_title', true) === 'Independent editor change', 'Conflicting rollback overwrote the editor');
+    update_post_meta($id, 'rank_math_title', $proposed);
+    $rolled_back = contentscale_staging_rank_math_change($plan, true);
+    fixture_assert(!is_wp_error($rolled_back) && $rolled_back['status'] === 'ROLLED_BACK', 'Rollback failed');
+    fixture_assert(get_post_meta($id, 'rank_math_title', true) === $original, 'Original value was not restored');
+    fixture_assert(get_post_status($id) === 'draft', 'Draft status changed');
+    echo "WordPress staging fixture: anonymous refusal, apply, conflict refusal and exact rollback passed\n";
+} finally {
+    wp_delete_post($id, true);
+}

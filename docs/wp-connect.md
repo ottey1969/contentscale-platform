@@ -63,3 +63,15 @@ The existing source Proof & History stores the approval with its exact diff, Wor
 WordPress plugin 0.3.0 adds the storage state of the three Rank Math fields. The approval route requires each changed field to be either absent or a single stored string. An explicitly empty string and an absent value have different review fingerprints. Approval refuses a plugin response without verifiable storage state and refuses duplicate or non-string metadata for changed fields.
 
 Before staging execution, `POST /api/growth/wordpress/metadata-execution-check/:profileId/:postId` accepts the same request as approval. It repeats the live WordPress reads and requires the identical approval in the source Proof & History, under the same admin identity. The response describes the expected original state and the proposed values of the changed fields. This is a read-only execution preflight. It does not certify the environment or reserve the revision for a future write.
+
+### WordPress staging write and restore
+
+Plugin 0.4.0 includes a PHP worker for applying and restoring one existing, non-empty Rank Math field on an unpublished draft. The worker requires `CONTENTSCALE_ENABLE_STAGING_METADATA=true` in WordPress, a WordPress environment type of `staging` (or a loopback `local` fixture), and the current user's edit capability. It checks the exact permalink, post status, revision timestamp, raw content hash and current field value before using the native conditional metadata update. It verifies the stored result after the update. Rollback requires the applied value still to be present.
+
+The PHP worker is not registered as a WordPress REST route. It is currently exercised by the local integration fixture. The platform transport must verify the stored approval and record execution outcomes before exposing it in the owner flow. The WordPress metadata condition does not lock the entire draft against simultaneous editing. Absent, empty and multi-field edits are outside the worker's present contract.
+
+To run the fixture against a disposable loopback WordPress installation with the plugin active and an Editor named `fixture-editor`:
+
+```sh
+php tests/wordpress/staging-metadata.php /path/to/local/wordpress/wp-load.php
+```
