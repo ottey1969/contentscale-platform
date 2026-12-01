@@ -1,4 +1,5 @@
 'use strict';
+const {wordpressCredentialStore}=require('./growth-wordpress-credentials.cjs');
 const {fetchGrowthWordPressJson}=require('./growth-wordpress-https.cjs');
 const {createHash}=require('node:crypto');
 const {loadGrowthTrackerEvidence}=require('./growth-canonical-loader.cjs');
@@ -32,7 +33,7 @@ function registerGrowthWordPressPreflightRoute({app,pool,verifyEngineAccess,fetc
    if(issues.length===0){
     try {
      const read=createGrowthWordPressCandidateReader({siteUrl:profileRow.wp_url,
-      username:profileRow.wp_user,applicationPassword:profileRow.wp_app_password,fetchImpl});
+      username:profileRow.wp_user,applicationPassword:wordpressCredentialStore().open(profileRow.wp_app_password,profileRow),fetchImpl});
      candidate=await read({url});
     }catch(error){issues.push(error.message||'WORDPRESS_CANDIDATE_READ_FAILED');}
    }

@@ -1,4 +1,5 @@
 'use strict';
+const {wordpressCredentialStore}=require('./growth-wordpress-credentials.cjs');
 const {fetchGrowthWordPressJson}=require('./growth-wordpress-https.cjs');
 const {createHash}=require('node:crypto');
 const {createGrowthWordPressEditReader}=require('./growth-wordpress-edit-reader.cjs');
@@ -32,7 +33,7 @@ function registerGrowthWordPressApprovalRoute({app,pool,verifyGrowthAdmin,fetchI
   let latest,wpRevision;
   try {
    const read=createGrowthWordPressEditReader({siteUrl:new URL(page.wp_url).origin+'/',
-    username:page.wp_user,applicationPassword:page.wp_app_password,fetchImpl});
+    username:page.wp_user,applicationPassword:wordpressCredentialStore().open(page.wp_app_password,page),fetchImpl});
    latest=await read({postId,url:page.url});
    wpRevision=fingerprintWordPressRevision(latest,page.url);
    if(!wpRevision.valid||wpRevision.modified_gmt!==expectedModified)
