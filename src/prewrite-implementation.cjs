@@ -116,13 +116,16 @@ function proofHtml(html, url) {
   return { markup, text: normalized(text.join(' ')).toLowerCase(), executableScripts };
 }
 
-async function verifyApprovedContent(url, approvedHtml, fetchHtml, renderHtml, reconciled = false) {
+async function verifyApprovedContent(url, approvedHtml, fetchHtml, renderHtml, reconciled = false, onFailure = () => {}) {
   const { text: draft, markup: expected } = proofHtml(approvedHtml, url);
   const fields = ['title', 'description', 'canonical'].filter(field => expected[field]);
   if (draft.length < 200 && !fields.length && !expected.nodes.length) return null;
 
   const live = await fetchHtml(url, { redirects: 0, limit: 2500000 });
-  if (live.status !== 200 || live.final_url !== url || live.redirect_chain?.length || live.truncated || isBotCheck(live.html)) return null;
+  if (live.status !== 200 || live.final_url !== url || live.redirect_chain?.length || live.truncated || isBotCheck(live.html)) {
+    onFailure('LIVE_PAGE_UNREADABLE');
+    return null;
+  }
   const { text: liveText, markup: found, executableScripts } = proofHtml(live.html, url);
   if (reconciled && ((found.canonical && found.canonical !== url) || (expected.canonical && found.canonical !== url))) return null;
   if (reconciled && expected.canonical) expected.canonical = url;
@@ -143,7 +146,10 @@ async function verifyApprovedContent(url, approvedHtml, fetchHtml, renderHtml, r
     }
   }
   const matched = Object.values(checks);
-  if (!contentPresent && (reconciled || !matched.includes(true))) return null;
+  if (!contentPresent && (reconciled || !matched.includes(true))) {
+    onFailure('APPROVED_TEXT_NOT_FOUND');
+    return null;
+  }
   return {
     status: contentPresent ? 'approved_content_present' :
       matched.every(Boolean) ? 'approved_markup_present' : 'approved_markup_partially_present',
@@ -369,13 +375,14 @@ function registerRoutes(app, pool, resolveBrief, { fetchHtml = fetchPublicGrowth
       const previous = entry.live_verification;
       let verification = previous;
       if (!previous || previous.content_check === false || Object.values(previous.markup_checks || {}).includes(false)) {
+        let failure;
         try {
-          verification = await verifyApprovedContent(row.published_url, row.specialist_html, fetchHtml, renderHtml, reconciled);
+          verification = await verifyApprovedContent(row.published_url, row.specialist_html, fetchHtml, renderHtml, reconciled, code => { failure = code; });
         } catch {
-          return res.status(422).json({ success: false, status: 'verification_pending' });
+          failure = 'LIVE_PAGE_UNREADABLE';
         }
         if (!verification || !(Date.parse(verification.observed_at) >= Date.parse(row.published_at))) {
-          return res.status(422).json({ success: false, status: 'verification_pending' });
+          return res.status(422).json({ success: false, status: 'verification_pending', code: failure || 'LIVE_PROOF_UNAVAILABLE' });
         }
         if (previous && Date.parse(verification.observed_at) <= Date.parse(previous.observed_at)) {
           return res.status(409).json({ success: false, status: 'verification_pending' });
