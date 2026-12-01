@@ -1141,7 +1141,11 @@ function rankingEvidenceProblem(s){
   return {title:'No ranking pages could be compared',line:'The Google search provider was not configured for this check.'};
  if(c.google_lookup_status==='OPTIONAL_PROVIDER_UNAVAILABLE'){
   var status=/^HTTP_([1-5][0-9]{2})$/.exec(c.google_lookup_error||'');
-  return {title:'No ranking pages could be compared',line:'The Google search provider was unavailable during this check.'+(status?' (HTTP '+status[1]+')':'')};
+  var line=c.google_lookup_failure==='CREDITS_EXHAUSTED'?'Serper reported insufficient search credits.':
+   c.google_lookup_failure==='ACCESS_REJECTED'?'Serper rejected access to the search API.':
+   c.google_lookup_failure==='INVALID_SEARCH_INPUT'||(status&&status[1]==='400')?'Serper rejected this search request.':
+   'The Google search provider was unavailable during this check.';
+  return {title:'No ranking pages could be compared',line:line+(status?' (HTTP '+status[1]+')':'')};
  }
  if(Number(c.ranking_results_considered)>0)return {title:'No ranking pages could be compared',line:'Search results were available, but none of their pages could be read and used for comparison.'};
  return {title:'No ranking pages could be compared',line:'This check did not collect any usable ranking pages. It cannot verify a content opportunity.'};
