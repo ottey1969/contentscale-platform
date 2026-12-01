@@ -5,8 +5,12 @@ const dns = require('node:dns').promises;
 const {validateUrl, publicV4} = require('./growth-public-html-reader.cjs');
 
 // Keep the TLS hostname and connect only to an address vetted by Growth's public reader.
-async function fetchGrowthWordPressJson(raw, {headers, signal = AbortSignal.timeout(12000), limit = 128 * 1024} = {},
+async function fetchGrowthWordPressJson(raw, {headers, method = 'GET', body, signal = AbortSignal.timeout(12000), limit = 128 * 1024} = {},
  {lookup = dns.lookup, request = https.request} = {}) {
+ if (!['GET','POST'].includes(method) || (method === 'GET' && body !== undefined) ||
+     (method === 'POST' && (typeof body !== 'string' || Buffer.byteLength(body) > 4 * 1024 * 1024))) {
+  throw Error('WORDPRESS_REQUEST_INVALID');
+ }
  const url = validateUrl(raw);
  signal.throwIfAborted();
  const addresses = await lookup(url.hostname, {family: 4, all: true, verbatim: true});
@@ -16,12 +20,12 @@ async function fetchGrowthWordPressJson(raw, {headers, signal = AbortSignal.time
 
  return new Promise((resolve, reject) => {
   const req = request(url, {
-   method: 'GET', headers, signal, agent: false, family: 4, autoSelectFamily: false, rejectUnauthorized: true,
+   method, headers, signal, agent: false, family: 4, autoSelectFamily: false, rejectUnauthorized: true,
    lookup(_hostname, _options, callback) { callback(null, address, 4); }
   }, res => {
    res.on('error', reject);
    const mime = String(res.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
-   if (res.statusCode !== 200 || mime !== 'application/json') {
+   if (res.statusCode !== (method === 'GET' ? 200 : 201) || mime !== 'application/json') {
     resolve({ok: false, status: res.statusCode});
     res.destroy();
     return;
@@ -38,10 +42,10 @@ async function fetchGrowthWordPressJson(raw, {headers, signal = AbortSignal.time
     }
     chunks.push(chunk);
    });
-   res.on('end', () => resolve({ok: true, status: 200, json: async () => JSON.parse(Buffer.concat(chunks).toString('utf8'))}));
+   res.on('end', () => resolve({ok: true, status: res.statusCode, json: async () => JSON.parse(Buffer.concat(chunks).toString('utf8'))}));
   });
   req.on('error', reject);
-  req.end();
+  req.end(body);
  });
 }
 
