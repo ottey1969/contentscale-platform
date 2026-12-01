@@ -585,7 +585,7 @@
                <div class="nav-desktop" id="navDesktop">
                   <a href="/" class="nav-link active">Home</a>
                   <a href="#leaderboard" onclick="event.preventDefault();var el=document.getElementById('leaderboard-anchor')||document.getElementById('lead-scanner');if(el){el.scrollIntoView({behavior:'smooth',block:'start'});}" class="nav-link">Scanner</a>
-                  <a href="#leaderboard" onclick="event.preventDefault();var el=document.getElementById('leaderboard-anchor')||document.getElementById('lead-scanner');if(el){el.scrollIntoView({behavior:'smooth',block:'start'});}" class="nav-link">Leaderboard</a>
+                  <a href="#leaderboard" onclick="event.preventDefault();switchPageSection('leaderboard');document.getElementById('leaderboard').scrollIntoView({behavior:'smooth',block:'start'});" class="nav-link">Leaderboard</a>
                   <a href="#growth-tools-heading" class="nav-link">Growth tools</a>
                   <a href="/blog" class="nav-link">Blog</a>
                   <a href="https://wa.me/31628073996?text=Hi%20Ottmar!" target="_blank" rel="noopener" style="background:linear-gradient(90deg,#15803d,#16a34a);color:white!important;padding:8px 14px;border-radius:8px;font-size:.82rem;font-weight:700;text-decoration:none;">WhatsApp</a>
@@ -602,7 +602,7 @@
             <div id="mobileMenu" style="display:none;flex-direction:column;gap:4px;padding-bottom:12px;border-top:1px solid #374151;margin-top:4px;">
                <a href="/" style="color:#d1d5db!important;padding:10px 4px;font-size:.9rem;font-weight:600;text-decoration:none;border-bottom:1px solid #1f2937;">Home</a>
                <a href="#leaderboard" style="color:#d1d5db!important;padding:10px 4px;font-size:.9rem;font-weight:600;text-decoration:none;border-bottom:1px solid #1f2937;" onclick="document.getElementById('mobileMenu').style.display='none';event.preventDefault();var el=document.getElementById('leaderboard-anchor')||document.getElementById('lead-scanner');if(el){el.scrollIntoView({behavior:'smooth',block:'start'});}">Scanner</a>
-               <a href="#leaderboard" style="color:#d1d5db!important;padding:10px 4px;font-size:.9rem;font-weight:600;text-decoration:none;border-bottom:1px solid #1f2937;" onclick="document.getElementById('mobileMenu').style.display='none';event.preventDefault();var el=document.getElementById('leaderboard-anchor')||document.getElementById('lead-scanner');if(el){el.scrollIntoView({behavior:'smooth',block:'start'});}">Leaderboard</a>
+               <a href="#leaderboard" style="color:#d1d5db!important;padding:10px 4px;font-size:.9rem;font-weight:600;text-decoration:none;border-bottom:1px solid #1f2937;" onclick="document.getElementById('mobileMenu').style.display='none';event.preventDefault();switchPageSection('leaderboard');document.getElementById('leaderboard').scrollIntoView({behavior:'smooth',block:'start'});">Leaderboard</a>
                <a href="#growth-tools-heading" style="color:#d1d5db!important;padding:10px 4px;font-size:.9rem;font-weight:600;text-decoration:none;border-bottom:1px solid #1f2937;" onclick="document.getElementById('mobileMenu').style.display='none'">Growth tools</a>
                <a href="/blog" style="color:#d1d5db!important;padding:10px 4px;font-size:.9rem;font-weight:600;text-decoration:none;border-bottom:1px solid #1f2937;">Blog</a>
                <a href="https://wa.me/31628073996?text=Hi%20Ottmar!" target="_blank" rel="noopener" style="background:linear-gradient(90deg,#15803d,#16a34a);color:white!important;padding:10px 14px;border-radius:8px;font-size:.9rem;font-weight:700;text-decoration:none;text-align:center;margin-top:4px;">WhatsApp Ottmar</a>
@@ -5154,4 +5154,3 @@ Site Wide Footer
 <script src="https://app.contentscale.site/badge-loader.js?v=5"></script><script src="https://app.contentscale.site/consent-widget.js?v=1"></script>
 </body>
 </html>
-Filter files
