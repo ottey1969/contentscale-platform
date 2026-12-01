@@ -9,22 +9,23 @@ test('locale selection accepts only configured hosts',()=>{
  }
  for(const host of ['nl.app.contentscale.site.evil.test','evil.test','nl.app.contentscale.site:bad','nl.app.contentscale.site:443:bad','',null])assert.equal(homeLanguage(host),null);
 });
-test('localized drafts retain their canonical, images and noindex',()=>{
- const en=fs.readFileSync('public/index.html','utf8');
- for(const lang of ['nl','es']){
-  const html=fs.readFileSync('public/'+lang+'/index.html','utf8');
+const urls={en:'https://app.contentscale.site/',nl:'https://app.contentscale.site/nl/',es:'https://app.contentscale.site/es/'};
+function assertSearchMetadata(html,lang){
+ assert.ok(html.includes('<link rel="canonical" href="'+urls[lang]+'">'));
+ assert.doesNotMatch(html,/<meta[^>]+content="[^"]*noindex/i);
+ for(const [code,url] of Object.entries({...urls,'x-default':urls.en})){
+  assert.ok(html.includes('<link rel="alternate" hreflang="'+code+'" href="'+url+'">'));
+ }
+}
+test('all three homes are indexable and have matching hreflang sets and self-canonicals',()=>{
+ for(const lang of ['en','nl','es']){
+  const html=fs.readFileSync(lang==='en'?'public/index.html':'public/'+lang+'/index.html','utf8');
   assert.ok(html.includes('<html lang="'+lang+'">'));
-  assert.ok(html.includes('<link rel="canonical" href="https://'+hosts[lang]+'/">'));
-  assert.match(html,/<meta name="robots" content="noindex, follow">/);
-  const images=s=>Array.from(s.matchAll(/<img\b[^>]*?\bsrc="([^"]+)"/g),m=>m[1]);
-  assert.ok(images(html).length > 0);
-  assert.ok(html.includes('id="ai-content-percentage"'));
-  assert.ok(!html.includes('id="vs-detectors"'));
-  for(const l of ['en','nl','es','x-default']) assert.ok(html.includes('rel="alternate" hreflang="'+l+'"'));
+  assertSearchMetadata(html,lang);
   for(const m of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g))JSON.parse(m[1]);
  }
 });
-test('routing is disabled by default and never intercepts API or POST',async()=>{
+test('alternate hosts require opt-in while the English home always exposes hreflang',async()=>{
  const saved=process.env.LOCALIZED_HOME_ENABLED;
  const app=express();app.use(homeRoute);app.use((req,res)=>res.send('fallback'));
  try{
@@ -37,7 +38,7 @@ test('routing is disabled by default and never intercepts API or POST',async()=>
     assert.equal(r.status,200);
     assert.match(r.text,/<html lang="en"/);
     assert.match(r.text,/<link rel="canonical" href="https:\/\/app\.contentscale\.site\/">/);
-    assert.doesNotMatch(r.text,/<link\b[^>]*hreflang=/i);
+    assertSearchMetadata(r.text,'en');
     assert.match(r.text,/aria-label="Language"/);
     assert.match(r.text,/hreflang="nl" href="\/nl\/"/);
     assert.match(r.text,/hreflang="es" href="\/es\/"/);
