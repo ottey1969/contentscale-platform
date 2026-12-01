@@ -1,10 +1,13 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {registerGrowthWordPressConnectionRoute}=require('./growth-wordpress-connection-route.cjs');
+const {wordpressCredentialStore}=require('./growth-wordpress-credentials.cjs');
+process.env.WP_CONNECT_CREDENTIAL_KEYS=JSON.stringify({fixture:Buffer.alloc(32,1).toString('base64')});
+process.env.WP_CONNECT_ACTIVE_KEY='fixture';
 const url='https://contentscale.site/craft-framework/';
 async function run({admin=true,authentication=true,capability=true,domain=url,changed=false,selected='https://contentscale.site/',mixed=false}={}){
  let handler,formHandler,updated=0,committed=false,rolledBack=false,fetchCalls=0;
- const app={get:(path,fn)=>{assert.equal(path,'/growth/wordpress/connect');formHandler=fn;},post:(path,middleware,fn)=>{assert.equal(path,'/api/growth/wordpress/profile/:profileId/connect');handler=fn;}};
+ const app={get:(path,fn)=>{assert.equal(path,'/growth/wordpress/connect');formHandler=fn;},post:(path,middleware,fn)=>{assert.ok(['/api/growth/wordpress/profile/:profileId/connect','/api/growth/wordpress/profile/:profileId/disconnect'].includes(path));if(path==='/api/growth/wordpress/profile/:profileId/connect')handler=fn;}};
  const rows=mixed?[{url:domain},{url:'https://es.contentscale.site/example/'}]:[{url:domain}];
  const pool={query:async()=>({rows}),connect:async()=>({
   query:async(sql,args)=>{
@@ -13,7 +16,8 @@ async function run({admin=true,authentication=true,capability=true,domain=url,ch
    if(sql.includes('FROM tracker_pages'))return {rows:changed?[{url:'https://contentscale.site/changed/'}]:rows};
    if(sql.startsWith('UPDATE content_profiles')){
     updated++;assert.equal(args[0],4);assert.equal(args[1],'https://contentscale.site/');
-    assert.equal(args[2],'editor');assert.equal(args[3],'app-password');return {rows:[]};
+    assert.equal(args[2],'editor');assert.notEqual(args[3],'app-password');
+    assert.equal(wordpressCredentialStore().open(args[3],{wp_url:args[1],wp_user:args[2]}),'app-password');return {rows:[]};
    }
    throw Error('Unexpected query');
   },release:()=>{}

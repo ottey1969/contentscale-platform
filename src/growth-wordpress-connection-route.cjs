@@ -1,7 +1,9 @@
 'use strict';
+const {wordpressCredentialStore}=require('./growth-wordpress-credentials.cjs');
+const {fetchGrowthWordPressJson}=require('./growth-wordpress-https.cjs');
 // Explicit super-admin-only WordPress connection. No credentials in responses,
 // logs, query strings, URLs, or GitHub. Existing content_profiles is canonical.
-function registerGrowthWordPressConnectionRoute({app,pool,verifyGrowthAdmin,fetchImpl=globalThis.fetch}={}){
+function registerGrowthWordPressConnectionRoute({app,pool,verifyGrowthAdmin,fetchImpl=fetchGrowthWordPressJson}={}){
  if(typeof app?.post!=='function'||typeof pool?.connect!=='function'||typeof verifyGrowthAdmin!=='function'||typeof fetchImpl!=='function')
   throw Error('GROWTH_WORDPRESS_CONNECTION_DEPENDENCIES_REQUIRED');
  // Browser-facing setup form. Password never appears in URLs or browser storage.
@@ -62,6 +64,19 @@ form.addEventListener('submit',async function(event){
 })();
 </script></body></html>`);
  });
+ app.post('/api/growth/wordpress/profile/:profileId/disconnect',verifyGrowthAdmin,async(req,res)=>{
+  res.set('Cache-Control','private, no-store');
+  const fail=(status,issue)=>res.status(status).json({success:false,issues:[issue]});
+  if(req.engineUser?.isAdmin!==true||typeof req.engineUser.adminId!=='string'||!req.engineUser.adminId.trim())
+   return fail(403,'VERIFIED_ADMIN_REQUIRED');
+  const profileId=Number(req.params.profileId);
+  if(!Number.isSafeInteger(profileId)||profileId<=0)return fail(400,'VALID_PROFILE_REQUIRED');
+  try{
+   const result=await pool.query('UPDATE content_profiles SET wp_app_password=NULL WHERE id=$1',[profileId]);
+   if(result.rowCount!==1)return fail(404,'PROFILE_NOT_FOUND');
+   return res.json({success:true,status:'WORDPRESS_PROFILE_DISCONNECTED',profile_id:profileId});
+  }catch{return fail(503,'WORDPRESS_PROFILE_DISCONNECT_FAILED');}
+ });
  app.post('/api/growth/wordpress/profile/:profileId/connect',verifyGrowthAdmin,async(req,res)=>{
   const fail=(status,issue)=>res.status(status).json({success:false,status:'BLOCKED',issues:[issue]});
   if(req.engineUser?.isAdmin!==true||typeof req.engineUser.adminId!=='string'||!req.engineUser.adminId.trim())
@@ -98,6 +113,10 @@ form.addEventListener('submit',async function(event){
   // A single legacy profile can contain several WordPress sites. The selected
   // origin must exist among this profile's canonical tracked URLs.
   if(!origins.has(origin))return fail(409,'WORDPRESS_SITE_NOT_IN_TRACKER_PROFILE');
+  let encryptedPassword;
+  try {
+   encryptedPassword=wordpressCredentialStore().seal(password,{wp_url:origin+'/',wp_user:username.trim()});
+  }catch{return fail(503,'WORDPRESS_CREDENTIAL_STORAGE_UNAVAILABLE');}
   // Authenticated read verifies credentials before they can become active.
   try{
    const authorization='Basic '+Buffer.from(username.trim()+':'+password).toString('base64');
@@ -120,7 +139,7 @@ form.addEventListener('submit',async function(event){
    const current=await db.query("SELECT url FROM tracker_pages WHERE profile_id=$1 AND url LIKE 'https://%' ORDER BY id LIMIT 500",[profileId]);
    if(current.rows.length!==rows.length||current.rows.some((row,i)=>row.url!==rows[i].url))throw Error('TRACKER_PROFILE_CHANGED');
    await db.query('UPDATE content_profiles SET wp_url=$2,wp_user=$3,wp_app_password=$4 WHERE id=$1',
-    [profileId,origin+'/',username.trim(),password]);
+    [profileId,origin+'/',username.trim(),encryptedPassword]);
    await db.query('COMMIT');started=false;
    return res.json({success:true,status:'WORDPRESS_PROFILE_CONNECTED',profile_id:profileId,
     site_url:origin+'/',next_action:'REVIEW_VERIFIED_WORDPRESS_MAPPING',publication_allowed:false});
