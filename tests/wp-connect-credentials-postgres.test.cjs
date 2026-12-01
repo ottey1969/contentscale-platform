@@ -57,12 +57,13 @@ test('WordPress approval history is scoped to current source records and retries
  const {createHash} = require('node:crypto');
  const {recordImplementationReport} = require('../src/growth-free/store.cjs');
  const {recordWordPressApproval} = require('../src/free-prewrite.cjs');
+ const {hasWordPressApproval} = require('../src/growth-wordpress-metadata-execution.cjs');
  const pool = new Pool({connectionString:database});
  const db = await pool.connect();
  const url = 'https://fixture.example/post/';
  const key = 'fixture-access';
  const hashed = createHash('sha256').update(key).digest('hex');
- const report = {summary:'Approved',status:'not_published',wp_connect:{backup:'fixture'}};
+ const report = {url,summary:'Approved',status:'not_published',wp_connect:{backup:'fixture'}};
  try {
   await db.query('CREATE TEMP TABLE growth_free_checks (id int,url text,access_key text,status text,published_on date,published_note text,publication_history jsonb)');
   await db.query('CREATE TEMP TABLE prewrite_briefs (id int,client_id int,public_access_hash text,status text,brief_json jsonb,implementation_reports jsonb)');
@@ -78,6 +79,12 @@ test('WordPress approval history is scoped to current source records and retries
   const {rows:[brief]} = await db.query('SELECT implementation_reports FROM prewrite_briefs');
   assert.equal(brief.implementation_reports.length,1);
   assert.equal(brief.implementation_reports[0].report.wp_connect.backup,'fixture');
+  for (const kind of ['free-growth','free-prewrite']) {
+   const args = {source:{kind,id:1},key,snapshot:{},report};
+   assert.equal(await hasWordPressApproval(db,args),true);
+   assert.equal(await hasWordPressApproval(db,{...args,report:{...report,summary:'Edited'}}),false);
+   assert.equal(await hasWordPressApproval(db,{...args,key:'wrong'}),false);
+  }
  } finally {
   db.release();
   await pool.end();
