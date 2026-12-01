@@ -14246,6 +14246,7 @@ app.get('/api/admin/leaderboard', verifyAdmin, async (req, res) => {
     const r = await pool.query(`
       SELECT id, ROW_NUMBER() OVER (ORDER BY COALESCE(score,0) DESC) as rank,
              company_name, url, score, country, niche, business_type, page_count,
+             to_jsonb(leaderboard)->>'state_region' AS state_region,
              is_verified as is_claimed, admin_verified, is_opted_out, scan_source,
              submission_ip, created_at
       FROM leaderboard
@@ -14421,7 +14422,7 @@ res.status(500).json({ success: false, error: e.message });
 app.get('/api/leaderboard', async (req, res) => {
 if (!pool) return res.json({ success: true, entries: [], stats: {} });
 try {
-const r = await pool.query(`SELECT id, ROW_NUMBER() OVER (ORDER BY score DESC) as rank, company_name, url, score, country, niche, business_type, page_count, is_verified as is_claimed, admin_verified, created_at FROM leaderboard WHERE score IS NOT NULL AND is_opted_out = FALSE AND (admin_verified = TRUE OR admin_verified IS NULL) ORDER BY score DESC LIMIT 100`);
+const r = await pool.query(`SELECT id, ROW_NUMBER() OVER (ORDER BY score DESC) as rank, company_name, url, score, country, to_jsonb(leaderboard)->>'state_region' AS state_region, niche, business_type, page_count, is_verified as is_claimed, admin_verified, created_at FROM leaderboard WHERE score IS NOT NULL AND is_opted_out = FALSE AND (admin_verified = TRUE OR admin_verified IS NULL) ORDER BY score DESC LIMIT 100`);
 // Strip sitemap paths — only expose homepage URL publicly to prevent fraud
 const rows = r.rows.map(row => {
 try {
@@ -55670,7 +55671,7 @@ const _ADMIN_DASHBOARD_HTML = `<!DOCTYPE html>
                     '<div style="font-size:3rem;">'+(rank===1?'🥇':rank===2?'🥈':'🥉')+'</div>' +
                     '<h3 style="font-weight:700;font-size:1.1rem;margin:8px 0;">'+escapeLeaderboardText(e.company_name||extractDomain(e.url))+'</h3>' +
                     '<div style="font-size:2.5rem;font-weight:900;">'+escapeLeaderboardText(e.score||'-')+'/100</div>' +
-                    '<div style="margin:8px 0;">'+getFlag(e.country)+' '+escapeLeaderboardText(e.country||'-')+'</div>' +
+                    '<div style="margin:8px 0;">'+getFlag(e.country)+' '+escapeLeaderboardText([e.state_region, e.country].filter(Boolean).join(', ') || '-')+'</div>' +
                     '<button onclick="editLeaderboard('+Number(e.id)+')" style="width:100%;background:#2563eb;color:white;border:none;border-radius:8px;padding:8px;cursor:pointer;margin-bottom:6px;"><i class="fas fa-edit"></i> Edit</button>' +
                     '<button onclick="deleteItem(&apos;leaderboard&apos;,'+Number(e.id)+')" style="width:100%;background:#dc2626;color:white;border:none;border-radius:8px;padding:8px;cursor:pointer;"><i class="fas fa-trash"></i> Delete</button></div>').join('');
                 element('rankings4to15Grid').innerHTML = rows.filter(row => row.rank > 3 && row.rank <= 15).map(({entry: e, rank}) =>
@@ -55678,7 +55679,7 @@ const _ADMIN_DASHBOARD_HTML = `<!DOCTYPE html>
                     '<div style="font-size:1.5rem;font-weight:700;color:#9ca3af;">#'+rank+'</div>' +
                     '<div style="font-weight:700;font-size:0.9rem;margin:6px 0;">'+escapeLeaderboardText(e.company_name||extractDomain(e.url))+'</div>' +
                     '<div style="font-size:1.5rem;font-weight:900;color:#4ade80;">'+escapeLeaderboardText(e.score)+'</div>' +
-                    '<div style="font-size:0.75rem;color:#9ca3af;margin:4px 0;">'+getFlag(e.country)+' '+escapeLeaderboardText(e.country)+'</div>' +
+                    '<div style="font-size:0.75rem;color:#9ca3af;margin:4px 0;">'+getFlag(e.country)+' '+escapeLeaderboardText([e.state_region, e.country].filter(Boolean).join(', '))+'</div>' +
                     '<div style="display:flex;gap:8px;justify-content:center;">' +
                     '<button onclick="editLeaderboard('+Number(e.id)+')" style="color:#60a5fa;background:none;border:none;cursor:pointer;font-size:0.8rem;"><i class="fas fa-edit"></i> Edit</button>' +
                     '<button onclick="deleteItem(&apos;leaderboard&apos;,'+Number(e.id)+')" style="color:#f87171;background:none;border:none;cursor:pointer;font-size:0.8rem;"><i class="fas fa-trash"></i> Del</button>' +
@@ -55695,7 +55696,7 @@ const _ADMIN_DASHBOARD_HTML = `<!DOCTYPE html>
             const q = query.toLowerCase().trim();
             const entries = window.allLeaderboard || [];
             const ranked = [...entries].sort((a, b) => Number(b.score || 0) - Number(a.score || 0));
-            const matches = entry => !q || [entry.url, entry.company_name, entry.country]
+            const matches = entry => !q || [entry.url, entry.company_name, entry.country, entry.state_region]
                 .some(value => String(value || '').toLowerCase().includes(q));
             let count = 0;
             for (const category of ['page', 'site']) {
@@ -55972,6 +55973,7 @@ const _ADMIN_DASHBOARD_HTML = `<!DOCTYPE html>
                     '<h4 style="font-weight:700;">'+(p.company_name||extractDomain(p.url))+'</h4>' +
                     '<a href="'+p.url+'" target="_blank" style="color:#60a5fa;font-size:0.8rem;">'+p.url+'</a>' +
                     '<div style="font-size:1.5rem;font-weight:900;color:'+(p.score>=70?'#4ade80':p.score>=50?'#fbbf24':'#f87171')+';">'+p.score+'/100</div>' +
+                    (p.state_region || p.country ? '<div style="color:#cbd5e1;">'+_lbEsc([p.state_region,p.country].filter(Boolean).join(', '))+'</div>' : '') +
                     (p.contact_email ? '<div style="font-size:0.78rem;color:#cbd5e1;margin-top:6px;line-height:1.6;">✉️ '+_lbEsc(p.contact_email)+
                       ' · <span style="color:#4ade80;">✓ e-mail confirmed '+(p.email_confirmed_at?new Date(p.email_confirmed_at).toLocaleString():'')+'</span>'+
                       ' · '+(p.email_domain_match?'<span style="color:#4ade80;">e-mail on the site&#39;s domain</span>':'<span style="color:#fbbf24;">e-mail NOT on the site&#39;s domain — check who this is</span>')+

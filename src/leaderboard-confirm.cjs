@@ -17,9 +17,9 @@ const PENDING_SQL=`SELECT * FROM leaderboard WHERE admin_verified = FALSE AND (c
 const NO_PROMO={"en": "Your e-mail is only used for this confirmation and for questions about your entry — never for promotion or newsletters.", "nl": "Je e-mailadres wordt alleen gebruikt voor deze bevestiging en voor vragen over je vermelding — nooit voor promotie of nieuwsbrieven.", "es": "Tu email solo se usa para esta confirmación y para preguntas sobre tu entrada — nunca para promoción ni boletines."};
 // The consent text the visitor ticks; stored with the request as proof of what was agreed.
 const CONSENT={
- en:'I own or represent this website. ContentScale may show the company name, the page address and the score publicly on its leaderboard. I can ask for removal at any time.',
- nl:'Ik ben eigenaar of vertegenwoordiger van deze website. ContentScale mag de bedrijfsnaam, het paginaadres en de score openbaar tonen op het leaderboard. Ik kan op elk moment om verwijdering vragen.',
- es:'Soy propietario o representante de este sitio web. ContentScale puede mostrar públicamente el nombre de la empresa, la dirección de la página y la puntuación en su clasificación. Puedo pedir la eliminación en cualquier momento.'
+ en:'I own or represent this website. ContentScale may show the company name, the page address, the score and any business location I provide publicly on its leaderboard. I can ask for removal at any time.',
+ nl:'Ik ben eigenaar of vertegenwoordiger van deze website. ContentScale mag de bedrijfsnaam, het paginaadres, de score en de bedrijfslocatie die ik invul openbaar tonen op het leaderboard. Ik kan op elk moment om verwijdering vragen.',
+ es:'Soy propietario o representante de este sitio web. ContentScale puede mostrar públicamente el nombre de la empresa, la dirección de la página, la puntuación y la ubicación comercial que indique en su clasificación. Puedo pedir la eliminación en cualquier momento.'
 };
 const T={
  en:{agree:'By confirming you agree to:',subject:'Confirm your ContentScale Leaderboard entry',hi:'Hello',body:(name,url,score)=>`You asked to add <strong>${name}</strong> (${url}) with a ContentScore of <strong>${score}/100</strong> to the ContentScale Leaderboard.`,
@@ -54,7 +54,7 @@ const readyMap=new WeakMap();
 function ready(pool){
  if(!readyMap.has(pool))readyMap.set(pool,(async()=>{
   for(const col of ['contact_email TEXT','confirm_token_hash TEXT','confirm_expires_at TIMESTAMPTZ','confirm_sent_at TIMESTAMPTZ','email_confirmed_at TIMESTAMPTZ',
-   'consent_at TIMESTAMPTZ','consent_text TEXT','email_domain_match BOOLEAN','score_source VARCHAR(40)','request_ip_hash TEXT','ui_lang VARCHAR(5)'])
+   'consent_at TIMESTAMPTZ','consent_text TEXT','email_domain_match BOOLEAN','score_source VARCHAR(40)','request_ip_hash TEXT','ui_lang VARCHAR(5)','state_region VARCHAR(100)'])
    await pool.query('ALTER TABLE leaderboard ADD COLUMN IF NOT EXISTS '+col);
  })().catch(e=>{readyMap.delete(pool);throw e}));
  return readyMap.get(pool);
@@ -103,16 +103,16 @@ function registerLeaderboardConfirm(app,pool,{sendMail=brevoMail,secret=process.
    const match=emailDomainMatches(email,host);
    const pageScores=JSON.stringify(pages.map(r=>({url:r.business_url,score:Number(r.score)})));
    await pool.query(`INSERT INTO leaderboard (url,company_name,score,country,niche,business_type,page_count,page_scores,scan_source,admin_verified,is_verified,
-     contact_email,confirm_token_hash,confirm_expires_at,confirm_sent_at,email_confirmed_at,consent_at,consent_text,email_domain_match,score_source,request_ip_hash,ui_lang)
-    VALUES ($1,$2,$3,COALESCE($4,'NL'),$5,$6,$7,$8::jsonb,$9,FALSE,FALSE,$10,$11,NOW()+INTERVAL '${TOKEN_HOURS} hours',NOW(),NULL,NOW(),$15,$12,'scan_log',$13,$14)
+     contact_email,confirm_token_hash,confirm_expires_at,confirm_sent_at,email_confirmed_at,consent_at,consent_text,email_domain_match,score_source,request_ip_hash,ui_lang,state_region)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,FALSE,FALSE,$10,$11,NOW()+INTERVAL '${TOKEN_HOURS} hours',NOW(),NULL,NOW(),$15,$12,'scan_log',$13,$14,$16)
     ON CONFLICT (url) DO UPDATE SET company_name=EXCLUDED.company_name,score=EXCLUDED.score,country=EXCLUDED.country,niche=EXCLUDED.niche,
      business_type=EXCLUDED.business_type,page_count=EXCLUDED.page_count,page_scores=EXCLUDED.page_scores,scan_source=EXCLUDED.scan_source,
      contact_email=EXCLUDED.contact_email,confirm_token_hash=EXCLUDED.confirm_token_hash,confirm_expires_at=EXCLUDED.confirm_expires_at,
      confirm_sent_at=NOW(),email_confirmed_at=NULL,consent_at=NOW(),consent_text=EXCLUDED.consent_text,email_domain_match=EXCLUDED.email_domain_match,score_source='scan_log',
-     request_ip_hash=EXCLUDED.request_ip_hash,ui_lang=EXCLUDED.ui_lang
+     request_ip_hash=EXCLUDED.request_ip_hash,ui_lang=EXCLUDED.ui_lang,state_region=EXCLUDED.state_region
     WHERE leaderboard.admin_verified=FALSE OR leaderboard.is_opted_out=TRUE`,
-    [entryUrl,name||host,score,String(b.country||'').slice(0,100)||null,String(b.niche||'').slice(0,100)||null,String(b.business_type||'').slice(0,100)||null,
-     kind==='site'?pages.length:1,pageScores,kind==='site'?'sitemap':'single',email,hashToken(token),match,ip,lang,CONSENT[lang]]);
+    [entryUrl,name||host,score,String(b.country||'').trim().slice(0,100)||null,String(b.niche||'').slice(0,100)||null,String(b.business_type||'').slice(0,100)||null,
+     kind==='site'?pages.length:1,pageScores,kind==='site'?'sitemap':'single',email,hashToken(token),match,ip,lang,CONSENT[lang],typeof b.state_region==='string'?b.state_region.trim().slice(0,100)||null:null]);
    const origin=`${req.protocol}://${req.get('host')}`;
    const link=`${origin}/leaderboard/confirm?t=${encodeURIComponent(token)}&lang=${lang}`;
    const t=T[lang];
