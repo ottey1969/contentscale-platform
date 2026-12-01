@@ -682,4 +682,18 @@ async function sourceForGrowth(pool, id, url, query) {
   return { target, recorded_at: row.created_at, brief, additions };
 }
 
-module.exports = { marketOf, registerFreePrewrite, resolveGrowthSource, sourceForGrowth, discoverSite, normalizeSlug };
+async function metadataForWordPressPreview(pool, key, url) {
+  if (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key)) return null;
+  const {rows:[row]} = await pool.query(`SELECT id,status,public_site,brief_json
+    FROM prewrite_briefs WHERE client_id IS NULL AND public_access_hash=$1`,[hash(key)]);
+  if (!row || !['open','approved'].includes(row.status) || !row.brief_json || notPassed(row.brief_json)) return null;
+  let target;
+  try { target = resolveTarget(row.brief_json,row.public_site); } catch { return null; }
+  if (target.mode === 'CREATE' || target.url !== url) return null;
+  const meta = row.brief_json.meta_package || {};
+  return {id:row.id,fields:Object.fromEntries([
+   ['title',meta.seo_title],['description',meta.meta_description],['focus_keyword',meta.focus_keyword]
+  ].filter(([,value])=>typeof value === 'string' && value.trim()))};
+}
+
+module.exports = { marketOf, registerFreePrewrite, resolveGrowthSource, sourceForGrowth, metadataForWordPressPreview, discoverSite, normalizeSlug };

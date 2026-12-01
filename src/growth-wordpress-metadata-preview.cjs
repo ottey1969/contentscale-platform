@@ -19,17 +19,18 @@ function parseMetadataProposal(body) {
  return proposal;
 }
 
-function buildMetadataPreview({proposal,audit,revision,profileId}) {
+function buildMetadataPreview({proposal,audit,revision,profileId,source}) {
  const changes = Object.fromEntries(Object.entries(proposal)
   .filter(([key,value]) => audit.rank_math[key] !== value)
   .map(([key,value]) => [key,{before:audit.rank_math[key],after:value}]));
  const evidence = {
-  version:2, profile_id:profileId,
+  version:3, profile_id:profileId, source,
   wordpress_revision:revision, stored_rank_math:audit.rank_math, changes
  };
  return {
   status:Object.keys(changes).length ? 'REVIEW_REQUIRED' : 'NO_CHANGE',
   wordpress_revision:revision, changes,
+  ...(source ? {source} : {}),
   review_sha256:createHash('sha256').update(JSON.stringify(evidence)).digest('hex')
  };
 }
