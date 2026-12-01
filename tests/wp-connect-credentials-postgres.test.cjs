@@ -57,7 +57,7 @@ test('WordPress approval history is scoped to current source records and retries
  const {createHash} = require('node:crypto');
  const {recordImplementationReport} = require('../src/growth-free/store.cjs');
  const {recordWordPressApproval} = require('../src/free-prewrite.cjs');
- const {hasWordPressApproval} = require('../src/growth-wordpress-metadata-execution.cjs');
+ const {hasWordPressApproval,findAppliedStagingReport} = require('../src/growth-wordpress-metadata-execution.cjs');
  const pool = new Pool({connectionString:database});
  const db = await pool.connect();
  const url = 'https://fixture.example/post/';
@@ -79,11 +79,20 @@ test('WordPress approval history is scoped to current source records and retries
   const {rows:[brief]} = await db.query('SELECT implementation_reports FROM prewrite_briefs');
   assert.equal(brief.implementation_reports.length,1);
   assert.equal(brief.implementation_reports[0].report.wp_connect.backup,'fixture');
+  const appliedReport = {...report,wp_connect:{
+   status:'STAGING_APPLIED',profile_id:22,approved_by:'editor',review_sha256:'a'.repeat(64)
+  }};
+  assert.ok(await recordImplementationReport(db,1,appliedReport,{url,key}));
+  assert.ok(await recordWordPressApproval(db,{id:1,key,snapshot:{},report:appliedReport}));
   for (const kind of ['free-growth','free-prewrite']) {
    const args = {source:{kind,id:1},key,snapshot:{},report};
    assert.equal(await hasWordPressApproval(db,args),true);
    assert.equal(await hasWordPressApproval(db,{...args,report:{...report,summary:'Edited'}}),false);
    assert.equal(await hasWordPressApproval(db,{...args,key:'wrong'}),false);
+   const lookup = {...args,url,profileId:22,adminId:'editor',reviewHash:'a'.repeat(64)};
+   assert.deepEqual(await findAppliedStagingReport(db,lookup),appliedReport);
+   assert.equal(await findAppliedStagingReport(db,{...lookup,adminId:'other'}),null);
+   assert.equal(await findAppliedStagingReport(db,{...lookup,profileId:23}),null);
   }
  } finally {
   db.release();
