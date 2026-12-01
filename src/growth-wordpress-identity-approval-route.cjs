@@ -1,9 +1,11 @@
 'use strict';
+const {wordpressCredentialStore}=require('./growth-wordpress-credentials.cjs');
+const {fetchGrowthWordPressJson}=require('./growth-wordpress-https.cjs');
 const {createHash}=require('node:crypto');
 const {createGrowthWordPressEditReader}=require('./growth-wordpress-edit-reader.cjs');
 const {fingerprintWordPressRevision}=require('./growth-wordpress-revision.cjs');
 const sha256=html=>createHash('sha256').update(html).digest('hex');
-function registerGrowthWordPressApprovalRoute({app,pool,verifyGrowthAdmin,fetchImpl=globalThis.fetch}={}){
+function registerGrowthWordPressApprovalRoute({app,pool,verifyGrowthAdmin,fetchImpl=fetchGrowthWordPressJson}={}){
  if(typeof app?.post!=='function'||typeof pool?.connect!=='function'||typeof pool.query!=='function'||
   typeof verifyGrowthAdmin!=='function')throw Error('GROWTH_APPROVAL_DEPENDENCIES_REQUIRED');
  app.post('/api/growth/wordpress/mapping/:clientId/:pageId/approve',verifyGrowthAdmin,async(req,res)=>{
@@ -31,7 +33,7 @@ function registerGrowthWordPressApprovalRoute({app,pool,verifyGrowthAdmin,fetchI
   let latest,wpRevision;
   try {
    const read=createGrowthWordPressEditReader({siteUrl:new URL(page.wp_url).origin+'/',
-    username:page.wp_user,applicationPassword:page.wp_app_password,fetchImpl});
+    username:page.wp_user,applicationPassword:wordpressCredentialStore().open(page.wp_app_password,page),fetchImpl});
    latest=await read({postId,url:page.url});
    wpRevision=fingerprintWordPressRevision(latest,page.url);
    if(!wpRevision.valid||wpRevision.modified_gmt!==expectedModified)

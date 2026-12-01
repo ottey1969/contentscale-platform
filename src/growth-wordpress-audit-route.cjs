@@ -1,0 +1,87 @@
+'use strict';
+const {wordpressCredentialStore}=require('./growth-wordpress-credentials.cjs');
+
+const {createHash} = require('node:crypto');
+const {createGrowthWordPressEditReader} = require('./growth-wordpress-edit-reader.cjs');
+const {fingerprintWordPressRevision} = require('./growth-wordpress-revision.cjs');
+const {readWordPressInventory,readLiveWordPressInventory} = require('./growth-wordpress-inventory.cjs');
+const {readWordPressPublication} = require('./growth-wordpress-publication.cjs');
+const {createWordPressSeoAuditReader} = require('./wp-connect-audit.cjs');
+
+function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchImpl, readPublication = readWordPressPublication}) {
+ const handleRead = mode => async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const deny = (status, issue) => res.status(status).json({success:false, issues:[issue], publication_allowed:false});
+  if (req.engineUser?.isAdmin !== true || !req.engineUser.adminId) return deny(403, 'VERIFIED_ADMIN_REQUIRED');
+
+  const clientId = Number(req.params.clientId);
+  const pageId = Number(req.params.pageId);
+  if (![clientId,pageId].every(id => Number.isSafeInteger(id) && id > 0)) return deny(400, 'VALID_PAGE_AND_CLIENT_REQUIRED');
+
+  const kind = req.query?.kind ?? 'pages';
+  const cursor = req.query?.page ?? '1';
+  if (mode === 'live-inventory' && (!['posts','pages'].includes(kind) ||
+      typeof cursor !== 'string' || !/^[1-9]\d{0,3}$/.test(cursor) || Number(cursor) > 1000)) {
+   return deny(400,'WORDPRESS_INVENTORY_REQUEST_INVALID');
+  }
+
+  let page;
+  try {
+   const match = await pool.query(`
+    SELECT p.url, p.profile_id, p.html_content, m.wordpress_url, m.wordpress_post_id, m.source_sha256,
+           cp.wp_url, cp.wp_user, cp.wp_app_password,
+           EXISTS (SELECT 1 FROM tracker_case_studies cs WHERE cs.tracker_client_id = p.tracker_client_id
+            AND cs.tracker_page_id = p.id AND cs.status = 'active') AS locked,
+           EXISTS (SELECT 1 FROM tracker_pages other WHERE other.url = p.url AND other.id <> p.id) AS duplicate
+    FROM tracker_pages p
+    JOIN tracker_clients c ON c.id = p.tracker_client_id AND c.status IS DISTINCT FROM 'deleted'
+    JOIN content_profiles cp ON cp.id = p.profile_id
+    JOIN growth_wordpress_page_mapping m ON m.tracker_client_id = p.tracker_client_id AND m.tracker_page_id = p.id
+    WHERE p.tracker_client_id = $1 AND p.id = $2 AND m.reviewed_by IS NOT NULL
+   `, [clientId,pageId]);
+   page = match.rows.length === 1 ? match.rows[0] : null;
+  } catch {
+   return deny(503, 'WORDPRESS_MAPPING_CHECK_UNAVAILABLE');
+  }
+
+  if (!page || page.duplicate || page.wordpress_url !== page.url) return deny(409, 'REVIEWED_WORDPRESS_MAPPING_REQUIRED');
+  if (page.locked) return deny(409, 'CASE_STUDY_LOCK');
+  if (typeof page.html_content !== 'string' ||
+      createHash('sha256').update(page.html_content).digest('hex') !== page.source_sha256) {
+   return deny(409, 'TRACKER_SOURCE_CHANGED_REVIEW_REQUIRED');
+  }
+
+  try {
+   const connection = {
+    siteUrl:page.wp_url, username:page.wp_user,
+    applicationPassword:wordpressCredentialStore().open(page.wp_app_password,page), fetchImpl
+   };
+   const identity = {postId:Number(page.wordpress_post_id), url:page.url};
+   if (mode === 'content') {
+    const post = await createGrowthWordPressEditReader(connection)(identity);
+    const revision = fingerprintWordPressRevision(post,page.url);
+    if (!revision.valid || !['page','post'].includes(post.type)) return deny(409,'WORDPRESS_REVISION_NOT_VERIFIED');
+    return res.json({success:true, content:{type:post.type,raw:post.content.raw,revision}, publication_allowed:false});
+   }
+   const audit = await createWordPressSeoAuditReader(connection)(identity);
+   if (mode === 'live-inventory') {
+    const result = await readLiveWordPressInventory({siteUrl:page.wp_url,kind,page:Number(cursor),fetchImpl});
+    return res.json({success:true, inventory:result, publication_allowed:false});
+   }
+   if (mode === 'inventory') {
+    const result = await readWordPressInventory(pool,{clientId,profileId:page.profile_id,url:page.url});
+    return res.json({success:true, inventory:result, publication_allowed:false});
+   }
+   const publication = audit.status === 'publish' ? await readPublication(page.url) : {status:'unpublished'};
+   return res.json({success:true, audit, publication, publication_allowed:false});
+  } catch {
+   return deny(502, 'WORDPRESS_AUDIT_FAILED');
+  }
+ };
+ app.get('/api/growth/wordpress/audit/:clientId/:pageId',verifyGrowthAdmin,handleRead('audit'));
+ app.get('/api/growth/wordpress/inventory/:clientId/:pageId',verifyGrowthAdmin,handleRead('inventory'));
+ app.get('/api/growth/wordpress/live-inventory/:clientId/:pageId',verifyGrowthAdmin,handleRead('live-inventory'));
+ app.get('/api/growth/wordpress/content/:clientId/:pageId',verifyGrowthAdmin,handleRead('content'));
+}
+
+module.exports = {registerGrowthWordPressAuditRoute};

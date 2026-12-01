@@ -1,0 +1,296 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {createWordPressSeoAuditReader} = require('../src/wp-connect-audit.cjs');
+const siteUrl = 'https://contentscale.site/';
+const url = siteUrl + 'content-scaling/';
+const config = {siteUrl, username:'editor', applicationPassword:'test-only'};
+const data = {id:12,url,status:'publish',rank_math:{title:'Example',description:'',focus_keyword:'example'}};
+test('reads only the expected origin and returns missing SEO fields', async()=>{
+ const read=createWordPressSeoAuditReader({...config,fetchImpl:async(endpoint,options)=>{
+  assert.equal(endpoint,siteUrl+'wp-json/contentscale-connect/v1/audit/12');
+  assert.equal(options.method,'GET');assert.equal(options.redirect,'error');
+  return {ok:true,json:async()=>data};
+ }});
+ assert.deepEqual(await read({postId:12,url}),{...data,missing:['description']});
+});
+test('rejects foreign origin and invalid IDs without sending credentials',async()=>{
+ const read=createWordPressSeoAuditReader({...config,fetchImpl:async()=>{assert.fail('unexpected fetch');}});
+ await assert.rejects(read({postId:12,url:'https://example.org/'}));
+ await assert.rejects(read({postId:0,url}));
+});
+test('rejects wrong identity or malformed response',async()=>{
+ for(const result of [{...data,id:13},{...data,url:siteUrl+'other/'},{...data,rank_math:{}}]){
+  const read=createWordPressSeoAuditReader({...config,fetchImpl:async()=>({ok:true,json:async()=>result})});
+  await assert.rejects(read({postId:12,url}));
+ }
+});
+test('does not expose unknown response fields',async()=>{
+ const read=createWordPressSeoAuditReader({...config,fetchImpl:async()=>({ok:true,json:async()=>({...data,secret:'never',rank_math:{...data.rank_math,secret:'never'}})})});
+ assert.deepEqual(await read({postId:12,url}),{...data,missing:['description']});
+});
+
+test('includes explicitly stored canonical and social metadata when available', async () => {
+ const social = {facebook_title:'OG',facebook_description:'',facebook_image:'',twitter_title:'X',twitter_description:'',twitter_image:'',twitter_use_facebook:'on'};
+ const audit = {...data,canonical:'https://contentscale.site/content-scaling/',social};
+ const read = createWordPressSeoAuditReader({...config,fetchImpl:async()=>({ok:true,json:async()=>audit})});
+ assert.deepEqual(await read({postId:12,url}),{...audit,missing:['description']});
+});
+
+test('rejects nonpublic DNS results before opening a WordPress connection', async () => {
+ const {fetchGrowthWordPressJson} = require('../src/growth-wordpress-https.cjs');
+ await assert.rejects(fetchGrowthWordPressJson(siteUrl, {}, {
+  lookup: async () => [{address:'192.168.1.1'}],
+  request: () => assert.fail('unexpected HTTPS request')
+ }), /WORDPRESS_PUBLIC_ADDRESS_REQUIRED/);
+});
+
+test('Growth audit only uses a reviewed mapping for the requested client and page', async () => {
+ const {createWordPressCredentialStore} = require('../src/growth-wordpress-credentials.cjs');
+ const keys = {fixture:Buffer.alloc(32,1).toString('base64')};
+ process.env.WP_CONNECT_CREDENTIAL_KEYS = JSON.stringify(keys);
+ const store = createWordPressCredentialStore({keys,active:'fixture'});
+ const {createHash} = require('node:crypto');
+ const {registerGrowthWordPressAuditRoute} = require('../src/growth-wordpress-audit-route.cjs');
+ const record = {
+  url, profile_id:22, wordpress_url:url, wordpress_post_id:12, wp_url:siteUrl, wp_user:'editor',
+  wp_app_password:store.seal('credential',{wp_url:siteUrl,wp_user:'editor'}), html_content:'snapshot', locked:false, duplicate:false,
+  source_sha256:createHash('sha256').update('snapshot').digest('hex')
+ };
+ let route, inventoryRoute, contentRoute, requests = 0;
+ const verifyGrowthAdmin = () => {};
+ registerGrowthWordPressAuditRoute({
+  app:{get(path, middleware, handler) { assert.equal(middleware,verifyGrowthAdmin); if (path.includes('/audit/')) route=handler; else if (path.includes('/inventory/')) inventoryRoute=handler; else if (path.includes('/content/')) contentRoute=handler; }},
+  pool:{async query(sql, params) {
+   if (sql.includes('starts_with')) {
+    assert.deepEqual(params,[7,22,siteUrl,26]);
+    assert.match(sql,/p.profile_id = \$2/);
+    assert.match(sql,/tracker_case_studies/);
+    return {rows:[{...record,eligible:true}]};
+   }
+   assert.deepEqual(params,[7,12]);
+   assert.match(sql,/m.tracker_client_id = p.tracker_client_id/);
+   return {rows:[record]};
+  }},
+  verifyGrowthAdmin,
+  readPublication:async () => ({status:'observed'}),
+  fetchImpl:async endpoint => {
+   requests++;
+   const payload = endpoint.includes('/wp/v2/') ?
+    {id:12,link:url,status:'publish',modified_gmt:'2026-12-01T05:00:00',type:'post',content:{raw:'<p>Source</p>'},unrelated:'secret'} : data;
+   return {ok:true,json:async()=>payload};
+  }
+ });
+ let status, result;
+ const res = {set(){},status(code){status=code;return this;},json(body){result=body;}};
+ const req = {params:{clientId:'7',pageId:'12'},engineUser:{isAdmin:true,adminId:'admin'}};
+ await route({...req,engineUser:{isAdmin:false}},res);
+ assert.equal(status,403);
+ record.locked=true;
+ await route(req,res);
+ assert.equal(status,409);
+ record.locked=false;
+ record.wordpress_url=siteUrl+'other/';
+ await route(req,res);
+ assert.equal(status,409);
+ assert.equal(requests,0);
+ record.wordpress_url=url;
+ await route(req,res);
+ assert.equal(requests,1);
+ assert.equal(result.audit.id,12);
+ assert.equal(result.publication_allowed,false);
+ assert.doesNotMatch(JSON.stringify(result),/fixture/);
+ await inventoryRoute(req,res);
+ assert.deepEqual(result.inventory.pages,[{url,post_id:12}]);
+ assert.equal(result.inventory.links_source,'saved_tracker_snapshots');
+ assert.doesNotMatch(JSON.stringify(result),/fixture|snapshot"/);
+ await contentRoute(req,res);
+ assert.equal(result.content.raw,'<p>Source</p>');
+ assert.equal(result.content.type,'post');
+ assert.match(result.content.revision.raw_sha256,/^[a-f0-9]{64}$/);
+ assert.doesNotMatch(JSON.stringify(result),/secret|fixture/);
+});
+
+test('rendered audit reports canonical conflicts, alternates and exact same-origin links', () => {
+ const {inspectWordPressPublication} = require('../src/growth-wordpress-publication.cjs');
+ const html = `<html><head><link rel="canonical" href="${url}">
+ <link rel="canonical" href="/other/"><link rel="alternate" hreflang="es" href="https://es.contentscale.site/guia/">
+ <meta property="og:title" content="OG"><meta name="twitter:title" content="X"></head>
+ <body><a href="/guide/#intro">Guide</a><a href="/guide/">Duplicate</a><a href="https://foreign.test/">Out</a></body></html>`;
+ const observed = inspectWordPressPublication(html, url);
+ assert.equal(observed.canonical_matches, false);
+ assert.deepEqual(observed.hreflang, [{language:'es',url:'https://es.contentscale.site/guia/'}]);
+ assert.deepEqual(observed.outgoing_internal_links, [siteUrl+'guide/']);
+ assert.deepEqual(observed.social, {'og:title':['OG'],'twitter:title':['X']});
+});
+
+test('legacy profile API redacts Application Passwords and restricts update to the verified owner', async () => {
+ const fs = require('node:fs');
+ const source = fs.readFileSync(require.resolve('../src/index.js'),'utf8');
+ const start = source.indexOf("app.get('/api/content/profiles',");
+ const end = source.indexOf("app.patch('/api/content/profiles/:id/template'",start);
+ const handlers = {};
+ const app = Object.fromEntries(['get','post','put'].map(method => [
+  method, (_path,...middleware) => { handlers[method] = middleware.at(-1); }
+ ]));
+ const row = {id:12,wp_user:'editor',wp_app_password:'fixture-secret'};
+ const pool = {async query(sql, params) {
+  if (sql.startsWith('SELECT id FROM engine_access_codes')) return {rows:[]};
+  if (sql.includes('UPDATE content_profiles SET name=')) {
+   assert.match(sql,/owner_code_id = \$27 OR \$28::boolean/);
+   assert.deepEqual(params.slice(-3),['12',7,false]);
+  }
+  return {rows:[row]};
+ }};
+ new Function('app','pool','verifyEngineAccess','verifyAdmin',source.slice(start,end))(app,pool,()=>{},()=>{});
+ const req = {headers:{},params:{id:'12'},body:{},engineUser:{codeId:7,isAdmin:false}};
+ const payloads = [];
+ const res = {set(){},status(){return this;},json(body){payloads.push(body);}};
+ for (const method of ['get','post','put']) await handlers[method](req,res);
+ assert.equal(payloads.length,3);
+ for (const [i,payload] of payloads.entries()) {
+  assert.equal(payload.success,true);
+  const profile = i ? payload.profile : payload.profiles[0];
+  assert.equal(profile.has_wp_app_password,true);
+  assert.equal(Object.hasOwn(profile,'wp_app_password'),false);
+ }
+});
+
+test('WordPress HTTPS uses the validated address and preserves a 404 for page discovery', async () => {
+ const {EventEmitter} = require('node:events');
+ const {PassThrough} = require('node:stream');
+ const {fetchGrowthWordPressJson} = require('../src/growth-wordpress-https.cjs');
+ const response = await fetchGrowthWordPressJson(siteUrl, {}, {
+  lookup:async()=>[{address:'10.0.0.5'},{address:'93.184.216.34'}],
+  request(target, options, onResponse) {
+   assert.equal(target.hostname,'contentscale.site');
+   assert.equal(options.rejectUnauthorized,true);
+   options.lookup(target.hostname,{},(error,address,family)=>{
+    assert.equal(error,null);
+    assert.equal(address,'93.184.216.34');
+    assert.equal(family,4);
+   });
+   const request = new EventEmitter();
+   request.end = () => onResponse(Object.assign(new PassThrough(),{statusCode:404,headers:{}}));
+   return request;
+  }
+ });
+ assert.deepEqual(response,{ok:false,status:404});
+});
+
+test('inventory and incoming links use only eligible reviewed snapshots on the selected origin', () => {
+ const {summarizeWordPressInventory} = require('../src/growth-wordpress-inventory.cjs');
+ const guide = siteUrl+'guide/';
+ const rows = [
+  {url,wordpress_url:url,wordpress_post_id:12,eligible:true,html_content:''},
+  {url:guide,wordpress_url:guide,wordpress_post_id:14,eligible:true,html_content:'<a href="/content-scaling/#intro">Read</a>'},
+  {url:siteUrl+'locked/',wordpress_url:siteUrl+'locked/',wordpress_post_id:15,eligible:false,html_content:'<a href="/content-scaling/">Read</a>'},
+  {url:'https://nl.contentscale.site/guide/',wordpress_url:'https://nl.contentscale.site/guide/',wordpress_post_id:16,eligible:true,html_content:'<a href="https://contentscale.site/content-scaling/">Read</a>'}
+ ];
+ const result = summarizeWordPressInventory(rows,url);
+ assert.deepEqual(result.pages,[{url,post_id:12},{url:guide,post_id:14}]);
+ assert.deepEqual(result.incoming_internal_links,[guide]);
+});
+
+test('WordPress credentials are authenticated, bound to their connection and rotatable', () => {
+ const {createWordPressCredentialStore} = require('../src/growth-wordpress-credentials.cjs');
+ const keys = {old:Buffer.alloc(32,1).toString('base64'),next:Buffer.alloc(32,2).toString('base64')};
+ const connection = {wp_url:siteUrl,wp_user:'editor'};
+ const old = createWordPressCredentialStore({keys,active:'old'});
+ const next = createWordPressCredentialStore({keys,active:'next'});
+ const encrypted = old.seal('test-only',connection);
+ assert.doesNotMatch(encrypted,/test-only/);
+ assert.notEqual(old.seal('test-only',connection),encrypted);
+ assert.equal(next.open(encrypted,connection),'test-only');
+ assert.throws(()=>next.open(encrypted,{...connection,wp_user:'other'}));
+ assert.throws(()=>next.open(encrypted.replace(':old:',':next:'),connection));
+ assert.throws(()=>next.open('test-only',connection));
+ assert.equal(next.open(next.seal(next.open(encrypted,connection),connection),connection),'test-only');
+ assert.throws(()=>createWordPressCredentialStore({keys,active:'unknown'}).seal('test-only',connection));
+});
+
+test('only a verified Growth admin may disconnect a WordPress profile', async () => {
+ const {registerGrowthWordPressConnectionRoute} = require('../src/growth-wordpress-connection-route.cjs');
+ let route, writes = 0;
+ registerGrowthWordPressConnectionRoute({
+  app:{get(){},post(path,_auth,handler){if(path.endsWith('/disconnect'))route=handler;}},
+  pool:{connect(){assert.fail('unexpected transaction');},async query(sql,values){
+   assert.match(sql,/SET wp_app_password=NULL/);
+   assert.deepEqual(values,[4]);
+   writes++;
+   return {rowCount:1};
+  }},
+  verifyGrowthAdmin(){}
+ });
+ let status = 200, response;
+ const res = {set(){},status(value){status=value;return this;},json(value){response=value;return this;}};
+ const req = {params:{profileId:'4'}};
+ await route(req,res);
+ assert.equal(status,403);
+ assert.equal(writes,0);
+ await route({...req,engineUser:{isAdmin:true,adminId:'admin'}},res);
+ assert.equal(writes,1);
+ assert.deepEqual(response,{success:true,status:'WORDPRESS_PROFILE_DISCONNECTED',profile_id:4});
+});
+
+test('WordPress JSON transport supports draft creation with pinned TLS and accepts a 201 JSON response', async () => {
+ const {EventEmitter} = require('node:events');
+ const {PassThrough} = require('node:stream');
+ const {fetchGrowthWordPressJson} = require('../src/growth-wordpress-https.cjs');
+ const body = JSON.stringify({status:'draft',title:'Fixture'});
+ const response = await fetchGrowthWordPressJson(siteUrl,{method:'POST',body}, {
+  lookup:async()=>[{address:'93.184.216.34'}],
+  request(_target, options, onResponse) {
+   assert.equal(options.method,'POST');
+   assert.equal(options.rejectUnauthorized,true);
+   const request = new EventEmitter();
+   request.end = data => {
+    assert.equal(data,body);
+    const stream = Object.assign(new PassThrough(),{statusCode:201,headers:{'content-type':'application/json'}});
+    onResponse(stream);
+    stream.end('{"status":"draft","id":3}');
+   };
+   return request;
+  }
+ });
+ assert.equal(response.status,201);
+ assert.deepEqual(await response.json(),{status:'draft',id:3});
+});
+
+test('legacy article and rewrite draft endpoints refuse a foreign profile before WordPress access', async () => {
+ const fs = require('node:fs');
+ const source = fs.readFileSync(require.resolve('../src/index.js'),'utf8');
+ const first = source.indexOf("app.post('/api/content/articles/:id/publish-wp'");
+ const second = source.indexOf("app.post('/api/content/rewrites/:id/publish-wp'",first);
+ const end = source.indexOf('\n});',second)+4;
+ const handlers = [];
+ const app = {post(_path,_auth,handler){handlers.push(handler);}};
+ const pool = {async query(sql,params){
+  assert.match(sql,/AND \(cp.owner_code_id=\$2 OR \$3::boolean\)/);
+  assert.deepEqual(params,['90',7,false]);
+  return {rows:[]};
+ }};
+ new Function('app','pool','verifyEngineAccess','require',source.slice(first,end))(app,pool,()=>{},()=>assert.fail('unexpected WordPress access'));
+ assert.equal(handlers.length,2);
+ for (const handler of handlers) {
+  const req = {params:{id:'90'},engineUser:{codeId:7,isAdmin:false}};
+  const res = {status(code){assert.equal(code,404);return this;},json(result){assert.equal(result.success,false);}};
+  await handler(req,res);
+ }
+});
+
+test('live WordPress inventory uses the selected native collection and rejects foreign links', async () => {
+ const {readLiveWordPressInventory} = require('../src/growth-wordpress-inventory.cjs');
+ const entry = {id:12,link:url,type:'post',status:'publish',private:'never'};
+ const response = payload => ({ok:true,json:async()=>payload});
+ const fetchImpl = async (endpoint,options) => {
+  assert.equal(endpoint,siteUrl+'wp-json/wp/v2/posts?status=publish&per_page=25&page=2&orderby=id&order=asc&_fields=id%2Clink%2Ctype%2Cstatus');
+  assert.equal(options.headers.Authorization,undefined);
+  return response([entry]);
+ };
+ const result = await readLiveWordPressInventory({siteUrl,kind:'posts',page:2,fetchImpl});
+ assert.deepEqual(result.items,[{id:12,url,type:'post',status:'publish'}]);
+ await assert.rejects(readLiveWordPressInventory({siteUrl,kind:'posts',page:1,
+  fetchImpl:async()=>response([{...entry,link:'https://foreign.test/'}])}));
+ await assert.rejects(readLiveWordPressInventory({siteUrl,kind:'users',page:1,fetchImpl}));
+});

@@ -12,6 +12,8 @@
   let downloadUrl;
   const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), value => value.toString(16).padStart(2, '0')).join('');
   const element = id => document.getElementById(id);
+  // A different document URL makes each revision load its own brief and form state.
+  const openRevision = revisionKey => location.replace(root + '/r?lang=' + lang + '&revision=' + Date.now() + '#' + revisionKey);
   // Switching language keeps the brief (its private key in the address) and the half-filled form (owner 2026-11-29).
   document.querySelectorAll('[data-lang-switch]').forEach(link => link.addEventListener('click', () => {
     link.href = link.pathname + link.search + (/^#[a-f0-9]{64}$/.test(location.hash) ? location.hash : '');
@@ -498,8 +500,7 @@
       const revisionKey = newKey();
       try {
         await call('/repair-pricing', { pricingSource: source.value, revisionKey });
-        history.replaceState(null, '', root + '/r?lang=' + lang + '#' + revisionKey);
-        location.reload();
+        openRevision(revisionKey);
       } catch {
         reportError();
         busy(repair, false);
@@ -518,8 +519,7 @@
           // A correction of this brief, not a new one: it does not use the weekly free brief.
           revisionOf: previousKey });
         if (adjust.__draft) adjust.__draft.clear();
-        history.replaceState(null, '', root + '/r?lang=' + lang + '#' + key);
-        location.reload();
+        openRevision(key);
       } catch (error) {
         key = previousKey;
         if (error.limit) status.textContent = error.message; else reportError();
