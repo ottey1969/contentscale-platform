@@ -91,9 +91,9 @@ test('buttons show they are working: Generate brief spins while the request runs
 
 test('result page: the brief to copy comes first, right under the decision; every step says what it is for (EN/NL/ES)',async()=>{
  const a=app();
- for(const [lang,step1,step2,why] of [['en','Step 1 · Copy or download the brief','Step 2 · Approve the final page text','so it can later check that the live page really shows it'],
-  ['nl','Stap 1 · Kopieer of download de brief','Stap 2 · Keur de definitieve paginatekst goed','zodat later te controleren is dat de livepagina hem echt toont'],
-  ['es','Paso 1 · Copia o descarga el brief','Paso 2 · Aprueba el texto final de la página','para comprobar después que la página publicada lo muestra']]){
+ for(const [lang,step1,step2,why] of [['en','Step 1 · Copy or download the brief','Step 2 · Approve text for live verification','Step 4 checks this exact passage.'],
+  ['nl','Stap 1 · Kopieer of download de brief','Stap 2 · Keur tekst voor de livecontrole goed','Stap 4 controleert precies deze passage.'],
+  ['es','Paso 1 · Copia o descarga el brief','Paso 2 · Aprueba el texto para la verificación','El paso 4 comprueba ese fragmento exacto.']]){
   const html=(await request(a).get('/free-pre-write/r?lang='+lang).expect(200)).text;
   // Owner 2026-11-28 (later): "Optional gaat naar beneden: step 1, dan 2 etc., laatste optional zaken".
   const order=['id="decision"','id="handoff"','id="implementation"','id="intent-adjust"','id="history"'].map(x=>html.indexOf(x));
