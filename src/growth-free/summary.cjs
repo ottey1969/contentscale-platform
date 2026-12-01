@@ -60,6 +60,15 @@ const {buildGapList}=require('../growth-gap-list.cjs');
 const {reconcileOutcome}=require('../growth-outcome.cjs');
 const gapList=ov=>buildGapList({competitor_overview:ov});
 
+function searchDiagnostics(discovery={}){
+ const fromGoogle=discovery.source==='SERPER_GOOGLE_ORGANIC';
+ const error=discovery.optional_google_failure_reason||(fromGoogle?discovery.reason:null);
+ return {
+  google_lookup_status:discovery.optional_google_status||(fromGoogle?discovery.status:null),
+  google_lookup_error:/^HTTP_[1-5][0-9]{2}$/.test(error||'')?error:null
+ };
+}
+
 function summarizeFreeGrowth(report,{url,query}={}){
  const gate=report&&report.editorial_decision_gate||{};
  const decision=gate.decision||'DATA_BLOCKED';
@@ -82,6 +91,7 @@ function summarizeFreeGrowth(report,{url,query}={}){
   results_not_used:resultsNotUsed(discovery),
   google_redirect_links:discovery.google_redirect_links||null,
   ranking_pages_read:read||Number(coverage.competitors_considered)||0,
+  ...searchDiagnostics(discovery),
   // Per target market, whichever source answered; a derived market is labelled as not confirmed.
   search_market:(discovery.market_coverage?.markets||[]).some(m=>m.researched)?
    discovery.market_coverage.markets.filter(m=>m.researched).map(m=>m.country):null,
@@ -181,4 +191,4 @@ function summarizeFreeGrowth(report,{url,query}={}){
   promises:'No ranking or traffic increase is promised. Nothing was changed on your website.'};
 }
 
-module.exports={summarizeFreeGrowth,BLOCKER_TEXT,gapList};
+module.exports={summarizeFreeGrowth,BLOCKER_TEXT,gapList,searchDiagnostics};

@@ -10,7 +10,7 @@ const {runFreeGrowthResearch,validatePublicUrl,engineVersion}=require('./engine.
 const {groundedGeminiAnswer}=require('./auto-ai-answers.cjs');
 const {validCountries,validLanguage,PREWRITE_REGIONS,PREWRITE_LANGUAGES}=require('../growth-search-locale.cjs');
 const {statesIn,US:US_STATES}=require('../growth-serp-quality.cjs');
-const {summarizeFreeGrowth,BLOCKER_TEXT}=require('./summary.cjs');
+const {summarizeFreeGrowth,BLOCKER_TEXT,searchDiagnostics}=require('./summary.cjs');
 const ai=require('./ai-answers.cjs');
 const aiGap=require('./ai-gap.cjs');
 const contacts=require('./contacts.cjs');
@@ -629,6 +629,7 @@ function gapCard(x,aiOn,reviewOnly){var why=[];
   '<br><small>'+esc(x.priority&&x.priority.suggested_action?x.priority.suggested_action:x.status)+'</small>'+
   (why.length||ex.length?'<details class="why"><summary>Why?</summary>'+why.map(function(t){return '<small>'+esc(t)+'</small><br>'}).join('')+(x.your_section?'<small>Closest on your page: “'+esc(x.your_section)+'”</small><br>':'')+(ex.length?'<small>Seen on: '+ex.join(' · ')+'</small>':'')+'</details>':'')+'</span></label>'}
 function gapsHtml(g,w,d){if(!g||g.status!=='OBSERVED')return '';GAP_GROUPS=(g.groups||[]).map(function(x){return [x.id,x.label]});
+ var rankingProblem=rankingEvidenceProblem(d&&d.summary);
  var reviewOnly=!!(d&&d.summary&&['DATA_BLOCKED','NO_CHANGE'].includes(d.summary.decision));
  var chosen=(d&&d.selected_item_ids||[]).length,aiIds={};((d&&d.ai&&d.ai.gap&&d.ai.gap.missing_topics)||[]).forEach(function(t){if(t.item_id)aiIds[t.item_id]=1});
  var h='<details id="stepReview" class="journey-section">'+stepSum(1,'Choose what AI writes into your page',chosen?chosen+' topic(s) chosen':'Only needed if you want AI to write the text',chosen>0)+'<div class="journey-body"><h2 id="gaps">Choose what AI writes into your page</h2><p class="muted">Tick the topics AI should write into your page. The recommended ones are ticked when you start.</p>';
@@ -637,7 +638,7 @@ function gapsHtml(g,w,d){if(!g||g.status!=='OBSERVED')return '';GAP_GROUPS=(g.gr
  var writ=g.items.filter(function(x){return x.group!=='PAGE_ELEMENT'&&x.group!=='NOT_RELEVANT'});
  var order=function(a,b){return (b.recommended?1:0)-(a.recommended?1:0)||(aiIds[b.id]?1:0)-(aiIds[a.id]?1:0)};
  var rec=reviewOnly?[]:writ.filter(function(x){return x.recommended||aiIds[x.id]}).sort(order),rest=reviewOnly?writ:writ.filter(function(x){return !(x.recommended||aiIds[x.id])});
- if(reviewOnly)h+='<p class="note"><strong>Ideas, not advice:</strong> the top Google pages do not agree on these topics. Tick one only if you know it belongs on your page.</p>';
+ if(reviewOnly)h+='<p class="note"><strong>Ideas, not advice:</strong> '+esc(rankingProblem?rankingProblem.line:'the top Google pages do not agree on these topics. Tick one only if you know it belongs on your page.')+'</p>';
  if(rec.length){h+='<h3>Start here ('+rec.length+')</h3>';rec.forEach(function(x){h+=gapCard(x,!!aiIds[x.id])})}
  GAP_GROUPS.forEach(function(gr){var list=rest.filter(function(x){return x.group===gr[0]});if(!list.length)return;
   h+='<h3>'+esc(gr[1])+' ('+list.length+')</h3>';list.forEach(function(x){h+=gapCard(x,false,reviewOnly)})});
@@ -648,7 +649,7 @@ function gapsHtml(g,w,d){if(!g||g.status!=='OBSERVED')return '';GAP_GROUPS=(g.gr
  var nr=g.items.filter(function(x){return x.group==='NOT_RELEVANT'}),uq=g.unique_content||[];
  if(nr.length||uq.length)h+='<details class="research-details" id="alsoSeen"><summary>Also seen ('+(nr.length+uq.length)+') — nothing to do now</summary>'+(uq.length?'<h3>Only on your page — keep it ('+uq.length+')</h3><ul>'+uq.map(function(x){return '<li>'+esc(x.heading)+'</li>'}).join('')+'</ul><p class="muted">Not on the ranking pages read (compared by heading words). Unique is not proof that it is correct or strong; it is not rewritten.</p>':'')+(nr.length?'<h3>Probably not relevant to this search ('+nr.length+')</h3><p class="muted">Not proposed and not written. Tick one only if you know it belongs on this page.</p>'+nr.map(function(x){return gapCard(x,false,reviewOnly)}).join(''):'')+'</details>';
  var hasText=!!(w&&w.last&&(w.last.sections||[]).length);
- h+='</div></details><details id="stepPrepare" class="journey-section">'+stepSum(2,'Write with AI',hasText?'Text written for '+w.last.sections.length+' topic(s) — check it and download the CMS package':'AI writes the chosen topics; you check them',hasText)+'<div class="journey-body"><h2 id="prepare">Write with AI</h2><p class="muted">'+((reviewOnly||g.writing_allowed===false)?'AI does not write text for this check: the top Google pages do not agree on what is missing. Use the list at the top, or the brief at the bottom of this page.':!w||!w.allowed?'Write with AI is not switched on for this link. Use the list at the top, or the brief at the bottom of this page.':w.remaining<=0?'The automatic writing limit for this check has been reached. Previously prepared copy remains available for review.':'Generate draft text for evidence-supported selected topics using AI, then review it before creating the CMS package.')+'</p>';
+ h+='</div></details><details id="stepPrepare" class="journey-section">'+stepSum(2,'Write with AI',hasText?'Text written for '+w.last.sections.length+' topic(s) — check it and download the CMS package':'AI writes the chosen topics; you check them',hasText)+'<div class="journey-body"><h2 id="prepare">Write with AI</h2><p class="muted">'+((reviewOnly||g.writing_allowed===false)?(rankingProblem?esc(rankingProblem.line):'AI does not write text for this check: the top Google pages do not agree on what is missing. Use the list at the top, or the brief at the bottom of this page.'):!w||!w.allowed?'Write with AI is not switched on for this link. Use the list at the top, or the brief at the bottom of this page.':w.remaining<=0?'The automatic writing limit for this check has been reached. Previously prepared copy remains available for review.':'Generate draft text for evidence-supported selected topics using AI, then review it before creating the CMS package.')+'</p>';
  if(w&&!w.allowed&&w.owner_login_available&&w.remaining>0&&g.writing_allowed!==false&&!reviewOnly)h+='<div class="card" id="ownerUnlock"><strong>Owner access · Write with AI</strong><p class="muted">Sign in with your existing Free Growth admin key. No new password or check is required. Your selected H2s are kept.</p><form id="ownerUnlockForm" autocomplete="off"><label for="ownerUnlockKey">Admin key (stored in Railway)</label><input id="ownerUnlockKey" type="password" autocomplete="current-password" required minlength="16"><p><button type="submit" id="ownerUnlockButton" class="action-blue">Unlock Write with AI</button> <small id="ownerUnlockStatus" role="status"></small></p></form></div>';
  if(w&&w.allowed&&w.owner_unlocked)h+='<p class="note"><strong>Owner mode enabled.</strong> Write with AI is unlocked for this check. No visitor permissions were changed.</p>';
  if(w&&w.allowed&&w.remaining>0&&g.writing_allowed!==false&&!reviewOnly)h+='<p><button type="button" id="gapWrite" class="action-blue" disabled>Write the chosen H2s with AI (up to '+esc(w.remaining*4)+' more H2s for this check)</button> <small class="muted">AI writes 4 H2s per round; this check has '+esc(w.remaining)+' round(s) left, so up to '+esc(w.remaining*4)+' H2s. One click uses as many rounds as needed. You check everything before download. Nothing is published.</small><br><strong role="status" id="gapWriteStatus" aria-live="polite"></strong></p>';
@@ -1131,7 +1132,21 @@ function wirePub(gsc){var save=document.getElementById('pubSave');if(!save)retur
 var PRIO_TIER={MOST_IMPORTANT:'Most important',IMPORTANT:'Important',USEFUL:'Useful',OPTIONAL:'Optional'};
 var PRIO_ACTION={ADD:'Add a section',IMPROVE:'Improve an existing section',ADD_ELEMENT:'Add a page element',ADD_OWN_FACT:'Add your own fact',LINK_OWN_PRICE:'Link to your price page',PRICE_ON_PAGE:'Already on your page — check',ON_SERVICE_PAGE:'Belongs on your service page',ON_SERVICE_PAGE_DONE:'Done — already on your service page',PRICE_LINKED:'Done — price named and linked'};
 // The outcome of the research in plain words (owner 2026-11-20: "alles in normale taal"), never a status code.
-function outcomeOf(s,d){var cov=d&&d.competitors&&d.competitors.coverage,
+function rankingEvidenceProblem(s){
+ if(!s)return null;
+ var c=s.checked||{},read=c.ranking_pages_read;
+ if(s.decision!=='DATA_BLOCKED'||read==null||Number(read)>=2)return null;
+ if(Number(read)===1)return {title:'Only one ranking page could be compared',line:'At least two ranking pages are needed to verify a content opportunity.'};
+ if(c.google_lookup_status==='OPTIONAL_PROVIDER_NOT_CONFIGURED')
+  return {title:'No ranking pages could be compared',line:'The Google search provider was not configured for this check.'};
+ if(c.google_lookup_status==='OPTIONAL_PROVIDER_UNAVAILABLE'){
+  var status=/^HTTP_([1-5][0-9]{2})$/.exec(c.google_lookup_error||'');
+  return {title:'No ranking pages could be compared',line:'The Google search provider was unavailable during this check.'+(status?' (HTTP '+status[1]+')':'')};
+ }
+ if(Number(c.ranking_results_considered)>0)return {title:'No ranking pages could be compared',line:'Search results were available, but none of their pages could be read and used for comparison.'};
+ return {title:'No ranking pages could be compared',line:'This check did not collect any usable ranking pages. It cannot verify a content opportunity.'};
+}
+function outcomeOf(s,d){var problem=rankingEvidenceProblem(s);if(problem)return problem;var cov=d&&d.competitors&&d.competitors.coverage,
  items=((s.gaps&&s.gaps.items)||[]).filter(function(x){return x.group!=='PAGE_ELEMENT'&&x.group!=='NOT_RELEVANT'});
  if(s.decision==='NO_CHANGE')return {title:'Keep your page as it is',line:'Your page already answers this search. Nothing needs to change now.'};
  if(s.decision==='DATA_BLOCKED'){
@@ -1288,7 +1303,7 @@ var NOW_CTX=null;
 function nowOf(c,chosen){var d=c.d,stage=c.published?4:c.hasConcepts?2:chosen&&c.canWrite?2:1;
  var now=c.published?{t:'Measure the effect',why:'You recorded the publication date. Upload a new Search Console export after about four weeks to compare before and after.',b:'Go to step 4',to:'stepPublish'}
   :c.hasConcepts?{t:'Check the text and download the CMS package',why:'AI wrote '+d.writing.last.sections.length+' section(s). Read them, keep what is true for your business, then download the package for your website.',b:'Check the text',to:'stepPrepare'}
-  :c.blocker?{t:'Keep the page unchanged for now',why:'The top Google pages do not agree on what is missing. The list at the top shows ideas to check.',b:'Open the brief',to:'growthBriefDetails'}
+  :c.blocker?{t:'Keep the page unchanged for now',why:(rankingEvidenceProblem(d.summary)||{}).line||'The top Google pages do not agree on what is missing. The list at the top shows ideas to check.',b:'Open the brief',to:'growthBriefDetails'}
   :!c.hasGaps?{t:'Nothing to add for this search',why:'Your page already covers what the ranking pages cover. See what was checked below.',b:'See what was checked',to:'stepResearch'}
   :chosen&&c.canWrite?{t:'Let AI write the '+chosen+' chosen topic(s)',why:'You chose what goes on your page. AI writes it now; you check everything before anything is downloaded.',b:'Go to step 2: write',to:'stepPrepare'}
   :chosen?{t:'Review the editor brief',why:'All findings and priorities are already included. Optional topic choices are only for automated writing.',b:'Open the brief',to:'growthBriefDetails'}
@@ -2175,6 +2190,9 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
  // Why AI cannot write, in plain words (also for checks stored before this text existed): the research blocker of the
  // report, as the visitor reads it elsewhere on the result, instead of the internal code.
  function withPlainEvidence(summary,row){
+  if(summary?.checked&&row.report?.search_discovery){
+   summary={...summary,checked:{...summary.checked,...searchDiagnostics(row.report.search_discovery)}};
+  }
   const ev=summary&&summary.gaps&&summary.gaps.evidence;if(!ev||ev.status!=='INSUFFICIENT_EVIDENCE')return summary;
   const code=String(row.report&&row.report.editorial_decision_gate&&row.report.editorial_decision_gate.blocker_code||'').toUpperCase();
   const plain=/data blocked/i.test(ev.reason||'')&&BLOCKER_TEXT[code]?BLOCKER_TEXT[code]:ev.reason;
