@@ -99,3 +99,35 @@ test('rendered audit reports canonical conflicts, alternates and exact same-orig
  assert.deepEqual(observed.outgoing_internal_links, [siteUrl+'guide/']);
  assert.deepEqual(observed.social, {'og:title':['OG'],'twitter:title':['X']});
 });
+
+test('legacy profile API redacts Application Passwords and restricts update to the verified owner', async () => {
+ const fs = require('node:fs');
+ const source = fs.readFileSync(require.resolve('../src/index.js'),'utf8');
+ const start = source.indexOf("app.get('/api/content/profiles',");
+ const end = source.indexOf("app.patch('/api/content/profiles/:id/template'",start);
+ const handlers = {};
+ const app = Object.fromEntries(['get','post','put'].map(method => [
+  method, (_path,...middleware) => { handlers[method] = middleware.at(-1); }
+ ]));
+ const row = {id:12,wp_user:'editor',wp_app_password:'fixture-secret'};
+ const pool = {async query(sql, params) {
+  if (sql.startsWith('SELECT id FROM engine_access_codes')) return {rows:[]};
+  if (sql.includes('UPDATE content_profiles SET name=')) {
+   assert.match(sql,/owner_code_id = \$27 OR \$28::boolean/);
+   assert.deepEqual(params.slice(-3),['12',7,false]);
+  }
+  return {rows:[row]};
+ }};
+ new Function('app','pool','verifyEngineAccess','verifyAdmin',source.slice(start,end))(app,pool,()=>{},()=>{});
+ const req = {headers:{},params:{id:'12'},body:{},engineUser:{codeId:7,isAdmin:false}};
+ const payloads = [];
+ const res = {set(){},status(){return this;},json(body){payloads.push(body);}};
+ for (const method of ['get','post','put']) await handlers[method](req,res);
+ assert.equal(payloads.length,3);
+ for (const [i,payload] of payloads.entries()) {
+  assert.equal(payload.success,true);
+  const profile = i ? payload.profile : payload.profiles[0];
+  assert.equal(profile.has_wp_app_password,true);
+  assert.equal(Object.hasOwn(profile,'wp_app_password'),false);
+ }
+});

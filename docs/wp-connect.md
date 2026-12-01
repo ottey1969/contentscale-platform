@@ -8,7 +8,7 @@ The audit reports stored Rank Math title, description, focus keyword, canonical 
 
 ## Open integration gates
 
-- Legacy content-profile APIs currently include the stored WordPress Application Password in profile responses and the legacy profile update lacks an owner constraint. Resolve those paths and migrate credential storage before broadening access. The existing audit route is restricted to Growth super-admins.
+- The legacy profile list and save APIs expose credential presence only. Profile updates require the verified owner or an admin. Migrate existing Application Passwords out of plaintext application storage and review legacy WordPress publishing and mapping paths before broadening access. The audit route is restricted to Growth super-admins.
 - Inventory, incoming links and native Hreflang Manager integration still need tenant-scoped sources.
 - Writes require backups, revision and conflict checks, rollback, the case-study lock and the central Proof & History workflow. Publication requires the owner's explicit `publiceer` approval. Preserve existing ContentScale language-specific title rules and the Perfect Roofing Team baseline.
 - External MCP access requires a revocable, tenant-scoped authentication and authorization flow with rate limits. Keep WordPress credentials and destinations server-side.
