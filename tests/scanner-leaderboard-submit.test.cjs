@@ -55,12 +55,16 @@ test('single page: a score of 70+ opens the leaderboard pop-up (e-mail + consent
     assert.equal(await page.textContent('#lbConsentText'),CONSENT[lang],prefix+' the same consent text as stored and e-mailed');
     assert.equal(await page.textContent('#lbNoPromo'),require('../src/leaderboard-confirm.cjs').NO_PROMO[lang],prefix+' never for promotion');
     await page.fill('#lbCompany','Example Services');
+    await page.fill('#lbCountry','United States');
+    await page.fill('#lbState','Texas');
     await page.click('#lbSend');
     await page.waitForFunction(()=>document.getElementById('lbStatus').textContent.length>0);
     assert.equal(submitted.length,0,prefix+' nothing is sent without e-mail and consent');
     await page.fill('#lbEmail','info@example.com');await page.check('#lbConsent');await page.click('#lbSend');
     await page.waitForFunction(()=>document.getElementById('lbSend').style.display==='none');
     assert.deepEqual(submitted.map(s=>[s.kind,s.url,s.company_name,s.email,s.consent,s.lang,'score' in s]),[['page','https://example.com/service/','Example Services','info@example.com',true,lang,false]],prefix);
+    assert.equal(submitted[0].country,'United States');
+    assert.equal(submitted[0].state_region,'Texas');
     await page.close();
    }
   }

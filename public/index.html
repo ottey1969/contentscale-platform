@@ -4168,7 +4168,7 @@
          // Owner 2026-11-28: after a scan of 70+, the visitor can add the page to the leaderboard. Nothing is listed
          // without consent: an e-mail confirmation link first, then ContentScale's review in Admin → Pending.
          const LB_TEXT = {"title": "🏆 You scored {score}/100 — add yourself to the ContentScale Leaderboard?", "intro": "Scores of 70 or more qualify. We send you one e-mail to confirm; after a short review your entry appears.", "company": "Company name", "email": "Your e-mail address", "send": "Send confirmation e-mail", "later": "Not now", "reopen": "🏆 Add to the Leaderboard", "sent": "Confirmation e-mail sent. Open it and click the confirmation link to submit your leaderboard entry for review.", "listed": "This page is already on the leaderboard.", "fail": "Could not send the request. Please try again later.", "need": "Fill in your e-mail and tick the box."};
-         const LB_CONSENT = "I own or represent this website. ContentScale may show the company name, the page address and the score publicly on its leaderboard. I can ask for removal at any time.";
+         const LB_CONSENT = "I own or represent this website. ContentScale may show the company name, the page address, the score and any business location I provide publicly on its leaderboard. I can ask for removal at any time.";
          function openLeaderboardPopup(opts) {
          const old = document.getElementById('lbPopup'); if (old) old.remove();
          const wrap = document.createElement('div');
@@ -4178,6 +4178,8 @@
          wrap.innerHTML = '<div style="margin:auto;max-width:460px;width:100%;box-sizing:border-box;background:linear-gradient(160deg,#3b0764,#1e1b4b);border:1px solid #7c3aed;border-radius:16px;padding:22px;color:#e5e7eb;box-shadow:0 20px 60px rgba(0,0,0,.5);">'
            + '<h3 id="lbPopupTitle" style="font-size:1.1rem;font-weight:800;color:#f5f3ff;margin:0 0 6px;"></h3><p id="lbPopupIntro" style="font-size:0.85rem;color:#c4b5fd;margin:0 0 14px;"></p>'
            + '<label id="lbCompanyLabel" style="display:block;font-size:0.78rem;color:#ddd6fe;margin-bottom:4px;"></label><input id="lbCompany" type="text" maxlength="120" style="width:100%;padding:9px 11px;background:#0f0a2e;border:1px solid #6d28d9;border-radius:8px;color:#fff;margin-bottom:10px;box-sizing:border-box;">'
+           + '<label for="lbCountry" style="display:block;font-size:0.78rem;color:#ddd6fe;margin-bottom:4px;">Country (optional)</label><input id="lbCountry" type="text" maxlength="100" autocomplete="country-name" style="width:100%;padding:9px 11px;border:1px solid #6d28d9;border-radius:8px;margin-bottom:10px;box-sizing:border-box;">'
+           + '<label for="lbState" style="display:block;font-size:0.78rem;color:#ddd6fe;margin-bottom:4px;">State / Province (optional)</label><input id="lbState" type="text" maxlength="100" autocomplete="address-level1" style="width:100%;padding:9px 11px;border:1px solid #6d28d9;border-radius:8px;margin-bottom:10px;box-sizing:border-box;">'
            + '<label id="lbEmailLabel" style="display:block;font-size:0.78rem;color:#ddd6fe;margin-bottom:4px;"></label><input id="lbEmail" type="email" maxlength="200" autocomplete="email" style="width:100%;padding:9px 11px;background:#0f0a2e;border:1px solid #6d28d9;border-radius:8px;color:#fff;margin-bottom:10px;box-sizing:border-box;">'
            + '<label style="display:flex;gap:8px;align-items:flex-start;font-size:0.78rem;color:#e9d5ff;margin-bottom:14px;line-height:1.45;"><input id="lbConsent" type="checkbox" style="margin-top:3px;"><span id="lbConsentText"></span></label>'
            + '<div style="display:flex;gap:8px;"><button id="lbSend" type="button" style="flex:1;padding:12px;background:linear-gradient(135deg,#7e22ce,#be185d);border:none;border-radius:8px;color:#fff;font-weight:800;cursor:pointer;"></button>'
@@ -4193,6 +4195,7 @@
          $('lbNoPromo').textContent = "Your e-mail is only used for this confirmation and for questions about your entry — never for promotion or newsletters.";
          $('lbSend').textContent = LB_TEXT.send; $('lbLater').textContent = LB_TEXT.later;
          $('lbCompany').value = opts.company_name || '';
+         $('lbCountry').value = opts.country || '';
          $('lbLater').onclick = () => wrap.remove();
          wrap.addEventListener('click', e => { if (e.target === wrap) wrap.remove(); });
          $('lbSend').onclick = async () => {
@@ -4202,7 +4205,7 @@
          try {
          const res = await fetch('/api/leaderboard/request', { method: 'POST', headers: { 'Content-Type': 'application/json' },
            body: JSON.stringify({ kind: opts.kind, url: opts.url, page_urls: opts.page_urls || [], company_name: $('lbCompany').value.trim(), email, consent: true,
-             lang: LB_LANG, country: opts.country || '', niche: opts.niche || '', business_type: opts.business_type || '' }) });
+             lang: LB_LANG, country: $('lbCountry').value.trim(), state_region: $('lbState').value.trim(), niche: opts.niche || '', business_type: opts.business_type || '' }) });
          const data = await res.json().catch(() => ({}));
          if (data.success) {
            $('lbStatus').style.color = '#a7f3d0';
@@ -4319,12 +4322,14 @@
            const buildCard=(e,i)=>{
              const m=MEDALS[i]||{label:'#'+(i+1),emoji:'',bg:'#111827',border:'#374151',score:'#4ade80'};
              const name=getName(e); const hp=getHp(e);
-             const tags=[e.niche,e.country].filter(Boolean);
+             const escape = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+             const location = [e.state_region,e.country].filter(Boolean).map(escape).join(', ');
+             const tags=[e.niche ? escape(e.niche) : '',location].filter(Boolean);
              return i<3
                ? `<div style="background:${m.bg};border:2px solid ${m.border};border-radius:14px;padding:18px 16px;text-align:center;box-shadow:0 0 20px ${glow};">
                    <div style="font-size:0.6rem;font-weight:800;color:${m.score};letter-spacing:.1em;margin-bottom:4px;">${m.label}</div>
                    <div style="font-size:2.2rem;line-height:1;margin-bottom:4px;">${m.emoji}</div>
-                   <div style="font-weight:800;font-size:0.9rem;color:#f9fafb;margin-bottom:4px;">${name}</div>
+                   <div style="font-weight:800;font-size:0.9rem;color:#f9fafb;margin-bottom:4px;">${escape(name)}</div>
                    <div style="font-size:2rem;font-weight:900;color:${m.score};line-height:1;">${e.score}</div>
                    <div style="font-size:0.65rem;color:rgba(255,255,255,0.4);margin-bottom:6px;">${isPg?'📄 page scan':'🗺️ '+(e.page_count||'?')+' pages avg'}</div>
                    ${tags.length?`<div style="display:flex;flex-wrap:wrap;justify-content:center;gap:3px;margin-bottom:8px;">${tags.map(t=>`<span style="background:rgba(255,255,255,0.1);color:rgba(255,255,255,0.7);font-size:0.62rem;padding:1px 6px;border-radius:99px;">${t}</span>`).join('')}</div>`:''}
@@ -4332,7 +4337,7 @@
                  </div>`
                : `<div style="background:#111827;border:1px solid #374151;border-radius:8px;padding:10px 14px;display:flex;align-items:center;gap:10px;">
                    <span style="font-size:0.75rem;font-weight:800;color:${accent};min-width:24px;">#${i+1}</span>
-                   <span style="flex:1;font-size:0.82rem;font-weight:700;color:#e5e7eb;">${name}</span>
+                   <span style="flex:1;font-size:0.82rem;font-weight:700;color:#e5e7eb;">${escape(name)}${location ? `<span style="display:block;font-size:0.68rem;color:#cbd5e1;">${location}</span>` : ''}</span>
                    <span style="font-size:0.72rem;color:rgba(255,255,255,0.4);">${isPg?'📄':'🗺️ '+(e.page_count||'?')+'p'}</span>
                    <span style="font-size:1rem;font-weight:900;color:${accent};">${e.score}</span>
                  </div>`;

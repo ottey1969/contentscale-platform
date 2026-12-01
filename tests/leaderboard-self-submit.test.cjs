@@ -39,7 +39,7 @@ test('page: e-mail + consent → confirmation mail → confirmed → visible in 
   const post=b=>request(s.app).post('/api/leaderboard/request').set('X-Forwarded-For','198.51.100.7').send({kind:'page',url,company_name:'Acme Roofing',email:'info@acme-roofing.example',consent:true,lang:'nl',...b});
   assert.equal((await post({consent:false})).status,400,'consent is required');
   assert.equal((await post({email:'not-an-email'})).status,400);
-  const ok=await post({score:100});
+  const ok=await post({score:100,country:'United States',state_region:' Texas '});
   assert.equal(ok.status,200,JSON.stringify(ok.body));
   assert.equal(s.mails.length,1);
   assert.equal(s.mails[0].to,'info@acme-roofing.example');
@@ -49,6 +49,7 @@ test('page: e-mail + consent → confirmation mail → confirmed → visible in 
   assert.ok(s.mails[0].html.includes(require('../src/leaderboard-confirm.cjs').NO_PROMO.nl),'the e-mail says it is never used for promotion');
   let row=(await s.pool.query('SELECT * FROM leaderboard WHERE url=$1',[url])).rows[0];
   assert.equal(row.score,82,'the browser cannot set the score');
+  assert.equal(row.country,'United States');assert.equal(row.state_region,'Texas');
   assert.equal(row.admin_verified,false);assert.equal(row.email_confirmed_at,null);
   assert.equal(row.email_domain_match,true);assert.equal(row.score_source,'scan_log');
   // Proof of who agreed to what: the e-mail, the exact consent text, when it was given and (below) when it was confirmed.
