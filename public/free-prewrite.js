@@ -544,6 +544,7 @@
       researchSection.append(element('brief-readable'));
       renderReadable({}, result);
       researchSection.hidden = false;
+      call('/implementation-report').then(display => renderHistory(display.history)).catch(() => {});
       return;
     }
     const display = await call('/implementation-report');
