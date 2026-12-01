@@ -57,14 +57,23 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
   wp_app_password:store.seal('credential',{wp_url:siteUrl,wp_user:'editor'}), html_content:'snapshot', locked:false, duplicate:false,
   source_sha256:createHash('sha256').update('snapshot').digest('hex')
  };
- let route, inventoryRoute, contentRoute, previewRoute, requests = 0;
+ let route, inventoryRoute, contentRoute, previewRoute, approveRoute, requests = 0;
  const verifyGrowthAdmin = () => {};
  registerGrowthWordPressAuditRoute({
   app:{get(path, middleware, handler) { assert.equal(middleware,verifyGrowthAdmin); if (path.includes('/audit/')) route=handler; else if (path.includes('/inventory/')) inventoryRoute=handler; else if (path.includes('/content/')) contentRoute=handler; }, post(path,middleware,handler) {
-   assert.equal(path,'/api/growth/wordpress/metadata-preview/:profileId/:postId');
-   assert.equal(middleware,verifyGrowthAdmin); previewRoute=handler;
+   assert.equal(middleware,verifyGrowthAdmin);
+   if(path.includes('/metadata-preview/')) previewRoute=handler;
+   if(path.includes('/metadata-approve/')) approveRoute=handler;
   }},
   pool:{async query(sql, params) {
+   if (sql.startsWith('UPDATE growth_free_checks SET publication_history=')) {
+    assert.equal(params[0],42);
+    const report=JSON.parse(params[1]);
+    assert.equal(report.status,'not_published');
+    assert.equal(report.wp_connect.approved_by,'admin');
+    assert.equal(report.wp_connect.backup.rank_math.title,data.rank_math.title);
+    return {rows:[{publication_history:[]}]};
+   }
    if (sql.includes('FROM prewrite_briefs')) {
     assert.deepEqual(params,[createHash('sha256').update('a'.repeat(64)).digest('hex')]);
     return {rows:[{id:41,status:'open',public_site:siteUrl,brief_json:{
@@ -143,6 +152,14 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
  assert.equal(result.preview.changes.title.after,'Growth SEO title');
  assert.doesNotMatch(JSON.stringify(result),new RegExp('b{24}'));
  const digest = result.preview.review_sha256;
+ const approvedRequest = {...preview,headers:{authorization:'Bearer '+'b'.repeat(24)},
+  body:{url,source:{kind:'free-growth',public_id:'c'.repeat(12)},title:'Growth SEO title',review_sha256:digest}};
+ await approveRoute({...approvedRequest,body:{...approvedRequest.body,title:'Edited since preview'}},res);
+ assert.equal(status,409);
+ assert.deepEqual(result.issues,['WORDPRESS_PREVIEW_CHANGED']);
+ await approveRoute(approvedRequest,res);
+ assert.equal(result.approval.status,'APPROVED');
+ assert.equal(result.publication_allowed,false);
  const sourceRequests = requests;
  await previewRoute({...preview,headers:{authorization:'Bearer '+'x'.repeat(24)},
   body:{url,source:{kind:'free-growth',public_id:'c'.repeat(12)},title:'Growth SEO title'}},res);
@@ -351,4 +368,11 @@ test('live WordPress inventory uses the selected native collection and rejects f
  await assert.rejects(readLiveWordPressInventory({siteUrl,kind:'posts',page:1,
   fetchImpl:async()=>response([{...entry,link:'https://foreign.test/'}])}));
  await assert.rejects(readLiveWordPressInventory({siteUrl,kind:'users',page:1,fetchImpl}));
+});
+
+test('public Proof and History entries omit WordPress approval evidence', () => {
+ const {publicProofEntry} = require('../src/implementation-report.cjs');
+ const entry = {recorded_at:'2026-12-01',report:{status:'not_published',wp_connect:{approved_by:'admin',backup:{rank_math:{title:'private'}}}}};
+ assert.deepEqual(publicProofEntry(entry),{recorded_at:'2026-12-01',report:{status:'not_published'}});
+ assert.equal(entry.report.wp_connect.approved_by,'admin');
 });

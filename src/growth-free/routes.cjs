@@ -447,7 +447,7 @@ function resultPage(cfg,api,base,id,key,lang='en',explicitLang=false){
 <nav id="growthResultLanguages" aria-label="${esc(({en:'Report language',nl:'Rapporttaal',es:'Idioma del informe'})[lang])}">${languages}</nav>
 ${lang!=='en'?'<script>'+uiTexts.clientScript(lang)+'</script>':''}
 <div id="out" class="card free-research-working" aria-live="polite" aria-busy="true"><p class="kicker">Working</p><h1>Checking your page…</h1><div class="research-progress" role="progressbar" aria-label="Research in progress" aria-valuetext="Research in progress"></div><p id="freeResearchLiveStatus" class="muted" role="status">Reading your page…</p><p class="muted">Reading your page and the pages that rank for your search. This usually takes under a minute. You can keep this page open; the link also works later.</p></div>
-${cfg.wordPressPreviewOwner?'<script src="/wp-connect-preview.js" defer></script>':''}
+${cfg.wordPressPreviewOwner?'<script src="/wp-connect-preview.js?v=approval" defer></script>':''}
 <script>
 var WP_PREVIEW_OWNER=${js(!!cfg.wordPressPreviewOwner)},WP_PREVIEW_ID=${js(id)},WP_PREVIEW_KEY=${js(key)};
 var API=${js(api+'/checks/'+id)},Q=${js(q)},CONTACT=${js(cfg.contactUrl)},SERVICE=${js(cfg.serviceText)},BRAND=${js(cfg.brand)},AUTHOR_NAME=${js(cfg.authorName||'')},AUTHOR_IMG=${js(cfg.authorImage||'')},PAGE_LANG=${js(lang)};
@@ -1773,6 +1773,7 @@ function competitorsOf(report,gaps){
 }
 
 function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGrowthResearch,engineDeps={},basePath='/free-growth',apiPath='/api/free-growth',fetchImpl=global.fetch,storage=store,sendEmail=null,rankHandoff=null,ensureTrackerCaseSchema}={}){
+ app.get('/wp-connect-preview.js',(_req,res)=>res.sendFile(require('node:path').resolve(__dirname,'../../public/wp-connect-preview.js')));
  // Every message to a visitor in the visitor's language (owner 2026-11-12: "Spanish is Spanish"): the check's language,
  // else the language the request names, else the browser's.
  const uiLangOf=req=>formLang({query:(req.body&&req.body.lang)||(req.query&&req.query.lang),acceptLanguage:req.get&&req.get('accept-language')});
@@ -2417,7 +2418,7 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
  const links={result:row=>baseOf(row)+resultUrl(row),stop:(t,row)=>baseOf(row)+basePath+'/stop/'+encodeURIComponent(t||'')};
  const send=sendEmail||reminders.brevo(fetchImpl);
  const emailConfigured=()=>!!sendEmail||!!process.env.BREVO_API_KEY;
- const publicationOf=row=>({history:(Array.isArray(row.publication_history)?row.publication_history:[]).map(item=>({...item,owner_report:item.report?require('../implementation-report.cjs').ownerReport(item.report,row.ui_lang||'en'):null})),published_on:row.published_on||null,note:row.published_note||null,note_suggestion:row.published_note?null:require('./publication-note.cjs').noteSuggestion(row,row.ui_lang||'nl')||null,reminder_due_at:row.reminder_due_at||null,reminder_sent_at:row.reminder_sent_at||null,
+ const publicationOf=row=>({history:(Array.isArray(row.publication_history)?row.publication_history:[]).map(require('../implementation-report.cjs').publicProofEntry).map(item=>({...item,owner_report:item.report?require('../implementation-report.cjs').ownerReport(item.report,row.ui_lang||'en'):null})),published_on:row.published_on||null,note:row.published_note||null,note_suggestion:row.published_note?null:require('./publication-note.cjs').noteSuggestion(row,row.ui_lang||'nl')||null,reminder_due_at:row.reminder_due_at||null,reminder_sent_at:row.reminder_sent_at||null,
   stopped:!!row.reminder_opt_out_at,email_hint:(Array.isArray(row.emails)&&row.emails.length?row.emails:[row.email]).map(maskEmail).join(', '),email_configured:emailConfigured(),
   windows:row.published_on?reminders.windowsOf(row.published_on):null});
  app.post(apiPath+'/checks/:id/contentscore',async(req,res)=>{
