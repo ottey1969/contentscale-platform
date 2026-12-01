@@ -65,6 +65,17 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
    assert.equal(middleware,verifyGrowthAdmin); previewRoute=handler;
   }},
   pool:{async query(sql, params) {
+   if (sql.includes('FROM prewrite_briefs')) {
+    assert.deepEqual(params,[createHash('sha256').update('a'.repeat(64)).digest('hex')]);
+    return {rows:[{id:41,status:'open',public_site:siteUrl,brief_json:{
+     content_decision:{recommended_treatment:'EXPAND_EXISTING_PAGE',closest_existing_url:url},
+     meta_package:{seo_title:'Brief SEO title'}
+    }}]};
+   }
+   if (sql.includes('FROM growth_free_checks')) {
+    assert.deepEqual(params,['c'.repeat(12)]);
+    return {rows:[{id:42,url,status:'DONE',access_key:'b'.repeat(24)}]};
+   }
    if (sql.includes('starts_with')) {
     assert.deepEqual(params,[7,22,siteUrl,26]);
     assert.match(sql,/p.profile_id = \$2/);
@@ -122,7 +133,24 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
  assert.equal(result.preview.changes.title.after,'New SEO title');
  assert.equal(result.preview.changes.title.before,data.rank_math.title);
  assert.equal(result.publication_allowed,false);
+ await previewRoute({...preview,headers:{authorization:'Bearer '+'a'.repeat(64)},
+  body:{url,source:{kind:'free-prewrite'}}},res);
+ assert.deepEqual(result.preview.source,{kind:'free-prewrite',id:41});
+ assert.equal(result.preview.changes.title.after,'Brief SEO title');
+ await previewRoute({...preview,headers:{authorization:'Bearer '+'b'.repeat(24)},
+  body:{url,source:{kind:'free-growth',public_id:'c'.repeat(12)},title:'Growth SEO title'}},res);
+ assert.deepEqual(result.preview.source,{kind:'free-growth',id:42});
+ assert.equal(result.preview.changes.title.after,'Growth SEO title');
+ assert.doesNotMatch(JSON.stringify(result),new RegExp('b{24}'));
  const digest = result.preview.review_sha256;
+ const sourceRequests = requests;
+ await previewRoute({...preview,headers:{authorization:'Bearer '+'x'.repeat(24)},
+  body:{url,source:{kind:'free-growth',public_id:'c'.repeat(12)},title:'Growth SEO title'}},res);
+ assert.equal(status,404);
+ await previewRoute({...preview,headers:{authorization:'Bearer '+'a'.repeat(64)},
+  body:{url:siteUrl+'different/',source:{kind:'free-prewrite'}}},res);
+ assert.equal(status,404);
+ assert.equal(requests,sourceRequests);
  assert.match(digest,/^[a-f0-9]{64}$/);
  await previewRoute({...preview,body:{url,title:'Different SEO title'}},res);
  assert.notEqual(result.preview.review_sha256,digest);

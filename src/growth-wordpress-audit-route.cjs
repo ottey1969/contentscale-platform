@@ -23,10 +23,11 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
   const ids = previewMode ? [profileId,postId] : [clientId,pageId];
   if (!ids.every(id => Number.isSafeInteger(id) && id > 0)) return deny(400,previewMode ? 'WORDPRESS_IDENTITY_REQUIRED' : 'VALID_PAGE_AND_CLIENT_REQUIRED');
 
-  const {url:previewUrl,...fields} = req.body || {};
-  const proposal = previewMode ? parseMetadataProposal(fields) : null;
+  const {url:previewUrl,source,...fields} = req.body || {};
+  let proposal = previewMode ? parseMetadataProposal(fields) : null;
+  let provenance;
   if (previewMode) {
-   if (!proposal || typeof previewUrl !== 'string' || previewUrl.length > 2048) {
+   if ((!proposal && source?.kind !== 'free-prewrite') || typeof previewUrl !== 'string' || previewUrl.length > 2048) {
     return deny(400,'WORDPRESS_METADATA_PROPOSAL_INVALID');
    }
    let target;
@@ -38,6 +39,34 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
    if (hostname === 'perfectroofingteam.com' || hostname.endsWith('.perfectroofingteam.com')) {
     return deny(409,'WORDPRESS_BASELINE_LOCK');
    }
+  }
+
+  if (previewMode && source !== undefined) {
+   const token = /^Bearer ([A-Za-z0-9_-]{24,64})$/.exec(req.headers?.authorization || '')?.[1];
+   if (!token || !source || !['free-prewrite','free-growth'].includes(source.kind)) {
+    return deny(400,'WORDPRESS_PROPOSAL_SOURCE_INVALID');
+   }
+   try {
+    if (source.kind === 'free-prewrite') {
+     if (Object.keys(fields).length) return deny(400,'WORDPRESS_PROPOSAL_SOURCE_INVALID');
+     const brief = await require('./free-prewrite.cjs').metadataForWordPressPreview(pool,token,previewUrl);
+     if (!brief) return deny(404,'WORDPRESS_PROPOSAL_SOURCE_NOT_FOUND');
+     proposal = parseMetadataProposal(brief.fields);
+     provenance = {kind:source.kind,id:brief.id};
+    } else {
+     if (typeof source.public_id !== 'string' || !/^[A-Za-z0-9_-]{12}$/.test(source.public_id) || token.length !== 24) {
+      return deny(400,'WORDPRESS_PROPOSAL_SOURCE_INVALID');
+     }
+     const check = await require('./growth-free/store.cjs').getCheck(pool,source.public_id,token);
+     if (!check || check.status !== 'DONE' || check.url !== previewUrl) {
+      return deny(404,'WORDPRESS_PROPOSAL_SOURCE_NOT_FOUND');
+     }
+     provenance = {kind:source.kind,id:check.id};
+    }
+   } catch {
+    return deny(503,'WORDPRESS_PROPOSAL_SOURCE_UNAVAILABLE');
+   }
+   if (!proposal) return deny(409,'WORDPRESS_METADATA_PROPOSAL_INVALID');
   }
 
   const kind = req.query?.kind ?? 'pages';
@@ -94,7 +123,7 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
     const audit = await createWordPressSeoAuditReader(connection)(identity);
     if (audit.status !== revision.status) return deny(409,'WORDPRESS_REVISION_NOT_VERIFIED');
     const preview = buildMetadataPreview({
-     proposal,audit,revision,profileId
+     proposal,audit,revision,profileId,source:provenance
     });
     return res.json({success:true,preview,publication_allowed:false});
    }
