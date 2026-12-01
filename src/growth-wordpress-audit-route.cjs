@@ -4,7 +4,7 @@ const {wordpressCredentialStore}=require('./growth-wordpress-credentials.cjs');
 const {createHash} = require('node:crypto');
 const {createGrowthWordPressEditReader} = require('./growth-wordpress-edit-reader.cjs');
 const {fingerprintWordPressRevision} = require('./growth-wordpress-revision.cjs');
-const {readWordPressInventory} = require('./growth-wordpress-inventory.cjs');
+const {readWordPressInventory,readLiveWordPressInventory} = require('./growth-wordpress-inventory.cjs');
 const {readWordPressPublication} = require('./growth-wordpress-publication.cjs');
 const {createWordPressSeoAuditReader} = require('./wp-connect-audit.cjs');
 
@@ -17,6 +17,13 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
   const clientId = Number(req.params.clientId);
   const pageId = Number(req.params.pageId);
   if (![clientId,pageId].every(id => Number.isSafeInteger(id) && id > 0)) return deny(400, 'VALID_PAGE_AND_CLIENT_REQUIRED');
+
+  const kind = req.query?.kind ?? 'pages';
+  const cursor = req.query?.page ?? '1';
+  if (mode === 'live-inventory' && (!['posts','pages'].includes(kind) ||
+      typeof cursor !== 'string' || !/^[1-9]\d{0,3}$/.test(cursor) || Number(cursor) > 1000)) {
+   return deny(400,'WORDPRESS_INVENTORY_REQUEST_INVALID');
+  }
 
   let page;
   try {
@@ -57,6 +64,10 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
     return res.json({success:true, content:{type:post.type,raw:post.content.raw,revision}, publication_allowed:false});
    }
    const audit = await createWordPressSeoAuditReader(connection)(identity);
+   if (mode === 'live-inventory') {
+    const result = await readLiveWordPressInventory({siteUrl:page.wp_url,kind,page:Number(cursor),fetchImpl});
+    return res.json({success:true, inventory:result, publication_allowed:false});
+   }
    if (mode === 'inventory') {
     const result = await readWordPressInventory(pool,{clientId,profileId:page.profile_id,url:page.url});
     return res.json({success:true, inventory:result, publication_allowed:false});
@@ -69,6 +80,7 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
  };
  app.get('/api/growth/wordpress/audit/:clientId/:pageId',verifyGrowthAdmin,handleRead('audit'));
  app.get('/api/growth/wordpress/inventory/:clientId/:pageId',verifyGrowthAdmin,handleRead('inventory'));
+ app.get('/api/growth/wordpress/live-inventory/:clientId/:pageId',verifyGrowthAdmin,handleRead('live-inventory'));
  app.get('/api/growth/wordpress/content/:clientId/:pageId',verifyGrowthAdmin,handleRead('content'));
 }
 

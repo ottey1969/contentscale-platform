@@ -60,7 +60,7 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
  let route, inventoryRoute, contentRoute, requests = 0;
  const verifyGrowthAdmin = () => {};
  registerGrowthWordPressAuditRoute({
-  app:{get(path, middleware, handler) { assert.equal(middleware,verifyGrowthAdmin); if (path.includes('/audit/')) route=handler; else if (path.includes('/inventory/')) inventoryRoute=handler; else contentRoute=handler; }},
+  app:{get(path, middleware, handler) { assert.equal(middleware,verifyGrowthAdmin); if (path.includes('/audit/')) route=handler; else if (path.includes('/inventory/')) inventoryRoute=handler; else if (path.includes('/content/')) contentRoute=handler; }},
   pool:{async query(sql, params) {
    if (sql.includes('starts_with')) {
     assert.deepEqual(params,[7,22,siteUrl,26]);
@@ -277,4 +277,20 @@ test('legacy article and rewrite draft endpoints refuse a foreign profile before
   const res = {status(code){assert.equal(code,404);return this;},json(result){assert.equal(result.success,false);}};
   await handler(req,res);
  }
+});
+
+test('live WordPress inventory uses the selected native collection and rejects foreign links', async () => {
+ const {readLiveWordPressInventory} = require('../src/growth-wordpress-inventory.cjs');
+ const entry = {id:12,link:url,type:'post',status:'publish',private:'never'};
+ const response = payload => ({ok:true,json:async()=>payload});
+ const fetchImpl = async (endpoint,options) => {
+  assert.equal(endpoint,siteUrl+'wp-json/wp/v2/posts?status=publish&per_page=25&page=2&orderby=id&order=asc&_fields=id%2Clink%2Ctype%2Cstatus');
+  assert.equal(options.headers.Authorization,undefined);
+  return response([entry]);
+ };
+ const result = await readLiveWordPressInventory({siteUrl,kind:'posts',page:2,fetchImpl});
+ assert.deepEqual(result.items,[{id:12,url,type:'post',status:'publish'}]);
+ await assert.rejects(readLiveWordPressInventory({siteUrl,kind:'posts',page:1,
+  fetchImpl:async()=>response([{...entry,link:'https://foreign.test/'}])}));
+ await assert.rejects(readLiveWordPressInventory({siteUrl,kind:'users',page:1,fetchImpl}));
 });

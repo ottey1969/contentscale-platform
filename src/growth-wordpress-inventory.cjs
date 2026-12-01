@@ -1,5 +1,6 @@
 'use strict';
 
+const {fetchGrowthWordPressJson} = require('./growth-wordpress-https.cjs');
 const {inspectWordPressPublication} = require('./growth-wordpress-publication.cjs');
 const LIMIT = 25;
 
@@ -43,4 +44,31 @@ async function readWordPressInventory(pool, {clientId,profileId,url}) {
  return summarizeWordPressInventory(result.rows,url);
 }
 
-module.exports = {readWordPressInventory,summarizeWordPressInventory};
+async function readLiveWordPressInventory({siteUrl,kind,page,fetchImpl = fetchGrowthWordPressJson}) {
+ if (!['posts','pages'].includes(kind) || !Number.isSafeInteger(page) || page < 1 || page > 1000) {
+  throw Error('WORDPRESS_INVENTORY_REQUEST_INVALID');
+ }
+ const origin = new URL(siteUrl).origin;
+ const params = new URLSearchParams({
+  status:'publish',per_page:String(LIMIT),page:String(page),orderby:'id',order:'asc',_fields:'id,link,type,status'
+ });
+ const response = await fetchImpl(origin+'/wp-json/wp/v2/'+kind+'?'+params,{headers:{Accept:'application/json'}});
+ if (!response.ok) throw Error('WORDPRESS_INVENTORY_READ_FAILED');
+ const payload = await response.json();
+ if (!Array.isArray(payload) || payload.length > LIMIT) throw Error('WORDPRESS_INVENTORY_RESPONSE_INVALID');
+ const type = kind === 'posts' ? 'post' : 'page';
+ const ids = new Set();
+ const items = payload.map(post => {
+  if (!Number.isSafeInteger(post?.id) || post.id <= 0 || ids.has(post.id) ||
+      post.type !== type || post.status !== 'publish' || typeof post.link !== 'string') {
+   throw Error('WORDPRESS_INVENTORY_RESPONSE_INVALID');
+  }
+  const url = new URL(post.link);
+  if (url.origin !== origin || url.username || url.password || url.hash) throw Error('WORDPRESS_INVENTORY_RESPONSE_INVALID');
+  ids.add(post.id);
+  return {id:post.id,url:url.href,type,status:'publish'};
+ });
+ return {items,page,page_size:LIMIT,may_have_next_page:items.length===LIMIT,scope:'public_wordpress_collection'};
+}
+
+module.exports = {readWordPressInventory,summarizeWordPressInventory,readLiveWordPressInventory};
