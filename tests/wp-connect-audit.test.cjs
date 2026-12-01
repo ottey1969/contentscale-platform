@@ -232,3 +232,49 @@ test('only a verified Growth admin may disconnect a WordPress profile', async ()
  assert.equal(writes,1);
  assert.deepEqual(response,{success:true,status:'WORDPRESS_PROFILE_DISCONNECTED',profile_id:4});
 });
+
+test('WordPress JSON transport supports draft creation with pinned TLS and accepts a 201 JSON response', async () => {
+ const {EventEmitter} = require('node:events');
+ const {PassThrough} = require('node:stream');
+ const {fetchGrowthWordPressJson} = require('../src/growth-wordpress-https.cjs');
+ const body = JSON.stringify({status:'draft',title:'Fixture'});
+ const response = await fetchGrowthWordPressJson(siteUrl,{method:'POST',body}, {
+  lookup:async()=>[{address:'93.184.216.34'}],
+  request(_target, options, onResponse) {
+   assert.equal(options.method,'POST');
+   assert.equal(options.rejectUnauthorized,true);
+   const request = new EventEmitter();
+   request.end = data => {
+    assert.equal(data,body);
+    const stream = Object.assign(new PassThrough(),{statusCode:201,headers:{'content-type':'application/json'}});
+    onResponse(stream);
+    stream.end('{"status":"draft","id":3}');
+   };
+   return request;
+  }
+ });
+ assert.equal(response.status,201);
+ assert.deepEqual(await response.json(),{status:'draft',id:3});
+});
+
+test('legacy article and rewrite draft endpoints refuse a foreign profile before WordPress access', async () => {
+ const fs = require('node:fs');
+ const source = fs.readFileSync(require.resolve('../src/index.js'),'utf8');
+ const first = source.indexOf("app.post('/api/content/articles/:id/publish-wp'");
+ const second = source.indexOf("app.post('/api/content/rewrites/:id/publish-wp'",first);
+ const end = source.indexOf('\n});',second)+4;
+ const handlers = [];
+ const app = {post(_path,_auth,handler){handlers.push(handler);}};
+ const pool = {async query(sql,params){
+  assert.match(sql,/AND \(cp.owner_code_id=\$2 OR \$3::boolean\)/);
+  assert.deepEqual(params,['90',7,false]);
+  return {rows:[]};
+ }};
+ new Function('app','pool','verifyEngineAccess','require',source.slice(first,end))(app,pool,()=>{},()=>assert.fail('unexpected WordPress access'));
+ assert.equal(handlers.length,2);
+ for (const handler of handlers) {
+  const req = {params:{id:'90'},engineUser:{codeId:7,isAdmin:false}};
+  const res = {status(code){assert.equal(code,404);return this;},json(result){assert.equal(result.success,false);}};
+  await handler(req,res);
+ }
+});

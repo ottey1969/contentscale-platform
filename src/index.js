@@ -36236,17 +36236,17 @@ try {
 app.post('/api/content/articles/:id/publish-wp', verifyEngineAccess, async (req, res) => {
   try {
     const articleR = await pool.query(
-      `SELECT a.*, cp.wp_url, cp.wp_user, cp.wp_app_password FROM content_articles a JOIN content_profiles cp ON cp.id=a.profile_id WHERE a.id=$1`,
-      [req.params.id]
+      `SELECT a.*, cp.wp_url, cp.wp_user, cp.wp_app_password FROM content_articles a JOIN content_profiles cp ON cp.id=a.profile_id WHERE a.id=$1 AND (cp.owner_code_id=$2 OR $3::boolean)`,
+      [req.params.id,req.engineUser?.codeId ?? null,req.engineUser?.isAdmin === true]
     );
     if (!articleR.rows.length) return res.status(404).json({ success: false, error: 'Article not found' });
     const article = articleR.rows[0];
     if (!article.wp_url || !article.wp_user || !article.wp_app_password) return res.status(400).json({ success: false, error: 'WordPress credentials not configured for this profile' });
     const wpApiUrl = article.wp_url.replace(/\/$/, '') + '/wp-json/wp/v2/posts';
     const credentials = Buffer.from(`${article.wp_user}:${require('./growth-wordpress-credentials.cjs').wordpressCredentialStore().open(article.wp_app_password,article)}`).toString('base64');
-    const wpResp = await fetch(wpApiUrl, {
+    const wpResp = await require('./growth-wordpress-https.cjs').fetchGrowthWordPressJson(wpApiUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Basic ${credentials}` },
+      headers: { 'Accept':'application/json', 'Content-Type': 'application/json', 'Authorization': `Basic ${credentials}` },
       body: JSON.stringify({
           title: article.title,
           slug: article.slug,
@@ -36255,10 +36255,12 @@ app.post('/api/content/articles/:id/publish-wp', verifyEngineAccess, async (req,
         })
     });
     if (!wpResp.ok) {
-      const err = await wpResp.text();
-      return res.status(400).json({ success: false, error: `WordPress error: ${err.substring(0,200)}` });
+      return res.status(502).json({ success: false, error: 'WordPress draft creation failed' });
     }
     const wpData = await wpResp.json();
+    if (!Number.isSafeInteger(wpData?.id) || wpData.id <= 0 || wpData.status !== 'draft') {
+      return res.status(502).json({ success: false, error: 'WordPress draft response unverified' });
+    }
     await pool.query(`UPDATE content_articles SET wp_post_id=$1, wp_url=$2, status='published', published_at=NOW(), updated_at=NOW() WHERE id=$3`,
       [wpData.id, wpData.link, article.id]);
     res.json({ success: true, wp_post_id: wpData.id, wp_url: wpData.link });
@@ -36269,17 +36271,17 @@ app.post('/api/content/articles/:id/publish-wp', verifyEngineAccess, async (req,
 app.post('/api/content/rewrites/:id/publish-wp', verifyEngineAccess, async (req, res) => {
   try {
     const rwR = await pool.query(
-      `SELECT r.*, cp.wp_url, cp.wp_user, cp.wp_app_password FROM content_rewrites r JOIN content_profiles cp ON cp.id=r.profile_id WHERE r.id=$1`,
-      [req.params.id]
+      `SELECT r.*, cp.wp_url, cp.wp_user, cp.wp_app_password FROM content_rewrites r JOIN content_profiles cp ON cp.id=r.profile_id WHERE r.id=$1 AND (cp.owner_code_id=$2 OR $3::boolean)`,
+      [req.params.id,req.engineUser?.codeId ?? null,req.engineUser?.isAdmin === true]
     );
     if (!rwR.rows.length) return res.status(404).json({ success: false, error: 'Rewrite not found' });
     const rw = rwR.rows[0];
     if (!rw.wp_url || !rw.wp_user || !rw.wp_app_password) return res.status(400).json({ success: false, error: 'WordPress credentials not configured for this profile. Add WP URL, username and app password in the profile settings.' });
     const wpApiUrl = rw.wp_url.replace(/\/$/, '') + '/wp-json/wp/v2/posts';
     const credentials = Buffer.from(`${rw.wp_user}:${require('./growth-wordpress-credentials.cjs').wordpressCredentialStore().open(rw.wp_app_password,rw)}`).toString('base64');
-    const wpResp = await fetch(wpApiUrl, {
+    const wpResp = await require('./growth-wordpress-https.cjs').fetchGrowthWordPressJson(wpApiUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Basic ${credentials}` },
+      headers: { 'Accept':'application/json', 'Content-Type': 'application/json', 'Authorization': `Basic ${credentials}` },
       body: JSON.stringify({
           title: rw.rewritten_title || rw.original_title,
           slug: rw.original_slug,
@@ -36288,10 +36290,12 @@ app.post('/api/content/rewrites/:id/publish-wp', verifyEngineAccess, async (req,
         })
     });
     if (!wpResp.ok) {
-      const err = await wpResp.text();
-      return res.status(400).json({ success: false, error: `WordPress error: ${err.substring(0,200)}` });
+      return res.status(502).json({ success: false, error: 'WordPress draft creation failed' });
     }
     const wpData = await wpResp.json();
+    if (!Number.isSafeInteger(wpData?.id) || wpData.id <= 0 || wpData.status !== 'draft') {
+      return res.status(502).json({ success: false, error: 'WordPress draft response unverified' });
+    }
     await pool.query(`UPDATE content_rewrites SET status='published', updated_at=NOW() WHERE id=$1`, [rw.id]);
     res.json({ success: true, wp_post_id: wpData.id, wp_url: wpData.link });
   } catch(e) { res.status(500).json({ success: false, error: e.message }); }
