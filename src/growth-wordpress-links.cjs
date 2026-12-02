@@ -35,10 +35,22 @@ function placement(sections, anchor) {
  return matches[0];
 }
 
-function automaticSuggestions(sources, target, query) {
+function automaticSuggestions(sources, target, query, limit) {
  const slug = new URL(target).pathname.split('/').filter(Boolean).at(-1) || '';
  const topic = new Set(((typeof query === 'string' && query.trim()) || slug)
   .toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter(word=>word.length >= 2 && !STOP_WORDS.has(word)) || []);
+ const aiOverview = /(?:^|-)ai-(?:overview|overzicht)(?:-|$)/i.test(slug);
+ if (aiOverview) {
+  topic.add('ai');
+  topic.add('overview');
+  topic.delete('overzicht');
+  topic.delete('overzichten');
+  topic.delete('overviews');
+ }
+ const topicWord = value => {
+  const word = value.toLowerCase();
+  return aiOverview && ['overzicht','overzichten','overviews'].includes(word) ? 'overview' : word;
+ };
  if (topic.size < 2) return [];
  const ranked = [];
  for (const item of sources) {
@@ -48,10 +60,11 @@ function automaticSuggestions(sources, target, query) {
    for (const phrase of paragraph.matchAll(/[\p{L}\p{N}]+(?:[ \t-]+[\p{L}\p{N}]+)*/gu)) {
     const words = [...phrase[0].matchAll(/[\p{L}\p{N}]+/gu)];
     for (const [start,first] of words.entries()) {
-     if (!topic.has(first[0].toLowerCase())) continue;
-     const covered = new Set([first[0].toLowerCase()]);
+     const firstWord = topicWord(first[0]);
+     if (!topic.has(firstWord)) continue;
+     const covered = new Set([firstWord]);
      for (const last of words.slice(start+1,start+5)) {
-      const word = last[0].toLowerCase();
+      const word = topicWord(last[0]);
       if (CONNECTORS.has(word)) continue;
       if (!topic.has(word)) break;
       covered.add(word);
@@ -68,14 +81,14 @@ function automaticSuggestions(sources, target, query) {
   const [anchor,score] = best;
   ranked.push({score,proposal:{source:item.url,target,anchor,...placement(sections,anchor)}});
  }
- return ranked.sort((a,b)=>b.score-a.score).slice(0,3).map(({proposal})=>proposal);
+ return ranked.sort((a,b)=>b.score-a.score).slice(0,limit).map(({proposal})=>proposal);
 }
 
 function fingerprintLinkReview(kind, postId, proposal, rendered) {
  return createHash('sha256').update(JSON.stringify([kind,postId,proposal,rendered])).digest('hex');
 }
 
-async function readNlWordPressLinks({target,query,kind,page,source,anchor,fetchImpl,readPublication}) {
+async function readNlWordPressLinks({target,query,kind,page,source,anchor,suggestionLimit = 3,fetchImpl,readPublication}) {
  const url = new URL(target);
  if (url.origin !== NL_ORIGIN || url.href !== target || url.username || url.password || url.hash) {
   throw Error('WORDPRESS_LINK_SCOPE');
@@ -103,7 +116,7 @@ async function readNlWordPressLinks({target,query,kind,page,source,anchor,fetchI
   review_sha256 = fingerprintLinkReview(kind,source_post_id,proposal,item.rendered);
  }
  return {outgoing:publication.outgoing_internal_links,incoming,sources:sources.map(item=>item.url),
-  checked:inventory.items.length,may_have_next_page:inventory.may_have_next_page,...(proposal ? {proposal,review_sha256,source_post_id} : {suggestions:automaticSuggestions(sources.filter(item=>!incoming.includes(item.url)),target,query)})};
+  checked:inventory.items.length,may_have_next_page:inventory.may_have_next_page,...(proposal ? {proposal,review_sha256,source_post_id} : {suggestions:automaticSuggestions(sources.filter(item=>!incoming.includes(item.url)),target,query,suggestionLimit === 5 ? 5 : 3)})};
 }
 
 function prepareNlWordPressLink(post, proposal) {

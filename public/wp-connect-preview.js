@@ -504,7 +504,7 @@
         for (const kind of ['pages','posts']) {
           for (let page=1; page<=3 && choices.length<5; page++) {
             let links;
-            try { ({links} = await request('internal-links',{kind,page})); }
+            try { ({links} = await request('internal-links',{kind,page,suggestion_limit:5})); }
             catch { unavailable.push(kind==='pages'?'pagina’s':'artikelen'); break; }
             for (const proposal of links.suggestions || []) {
               if (sources.has(proposal.source)) continue;
