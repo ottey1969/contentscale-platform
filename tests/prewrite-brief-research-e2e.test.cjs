@@ -163,6 +163,39 @@ test('Pre-Write research through the real server routes', { skip, timeout: 18000
     assert.ok(!((gp.brief.ai_quality_check || {}).missing || []).includes('paa_answers'), 'paa_answers is filled');
     const sent3 = fs.readFileSync(capture, 'utf8').trim().split('\n').slice(before3).map(l => JSON.parse(JSON.parse(l).body).contents[0].parts[0].text);
     assert.equal(sent3.filter(t => /Answer each People Also Ask question/.test(t)).length, 1, 'one small call for the answers');
+    // Public ingress exercises the same generator with the provider and website fixtures above.
+    const publicKey = crypto.randomBytes(32).toString('hex');
+    const headers = { authorization: 'Bearer ' + publicKey, 'content-type': 'application/json' };
+    const publicKeyword = 'TEST editorial planning for public briefs';
+    const beforePublic = Number((await db.query('SELECT COUNT(*) FROM tracker_clients')).rows[0].count);
+    // The weekly free limit stays on: a rerun on the same disposable database starts as a new week for this visitor.
+    await db.query("DELETE FROM free_tool_usage WHERE tool='FREE_PREWRITE'").catch(() => {});
+    const accepted = await fetch(base + '/api/free-pre-write', { method: 'POST', headers, body: JSON.stringify({
+      website: 'https://test-free-prewrite.example/', keyword: publicKeyword, language: 'en', region: 'US', email: 'public-brief@test-free-prewrite.example'
+    }) });
+    assert.equal(accepted.status, 202, await accepted.text());
+    let standalone;
+    for (let i = 0; i < 60; i++) {
+      standalone = await (await fetch(base + '/api/free-pre-write/result', { headers })).json();
+      if (standalone.status !== 'generating') break;
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    assert.ok(['open', 'failed'].includes(standalone.status), JSON.stringify(standalone).slice(0, 300));
+    assert.ok(fs.readFileSync(capture, 'utf8').includes(publicKeyword), 'the standalone route reaches the same model pipeline');
+    assert.doesNotMatch(JSON.stringify(standalone), /generation_usage|promptTokenCount/);
+    const standaloneRow = (await db.query('SELECT client_id, tracker_page_id, published_at FROM prewrite_briefs WHERE keyword=$1', [publicKeyword])).rows[0];
+    assert.deepEqual(standaloneRow, { client_id: null, tracker_page_id: null, published_at: null });
+    // Owner 2026-11-28: the brief says why links are (not) there, records the page reader and keeps no placeholder PAA.
+    const full = (await db.query('SELECT brief_json FROM prewrite_briefs WHERE keyword=$1', [publicKeyword])).rows[0].brief_json;
+    // The stubbed public run stops at the quality gate, but the link research is already saved on the brief.
+    assert.ok(full.link_research && full.link_research.internal, 'link research saved');
+    {
+      assert.match(String(full.link_research.internal.state), /^(?:ok|few|none_found)$/); assert.ok(full.link_research.internal.reason);
+      assert.match(String(full.link_research.external.state), /^(?:ok|none_verified)$/); assert.ok(full.link_research.external.reason);
+      assert.equal(typeof full.link_research.page_reader.enabled, 'boolean');
+      assert.ok((full.paa_questions || []).every(x => !/provided context|does not contain information/i.test(String(x.a || ''))));
+    }
+    assert.equal(Number((await db.query('SELECT COUNT(*) FROM tracker_clients')).rows[0].count), beforePublic);
   } finally {
     app.kill(); try { await db.end(); } catch (e) {} fs.rmSync(built, { force: true }); fs.rmSync(capture, { force: true });
   }

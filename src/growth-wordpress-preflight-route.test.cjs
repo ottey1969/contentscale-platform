@@ -1,4 +1,5 @@
 'use strict';
+process.env.WP_CONNECT_ALLOW_PLAINTEXT='true';
 const assert=require('node:assert/strict');
 const {registerGrowthWordPressPreflightRoute}=require('./growth-wordpress-preflight-route.cjs');
 let route;

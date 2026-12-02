@@ -1,7 +1,8 @@
 'use strict';
+const {fetchGrowthWordPressJson}=require('./growth-wordpress-https.cjs');
 // Authenticated read adapter; uses existing WP application-password credentials from
 // the invoking integration. No credentials stored/logged and no write requests.
-function createGrowthWordPressEditReader({siteUrl,username,applicationPassword,fetchImpl=globalThis.fetch}={}){
+function createGrowthWordPressEditReader({siteUrl,username,applicationPassword,fetchImpl=fetchGrowthWordPressJson}={}){
  const base=new URL(siteUrl);
  if(base.protocol!=='https:'||base.username||base.password||base.search||base.hash||base.pathname!=='/'||
   !username||!applicationPassword||typeof fetchImpl!=='function')throw Error('WP_READER_CONFIGURATION_REQUIRED');
@@ -12,7 +13,7 @@ function createGrowthWordPressEditReader({siteUrl,username,applicationPassword,f
   const endpoints=['posts','pages'].map(kind=>origin+'/wp-json/wp/v2/'+kind+'/'+postId+'?context=edit');
   const auth=Buffer.from(username+':'+applicationPassword).toString('base64');
   for(const endpoint of endpoints){
-   const response=await fetchImpl(endpoint,{method:'GET',redirect:'error',headers:{
+   const response=await fetchImpl(endpoint,{method:'GET',redirect:'error',limit:4*1024*1024,headers:{
     Authorization:'Basic '+auth,Accept:'application/json'
    }});
    if(response.status===404)continue;
