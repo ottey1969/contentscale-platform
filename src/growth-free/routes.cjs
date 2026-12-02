@@ -448,7 +448,7 @@ function resultPage(cfg,api,base,id,key,lang='en',explicitLang=false){
 <nav id="growthResultLanguages" aria-label="${esc(({en:'Report language',nl:'Rapporttaal',es:'Idioma del informe'})[lang])}">${languages}</nav>
 ${lang!=='en'?'<script>'+uiTexts.clientScript(lang)+'</script>':''}
 <div id="out" class="card free-research-working" aria-live="polite" aria-busy="true"><p class="kicker">Working</p><h1>Checking your page…</h1><div class="research-progress" role="progressbar" aria-label="Research in progress" aria-valuetext="Research in progress"></div><p id="freeResearchLiveStatus" class="muted" role="status">Reading your page…</p><p class="muted">Reading your page and the pages that rank for your search. This usually takes under a minute. You can keep this page open; the link also works later.</p></div>
-${cfg.wordPressPreviewOwner?'<script src="/wp-connect-preview.js?v=nl-link-backup" defer></script>':''}
+${cfg.wordPressPreviewOwner?'<script src="/wp-connect-preview.js?v=nl-link-write" defer></script>':''}
 <script>
 var WP_PREVIEW_OWNER=${js(!!cfg.wordPressPreviewOwner)},WP_PREVIEW_ID=${js(id)},WP_PREVIEW_KEY=${js(key)},WP_TEST_DRAFT_ID=${js(cfg.wordPressPreviewOwner&&/^[1-9][0-9]{0,14}$/.test(process.env.WP_CONNECT_TEST_DRAFT_ID||'')?Number(process.env.WP_CONNECT_TEST_DRAFT_ID):null)};
 var API=${js(api+'/checks/'+id)},Q=${js(q)},CONTACT=${js(cfg.contactUrl)},SERVICE=${js(cfg.serviceText)},BRAND=${js(cfg.brand)},AUTHOR_NAME=${js(cfg.authorName||'')},AUTHOR_IMG=${js(cfg.authorImage||'')},PAGE_LANG=${js(lang)};

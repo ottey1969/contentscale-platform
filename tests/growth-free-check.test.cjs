@@ -1210,5 +1210,5 @@ test('NL WordPress metadata test is available to the signed-in owner independent
  assert.match(owner.body,/WP_TEST_DRAFT_ID=440/);
  assert.match(owner.body,/if\(showWpLinks\)window\.WordPressMetadataPreview\?\.mountLinks/);
  assert.match(owner.body,/if\(showWpTest\)window\.WordPressMetadataPreview\?\.mount/);
- assert.match(owner.body,/wp-connect-preview\.js\?v=nl-link-backup/);
+ assert.match(owner.body,/wp-connect-preview\.js\?v=nl-link-write/);
 });

@@ -2,13 +2,15 @@
 
 const {fetchPublicGrowthHtml} = require('./growth-public-html-reader.cjs');
 
-function inspectWordPressPublication(html, url) {
+function inspectWordPressPublication(html, url, expectedLink) {
  const {parse} = require('parse5');
  const origin = new URL(url).origin;
  const canonical = [];
  const hreflang = [];
  const social = {};
  const links = new Set();
+ let expected_link_found = false;
+ const text = node => node.nodeName === '#text' ? node.value : (node.childNodes || []).map(text).join('');
  const stack = [parse(html)];
 
  while (stack.length) {
@@ -40,20 +42,24 @@ function inspectWordPressPublication(html, url) {
   } else if (target.origin === origin) {
    target.hash = '';
    if (target.href !== url) links.add(target.href);
+   if (expectedLink && target.href === expectedLink.target && node.parentNode?.tagName === 'p' &&
+       text(node).trim() === expectedLink.anchor && text(node.parentNode).trim() === expectedLink.paragraph) {
+    expected_link_found = true;
+   }
   }
  }
 
  return {
   canonical, canonical_matches:canonical.length === 1 && canonical[0] === url,
-  hreflang, social, outgoing_internal_links:[...links]
+  hreflang, social, outgoing_internal_links:[...links],...(expectedLink ? {expected_link_found} : {})
  };
 }
 
-async function readWordPressPublication(url, readHtml = fetchPublicGrowthHtml) {
+async function readWordPressPublication(url, readHtml = fetchPublicGrowthHtml, expectedLink) {
  try {
   const page = await readHtml(url, {redirects:0, limit:1500000});
   if (page.final_url !== url || page.status !== 200 || page.truncated) return {status:'unverified'};
-  return {status:'observed', ...inspectWordPressPublication(page.html,url)};
+  return {status:'observed', ...inspectWordPressPublication(page.html,url,expectedLink)};
  } catch {
   return {status:'unverified'};
  }

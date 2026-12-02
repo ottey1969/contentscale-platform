@@ -37,6 +37,7 @@ jobs:
         run: |
           node --test tests/wp-connect-audit.test.cjs
           php -l wordpress/contentscale-connect/contentscale-connect.php
+          php -l wordpress/contentscale-connect/nl-link-write.php
       - name: Gemini Live credentials and provider failure regression
         run: node --test tests/gemini-live-token.test.cjs
       - name: GSC and Brief quality regressions

@@ -550,17 +550,22 @@ test('NL link approval records the reviewed placement and rejects source changes
  const url = 'https://nl.contentscale.site/doel/';
  const source = 'https://nl.contentscale.site/bron/';
  const token = 'y'.repeat(24);
- const env = process.env.WP_CONNECT_ALLOW_PLAINTEXT;
+ const names = ['WP_CONNECT_ALLOW_PLAINTEXT','WP_CONNECT_ENABLE_NL_LINK_WRITES','WP_CONNECT_STAGING_METADATA_SECRET'];
+ const originalEnv = Object.fromEntries(names.map(name=>[name,process.env[name]]));
  process.env.WP_CONNECT_ALLOW_PLAINTEXT = 'true';
  t.after(()=>{
-  if (env === undefined) delete process.env.WP_CONNECT_ALLOW_PLAINTEXT;
-  else process.env.WP_CONNECT_ALLOW_PLAINTEXT = env;
+  for (const [name,value] of Object.entries(originalEnv)) {
+   if (value === undefined) delete process.env[name];
+   else process.env[name] = value;
+  }
  });
  const saves = [];
  let rendered = '<p>Een concrete aanpak werkt.</p>';
- let handler;
+ let handler,writeHandler;
+ const dispatches = [];
  registerGrowthWordPressAuditRoute({
-  app:{get(){},post(path,middleware,fn){if(path.includes('/internal-links/')) handler=fn;}},
+  app:{get(){},post(path,middleware,fn){if(path.includes('/internal-links/')) handler=fn;
+   if(path.includes('/internal-links-write/')) writeHandler=fn;}},
   pool:{async query(sql,params){
    if (sql.includes('UPDATE growth_free_checks')) {
     saves.push(params);
@@ -573,8 +578,17 @@ test('NL link approval records the reviewed placement and rejects source changes
     publication_history:saves.map(([,record])=>({report:JSON.parse(record)}))}]};
   }},
   verifyGrowthAdmin(){},
-  readPublication:async()=>({status:'observed',outgoing_internal_links:[]}),
+  readPublication:async()=>({status:'observed',outgoing_internal_links:[],
+   expected_link_found:dispatches.at(-1) === 'apply'}),
   fetchImpl:async(endpoint,options)=>{
+   if (options.method === 'POST') {
+    const operation = endpoint.includes('rollback') ? 'rollback' : 'apply';
+    dispatches.push(operation);
+    const body = JSON.parse(options.body);
+    return {ok:true,status:201,json:async()=>({post_id:2,modified_gmt:'2026-12-02T12:00:00',
+     ...(operation === 'apply' ? {status:'APPLIED',raw_sha256:body.after_sha256} :
+      {status:'ROLLED_BACK',raw_sha256:body.before_sha256})})};
+   }
    if (endpoint.includes('context=edit')) {
     assert.equal(options.method,'GET');
     if (endpoint.includes('/posts/')) return {ok:false,status:404};
@@ -610,6 +624,20 @@ test('NL link approval records the reviewed placement and rejects source changes
  assert.equal(status,409);
  assert.deepEqual(result.issues,['WORDPRESS_LINK_REVIEW_CHANGED']);
  assert.equal(saves.length,2);
+ process.env.WP_CONNECT_ENABLE_NL_LINK_WRITES = 'true';
+ process.env.WP_CONNECT_STAGING_METADATA_SECRET = 'fixture'.repeat(6);
+ const writeReq = {...req,body:{operation:'apply',profile_id:3,review_sha256:req.body.review_sha256}};
+ await writeHandler(writeReq,res);
+ assert.deepEqual(result.issues,['WORDPRESS_LINK_WRITE_CONFIRMATION_REQUIRED']);
+ assert.deepEqual(dispatches,[]);
+ writeReq.body.confirmation = 'publiceer';
+ await writeHandler(writeReq,res);
+ assert.deepEqual(result,{success:true,execution:{status:'APPLIED'},public_verified:true,history_recorded:true});
+ await writeHandler({...writeReq,body:{...writeReq.body,operation:'rollback'}},res);
+ assert.deepEqual(result,{success:true,execution:{status:'ROLLED_BACK'},public_verified:true,history_recorded:true});
+ await writeHandler(writeReq,res);
+ assert.deepEqual(result.issues,['WORDPRESS_LINK_WRITE_STATE_INVALID']);
+ assert.deepEqual(dispatches,['apply','rollback']);
 });
 
 test('NL link write preparation preserves raw WordPress bytes and rejects ambiguous or formatted placements', () => {
@@ -626,4 +654,50 @@ test('NL link write preparation preserves raw WordPress bytes and rejects ambigu
  assert.throws(()=>prepareNlWordPressLink({...post,content:{raw:raw+raw}},proposal),/LINK_RAW_PLACEMENT/);
  assert.throws(()=>prepareNlWordPressLink({...post,content:{raw:raw.replace('veilige','<strong>veilige</strong>')}},proposal),/LINK_RAW_PLACEMENT/);
  assert.throws(()=>prepareNlWordPressLink({...post,template:'elementor_canvas'},proposal),/LINK_RAW_UNSUPPORTED/);
+});
+
+test('NL link dispatcher signs only the backed-up splice and verifies WordPress apply and rollback receipts', async () => {
+ const {createHash,createHmac} = require('node:crypto');
+ const {prepareNlWordPressLink,dispatchNlWordPressLink} = require('../src/growth-wordpress-links.cjs');
+ const source = 'https://nl.contentscale.site/bron/';
+ const proposal = {source,target:'https://nl.contentscale.site/doel/',anchor:'concrete aanpak',paragraph:'Één concrete aanpak.'};
+ const modifiedGmt = '2026-12-02T12:00:00';
+ const post = {id:2,type:'page',link:source,status:'publish',modified_gmt:modifiedGmt,content:{raw:'<p>Één concrete aanpak.</p>'}};
+ const plan = prepareNlWordPressLink(post,proposal);
+ const updated_sha256 = createHash('sha256').update(plan.updated_raw).digest('hex');
+ const proof = {proposal,backup:plan.backup,updated_sha256,review_sha256:'a'.repeat(64)};
+ const secret = 'fixture'.repeat(6);
+ const env = {WP_CONNECT_ENABLE_NL_LINK_WRITES:'true',WP_CONNECT_STAGING_METADATA_SECRET:secret};
+ let signedCalls = 0;
+ const connection = {siteUrl:'https://nl.contentscale.site/',username:'editor',applicationPassword:'fixture',
+  fetchImpl:async (endpoint,request)=>{
+   signedCalls++;
+   const operation = endpoint.includes('rollback') ? 'rollback' : 'apply';
+   const data = JSON.parse(request.body);
+   const timestamp = request.headers['X-ContentScale-Timestamp'];
+   assert.equal(request.headers['X-ContentScale-Signature'],createHmac('sha256',secret)
+    .update(['nl-link',timestamp,operation,2,request.body].join('\n')).digest('hex'));
+   assert.equal(data.offset,Buffer.byteLength('<p>Één '));
+   assert.equal(data.anchor_html,'concrete aanpak');
+   assert.equal(data.modified_gmt,modifiedGmt);
+   return {ok:true,status:201,json:async()=>({post_id:2,modified_gmt:modifiedGmt,
+    status:operation === 'apply' ? 'APPLIED' : 'ROLLED_BACK',
+    raw_sha256:operation === 'apply' ? updated_sha256 : proof.backup.revision.raw_sha256})};
+  }};
+ const dispatch = operation=>dispatchNlWordPressLink({connection,proof,operation,modifiedGmt},env);
+ assert.equal((await dispatch('apply')).status,'APPLIED');
+ assert.equal((await dispatch('rollback')).status,'ROLLED_BACK');
+ await assert.rejects(dispatchNlWordPressLink({connection,proof,operation:'apply',modifiedGmt},{}),/WRITE_DISABLED/);
+ assert.equal(signedCalls,2);
+});
+
+test('public link verification requires the approved anchor and paragraph, even when navigation already links to the target', () => {
+ const {inspectWordPressPublication} = require('../src/growth-wordpress-publication.cjs');
+ const source = 'https://nl.contentscale.site/bron/';
+ const target = 'https://nl.contentscale.site/doel/';
+ const proposal = {target,anchor:'concrete aanpak',paragraph:'Een concrete aanpak helpt.'};
+ const menu = '<nav><a href="/doel/">concrete aanpak</a></nav>';
+ assert.equal(inspectWordPressPublication(menu,source,proposal).expected_link_found,false);
+ const html = menu+'<p>Een <a href="/doel/">concrete aanpak</a> helpt.</p>';
+ assert.equal(inspectWordPressPublication(html,source,proposal).expected_link_found,true);
 });
