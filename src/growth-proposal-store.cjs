@@ -93,9 +93,38 @@ async function latestProposal(pool,{clientId,targetPageId,targetUrl,maxDays=30})
     AND created_at>NOW()-make_interval(days=>$4) ORDER BY id DESC LIMIT 1`,[clientId,Number(targetPageId),targetUrl,maxDays])).rows[0]||null;
  }catch(e){if(e.code==='42P01')return null;throw e}
 }
+// Every proposal for this page and URL in the window, newest first: the main research proposal and each concept the owner
+// had written for a chosen improvement are separate rows, and the CMS handoff lets the editor combine them.
+async function recentProposals(pool,{clientId,targetPageId,targetUrl,maxDays=30,limit=10}){
+ try{
+  return (await pool.query(`SELECT id,research_page_id,target_page_id,target_url,focus_query,decision,sections,review,evidence_label,intent_note,created_at
+    FROM tracker_growth_proposals WHERE tracker_client_id=$1 AND target_page_id=$2 AND target_url=$3
+    AND created_at>NOW()-make_interval(days=>$4) ORDER BY id DESC LIMIT $5`,[clientId,Number(targetPageId),targetUrl,maxDays,limit])).rows;
+ }catch(e){if(e.code==='42P01')return [];throw e}
+}
+// The newest proposal plus the other stored ones, each reduced to the sections that a newer one does not already contain.
+// "Already contains" is judged by the task (task code or selected item), the task label, and the heading's core words:
+// every research run stores a new proposal whose AI wording of the same heading differs (owner 2026-11-01: nine
+// "other concepts" that were the same four tasks). Older research proposals are marked as earlier versions; concepts
+// the owner had written for a selection stay concepts.
+const CORE_STOP=new Set(['how','what','why','when','with','your','that','this','from','into','helps','help','using','content','scale','scaling','scaled','production','produce','strategy','across','every','existing','parts','part','for','the','and','to','of','a','an','in','while','keeping']);
+function coreWords(h){return new Set(String(h||'').toLowerCase().replace(/[^a-z0-9 ]+/g,' ').split(/\s+/).filter(w=>w.length>=4&&!CORE_STOP.has(w)).map(w=>w.slice(0,6)))}
+function combineProposals(rows){
+ const norm=h=>String(h||'').toLowerCase().replace(/\s+/g,' ').trim();
+ const taskKeys=x=>[x.task_code&&'t:'+String(x.task_code).replace(/^q-/,''),x.item_id&&'t:'+String(x.item_id).replace(/^q-/,''),x.task&&'l:'+norm(x.task),'h:'+norm(x.h2)].filter(Boolean);
+ const seenKeys=new Set(),seenCores=[],out=[];
+ const isSeen=x=>taskKeys(x).some(k=>seenKeys.has(k))||(()=>{const c=coreWords(x.h2);return c.size>0&&seenCores.some(o=>{let n=0;c.forEach(w=>{if(o.has(w))n++});return n/Math.min(c.size,o.size)>=0.5})})();
+ const remember=x=>{taskKeys(x).forEach(k=>seenKeys.add(k));seenCores.push(coreWords(x.h2))};
+ for(const r of rows||[]){
+  const all=(r.sections||[]).filter(x=>x&&x.h2),sections=out.length?all.filter(x=>!isSeen(x)):all;
+  all.forEach(remember);
+  if(sections.length||!out.length)out.push({...r,sections,kind:!out.length?'LATEST':/^SELECTION_CONCEPT/.test(String(r.evidence_label||''))?'SELECTION_CONCEPT':'EARLIER_RESEARCH_VERSION'});
+ }
+ return {latest:out[0]||null,earlier:out.slice(1)};
+}
 async function proposalById(pool,{clientId,id}){
- try{return (await pool.query('SELECT id,target_page_id,target_url,focus_query,sections FROM tracker_growth_proposals WHERE tracker_client_id=$1 AND id=$2',[clientId,Number(id)])).rows[0]||null}
+ try{return (await pool.query('SELECT id,research_page_id,target_page_id,target_url,focus_query,decision,sections,review,evidence_label,intent_note,created_at FROM tracker_growth_proposals WHERE tracker_client_id=$1 AND id=$2',[clientId,Number(id)])).rows[0]||null}
  catch(e){if(e.code==='42P01')return null;throw e}
 }
 
-module.exports={proposalFromDecision,saveProposal,saveSelectionProposal,latestProposal,proposalById,ensureTable};
+module.exports={proposalFromDecision,saveProposal,saveSelectionProposal,latestProposal,recentProposals,combineProposals,proposalById,ensureTable};

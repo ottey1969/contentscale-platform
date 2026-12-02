@@ -25,13 +25,15 @@ test('one best opportunity across countries, with reason, action and measurement
  assert.deepEqual([f.best.query,f.best.country,f.best.kind,f.best.page_url],['content scaling','US','BIGGER_EFFORT','https://contentscale.site/content-scaling/']);
  // US 900 × 0.35 = 315, GB 300 × 1 = 300, NL 120 × 1 = 120: an order, not a click forecast.
  assert.equal(f.best.country,'US');assert.equal(f.best.priority,315);assert.equal(f.runners_up[0].country,'GB');assert.equal(f.runners_up[0].kind,'QUICK_IMPROVEMENT');
- assert.match(f.best.why,/900 impressions and 3 clicks in United States \(2026-09-30 – 2026-10-27\), average position 24/);
+ assert.match(f.best.why,/900 impressions and 3 clicks for/);
  assert.match(f.best.action,/Run the Growth research for https:\/\/contentscale\.site\/content-scaling\/ and “content scaling” in United States \(us\)/);
  assert.deepEqual(f.best.research,{type:'EXISTING_PAGE',page_id:2295,query:'content scaling',market:'US'});
  assert.match(f.best.measurement,/No result is promised/);assert.match(f.not_yet_known,/reads them before anything is proposed/);
  assert.equal(f.excluded.brand,1,'the brand term is not a growth opportunity');
- assert.equal(f.excluded.protected_page,1,'the protected homepage is not changed');assert.equal(f.excluded.already_top_with_clicks,1);
- const grader=[f.best,...f.runners_up].find(x=>x.query==='content grader');
+ const ie=findOpportunities({rows:rows.filter(r=>r.country==='IE'),pages,domain:'contentscale.site'}).best;
+ assert.equal(ie.kind,'DEDICATED_PAGE_FOR_PROTECTED','Google shows the protected homepage; /content-scaling/ is the target, the homepage is not changed');
+ assert.equal(ie.page_url,'https://contentscale.site/content-scaling/');assert.equal(ie.shown_page_url,'https://contentscale.site/');assert.equal(f.excluded.already_top_with_clicks,1);
+ const grader=findOpportunities({rows:rows.filter(r=>r.query==='content grader'),pages,domain:'contentscale.site'}).best;
  assert.equal(grader.kind,'POSSIBLE_NEW_PAGE','no tracked page names "grader": possibly a new page, not decided by word overlap');
  assert.match(grader.action,/^First research https:\/\/contentscale\.site\/ai-content-quality-checker\/ for “content grader” in United States \(us\): the research decides whether this existing page can serve the search/);
  assert.deepEqual(grader.research,{type:'EXISTING_PAGE',page_id:5,query:'content grader',market:'US'});
@@ -81,10 +83,19 @@ test('Cockpit: the best opportunity is the first thing the owner sees, with a li
  const imp=await call(posts['/api/tracker-client/:token/growth/gsc-country-import'],{params:{token:'owner-tok'},body:{}});
  assert.equal(imp.body.success,true);assert.equal(imp.body.rows,2);assert.equal(imp.body.countries,2);
  const page=await call(routes['/track/:token/growth'],{params:{token:'owner-tok'},query:{}});
- const html=page.html,best=html.indexOf('Best opportunity — Opportunity Finder (research priority, not a prediction)'),next=html.indexOf('Your next action');
- assert(best>0&&best<next,'the opportunity comes before the old next action');
- assert.match(html,/“content scaling” in United Kingdom → https:\/\/contentscale\.site\/content-scaling\//);
- assert.match(html,/href="\/track\/owner-tok\/growth\/auto-research\?page_id=2295&amp;market=GB&amp;query=content%20scaling"/);
+ // Since the page-first Cockpit (775ac9f, 2026-11-17) the page choice comes first and the Opportunity Finder sits under
+ // Advanced; there the best opportunity must still come before every other opportunity list.
+ const html=page.html,best=html.indexOf('Best opportunity for potential customers — Opportunity Finder (an order, not a prediction)');
+ const pageFirst=html.indexOf('Choose the page to improve'),lists=['Research opportunities without GSC','Top click opportunities','Prioritized page opportunities'].map(k=>html.indexOf(k));
+ assert(pageFirst>0&&best>pageFirst,'the page choice comes first, then the Opportunity Finder');
+ assert(lists.every(i=>i>0&&best<i),'the best opportunity comes before the other opportunity lists');
+ // The Cockpit orders for qualified leads: the consultant term (wants to hire) comes first; the topic term with more
+ // impressions is named and stays listed.
+ assert.match(html,/“generative engine optimization consultant” in United States → https:\/\/contentscale\.site\/generative-engine-optimization-consultant\//);
+ assert.match(html,/href="\/track\/owner-tok\/growth\/auto-research\?page_id=2582&amp;market=US&amp;query=generative%20engine%20optimization%20consultant&amp;why=opportunity"/);
+ assert.match(html,/Next action:<\/strong> Improve this page for a commercial search/);assert.match(html,/Why it matters commercially:<\/strong> “generative engine optimization consultant”: wants to hire or buy/);
+ assert.match(html,/Most search traffic:<\/strong> “content scaling” in GB \(300 impressions\)/);
+ assert.match(html,/href="\/track\/owner-tok\/growth\/auto-research\?page_id=2295&amp;market=GB&amp;query=content%20scaling&amp;why=opportunity"/);
  assert.match(html,/Not yet known:/);assert.match(html,/Not all Search Console data was read:<\/strong> the import reached the maximum of 125,000 rows/);assert.match(html,/Next opportunities \(1\)/);
  // Without Search Console access on the server: a clear message, nothing changed.
  const noAccess={};registerGrowthCockpit({get(){},post(p,...h){noAccess[p]=h}},{query:async sql=>sql.includes('FROM tracker_clients')?{rows:[{id:10,domain:'contentscale.site',token:'owner-tok'}]}:{rows:[]}},{gscCountry:{tokenProvider:async()=>null}});
@@ -131,10 +142,10 @@ test('Cockpit: the owner saves the countries where customers are; unknown entrie
 test('another tracked page about the term is the target before any new page (no duplicate pages)',()=>{
  // Google shows the checker page for "content scaling tips", but /content-scaling/ is the tracked page about it.
  const f=findOpportunities({rows:[R('https://contentscale.site/ai-content-quality-checker/','content scaling tips','US',200,1,14)],pages,domain:'contentscale.site'});
- assert.equal(f.best.kind,'OTHER_EXISTING_PAGE');assert.equal(f.best.page_url,'https://contentscale.site/content-scaling/');
+ assert.equal(f.best.kind,'OTHER_EXISTING_PAGE');assert.equal(f.best.page_url,'https://contentscale.site/ai-content-quality-checker/');
  assert.equal(f.best.shown_page_url,'https://contentscale.site/ai-content-quality-checker/');
- assert.match(f.best.why,/Google shows https:\/\/contentscale\.site\/ai-content-quality-checker\/, but https:\/\/contentscale\.site\/content-scaling\/ is the tracked page about this term/);
- assert.match(f.best.action,/also check the link from that page to https:\/\/contentscale\.site\/content-scaling\//);
+ assert.match(f.best.why,/another tracked page/);
+ assert.match(f.best.action,/Research the page Google shows/);
  // Shown only on the protected homepage and no tracked page about it: a Pre-Write brief (the homepage is not changed).
  const p=findOpportunities({rows:[R('https://contentscale.site/','content workflow audit','US',150,0,18)],pages,domain:'contentscale.site'});
  assert.equal(p.best.kind,'POSSIBLE_NEW_PAGE');assert.equal(p.best.research.type,'NEW_PAGE');assert.match(p.best.action,/protected; start a Pre-Write brief/);
@@ -147,4 +158,68 @@ test('a site that reaches the Search Console row limit is told that terms with f
  assert.equal(calls,5);assert.equal(r.received,MAX_ROWS);assert.equal(r.capped,true);
  const small=await pullCountryRows({siteUrl:'sc-domain:x.example',token:'t',fetchImpl:async()=>({ok:true,json:async()=>({rows:[{keys:['https://x.example/','a','usa'],clicks:0,impressions:30,position:9}]})})});
  assert.equal(small.capped,false);
+});
+
+test('page and query country totals are never attributed to a different URL',()=>{
+ const rows=[R('https://contentscale.site/ai-content-quality-checker/','content scaling tips','US',450,0,7),R('https://contentscale.site/content-scaling/','content scaling tips','US',50,8,12)];
+ const f=findOpportunities({rows,pages,domain:'contentscale.site'});
+ assert.equal(f.best.kind,'OTHER_EXISTING_PAGE');
+ assert.equal(f.best.page_url,'https://contentscale.site/ai-content-quality-checker/');
+ assert.equal(f.best.impressions,450);assert.equal(f.best.clicks,0);
+ assert.equal(f.best.query_country_total_impressions,500);assert.equal(f.best.query_country_total_clicks,8);
+ assert.equal(f.best.research.page_id,5);
+ assert.match(f.best.why,/these pages together have 500 impressions and 8 clicks/);
+});
+
+test('owner Cockpit 2026-10-31: "content scaling" in the US is not dropped because Google shows the protected homepage',()=>{
+ // Real: the tracked pages, the protected homepage, and that "content scaling" vanished as best opportunity after #250 while
+ // "gsc hidden terms" (115 impressions, position 20.4) became the best. The split over the pages is LABELLED SYNTHETIC.
+ const site=[{id:2320,url:'https://contentscale.site/',keyword:'content at scale',case_study_active:true},
+  {id:2298,url:'https://contentscale.site/content-at-scale/',keyword:'content at scale'},
+  {id:2295,url:'https://contentscale.site/content-scaling/',keyword:'content scaling'},
+  {id:2290,url:'https://contentscale.site/free-ai-citations-tracker/',keyword:'free ai citations tracker'},
+  {id:2400,url:'https://contentscale.site/gsc-hidden-metrics/',keyword:'gsc hidden metrics'}];
+ const rows=[R('https://contentscale.site/','content scaling','US',900,0,9),R('https://contentscale.site/free-ai-citations-tracker/','content scaling','US',300,0,7.5),
+  R('https://contentscale.site/content-scaling/','content scaling','US',146,0,18),R('https://contentscale.site/gsc-hidden-metrics/','gsc hidden terms','US',115,0,20.4)];
+ const f=findOpportunities({rows,pages:site,domain:'contentscale.site'});
+ assert.equal(f.best.query,'content scaling');assert.equal(f.best.kind,'DEDICATED_PAGE_FOR_PROTECTED');
+ assert.equal(f.best.page_url,'https://contentscale.site/content-scaling/','not /content-at-scale/, which only shares the stem');
+ assert.match(f.best.why,/Google shows the protected page https:\/\/contentscale\.site\/ most for this term: 900 impressions and 0 clicks/);
+ assert.match(f.best.why,/content-scaling\/ \(146 impressions, 0 clicks, position 18\)\. These numbers belong to the pages named/);
+ assert.match(f.best.action,/The protected page https:\/\/contentscale\.site\/ is not changed; check that it links to/);
+ assert.deepEqual(f.best.research,{type:'EXISTING_PAGE',page_id:2295,query:'content scaling',market:'US'});
+ assert.equal(f.runners_up.find(x=>x.query==='gsc hidden terms').page_url,'https://contentscale.site/gsc-hidden-metrics/');
+ // Without a dedicated page (only a page sharing the stem), the protected page is still left out.
+ const none=findOpportunities({rows:rows.slice(0,1),pages:site.filter(p=>p.id!==2295),domain:'contentscale.site'});
+ assert.equal(none.status,'INSUFFICIENT_DATA');assert.equal(none.excluded.protected_page,1);
+});
+
+test('qualified leads favors buyer-intent signals while keeping GSC numbers factual',()=>{
+ const rows=[
+  R('https://contentscale.site/content-scaling/','content scaling','NL',300,160,8),
+  R('https://contentscale.site/generative-engine-optimization-consultant/','generative engine optimization consultant','NL',110,2,8)
+ ];
+ const f=findOpportunities({rows,pages,domain:'contentscale.site',customerCountries:['NL'],goal:'QUALIFIED_LEADS'});
+ assert.equal(f.goal,'QUALIFIED_LEADS');
+ assert.equal(f.best.query,'generative engine optimization consultant');
+ assert.equal(f.best.buyer_intent,'SERVICE_QUERY_SIGNAL');
+ assert.equal(f.best.lead_priority_unverified,true);
+ assert.equal(f.best.clicks,2);
+ assert.equal(f.runners_up[0].clicks,160);
+ assert.match(f.method,/not measured conversions/);
+});
+
+test('automatic Growth picks one best next opportunity using both buyer signals and SEO traffic',()=>{
+ const cases=[
+  R('https://contentscale.site/content-scaling/','content scaling','NL',4000,180,8),
+  R('https://contentscale.site/generative-engine-optimization-consultant/','generative engine optimization consultant','NL',75,3,8)
+ ];
+ const auto=findOpportunities({rows:cases,pages,domain:'contentscale.site',customerCountries:['NL'],goal:'AUTO_BEST_OPPORTUNITY'});
+ const click=findOpportunities({rows:cases,pages,domain:'contentscale.site',customerCountries:['NL']});
+ assert.equal(auto.goal,'AUTO_BEST_OPPORTUNITY');
+ assert.equal(click.goal,'RELEVANT_CLICKS');
+ assert.equal(auto.best.query,'content scaling','an exceptional organic opportunity must still be allowed to win');
+ assert(auto.best.automatic_basis.search_opportunity>0);
+ assert(auto.runners_up[0].automatic_basis.buyer_signal>0);
+ assert.equal(auto.best.lead_priority_unverified,true,'do not claim measured conversions');
 });

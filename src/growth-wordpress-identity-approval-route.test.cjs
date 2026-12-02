@@ -1,4 +1,5 @@
 'use strict';
+process.env.WP_CONNECT_ALLOW_PLAINTEXT='true';
 const assert=require('node:assert/strict');
 const {createHash}=require('node:crypto');
 const {registerGrowthWordPressApprovalRoute}=require('./growth-wordpress-identity-approval-route.cjs');
