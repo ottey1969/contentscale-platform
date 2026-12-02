@@ -36,7 +36,7 @@ function placement(sections, anchor) {
 function automaticSuggestions(sources, target, query) {
  const slug = new URL(target).pathname.split('/').filter(Boolean).at(-1) || '';
  const topic = new Set(((typeof query === 'string' && query.trim()) || slug)
-  .toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter(word=>word.length >= 3 && !STOP_WORDS.has(word)) || []);
+  .toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter(word=>word.length >= 2 && !STOP_WORDS.has(word)) || []);
  if (topic.size < 2) return [];
  const ranked = [];
  for (const item of sources) {
