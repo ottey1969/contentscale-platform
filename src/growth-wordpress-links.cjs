@@ -1,6 +1,6 @@
 'use strict';
 
-const {createHash} = require('node:crypto');
+const {createHash,createHmac} = require('node:crypto');
 const {parseFragment} = require('parse5');
 const {readLiveWordPressInventory} = require('./growth-wordpress-inventory.cjs');
 const {fingerprintWordPressRevision} = require('./growth-wordpress-revision.cjs');
@@ -147,7 +147,49 @@ function prepareNlWordPressLink(post, proposal) {
   throw Error('WORDPRESS_LINK_RAW_PLACEMENT');
  }
  const updated_raw = raw.slice(0,startTag.endOffset)+replaced+raw.slice(endTag.startOffset);
- return {backup:{revision,raw},updated_raw};
+ const offset = Buffer.byteLength(raw.slice(0,startTag.endOffset)+paragraph.slice(0,paragraph.indexOf(anchor)));
+ return {backup:{revision,raw},updated_raw,offset,anchor_html:anchor};
 }
 
-module.exports = {NL_ORIGIN,readNlWordPressLinks,prepareNlWordPressLink,fingerprintLinkReview};
+async function dispatchNlWordPressLink({connection,proof,operation,modifiedGmt}, env = process.env) {
+ const secret = env.WP_CONNECT_STAGING_METADATA_SECRET;
+ if (env.WP_CONNECT_ENABLE_NL_LINK_WRITES !== 'true' || connection.siteUrl !== NL_ORIGIN+'/' ||
+     typeof secret !== 'string' || Buffer.byteLength(secret) < 32 || !['apply','rollback'].includes(operation)) {
+  throw Error('WORDPRESS_LINK_WRITE_DISABLED');
+ }
+ const {revision,raw} = proof.backup;
+ const plan = prepareNlWordPressLink({
+  id:revision.post_id,link:revision.url,type:'page',status:revision.status,modified_gmt:revision.modified_gmt,content:{raw}
+ },proof.proposal);
+ const updatedHash = createHash('sha256').update(plan.updated_raw).digest('hex');
+ if (plan.backup.revision.raw_sha256 !== revision.raw_sha256 || updatedHash !== proof.updated_sha256) {
+  throw Error('WORDPRESS_LINK_BACKUP_INVALID');
+ }
+ const id = revision.post_id;
+ const body = JSON.stringify({
+  source:revision.url,target:proof.proposal.target,modified_gmt:modifiedGmt,review_sha256:proof.review_sha256,
+  before_sha256:revision.raw_sha256,after_sha256:updatedHash,offset:plan.offset,anchor_html:plan.anchor_html
+ });
+ const timestamp = String(Math.floor(Date.now()/1000));
+ const signature = createHmac('sha256',secret).update(['nl-link',timestamp,operation,id,body].join('\n')).digest('hex');
+ const fetchJson = connection.fetchImpl || require('./growth-wordpress-https.cjs').fetchGrowthWordPressJson;
+ const response = await fetchJson(NL_ORIGIN+'/wp-json/contentscale-connect/v1/nl-link-'+operation+'/'+id,{
+  method:'POST',body,headers:{
+   'Content-Type':'application/json',Accept:'application/json',
+   Authorization:'Basic '+Buffer.from(connection.username+':'+connection.applicationPassword).toString('base64'),
+   'X-ContentScale-Timestamp':timestamp,'X-ContentScale-Signature':signature
+  }
+ });
+ if (response.status === 409) throw Error('WORDPRESS_LINK_REVISION_CONFLICT');
+ if (!response.ok || response.status !== 201) throw Error('WORDPRESS_LINK_WRITE_UNVERIFIED');
+ const result = await response.json();
+ const status = operation === 'apply' ? 'APPLIED' : 'ROLLED_BACK';
+ const raw_sha256 = operation === 'apply' ? updatedHash : revision.raw_sha256;
+ if (result?.status !== status || result.post_id !== id || result.raw_sha256 !== raw_sha256 ||
+     !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(result.modified_gmt)) {
+  throw Error('WORDPRESS_LINK_WRITE_UNVERIFIED');
+ }
+ return {status,post_id:id,raw_sha256,modified_gmt:result.modified_gmt};
+}
+
+module.exports = {NL_ORIGIN,readNlWordPressLinks,prepareNlWordPressLink,fingerprintLinkReview,dispatchNlWordPressLink};

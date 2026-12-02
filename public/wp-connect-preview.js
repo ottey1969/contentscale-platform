@@ -237,9 +237,18 @@
     prepare.type = 'submit';
     prepare.textContent = 'Controleer bron en maak back-up';
     form.append(prepare);
+    const confirmation = field('Typ publiceer om de wijziging op de openbare bron te bevestigen', 'input');
+    confirmation.autocomplete = 'off';
+    const write = document.createElement('button');
+    write.type = 'submit';
+    write.textContent = 'Plaats de link in WordPress';
+    form.append(write);
     let reviewedLink;
     let approvedLink;
+    let preparedLink;
+    let writeOperation;
     const suggestionsOutput = document.createElement('div');
+    const recoveryOutput = document.createElement('div');
     const proposalOutput = document.createElement('pre');
     proposalOutput.setAttribute('role','status');
     proposalOutput.style.whiteSpace = 'pre-wrap';
@@ -250,6 +259,9 @@
     function clearReview() {
       reviewedLink = undefined;
       approvedLink = undefined;
+      preparedLink = undefined;
+      confirmation.value = '';
+      confirmation.parentNode.hidden = write.hidden = true;
       approveLink.hidden = true;
       profile.parentNode.hidden = prepare.hidden = true;
       proposalOutput.textContent = '';
@@ -261,6 +273,7 @@
       anchor.value = '';
       output.textContent = '';
       suggestionsOutput.textContent = '';
+      recoveryOutput.textContent = '';
     }
     reset();
     kind.addEventListener('change',reset);
@@ -271,19 +284,26 @@
     form.append(proposalOutput);
     form.insertBefore(output,source.parentNode);
     form.insertBefore(suggestionsOutput,source.parentNode);
+    form.insertBefore(recoveryOutput,source.parentNode);
     panel.append(summary,form);
     container.append(panel);
 
     form.addEventListener('submit',async event=>{
       event.preventDefault();
+      const writing = event.submitter === write;
       const preparing = event.submitter === prepare;
       const approving = event.submitter === approveLink;
       const propose = event.submitter === preview;
-      if ((approving && !reviewedLink) || (preparing && !approvedLink)) return;
-      const status = propose || approving || preparing ? proposalOutput : output;
+      if ((approving && !reviewedLink) || (preparing && !approvedLink) || (writing && !preparedLink)) return;
+      const status = propose || approving || preparing || writing ? proposalOutput : output;
       if (propose) clearReview();
-      if (!propose && !approving && !preparing) reset();
-      const request = preparing ? {...approvedLink,profile_id:Number(profile.value)} :
+      if (!propose && !approving && !preparing && !writing) reset();
+      if (writing && confirmation.value.trim() !== 'publiceer') {
+        status.textContent = 'Typ publiceer om de wijziging te bevestigen.';
+        return;
+      }
+      const request = writing ? {...preparedLink,operation:writeOperation,confirmation:'publiceer'} :
+        preparing ? {...approvedLink,profile_id:Number(profile.value)} :
         approving ? reviewedLink : {kind:kind.value,page:Number(page.value)};
       if (preparing && (!Number.isSafeInteger(request.profile_id) || request.profile_id <= 0)) {
         status.textContent = 'Vul het ContentScale-profiel-ID van je NL WordPress-verbinding in.';
@@ -301,7 +321,8 @@
       try {
         const key = sessionKey();
         if (!key) throw Error('Log opnieuw in bij het ContentScale-beheerdersdashboard.');
-        const response = await fetch('/api/growth/wordpress/internal-links/'+encodeURIComponent(publicId),{
+        const endpoint = writing ? 'internal-links-write' : 'internal-links';
+        const response = await fetch('/api/growth/wordpress/'+endpoint+'/'+encodeURIComponent(publicId),{
           method:'POST',cache:'no-store',redirect:'error',
           headers:{'Content-Type':'application/json','X-Admin-Key':key,Authorization:'Bearer '+token},
           body:JSON.stringify(request)
@@ -311,6 +332,8 @@
           const messages = {
             ADMIN_SESSION_INVALID:'Log opnieuw in bij het ContentScale-beheerdersdashboard.',
             WORDPRESS_LINK_ANCHOR_NOT_UNIQUE:'Kies tekst die precies één keer voorkomt in een alinea zonder inline opmaak.',
+            WORDPRESS_LINK_REVISION_CONFLICT:'De WordPress-revisie is veranderd. Controleer de bron.',
+            WORDPRESS_LINK_WRITE_UNVERIFIED:'Controleer WordPress voordat je een nieuwe wijziging start.',
             WORDPRESS_LINK_PROFILE_REQUIRED:'Gebruik het profiel-ID van je NL WordPress-verbinding.',
             WORDPRESS_LINK_RAW_PLACEMENT:'De alinea kon niet veilig worden aangepast in de WordPress-bron.',
             WORDPRESS_LINK_RAW_UNSUPPORTED:'Deze WordPress-bron ondersteunt deze wijziging nog niet.',
@@ -320,7 +343,26 @@
           };
           throw Error(messages[result.issues?.[0]] || 'De links konden niet worden gecontroleerd.');
         }
+        if (writing) {
+          const restoring = writeOperation === 'rollback';
+          confirmation.value = '';
+          confirmation.parentNode.hidden = write.hidden = restoring || !result.history_recorded;
+          writeOperation = 'rollback';
+          write.textContent = 'Herstel de oorspronkelijke bron';
+          if (restoring) recoveryOutput.textContent = '';
+          status.textContent = (restoring ? 'Oorspronkelijke bron hersteld in WordPress.' : 'Link opgeslagen en teruggelezen uit WordPress.') +
+            (result.public_verified ? ' Ook bevestigd op de openbare pagina.' : ' Openbare weergave nog niet bevestigd.') +
+            (result.history_recorded ? '' : ' De bevestiging kon niet worden opgeslagen in Bewijs en historie.');
+          return;
+        }
         if (preparing) {
+          if (result.approval?.write_enabled) {
+            preparedLink = {profile_id:request.profile_id,review_sha256:request.review_sha256};
+            writeOperation = 'apply';
+            write.textContent = 'Plaats de link in WordPress';
+            confirmation.parentNode.hidden = write.hidden = false;
+            profile.parentNode.hidden = prepare.hidden = true;
+          }
           status.textContent = 'Bron gecontroleerd en back-up opgeslagen in Bewijs en historie. WordPress is ongewijzigd.';
           return;
         }
@@ -359,9 +401,23 @@
             suggestionsOutput.append(detail,choose);
           }
           for (const element of fields) element.hidden = !source.options.length;
+          for (const recovery of result.recoverable || []) {
+            const choose = document.createElement('button');
+            choose.type = 'button';
+            choose.textContent = 'Selecteer herstel: '+recovery.source;
+            choose.addEventListener('click',()=>{
+              clearReview();
+              preparedLink = {profile_id:recovery.profile_id,review_sha256:recovery.review_sha256};
+              writeOperation = 'rollback';
+              write.textContent = 'Herstel de oorspronkelijke bron';
+              confirmation.parentNode.hidden = write.hidden = false;
+              proposalOutput.textContent = 'Te herstellen bron: '+recovery.source;
+            });
+            recoveryOutput.append(choose);
+          }
         }
       } catch (error) {
-        if (approving) clearReview();
+        if (approving || writing) clearReview();
         status.textContent = error.message;
       } finally {
         for (const control of form.elements) control.disabled = false;

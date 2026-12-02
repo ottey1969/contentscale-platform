@@ -262,7 +262,21 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
    const links = await readNlWordPressLinks({
     target:check.url,query:check.query,kind,page,source,anchor,fetchImpl,readPublication
    });
-   if (!approving) return res.json({success:true,links});
+   const history = Array.isArray(check.publication_history) ? check.publication_history : [];
+   if (!approving) {
+    const recoveries = new Map();
+    if (!source && process.env.WP_CONNECT_ENABLE_NL_LINK_WRITES === 'true') {
+     for (const entry of history) {
+      const proof = entry?.report?.wp_connect;
+      if (!proof || String(proof.approved_by) !== String(req.engineUser.adminId)) continue;
+      if (proof.status === 'LINK_APPLIED') recoveries.set(proof.review_sha256,{
+       review_sha256:proof.review_sha256,profile_id:proof.profile_id,source:proof.proposal.source
+      });
+      if (proof.status === 'LINK_ROLLED_BACK') recoveries.delete(proof.review_sha256);
+     }
+    }
+    return res.json({success:true,links,recoverable:[...recoveries.values()].slice(-20).reverse()});
+   }
    if (!links.proposal || links.review_sha256 !== review_sha256) return deny(409,'WORDPRESS_LINK_REVIEW_CHANGED');
    const report = {
     schema:require('./implementation-report.cjs').VERSION,url:check.url,status:'not_published',
@@ -271,7 +285,6 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
     wp_connect:{status:'LINK_APPROVED',approved_by:req.engineUser.adminId,review_sha256,proposal:links.proposal}
    };
    if (preparing) {
-    const history = Array.isArray(check.publication_history) ? check.publication_history : [];
     if (!history.some(entry=>{
      const proof = entry?.report?.wp_connect;
      return proof?.status === 'LINK_APPROVED' && proof.review_sha256 === review_sha256 &&
@@ -298,11 +311,74 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
    }
    const saved = await store.recordImplementationReport(pool,check.id,report,{url:check.url,key:token});
    if (!saved) return deny(409,'WORDPRESS_PROPOSAL_SOURCE_CHANGED');
-   return res.json({success:true,approval:{status:report.wp_connect.status}});
+   return res.json({success:true,approval:{status:report.wp_connect.status,
+    ...(preparing ? {write_enabled:process.env.WP_CONNECT_ENABLE_NL_LINK_WRITES === 'true'} : {})}});
   } catch (error) {
    const issue = error.message;
    if (/^WORDPRESS_LINK_[A-Z_]+$/.test(issue)) return deny(409,issue);
    return deny(502,'WORDPRESS_LINK_READ_FAILED');
+  }
+ });
+ app.post('/api/growth/wordpress/internal-links-write/:publicId',verifyGrowthAdmin,async (req,res)=>{
+  res.set('Cache-Control','private, no-store');
+  const deny = (status,issue) => res.status(status).json({success:false,issues:[issue]});
+  if (req.engineUser?.isAdmin !== true || !req.engineUser.adminId) return deny(403,'VERIFIED_ADMIN_REQUIRED');
+  if (process.env.WP_CONNECT_ENABLE_NL_LINK_WRITES !== 'true') return deny(409,'WORDPRESS_LINK_WRITE_DISABLED');
+  const token = /^Bearer ([A-Za-z0-9_-]{24})$/.exec(req.headers?.authorization || '')?.[1];
+  const {operation,review_sha256,profile_id,confirmation} = req.body || {};
+  if (!token || !/^[A-Za-z0-9_-]{12}$/.test(req.params.publicId) ||
+      !['apply','rollback'].includes(operation) || !Number.isSafeInteger(profile_id) || profile_id <= 0 ||
+      typeof review_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(review_sha256) || confirmation !== 'publiceer') {
+   return deny(400,'WORDPRESS_LINK_WRITE_CONFIRMATION_REQUIRED');
+  }
+  const store = require('./growth-free/store.cjs');
+  const {NL_ORIGIN,dispatchNlWordPressLink} = require('./growth-wordpress-links.cjs');
+  try {
+   const check = await store.getCheck(pool,req.params.publicId,token);
+   if (!check || check.status !== 'DONE' || new URL(check.url).origin !== NL_ORIGIN) {
+    return deny(404,'WORDPRESS_PROPOSAL_SOURCE_NOT_FOUND');
+   }
+   const entries = (check.publication_history || []).map(entry=>entry.report).filter(report=>{
+    const proof = report?.wp_connect;
+    return report?.url === check.url && proof?.review_sha256 === review_sha256 &&
+     proof.profile_id === profile_id && String(proof.approved_by) === String(req.engineUser.adminId);
+   });
+   const rollback = operation === 'rollback';
+   const terminal = entries.find(entry=>entry.wp_connect.status === 'LINK_ROLLED_BACK');
+   const applied = entries.findLast(entry=>entry.wp_connect.status === 'LINK_APPLIED');
+   const prepared = entries.findLast(entry=>entry.wp_connect.status === 'LINK_PREPARED');
+   const report = rollback ? applied : prepared;
+   if (!report || terminal || (!rollback && applied)) return deny(409,'WORDPRESS_LINK_WRITE_STATE_INVALID');
+   const proof = report.wp_connect;
+   const profile = (await pool.query('SELECT wp_url,wp_user,wp_app_password FROM content_profiles WHERE id=$1',[profile_id])).rows[0];
+   if (profile?.wp_url !== NL_ORIGIN+'/' || !profile.wp_app_password) return deny(409,'WORDPRESS_LINK_PROFILE_REQUIRED');
+   const connection = {
+    siteUrl:profile.wp_url,username:profile.wp_user,
+    applicationPassword:wordpressCredentialStore().open(profile.wp_app_password,profile),fetchImpl
+   };
+   const save = (status,summary,details={})=>store.recordImplementationReport(pool,check.id,{
+    ...report,summary,wp_connect:{...proof,...details,status}
+   },{url:check.url,key:token});
+   if (!await save(rollback?'LINK_ROLLBACK_REQUESTED':'LINK_APPLY_REQUESTED','Wijziging van interne link aangevraagd.')) {
+    return deny(409,'WORDPRESS_PROPOSAL_SOURCE_CHANGED');
+   }
+   let execution;
+   try {
+    execution = await dispatchNlWordPressLink({connection,proof,operation,
+     modifiedGmt:rollback?proof.execution.modified_gmt:proof.backup.revision.modified_gmt});
+   } catch (error) {
+    if (error.message === 'WORDPRESS_LINK_REVISION_CONFLICT') return deny(409,error.message);
+    await save('LINK_WRITE_UNVERIFIED','Controleer de bron in WordPress voordat je het opnieuw probeert.').catch(()=>{});
+    return deny(502,'WORDPRESS_LINK_WRITE_UNVERIFIED');
+   }
+   const observed = await readPublication(proof.proposal.source,undefined,proof.proposal).catch(()=>null);
+   const publicVerified = observed?.status === 'observed' && observed.expected_link_found === !rollback;
+   const historyRecorded = await save(rollback?'LINK_ROLLED_BACK':'LINK_APPLIED',
+    rollback?'Oorspronkelijke WordPress-bron hersteld.':'Interne link opgeslagen en teruggelezen uit WordPress.',
+    {execution,public_verified:publicVerified}).then(Boolean,()=>false);
+   return res.json({success:true,execution:{status:execution.status},public_verified:publicVerified,history_recorded:historyRecorded});
+  } catch {
+   return deny(502,'WORDPRESS_LINK_WRITE_UNVERIFIED');
   }
  });
  app.get('/api/growth/wordpress/audit/:clientId/:pageId',verifyGrowthAdmin,handleRead('audit'));

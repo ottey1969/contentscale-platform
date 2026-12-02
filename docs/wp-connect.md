@@ -99,3 +99,11 @@ An owner can open **WP Connect · Interne links** on a completed Free Growth rep
 The scan suggests up to three source pages per batch. Suggestions use existing anchor phrases that match the report query and skip pages that already link to the target. Choose a source in the current batch and enter existing anchor text to preview the source, target, heading and paragraph. The proposal requires a unique match in a plain-text paragraph and a source that does not already link to the target. Review an automatic or manual proposal before approving it. Approval rereads the source and records the exact proposal in Proof & History only if the source still matches the preview.
 
 After approval, a verified owner can supply the connected NL profile and prepare a backup. ContentScale checks the exact source ID and permalink with the authenticated WordPress reader, rechecks the reviewed rendered content, and captures the original raw content and revision fingerprint in the private history entry. Preparation supports a uniquely identifiable plain-text paragraph in classic HTML or a standard Gutenberg paragraph block. It leaves WordPress unchanged.
+
+For approved published NL link changes, use plugin 0.7.0 or newer. Enable the writer with `WP_CONNECT_ENABLE_NL_LINK_WRITES=true` in ContentScale and `CONTENTSCALE_ENABLE_NL_LINK_WRITES=true` in WordPress. The existing signing secret must match on both sides. The owner confirms each operation with `publiceer`. The writer updates a single anchor only when the stored revision still matches, verifies the saved content, and separately checks the public HTML. It clears the WordPress post cache. External page caches can still serve the previous HTML. A successful write can be selected for restoration from a new scan of the same report.
+
+Run the destructive cases only on a disposable local WordPress fixture:
+
+```sh
+php tests/wordpress/nl-link-write.php /path/to/local/wordpress/wp-load.php wordpress/contentscale-connect/nl-link-write.php
+```
