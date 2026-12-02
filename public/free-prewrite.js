@@ -552,6 +552,11 @@
       }).catch(() => {});
       return;
     }
+    if (result.growth_handoff_url) {
+      const link = addText(card, 'a', labels[8]);
+      link.href = result.growth_handoff_url + '#prewrite=' + key;
+      link.className = 'button-link';
+    }
     const display = await call('/implementation-report');
     renderHistory(display.history);
     const feedback = window.prewriteWorkflow;
