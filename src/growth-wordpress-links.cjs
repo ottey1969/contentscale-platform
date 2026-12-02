@@ -119,17 +119,32 @@ function prepareNlWordPressLink(post, proposal) {
  if (inspectWordPressPublication(raw,proposal.source).outgoing_internal_links.includes(proposal.target)) {
   throw Error('WORDPRESS_LINK_ALREADY_LINKED');
  }
- const blocks = raw.includes('<!-- wp:');
- const nodes = parseFragment(raw,{sourceCodeLocationInfo:true}).childNodes;
- const matches = nodes.filter(node=>node.tagName === 'p' && node.attrs.length === 0 &&
-  node.childNodes.length === 1 && node.childNodes[0].nodeName === '#text' &&
-  node.childNodes[0].value.trim() === proposal.paragraph);
+ const fragment = parseFragment(raw,{sourceCodeLocationInfo:true});
+ const containers = new Set(['article','aside','div','footer','header','main','section']);
+ const nodes = [...fragment.childNodes];
+ const matches = [];
+ while (nodes.length) {
+  const node = nodes.pop();
+  if (containers.has(node.tagName)) nodes.push(...node.childNodes);
+  if (node.tagName === 'p' && node.childNodes.length === 1 &&
+      node.childNodes[0].nodeName === '#text' && node.childNodes[0].value.trim() === proposal.paragraph) {
+   matches.push(node);
+  }
+ }
  if (matches.length !== 1 || !proposal.anchor || /[\[\]]/.test(proposal.paragraph)) {
   throw Error('WORDPRESS_LINK_RAW_PLACEMENT');
  }
  const {startTag,endTag} = matches[0].sourceCodeLocation;
- if (!endTag || (blocks && (!/<!-- wp:paragraph -->\s*$/.test(raw.slice(0,startTag.startOffset)) ||
-     !/^\s*<!-- \/wp:paragraph -->/.test(raw.slice(endTag.endOffset))))) throw Error('WORDPRESS_LINK_RAW_PLACEMENT');
+ if (!endTag) throw Error('WORDPRESS_LINK_RAW_PLACEMENT');
+ if (raw.includes('<!-- wp:')) {
+  const markers = /<!--\s*\/?wp:[\s\S]*?-->/g;
+  const previous = [...raw.slice(0,startTag.startOffset).matchAll(markers)].at(-1)?.[0];
+  const next = raw.slice(endTag.endOffset).match(markers)?.[0];
+  const customHtml = previous === '<!-- wp:html -->' && next === '<!-- /wp:html -->';
+  const standardParagraph = /<!-- wp:paragraph -->\s*$/.test(raw.slice(0,startTag.startOffset)) &&
+   /^\s*<!-- \/wp:paragraph -->/.test(raw.slice(endTag.endOffset));
+  if (!customHtml && !standardParagraph) throw Error('WORDPRESS_LINK_RAW_PLACEMENT');
+ }
 
  const paragraph = raw.slice(startTag.endOffset,endTag.startOffset);
  const escape = value=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
