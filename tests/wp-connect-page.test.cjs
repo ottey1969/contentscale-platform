@@ -1,0 +1,76 @@
+'use strict';
+// Owner 2026-12-03: WP Connect becomes one product, "netjes en professioneel, maar ook handig en simpel", like WPVibe
+// but with ContentScale's safe workflow. "Wat ik nu heb van Codex moet eruit, want het staat op de pagina van Free Growth."
+// - /wp-connect: one owner-only screen with tabs Overview, Connect, Link audit, Internal links, Metadata.
+// - Free Growth and Free Pre-Write no longer carry WordPress tools; the owner gets one "Open in WP Connect" link that
+//   takes the report along (in the address hash, never sent to the server). Visitors see nothing.
+const test=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path');
+const express=require('express');
+const request=require('supertest');
+const {sign}=require('../src/owner-session.cjs');
+const {registerWpConnectPage}=require('../src/wp-connect-page.cjs');
+
+const KEY='w'.repeat(40);
+const owner=()=>{const exp=String(Date.now()+60000);return 'gf_admin='+exp+'.'+sign(KEY,exp)};
+function app(){const a=express();a.use(express.static(path.join(__dirname,'..','public')));registerWpConnectPage(a);return a}
+async function asOwner(fn){const prev=process.env.GROWTH_FREE_ADMIN_KEY;process.env.GROWTH_FREE_ADMIN_KEY=KEY;try{return await fn()}finally{if(prev===undefined)delete process.env.GROWTH_FREE_ADMIN_KEY;else process.env.GROWTH_FREE_ADMIN_KEY=prev}}
+
+test('/wp-connect is the owner\'s one screen; visitors get no tools; the old audit address leads there',async()=>asOwner(async()=>{
+ const a=app();
+ const visitor=await request(a).get('/wp-connect').expect(403);
+ assert.doesNotMatch(visitor.text,/wp-connect\.js/);
+ const page=await request(a).get('/wp-connect').set('Cookie',owner()).expect(200);
+ assert.match(page.headers['content-security-policy'],/script-src 'self'/);
+ assert.match(page.headers['cache-control'],/no-store/);
+ for(const tab of ['overview','connect','audit','links','metadata'])assert.match(page.text,new RegExp('data-tab="'+tab+'"'));
+ assert.match(page.text,/<script src="\/wp-connect-preview\.js\?v=wp-connect" defer><\/script><script src="\/wp-connect\.js\?v=1" defer><\/script>/);
+ assert.doesNotMatch(page.text,/<script>(?!<\/script>)/,'no inline script');
+ assert.match(page.text,/href="\/growth\/wordpress\/connect"/);
+ const old=await request(a).get('/growth/wordpress/link-audit').set('Cookie',owner()).expect(302);
+ assert.equal(old.headers.location,'/wp-connect#audit');
+}));
+
+test('Free Growth and Free Pre-Write no longer carry the WordPress tools; the owner gets one link to WP Connect',()=>{
+ const growth=fs.readFileSync(path.join(__dirname,'..','src','growth-free','routes.cjs'),'utf8');
+ for(const gone of ['wp-connect-preview.js','wpInternalLinks','wpMetadataTest','data-wp-preview-slot','WordPressMetadataPreview','Linkaudit voor klanten'])
+  assert.ok(!growth.includes(gone),'Free Growth still has '+gone);
+ assert.match(growth,/if\(WP_PREVIEW_OWNER\)h\+='<p class="wp-connect-open"><a href="\/wp-connect#links&report='\+encodeURIComponent\(WP_PREVIEW_ID\)\+'&k='\+encodeURIComponent\(WP_PREVIEW_KEY\)\+'">Open in WP Connect →<\/a><\/p>'/);
+ const prewrite=fs.readFileSync(path.join(__dirname,'..','src','free-prewrite.cjs'),'utf8');
+ assert.ok(!prewrite.includes('wp-connect-preview.js'));
+ const client=fs.readFileSync(path.join(__dirname,'..','public','free-prewrite.js'),'utf8');
+ assert.ok(!client.includes('WordPressMetadataPreview'));
+ assert.match(client,/'\/wp-connect#metadata&brief='\s*\+\s*encodeURIComponent\(sourceKey\)/);
+});
+
+let chromium=null;try{({chromium}=require('playwright'))}catch{}
+test('browser: tabs switch; a Free Growth report link opens Internal links, a brief link opens Metadata',{skip:!chromium&&'Playwright not installed',timeout:60000},async()=>asOwner(async()=>{
+ const a=app();
+ const srv=a.listen(0),base='http://127.0.0.1:'+srv.address().port;
+ const browser=await chromium.launch();
+ try{
+  const ctx=await browser.newContext();const [name,value]=owner().split('=');await ctx.addCookies([{name,value,url:base}]);
+  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/api/free-pre-write/result',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({success:true,status:'open',target:{mode:'EXPAND',url:'https://nl.contentscale.site/seo-check/'}})}));
+  await page.goto(base+'/wp-connect');
+  await page.locator('#tab-overview').waitFor({state:'visible'});
+  assert.equal(await page.locator('#tab-audit').isVisible(),false);
+  await page.click('[data-tab="audit"]');
+  await page.locator('#tab-audit form').waitFor({state:'visible'});
+  assert.match(page.url(),/#audit$/);
+  // A Free Growth report link: the Internal links tool opens for that report.
+  await page.goto(base+'/wp-connect#links&report=abcdefghijkl&k=keykeykeykeykeykeykeykeyk');
+  await page.locator('#tab-links summary').waitFor({state:'visible'});
+  assert.match(await page.locator('#tab-links').innerText(),/WP Connect · Interne links/);
+  // Pasting a report link does the same.
+  await page.goto(base+'/wp-connect#links');
+  await page.fill('#links-report','https://app.contentscale.site/free-growth/r/abcdefghijkl?k=keykeykeykeykeykeykeykeyk');
+  await page.click('#links-open');
+  await page.locator('#tab-links summary').waitFor({state:'visible'});
+  // A Free Pre-Write brief link: the metadata preview for its existing page.
+  await page.goto(base+'/wp-connect#metadata&brief='+'b'.repeat(64));
+  await page.locator('#tab-metadata summary').waitFor({state:'visible'});
+  assert.match(await page.locator('#tab-metadata').innerText(),/https:\/\/nl\.contentscale\.site\/seo-check\//);
+  assert.deepEqual(errors,[]);
+ }finally{await browser.close();srv.close()}
+}));

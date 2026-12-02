@@ -730,5 +730,5 @@
 
   const clientAudit = document.getElementById('wpClientLinkAudit');
   if (clientAudit) mountClientLinkAudit(clientAudit);
-  window.WordPressMetadataPreview = {mount,mountLinks,sessionKey};
+  window.WordPressMetadataPreview = {mount,mountLinks,mountClientLinkAudit,sessionKey};
 })();

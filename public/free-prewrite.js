@@ -425,10 +425,15 @@
     addText(card, 'h2', result.target.mode + ' · ' + result.target.url);
     if (['EXPAND','OPTIMIZE'].includes(result.target.mode) && ['open','approved'].includes(result.status) && !result.not_passed) {
       const sourceKey = key;
+      // The WordPress preview lives in WP Connect (owner 2026-12-03); the owner gets one link that takes this brief along.
       ownerEngines.then(info => {
-        if (info?.owner && key === sourceKey) window.WordPressMetadataPreview?.mount(card,{
-          url:result.target.url,source:{kind:'free-prewrite'},token:sourceKey
-        });
+        if (!info?.owner || key !== sourceKey) return;
+        const existing = element('wp-connect-open');
+        if (existing) { existing.querySelector('a').href = '/wp-connect#metadata&brief=' + encodeURIComponent(sourceKey); return; }
+        // Below the decision card, so the card's own links stay as they were.
+        const p = document.createElement('p'); p.className = 'wp-connect-open'; p.id = 'wp-connect-open';
+        const a = document.createElement('a'); a.href = '/wp-connect#metadata&brief=' + encodeURIComponent(sourceKey); a.textContent = 'Open in WP Connect →';
+        p.append(a); card.after(p);
       });
     }
     const reason = result.brief.content_decision?.reason;
