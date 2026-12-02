@@ -561,12 +561,14 @@ test('NL link approval records the reviewed placement and rejects source changes
  });
  const saves = [];
  let rendered = '<p>Een concrete aanpak werkt.</p>';
- let handler,writeHandler;
+ let handler,writeHandler,verifyHandler;
+ let publicVisible = false;
  const dispatches = [];
  let duplicateProfile = false;
  registerGrowthWordPressAuditRoute({
   app:{get(){},post(path,middleware,fn){if(path.includes('/internal-links/')) handler=fn;
-   if(path.includes('/internal-links-write/')) writeHandler=fn;}},
+   if(path.includes('/internal-links-write/')) writeHandler=fn;
+   if(path.includes('/internal-links-verify/')) verifyHandler=fn;}},
   pool:{async query(sql,params){
    if (sql.includes('UPDATE growth_free_checks')) {
     saves.push(params);
@@ -585,7 +587,7 @@ test('NL link approval records the reviewed placement and rejects source changes
   }},
   verifyGrowthAdmin(){},
   readPublication:async()=>({status:'observed',outgoing_internal_links:[],
-   expected_link_found:dispatches.at(-1) === 'apply'}),
+   expected_link_found:publicVisible && dispatches.at(-1) === 'apply'}),
   fetchImpl:async(endpoint,options)=>{
    if (options.method === 'POST') {
     const operation = endpoint.includes('rollback') ? 'rollback' : 'apply';
@@ -645,9 +647,27 @@ test('NL link approval records the reviewed placement and rejects source changes
  assert.deepEqual(dispatches,[]);
  writeReq.body.confirmation = 'publiceer';
  await writeHandler(writeReq,res);
- assert.deepEqual(result,{success:true,execution:{status:'APPLIED'},public_verified:true,history_recorded:true});
+ assert.deepEqual(result,{success:true,execution:{status:'APPLIED'},public_verified:false,history_recorded:true});
+ const verification = {...req,body:{profile_id:3,review_sha256:req.body.review_sha256}};
+ const beforeRecheck = saves.length;
+ await verifyHandler(verification,res);
+ assert.deepEqual(result,{success:true,public_verified:false});
+ assert.equal(saves.length,beforeRecheck);
+ publicVisible = true;
+ await verifyHandler({...verification,engineUser:{isAdmin:true,adminId:999}},res);
+ assert.deepEqual(result.issues,['WORDPRESS_LINK_WRITE_STATE_INVALID']);
+ process.env.WP_CONNECT_ENABLE_NL_LINK_WRITES = 'false';
+ await verifyHandler(verification,res);
+ assert.deepEqual(result,{success:true,public_verified:true,history_recorded:true});
+ const verificationEntry = JSON.parse(saves.at(-1)[1]).wp_connect;
+ assert.equal(verificationEntry.status,'LINK_PUBLIC_VERIFIED');
+ assert.equal(verificationEntry.backup,undefined);
+ assert.deepEqual(dispatches,['apply']);
+ process.env.WP_CONNECT_ENABLE_NL_LINK_WRITES = 'true';
  await writeHandler({...writeReq,body:{...writeReq.body,operation:'rollback'}},res);
  assert.deepEqual(result,{success:true,execution:{status:'ROLLED_BACK'},public_verified:true,history_recorded:true});
+ await verifyHandler(verification,res);
+ assert.deepEqual(result.issues,['WORDPRESS_LINK_WRITE_STATE_INVALID']);
  await writeHandler(writeReq,res);
  assert.deepEqual(result.issues,['WORDPRESS_LINK_WRITE_STATE_INVALID']);
  assert.deepEqual(dispatches,['apply','rollback']);

@@ -198,6 +198,37 @@
     });
   }
 
+  function addPublicLinkRecheck(parent, {publicId, token, profile_id, review_sha256, source}) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Controleer openbare link opnieuw';
+    if (source) button.setAttribute('aria-label',button.textContent+': '+source);
+    const status = document.createElement('span');
+    status.setAttribute('role','status');
+    parent.append(button,status);
+    button.addEventListener('click',async()=>{
+      button.disabled = true;
+      status.textContent = ' Openbare bronpagina wordt gecontroleerd…';
+      try {
+        const key = sessionKey();
+        if (!key) throw Error('Log opnieuw in bij het ContentScale-beheerdersdashboard.');
+        const response = await fetch('/api/growth/wordpress/internal-links-verify/'+encodeURIComponent(publicId),{
+          method:'POST',cache:'no-store',redirect:'error',
+          headers:{'Content-Type':'application/json','X-Admin-Key':key,Authorization:'Bearer '+token},
+          body:JSON.stringify({profile_id,review_sha256})
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success) throw Error('De openbare link kon niet worden gecontroleerd.');
+        status.textContent = result.public_verified ? ' Bevestigd op de gewone openbare URL.' : ' De link is nog niet zichtbaar op de gewone openbare URL.';
+        if (result.public_verified && !result.history_recorded) status.textContent += ' Bewijs en historie kon niet worden bijgewerkt.';
+      } catch (error) {
+        status.textContent = ' '+error.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+
   function mountLinks(container, {publicId, token}) {
     const panel = document.createElement('details');
     const summary = document.createElement('summary');
@@ -354,6 +385,9 @@
           status.textContent = (restoring ? 'Oorspronkelijke bron hersteld in WordPress.' : 'Link opgeslagen en teruggelezen uit WordPress.') +
             (result.public_verified ? ' Ook bevestigd op de openbare pagina.' : ' Openbare weergave nog niet bevestigd.') +
             (result.history_recorded ? '' : ' De bevestiging kon niet worden opgeslagen in Bewijs en historie.');
+          if (!restoring && !result.public_verified && result.history_recorded) {
+            addPublicLinkRecheck(recoveryOutput,{publicId,token,...preparedLink});
+          }
           return;
         }
         if (preparing) {
@@ -414,7 +448,10 @@
               confirmation.parentNode.hidden = write.hidden = false;
               proposalOutput.textContent = 'Te herstellen bron: '+recovery.source;
             });
-            recoveryOutput.append(choose);
+            const row = document.createElement('div');
+            if (recovery.rollback_enabled) row.append(choose);
+            addPublicLinkRecheck(row,{publicId,token,...recovery});
+            recoveryOutput.append(row);
           }
         }
       } catch (error) {
@@ -558,6 +595,10 @@
             outcome.textContent = 'Opgeslagen in WordPress.' +
               (result.public_verified ? ' Openbaar bevestigd.' : ' Openbare weergave nog niet bevestigd.') +
               (result.history_recorded ? '' : ' De uitvoering kon niet worden bevestigd in Bewijs en historie.');
+            if (!result.public_verified && result.history_recorded) {
+              addPublicLinkRecheck(outcome,{publicId,token,profile_id:approval.profile_id,
+                review_sha256:links.review_sha256,source:proposal.source});
+            }
           } catch (error) {
             if (writing) completed.add(checkbox);
             outcome.textContent = error.message + (writing ? ' Controleer deze bron voordat je opnieuw plaatst.' : '');
