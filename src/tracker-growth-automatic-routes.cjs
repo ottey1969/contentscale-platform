@@ -1,4 +1,5 @@
 'use strict';
+const {prioritiesForTrackerReport}=require('./growth-free/content-priorities.cjs');
 const {assetVersion}=require('./growth-asset-version.cjs');
 const {observeSerpTitles}=require('./growth-serp-titles.cjs');
 const {spokeCandidates,readerFunnel}=require('./growth-next-pages.cjs');
@@ -69,6 +70,62 @@ function resolveDestinationIdentity({url,source,sourceUrl,sourceSource,sourcePro
  return {url,resolves_to_source:!!basis,basis,source_url:sourceUrl,source_protected:!!basis&&sourceProtected===true,
   final_url:source.final_url||null,canonical};
 }
+// Tracker sitemap is fallback discovery only. Never invent Tracker page IDs or claim that sitemap URLs were read.
+async function trackerSitemapFallback(rows,pageUrl,trackedPages=[],fetchXml=null){
+ const row=Array.isArray(rows)?rows[0]:null;
+ let parsed=[];try{const x=JSON.parse(String(row?.sitemap_urls||'[]'));if(Array.isArray(x))parsed=x}catch(_){}
+ let host='';try{host=new URL(pageUrl).hostname.toLowerCase()}catch(_){}
+ const known=new Set((trackedPages||[]).map(x=>normUrl(x.url))),out=[],seen=new Set();
+ for(const entry of parsed){
+  if(typeof entry!=='string')continue;
+  try{
+   const u=new URL(entry.trim());u.hash='';
+   if(!['https:','http:'].includes(u.protocol)||u.username||u.password||u.hostname.toLowerCase()!==host||u.port&&!['80','443'].includes(u.port)||u.href.length>500)continue;
+   if(known.has(normUrl(u.href))||seen.has(normUrl(u.href)))continue;
+   seen.add(normUrl(u.href));out.push(u.href);
+  }catch(_){}
+  if(out.length>=300)break;
+ }
+ let sitemapUrl=null;
+ try{const u=new URL(String(row?.sitemap_url||''));if(u.protocol==='https:'&&u.hostname.toLowerCase()===host&&!u.username&&!u.password)sitemapUrl=u.href}catch(_){}
+ let source='SAVED_TRACKER_URL_LIST',fetchStatus='NOT_NEEDED',indexFilesFound=0,indexFilesRead=0,limited=false;
+ if(!out.length&&sitemapUrl&&typeof fetchXml==='function'){
+  const {importSitemap}=require('./growth-free/sitemap-import.cjs');
+  const fetchOne=async u=>{
+   const read=await fetchXml(u);
+   if(!read||read.truncated||!read.html||new URL(read.final_url||u).hostname.toLowerCase()!==host)
+    throw Error('SITEMAP_UNREADABLE_OR_TRUNCATED');
+   return String(read.html);
+  };
+  try{
+   const root=await fetchOne(sitemapUrl);
+   const index=/<(?:[\w.-]+:)?sitemapindex(?:\s|>)/i.test(root);
+   const files=index?
+    [...root.matchAll(/<(?:[\w.-]+:)?loc\s*>([\s\S]*?)<\/(?:[\w.-]+:)?loc>/gi)]
+     .map(m=>m[1].trim().replace(/&amp;/gi,'&')).filter(u=>{try{const x=new URL(u);return x.protocol==='https:'&&x.hostname.toLowerCase()===host&&!x.username&&!x.password}catch(_){return false}}).slice(0,3)
+    :[sitemapUrl];
+   if(index){indexFilesFound=[...root.matchAll(/<(?:[\w.-]+:)?loc\s*>([\s\S]*?)<\/(?:[\w.-]+:)?loc>/gi)].length;limited=indexFilesFound>files.length}
+   // Fetch at most three children concurrently to avoid serial 4.5s timeout penalties.
+   const documents=await Promise.allSettled(files.map(u=>u===sitemapUrl?Promise.resolve(root):fetchOne(u)));
+   for(let i=0;i<files.length;i++){
+    const url=files[i],response=documents[i];
+    if(response.status!=='fulfilled')continue;
+    indexFilesRead++;
+    const xml=response.value;
+    try{
+     const data=importSitemap({name:'sitemap.xml',content_base64:Buffer.from(xml).toString('base64')},pageUrl);
+     for(const value of data.urls){if(known.has(normUrl(value))||seen.has(normUrl(value)))continue;
+      seen.add(normUrl(value));out.push(value);if(out.length>=300){limited=true;break}}
+    }catch(e){if(url===sitemapUrl)throw e}
+    if(out.length>=300)break;
+   }
+   if(indexFilesRead<files.length)limited=true;
+   source='FETCHED_TRACKER_SITEMAP_XML';fetchStatus=files.length?'READ':'NO_SITEMAP_FILES';
+  }catch(e){fetchStatus=String(e.code||e.message||'SITEMAP_UNAVAILABLE').slice(0,80)}
+ }
+ return {status:out.length?'SAVED_URL_FALLBACK':'NO_SAVED_URL_LIST',source,fetch_status:fetchStatus,sitemap_url:sitemapUrl,urls:out,count:out.length,index_files_found:indexFilesFound,index_files_read:indexFilesRead,limited,
+  evidence:'UNVERIFIED_URL_INVENTORY',note:'Saved sitemap URLs are research leads only, not fetched pages, verified canonicals or approved internal links.'};
+}
 function registerGrowthAutomaticResearch(app,pool,data,{fetchLive=fetchPublicGrowthHtml,searchLive=discoverGrowthCompetitorsWithFallback,completeOwnerDraft=null,renderOwn=renderPublicGrowthPage,retryDelayMs=1500,recordResearchOutcome=null,recordProposal=null,saveAiAnswer=null,loadAiAnswers=null,loadSiteMarkets=null,saveSiteMarkets=null,loadCountryRows=null,loadClaimReviews=null,saveClaimReview=null,judgeTasks=judgeTaskMeaning,judgeAnswers=judgeDraftAnswers,buildOverview=buildCompetitorOverview,recordGapList=null,loadGapList=null,recordSelection=null,recordSelectionProposal=null,loadPageMarkets=null,savePageMarkets=null,loadPrewriteMarket=null,recordWritten=null,autoGroundedAnswer=groundedGeminiAnswer,questionModel=undefined,questionFetch=undefined,loadOpenSelection=null,addToSelection=null,saveCompletedReport=null,loadCompletedReport=null,claimWritingRun=null,storeWritingRun=null,failWritingRun=null,lastStoredRun=null,aiGapModel=undefined,fetchAiCited=null}={}){
  // AI gap: what the pages AI cites (where it does not cite this page) have and the page does not, as in Free Growth.
  const aiGapFor=require('./growth-free/ai-gap.cjs').createAiGapCache({engines:aiAnswers.ENGINES,fetchHtml:fetchAiCited||fetchLive,
@@ -101,15 +158,34 @@ function registerGrowthAutomaticResearch(app,pool,data,{fetchLive=fetchPublicGro
    pool.query("SELECT page_id,tracker_client_id,source_page_url,evidence_scope,query,clicks,impressions,position,imported_at FROM tracker_gsc_queries WHERE tracker_client_id=$1 AND page_id=$2 AND source_page_url=$3 AND evidence_scope='page_verified' ORDER BY imported_at DESC LIMIT 150",[cid,pid,page.url]),
    pool.query("SELECT id,tracker_client_id,url,keyword FROM tracker_pages WHERE tracker_client_id=$1 AND id<>$2 ORDER BY id LIMIT 500",[cid,pid]),
    // Search Console rows of the other tracked pages: a term another page already answers is not a new page.
-   pool.query("SELECT page_id,query,clicks,impressions,position FROM tracker_gsc_queries WHERE tracker_client_id=$1 AND page_id<>$2 AND evidence_scope='page_verified' ORDER BY imported_at DESC LIMIT 3000",[cid,pid])
+   pool.query("SELECT page_id,query,clicks,impressions,position FROM tracker_gsc_queries WHERE tracker_client_id=$1 AND page_id<>$2 AND evidence_scope='page_verified' ORDER BY imported_at DESC LIMIT 3000",[cid,pid]),
+   pool.query('SELECT sitemap_url,sitemap_urls FROM tracker_clients WHERE id=$1 LIMIT 1',[cid])
   ]);
   const rows=i=>optional[i].status==='fulfilled'?optional[i].value.rows||[]:[];
   const unavailable=optional.map((x,i)=>x.status==='rejected'?['competitor_snapshots','ai_evidence','gsc_queries','site_inventory','site_gsc_queries'][i]:null).filter(Boolean);
   const snapshot=rows(0)[0]||null,historical=snapshotCompetitorLeads({page,snapshot}).leads;
+  const sitemapFallback=await trackerSitemapFallback(rows(5),page.url,rows(3),
+    fetchLive===fetchPublicGrowthHtml?u=>fetchPublicGrowthHtml(u,{limit:1024*1024,timeout:4500,redirects:1,allowSitemapXml:true}):null);
   const own=await fetchLive(page.url,RESEARCH_FETCH).then(x=>({live:x})).catch(e=>({live:null,code:String(e?.code||'LIVE_FETCH_UNAVAILABLE').slice(0,80)}));
+  // Owner-only hosted fallback; reuse the already-read static page and the shared guarded reader. The caller already
+  // proved the static page needs rendering (needsGrowthRender / content quality), hence insufficient:()=>true.
+  let ownFirecrawl=null;
+  if(v.canEdit&&fetchLive===fetchPublicGrowthHtml&&own.live&&needsGrowthRender(own.live.html)&&
+     process.env.TRACKER_GROWTH_FIRECRAWL_ENABLED==='true'&&String(process.env.FIRECRAWL_API_KEY||'').trim()){
+   const {createFreeGrowthFirecrawlReader}=require('./growth-free-firecrawl-reader.cjs');
+   const direct=own.live;
+   const hosted=createFreeGrowthFirecrawlReader({module:'TRACKER_GROWTH',env:{...process.env,FREE_GROWTH_FIRECRAWL_ENABLED:'true'},insufficient:()=>true,
+    original:async()=>direct,maxPages:1});
+   const candidate=await hosted.reader(page.url,RESEARCH_FETCH).catch(()=>null);
+   ownFirecrawl=hosted.stats;
+   if(candidate?.source==='FIRECRAWL_HOSTED_API'&&!needsGrowthRender(candidate.html)&&
+      candidate.final_url===direct.final_url&&!candidate.truncated){
+    own.live=candidate;
+   }
+  }
   // Only use the browser if the static public source is too thin to assess.
   // Prevent mock-network tests from launching real Chromium unintentionally.
-  let renderStatus=own.live?'STATIC_HTML_USED':'STATIC_HTML_UNAVAILABLE';
+  let renderStatus=own.live?.source==='FIRECRAWL_HOSTED_API'?'FIRECRAWL_HOSTED_USED':own.live?'STATIC_HTML_USED':'STATIC_HTML_UNAVAILABLE';
   if(own.live&&needsGrowthRender(own.live.html)&&
      (fetchLive===fetchPublicGrowthHtml||renderOwn!==renderPublicGrowthPage)){
    const rendered=await renderOwn(page.url);
@@ -165,14 +241,24 @@ function registerGrowthAutomaticResearch(app,pool,data,{fetchLive=fetchPublicGro
    .catch(e=>({source:'BING_PUBLIC_RSS',query:targetQuery,leads:[],status:'PUBLIC_SEARCH_UNAVAILABLE',
     reason:String(e?.code||'SEARCH_FAILED').slice(0,60)}));
   // The ranking pages are read by the shared reader (also used for new pages).
-  const reader=await readRankingPages({query:targetQuery,discovery,historical,fetchLive,renderOwn,retryDelayMs});
+  const hostedFallback=v.canEdit&&fetchLive===fetchPublicGrowthHtml&&
+   process.env.TRACKER_GROWTH_FIRECRAWL_ENABLED==='true'&&String(process.env.FIRECRAWL_API_KEY||'').trim()?
+   async (url,direct)=>{
+    const {createFreeGrowthFirecrawlReader}=require('./growth-free-firecrawl-reader.cjs');
+    const hosted=createFreeGrowthFirecrawlReader({module:'GOOGLE_COMPETITOR',env:{...process.env,FREE_GROWTH_FIRECRAWL_ENABLED:'true'},insufficient:()=>true,
+     original:async()=>direct,maxPages:1});
+    return hosted.reader(url,RESEARCH_FETCH);
+   }:null;
+  const reader=await readRankingPages({query:targetQuery,discovery,historical,fetchLive,renderOwn,retryDelayMs,hostedFallback});
   let comparisons=reader.comparisons,attempted=reader.attempted;const fetchLog=reader.fetchLog,fetchSummaryNow=reader.summary;
   let fetchSummary=reader.fetchSummary;
   const report=analyzeGrowthEvidence({page:targetQuery?{...page,keyword:targetQuery}:page,savedHtml:page.saved_html,live:own.live,
    snapshot,aiRows:rows(1),gscRows:rows(2),competitorPages:comparisons,sitePages:rows(3),previousBrief:page.brief_content});
+  report.tracker_sitemap_fallback=sitemapFallback;
   report.intent_resolution=intentResolution;
   report.page_content.render_status=renderStatus;
   report.summary.render_status=renderStatus;
+  if(ownFirecrawl)report.page_content.firecrawl={attempted:ownFirecrawl.attempted,used:renderStatus==='FIRECRAWL_HOSTED_USED'?1:0,fallbacks:ownFirecrawl.fallbacks};
 
   report.original_tracked_keyword=page.keyword;
   report.search.top_gsc_query=report.search.focus_query;
@@ -502,16 +588,18 @@ function registerGrowthAutomaticResearch(app,pool,data,{fetchLive=fetchPublicGro
  }
  // The AI check for the research's search term, read fresh on every response (pasting an answer never re-runs the paid
  // Google research). Answers count as AI visibility for this search only when at most 14 days old.
+ // Same list as Free Growth (owner 2026-11-19): what to put in the content, most to least important, and what can go.
+ const withPriorities=r=>r&&r.gap_list?{...r,content_priorities:prioritiesForTrackerReport(r)}:r;
  async function withAiCheck(result,v){
   const term=String(result?.editorial_decision_gate?.focus_query||result?.intent_resolution?.query||'').trim();
   if(!result||result.success===false||!term||typeof loadAiAnswers!=='function')return result;
   const check=await aiCheckFor({v,term,target:result.destination_gsc_evidence?.target_url||result.url,
    googleUrls:(result.search_discovery?.leads||[]).map(l=>l&&l.url).filter(Boolean)}).catch(()=>null);
-  if(!check)return result;
+  if(!check)return withPriorities(result);
   const ai=result.ai_visibility&&typeof result.ai_visibility==='object'?{...result.ai_visibility,
    usable_for_this_search:(Number(result.ai_visibility.usable_for_this_search)||0)+check.summary.checked,
    pasted_for_this_search:check.summary.checked}:result.ai_visibility;
-  return {...result,ai_visibility:ai,ai_check:check};
+  return withPriorities({...result,ai_visibility:ai,ai_check:check});
  }
  // The question asked to the AI systems for a search term (owner 2026-11-12: "the keyword must be a real search question,
  // the best match"): Google's own question for the page's market, else null and the term itself is asked. The answers stay
@@ -549,7 +637,26 @@ function registerGrowthAutomaticResearch(app,pool,data,{fetchLive=fetchPublicGro
   const usable=[...fresh,...reused];
   const aq=await aiQuestionFor(v,term),question=aq&&aq.text;
   const summary=aiAnswers.summarizeAiAnswers(usable,{pageUrl:target,googleUrls,query:term,question});
-  const gap=summary.verifiable>0?await aiGapFor({key:'tracker:'+v.clientId+':'+v.id,answers:usable,pageUrl:target,query:term,wait:waitGap}).catch(()=>null):null;
+  // Paid hosted reads are scoped to the owner and to one AI-gap run.
+  const hostedEnabled=v.canEdit===true&&!fetchAiCited&&fetchLive===fetchPublicGrowthHtml&&
+   process.env.TRACKER_GROWTH_FIRECRAWL_ENABLED==='true'&&!!String(process.env.FIRECRAWL_API_KEY||'').trim();
+  const readerForRun=hostedEnabled?original=>{
+   const cache=new Map();let budget=2;
+   return async url=>{
+    if(!cache.has(url))cache.set(url,(async()=>{
+     const direct=await original(url,RESEARCH_FETCH);
+     if(!direct?.html||!needsGrowthRender(direct.html)||budget<=0)return direct;
+     budget--;
+     const {createFreeGrowthFirecrawlReader}=require('./growth-free-firecrawl-reader.cjs');
+     const hosted=createFreeGrowthFirecrawlReader({module:'AI_GAP',env:{...process.env,FREE_GROWTH_FIRECRAWL_ENABLED:'true'},insufficient:()=>true,original:async()=>direct,maxPages:1});
+     const candidate=await hosted.reader(url,RESEARCH_FETCH).catch(()=>null);
+     return candidate?.source==='FIRECRAWL_HOSTED_API'&&candidate.final_url===direct.final_url&&
+      !candidate.truncated&&!needsGrowthRender(candidate.html)?candidate:direct;
+    })());
+    return cache.get(url);
+   };
+  }:null;
+  const gap=summary.verifiable>0?await aiGapFor({key:'tracker:'+v.clientId+':'+v.id+(hostedEnabled?':hosted':':standard'),answers:usable,pageUrl:target,query:term,wait:waitGap,readerForRun}).catch(()=>null):null;
   return {gap,search_term:term,ai_question:aq,page_url:target,prompt:aiAnswers.growthVerificationPrompt(term,question),engines:aiAnswers.ENGINES,max_paste:aiAnswers.MAX_PASTE,
    can_paste:v.canEdit===true,older_answers_not_counted:answers.length-fresh.length,max_age_days:AI_MAX_AGE_DAYS,
    prior_checks:aiAnswers.summarizeAiAnswers(answers,{pageUrl:target,googleUrls,query:term,question}).engines.map(e=>({id:e.id,checked_at:e.checked_at||null})),
@@ -566,6 +673,15 @@ function registerGrowthAutomaticResearch(app,pool,data,{fetchLive=fetchPublicGro
   catch{res.status(503).json({success:false,code:'AI_CHECK_UNAVAILABLE'})}
  });
  // Read-only resume: no Serper, browser fetch or editor writing; keyed to owner, page, URL, market and query.
+ // List saved questions for this page without running search, AI or a scan.
+ app.get('/api/tracker-client/:token/growth/auto-research/queries',data,async(req,res)=>{
+  const v=check(req,res);if(!v)return;
+  if(req.growth?.can_edit!==true)return res.status(403).json({success:false,code:'OWNER_ONLY_RESEARCH_QUESTIONS'});
+  try{
+   const questions=await storedResearch.listQuestions(pool,{clientId:v.clientId,pageId:v.id,pageUrl:v.page.url});
+   res.set('Cache-Control','private, no-store').json({success:true,page_id:v.id,questions});
+  }catch(e){res.status(503).json({success:false,code:'SAVED_RESEARCH_QUESTIONS_UNAVAILABLE'})}
+ });
  app.get('/api/tracker-client/:token/growth/auto-research/saved',data,async(req,res)=>{
   const v=check(req,res);if(!v)return;
   if(req.growth?.can_edit!==true)return res.status(403).json({success:false,code:'OWNER_ONLY_SAVED_REPORT'});
@@ -578,12 +694,12 @@ function registerGrowthAutomaticResearch(app,pool,data,{fetchLive=fetchPublicGro
     try{const list=await loadGapList({clientId:v.clientId,id:report.gap_list.id});
      if(list){const last=typeof lastStoredRun==='function'?await Promise.resolve(lastStoredRun({gapListId:list.id})).catch(()=>null):null;
       report.gap_list={...report.gap_list,selected:(list.selected||[]).map(String),written_ids:(list.written_ids||[]).map(String),
-       cms_url:last&&last.proposal_id?'/track/'+encodeURIComponent(req.params.token)+'/growth/cms-export?page_id='+encodeURIComponent(list.target_page_id):null}}}
+       cms_url:last&&last.proposal_id?'/track/'+encodeURIComponent(req.params.token)+'/growth/cms-export?page_id='+encodeURIComponent(list.target_page_id)+'&query='+encodeURIComponent(String(list.focus_query||v.queryOverride||v.page.keyword||''))+'&proposal_id='+encodeURIComponent(last.proposal_id)+(v.marketOverride?'&market='+encodeURIComponent(v.marketOverride):''):null}}}
     catch{}
    }
    if(typeof loadAiAnswers==='function'){const term=String(v.queryOverride||v.page.keyword||'').trim();
     if(term)report.ai_check=await aiCheckFor({v,term,target:v.page.url}).catch(()=>report.ai_check)}
-   return res.set('Cache-Control','private, no-store').json({success:true,found:true,report});
+   return res.set('Cache-Control','private, no-store').json({success:true,found:true,report:withPriorities(report)});
   }catch(e){return res.status(503).json({success:false,code:'SAVED_REPORT_UNAVAILABLE'})}
  });
  app.get('/api/tracker-client/:token/growth/auto-research',data,async(req,res)=>{
@@ -793,9 +909,9 @@ function registerGrowthAutomaticResearch(app,pool,data,{fetchLive=fetchPublicGro
   const enriched=await withAiCheck(report,v);
   const completedReport={...enriched,
    market_setting_url:typeof savePageMarkets==='function'?'/api/tracker-client/'+encodeURIComponent(req.params.token)+'/growth/markets?page_id='+encodeURIComponent(v.id):null,
-   gap_list:{...gapList,carried_over:carried,id:gapRef?Number(gapRef.id):null,target_page_id:targetId,write_url:gapRef?'/api/tracker-client/'+encodeURIComponent(req.params.token)+'/growth/auto-research/write?page_id='+encodeURIComponent(v.id):null},
+   gap_list:{...gapList,carried_over:carried,id:gapRef?Number(gapRef.id):null,target_page_id:targetId,write_url:gapRef?'/api/tracker-client/'+encodeURIComponent(req.params.token)+'/growth/auto-research/write?page_id='+encodeURIComponent(v.id)+(v.marketOverride?'&market='+encodeURIComponent(v.marketOverride):''):null},
    cms_handoff:proposalRef?{proposal_id:Number(proposalRef.id),target_page_id:targetId,
-    url:'/track/'+encodeURIComponent(req.params.token)+'/growth/cms-export?page_id='+encodeURIComponent(targetId)}:null,
+    url:'/track/'+encodeURIComponent(req.params.token)+'/growth/cms-export?page_id='+encodeURIComponent(targetId)+'&query='+encodeURIComponent(String(gapList.focus_query||v.queryOverride||v.page.keyword||''))+'&proposal_id='+encodeURIComponent(proposalRef.id)+(v.marketOverride?'&market='+encodeURIComponent(v.marketOverride):'')}:null,
    editorial_decision_gate:completeDecision,
    // One outcome when the task check says NO_CHANGE but the topic comparison has topics on 2+ ranking pages.
    outcome_context:reconcileOutcome({decision:completeDecision,gapList,report,aiCheck:enriched.ai_check||null}),
@@ -817,7 +933,7 @@ function registerGrowthAutomaticResearch(app,pool,data,{fetchLive=fetchPublicGro
   // Persist before responding, so closing the browser never loses the completed owner report.
   try{await (typeof saveCompletedReport==='function'?saveCompletedReport({v,report:completedReport}):storedResearch.save(pool,v,completedReport))}
   catch(e){return res.status(503).set('Cache-Control','private, no-store').json({success:false,code:'GROWTH_REPORT_NOT_SAVED'})}
-  return res.set('Cache-Control','private, no-store').json(completedReport);
+  return res.set('Cache-Control','private, no-store').json(withPriorities(completedReport));
  });
  // The owner sets the page's target markets (ordered, the first is the main one). An empty list removes the setting.
  if(typeof app.post==='function')app.post('/api/tracker-client/:token/growth/markets',data,async(req,res)=>{
@@ -995,7 +1111,7 @@ function registerGrowthAutomaticResearch(app,pool,data,{fetchLive=fetchPublicGro
    const last=typeof lastStoredRun==='function'?await Promise.resolve(lastStoredRun({gapListId:list.id})).catch(()=>null):null;
    return res.status(409).set('Cache-Control','private, no-store').json({success:false,code:'SELECTION_ALREADY_WRITTEN',
     last_run:last?{run_id:Number(last.id),proposal_id:last.proposal_id?Number(last.proposal_id):null,
-     cms_url:last.proposal_id?'/track/'+encodeURIComponent(req.params.token)+'/growth/cms-export?page_id='+encodeURIComponent(list.target_page_id):null}:null});
+     cms_url:last.proposal_id?'/track/'+encodeURIComponent(req.params.token)+'/growth/cms-export?page_id='+encodeURIComponent(list.target_page_id)+'&query='+encodeURIComponent(String(list.focus_query||v.queryOverride||v.page.keyword||''))+'&proposal_id='+encodeURIComponent(last.proposal_id)+(v.marketOverride?'&market='+encodeURIComponent(v.marketOverride):''):null}:null});
   }
   // One active run per list: a repeated or parallel request gets the running one back, no second AI call.
   let run=null;
@@ -1059,7 +1175,7 @@ function registerGrowthAutomaticResearch(app,pool,data,{fetchLive=fetchPublicGro
    batch_note:pending.length?pending.length+' selected item(s) are kept for the next run (at most '+MAX_WRITE_ITEMS+' per run).':null,
    published:false,copy_ready:false,
    cms_handoff:proposalRef?{proposal_id:Number(proposalRef.id),target_page_id:Number(list.target_page_id),
-    url:'/track/'+encodeURIComponent(req.params.token)+'/growth/cms-export?page_id='+encodeURIComponent(list.target_page_id)}:null});
+    url:'/track/'+encodeURIComponent(req.params.token)+'/growth/cms-export?page_id='+encodeURIComponent(list.target_page_id)+'&query='+encodeURIComponent(String(list.focus_query||v.queryOverride||v.page.keyword||''))+'&proposal_id='+encodeURIComponent(proposalRef.id)+(v.marketOverride?'&market='+encodeURIComponent(v.marketOverride):'')}:null});
  });
  // A Pre-Write Brief (saved, or its NOT PASSED diagnostic) that recommends expanding an existing page: load it for this
  // client only. Owner data; never another client's Brief.
@@ -1248,7 +1364,7 @@ function registerGrowthAutomaticResearch(app,pool,data,{fetchLive=fetchPublicGro
    'pre{white-space:pre-wrap;overflow-wrap:anywhere}li{margin:8px 0}@media(max-width:600px){body{padding:12px}section{padding:12px}}',
    '#researchStatus.working{position:relative;padding-left:30px}#researchStatus.working::before{content:"";position:absolute;left:4px;top:50%;width:14px;height:14px;margin-top:-9px;border:2px solid #c7d2fe;border-top-color:#1d4ed8;border-radius:50%;animation:growthSpin .8s linear infinite}@media(prefers-reduced-motion:reduce){#researchStatus.working::before{animation:none;border-color:#1d4ed8}}#marketSave[data-state=working],#marketSave[data-state=saved]{background:#1d4ed8;position:relative;padding-right:42px}#marketSave[data-state=working]::after{content:\"\";position:absolute;right:15px;top:50%;width:13px;height:13px;margin-top:-8px;border:2px solid rgba(255,255,255,.45);border-top-color:#fff;border-radius:50%;animation:growthSpin .7s linear infinite}#marketSave[data-state=saved]{background:#15803d}#marketSaid[data-state=saved]{color:#166534}#marketSaid[data-state=error]{color:#b42318}@keyframes growthSpin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){#marketSave[data-state=working]::after{animation:none}}',
    'a.growth-primary-finish{display:inline-block;background:#1d4ed8;color:white;padding:11px 16px;border-radius:8px;font-weight:700;text-decoration:none}#marketSetting input{font:inherit;padding:6px 8px;border:1px solid #c8d2e0;border-radius:6px;margin:4px 0;box-sizing:border-box}#marketInput{width:min(100%,560px)}#marketLanguage{width:min(100%,200px)}',
-   '</style><script defer src="/tracker-growth-ui.js?v='+assetVersion()+'"></script><script defer src="/growth-competitor-overview.js?v='+assetVersion()+'"></script><script defer src="/growth-gap-checklist.js?v='+assetVersion()+'"></script><script defer src="/growth-market-controls.js?v='+assetVersion()+'"></script><script defer src="/growth-customer-questions.js?v='+assetVersion()+'"></script><script defer src="/growth-edit-copy.js?v='+assetVersion()+'"></script><script defer src="/growth-automatic-report-ui.js?v='+assetVersion()+'"></script></head>',
+   '</style><script defer src="/tracker-growth-ui.js?v='+assetVersion()+'"></script><script defer src="/growth-competitor-overview.js?v='+assetVersion()+'"></script><script defer src="/growth-gap-checklist.js?v='+assetVersion()+'"></script><script defer src="/growth-market-controls.js?v='+assetVersion()+'"></script><script defer src="/growth-customer-questions.js?v='+assetVersion()+'"></script><script defer src="/growth-edit-copy.js?v='+assetVersion()+'"></script><script defer src="/growth-complete-ai-brief.js?v='+assetVersion()+'"></script><script defer src="/growth-automatic-report-ui.js?v='+assetVersion()+'"></script></head>',
    '<body><main data-page-id="'+v.id+'" data-owner-draft="'+(req.growth?.can_edit===true?'true':'false')+'"><p><a href="'+back+'">← Growth</a></p>',
    '<h1>Automatic Growth research</h1><p><strong>'+sHtml(v.page.url)+'</strong></p>',
    '<p class="info">Automatic public-page and existing Search/AI intelligence research. GSC, a new scanner, paid API and WordPress are not required. This is a reviewable report, not an automatic publication.</p>',
@@ -1280,4 +1396,4 @@ function registerGrowthAutomaticResearch(app,pool,data,{fetchLive=fetchPublicGro
    .set('Referrer-Policy','no-referrer').type('html').send(html);
  });
 }
-module.exports={registerGrowthAutomaticResearch};
+module.exports={registerGrowthAutomaticResearch,trackerSitemapFallback};
