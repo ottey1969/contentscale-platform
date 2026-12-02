@@ -198,5 +198,232 @@
     });
   }
 
-  window.WordPressMetadataPreview = {mount,sessionKey};
+  function mountLinks(container, {publicId, token}) {
+    const panel = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = 'WP Connect · Interne links';
+    const form = document.createElement('form');
+    const field = (label, type) => {
+      const wrapper = document.createElement('label');
+      const input = document.createElement(type);
+      wrapper.append(label, input);
+      form.append(wrapper);
+      return input;
+    };
+    const kind = field('WordPress-inhoud', 'select');
+    for (const [value,label] of [['pages','Pagina’s'],['posts','Artikelen']]) {
+      kind.add(new Option(label,value));
+    }
+    const page = field('Batchnummer', 'input');
+    Object.assign(page,{type:'number',min:'1',max:'1000',value:'1',required:true});
+    const scan = document.createElement('button');
+    scan.textContent = 'Bekijk interne links';
+    form.append(scan);
+    const output = document.createElement('pre');
+    output.setAttribute('role','status');
+    output.style.whiteSpace = 'pre-wrap';
+    const source = field('Bronpagina voor een inkomend linkvoorstel', 'select');
+    const anchor = field('Ankertekst die al op de bronpagina staat', 'input');
+    anchor.maxLength = 160;
+    const preview = document.createElement('button');
+    preview.textContent = 'Bekijk linkvoorstel';
+    const approveLink = document.createElement('button');
+    approveLink.textContent = 'Keur het linkvoorstel goed';
+    approveLink.hidden = true;
+    form.append(preview,approveLink);
+    const profile = field('ContentScale-profiel-ID voor de back-up', 'input');
+    Object.assign(profile,{type:'number',min:'1',step:'1'});
+    const prepare = document.createElement('button');
+    prepare.type = 'submit';
+    prepare.textContent = 'Controleer bron en maak back-up';
+    form.append(prepare);
+    const confirmation = field('Typ publiceer om de wijziging op de openbare bron te bevestigen', 'input');
+    confirmation.autocomplete = 'off';
+    const write = document.createElement('button');
+    write.type = 'submit';
+    write.textContent = 'Plaats de link in WordPress';
+    form.append(write);
+    let reviewedLink;
+    let approvedLink;
+    let preparedLink;
+    let writeOperation;
+    const suggestionsOutput = document.createElement('div');
+    const recoveryOutput = document.createElement('div');
+    const proposalOutput = document.createElement('pre');
+    proposalOutput.setAttribute('role','status');
+    proposalOutput.style.whiteSpace = 'pre-wrap';
+    const fields = [source.parentNode,anchor.parentNode,preview];
+    const describe = ({source,target,anchor,heading,paragraph}) =>
+      ['Bron: '+source,'Doel: '+target,'Ankertekst: '+anchor,
+        ...(heading ? ['Onder kop: '+heading] : []),'Alinea: '+paragraph].join('\n');
+    function clearReview() {
+      reviewedLink = undefined;
+      approvedLink = undefined;
+      preparedLink = undefined;
+      confirmation.value = '';
+      confirmation.parentNode.hidden = write.hidden = true;
+      approveLink.hidden = true;
+      profile.parentNode.hidden = prepare.hidden = true;
+      proposalOutput.textContent = '';
+    }
+    function reset() {
+      clearReview();
+      for (const element of fields) element.hidden = true;
+      source.replaceChildren();
+      anchor.value = '';
+      output.textContent = '';
+      suggestionsOutput.textContent = '';
+      recoveryOutput.textContent = '';
+    }
+    reset();
+    kind.addEventListener('change',reset);
+    page.addEventListener('input',reset);
+    source.addEventListener('change',clearReview);
+    anchor.addEventListener('input',clearReview);
+    scan.type = preview.type = approveLink.type = 'submit';
+    form.append(proposalOutput);
+    form.insertBefore(output,source.parentNode);
+    form.insertBefore(suggestionsOutput,source.parentNode);
+    form.insertBefore(recoveryOutput,source.parentNode);
+    panel.append(summary,form);
+    container.append(panel);
+
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();
+      const writing = event.submitter === write;
+      const preparing = event.submitter === prepare;
+      const approving = event.submitter === approveLink;
+      const propose = event.submitter === preview;
+      if ((approving && !reviewedLink) || (preparing && !approvedLink) || (writing && !preparedLink)) return;
+      const status = propose || approving || preparing || writing ? proposalOutput : output;
+      if (propose) clearReview();
+      if (!propose && !approving && !preparing && !writing) reset();
+      if (writing && confirmation.value.trim() !== 'publiceer') {
+        status.textContent = 'Typ publiceer om de wijziging te bevestigen.';
+        return;
+      }
+      const request = writing ? {...preparedLink,operation:writeOperation,confirmation:'publiceer'} :
+        preparing ? {...approvedLink,profile_id:Number(profile.value)} :
+        approving ? reviewedLink : {kind:kind.value,page:Number(page.value)};
+      if (preparing && (!Number.isSafeInteger(request.profile_id) || request.profile_id <= 0)) {
+        status.textContent = 'Vul het ContentScale-profiel-ID van je NL WordPress-verbinding in.';
+        return;
+      }
+      if (propose) {
+        if (!anchor.value.trim()) {
+          status.textContent = 'Vul de exacte ankertekst in.';
+          return;
+        }
+        Object.assign(request,{source:source.value,anchor:anchor.value});
+      }
+      for (const control of form.elements) control.disabled = true;
+      status.textContent = 'WordPress wordt gecontroleerd…';
+      try {
+        const key = sessionKey();
+        if (!key) throw Error('Log opnieuw in bij het ContentScale-beheerdersdashboard.');
+        const endpoint = writing ? 'internal-links-write' : 'internal-links';
+        const response = await fetch('/api/growth/wordpress/'+endpoint+'/'+encodeURIComponent(publicId),{
+          method:'POST',cache:'no-store',redirect:'error',
+          headers:{'Content-Type':'application/json','X-Admin-Key':key,Authorization:'Bearer '+token},
+          body:JSON.stringify(request)
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+          const messages = {
+            ADMIN_SESSION_INVALID:'Log opnieuw in bij het ContentScale-beheerdersdashboard.',
+            WORDPRESS_LINK_ANCHOR_NOT_UNIQUE:'Kies tekst die precies één keer voorkomt in een alinea zonder inline opmaak.',
+            WORDPRESS_LINK_REVISION_CONFLICT:'De WordPress-revisie is veranderd. Controleer de bron.',
+            WORDPRESS_LINK_WRITE_UNVERIFIED:'Controleer WordPress voordat je een nieuwe wijziging start.',
+            WORDPRESS_LINK_PROFILE_REQUIRED:'Gebruik het profiel-ID van je NL WordPress-verbinding.',
+            WORDPRESS_LINK_RAW_PLACEMENT:'De alinea kon niet veilig worden aangepast in de WordPress-bron.',
+            WORDPRESS_LINK_RAW_UNSUPPORTED:'Deze WordPress-bron ondersteunt deze wijziging nog niet.',
+            WORDPRESS_LINK_REVIEW_CHANGED:'De bron is gewijzigd. Bekijk het linkvoorstel opnieuw.',
+            WORDPRESS_LINK_ALREADY_LINKED:'Deze bron linkt al naar de doelpagina.',
+            WORDPRESS_LINK_TARGET_UNVERIFIED:'De openbare doelpagina kon niet worden gecontroleerd.'
+          };
+          throw Error(messages[result.issues?.[0]] || 'De links konden niet worden gecontroleerd.');
+        }
+        if (writing) {
+          const restoring = writeOperation === 'rollback';
+          confirmation.value = '';
+          confirmation.parentNode.hidden = write.hidden = restoring || !result.history_recorded;
+          writeOperation = 'rollback';
+          write.textContent = 'Herstel de oorspronkelijke bron';
+          if (restoring) recoveryOutput.textContent = '';
+          status.textContent = (restoring ? 'Oorspronkelijke bron hersteld in WordPress.' : 'Link opgeslagen en teruggelezen uit WordPress.') +
+            (result.public_verified ? ' Ook bevestigd op de openbare pagina.' : ' Openbare weergave nog niet bevestigd.') +
+            (result.history_recorded ? '' : ' De bevestiging kon niet worden opgeslagen in Bewijs en historie.');
+          return;
+        }
+        if (preparing) {
+          if (result.approval?.write_enabled) {
+            preparedLink = {profile_id:request.profile_id,review_sha256:request.review_sha256};
+            writeOperation = 'apply';
+            write.textContent = 'Plaats de link in WordPress';
+            confirmation.parentNode.hidden = write.hidden = false;
+            profile.parentNode.hidden = prepare.hidden = true;
+          }
+          status.textContent = 'Bron gecontroleerd en back-up opgeslagen in Bewijs en historie. WordPress is ongewijzigd.';
+          return;
+        }
+        if (approving) {
+          approvedLink = reviewedLink;
+          reviewedLink = undefined;
+          approveLink.hidden = true;
+          profile.parentNode.hidden = prepare.hidden = false;
+          status.textContent = 'Linkvoorstel opgeslagen in Bewijs en historie. WordPress is ongewijzigd.';
+          return;
+        }
+        const links = result.links;
+        if (propose) {
+          reviewedLink = {...request,review_sha256:links.review_sha256};
+          approveLink.hidden = false;
+          status.textContent = describe(links.proposal);
+        } else {
+          status.textContent = ['Uitgaand op de openbare pagina',...links.outgoing,
+            '', 'Inkomend in de WordPress-inhoud van deze batch',...links.incoming,
+            '', links.checked+' items gecontroleerd.'+(links.may_have_next_page ? ' Controleer ook de volgende batch.' : '')].join('\n');
+          for (const url of links.sources.filter(url=>!links.incoming.includes(url))) source.add(new Option(url,url));
+          suggestionsOutput.textContent = links.suggestions?.length ?
+            'Automatische linkvoorstellen voor deze batch' : 'Geen passende automatische linkvoorstellen in deze batch.';
+          for (const suggestion of links.suggestions || []) {
+            const detail = document.createElement('pre');
+            detail.style.whiteSpace = 'pre-wrap';
+            detail.textContent = describe(suggestion);
+            const choose = document.createElement('button');
+            choose.type = 'button';
+            choose.textContent = 'Controleer dit voorstel: '+suggestion.anchor;
+            choose.addEventListener('click',()=>{
+              source.value = suggestion.source;
+              anchor.value = suggestion.anchor;
+              form.requestSubmit(preview);
+            });
+            suggestionsOutput.append(detail,choose);
+          }
+          for (const element of fields) element.hidden = !source.options.length;
+          for (const recovery of result.recoverable || []) {
+            const choose = document.createElement('button');
+            choose.type = 'button';
+            choose.textContent = 'Selecteer herstel: '+recovery.source;
+            choose.addEventListener('click',()=>{
+              clearReview();
+              preparedLink = {profile_id:recovery.profile_id,review_sha256:recovery.review_sha256};
+              writeOperation = 'rollback';
+              write.textContent = 'Herstel de oorspronkelijke bron';
+              confirmation.parentNode.hidden = write.hidden = false;
+              proposalOutput.textContent = 'Te herstellen bron: '+recovery.source;
+            });
+            recoveryOutput.append(choose);
+          }
+        }
+      } catch (error) {
+        if (approving || writing) clearReview();
+        status.textContent = error.message;
+      } finally {
+        for (const control of form.elements) control.disabled = false;
+      }
+    });
+  }
+
+  window.WordPressMetadataPreview = {mount,mountLinks,sessionKey};
 })();

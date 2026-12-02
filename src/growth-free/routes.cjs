@@ -129,6 +129,7 @@ function page(title,body,cfg){
 .growth-brief-head>small{font-weight:700;letter-spacing:.06em;color:var(--muted)}.growth-brief-head h2{margin:.45em 0;font-size:22px}.growth-brief-head p{margin:.45em 0}.growth-brief-meta{font-size:13px;color:var(--muted)}.growth-brief details>summary{cursor:pointer}.growth-brief #growthBriefDetails{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}.growth-brief-body{padding:12px 2px}.growth-brief-item{border-top:1px solid var(--line);padding:8px 0}.growth-brief-item p{margin:6px 0}.growth-brief-body h3{margin:12px 0 3px}.growth-ai-prominent>summary{font-weight:700;color:#1e40af;cursor:pointer}.growth-ai-prominent:not([open]){padding:14px 20px}.growth-ai-prominent:not([open])>summary small{font-weight:400}\n*{box-sizing:border-box}body{font:16px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--ink);margin:0}
 main{max-width:860px;margin:0 auto;padding:24px 16px 60px}h1{font-size:30px;line-height:1.2;margin:.4em 0}h2{font-size:21px;margin:1.6em 0 .5em}
 #out{overflow-wrap:anywhere}.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin:16px 0}.lead{font-size:18px;color:var(--muted)}
+#wpInternalLinks [hidden]{display:none}#wpInternalLinks select{display:block;max-width:100%;font:inherit}
 label{display:block;margin:12px 0 4px;font-weight:600}input,textarea{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;font:inherit;background:var(--bg);color:var(--ink)}
 .free-simple-start{border:2px solid #2563eb}.free-simple-start #freePrimaryRun:disabled{background:#cbd5e1;color:#475569;opacity:1;cursor:not-allowed}.free-simple-locale{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:0 16px}.free-simple-optional{margin:18px 0;padding:12px 14px;border:1px solid var(--line);border-radius:10px}.free-simple-optional summary{cursor:pointer}.free-simple-optional summary small{display:inline-block;margin-left:6px}.free-sitemap-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0}.free-sitemap-actions button{width:auto}.check{display:flex;gap:8px;align-items:flex-start;font-weight:400}.check input{width:auto;margin-top:5px}
 button,.btn{display:inline-block;background:var(--accent);color:var(--accent-ink);border:0;border-radius:9px;padding:12px 18px;font:inherit;font-weight:700;cursor:pointer;text-decoration:none}
@@ -447,7 +448,7 @@ function resultPage(cfg,api,base,id,key,lang='en',explicitLang=false){
 <nav id="growthResultLanguages" aria-label="${esc(({en:'Report language',nl:'Rapporttaal',es:'Idioma del informe'})[lang])}">${languages}</nav>
 ${lang!=='en'?'<script>'+uiTexts.clientScript(lang)+'</script>':''}
 <div id="out" class="card free-research-working" aria-live="polite" aria-busy="true"><p class="kicker">Working</p><h1>Checking your page…</h1><div class="research-progress" role="progressbar" aria-label="Research in progress" aria-valuetext="Research in progress"></div><p id="freeResearchLiveStatus" class="muted" role="status">Reading your page…</p><p class="muted">Reading your page and the pages that rank for your search. This usually takes under a minute. You can keep this page open; the link also works later.</p></div>
-${cfg.wordPressPreviewOwner?'<script src="/wp-connect-preview.js?v=rank-math-fields" defer></script>':''}
+${cfg.wordPressPreviewOwner?'<script src="/wp-connect-preview.js?v=nl-link-write" defer></script>':''}
 <script>
 var WP_PREVIEW_OWNER=${js(!!cfg.wordPressPreviewOwner)},WP_PREVIEW_ID=${js(id)},WP_PREVIEW_KEY=${js(key)},WP_TEST_DRAFT_ID=${js(cfg.wordPressPreviewOwner&&/^[1-9][0-9]{0,14}$/.test(process.env.WP_CONNECT_TEST_DRAFT_ID||'')?Number(process.env.WP_CONNECT_TEST_DRAFT_ID):null)};
 var API=${js(api+'/checks/'+id)},Q=${js(q)},CONTACT=${js(cfg.contactUrl)},SERVICE=${js(cfg.serviceText)},BRAND=${js(cfg.brand)},AUTHOR_NAME=${js(cfg.authorName||'')},AUTHOR_IMG=${js(cfg.authorImage||'')},PAGE_LANG=${js(lang)};
@@ -1374,8 +1375,10 @@ function render(d){if(langRedirect(d))return;IMPLEMENTATION=d.implementation||{}
   h+='<p class="note" data-no-translate><strong>'+esc(cl[0])+'</strong> '+esc(parts[0])+'<span>'+esc(when)+'</span>'+esc(parts[1])+'</p>';
  }
  h+='<p class="muted">Page: <a href="'+esc(s.url)+'" target="_blank" rel="noopener noreferrer">'+esc(s.url)+'</a></p>';
- var showWpTest=false;
- try{showWpTest=WP_PREVIEW_OWNER&&WP_TEST_DRAFT_ID&&d.status==='DONE'&&new URL(s.url).origin==='https://nl.contentscale.site'}catch(_e){}
+ var showWpLinks=false;
+ try{showWpLinks=WP_PREVIEW_OWNER&&d.status==='DONE'&&new URL(s.url).origin==='https://nl.contentscale.site'}catch(_e){}
+ var showWpTest=showWpLinks&&WP_TEST_DRAFT_ID;
+ if(showWpLinks)h+='<div id="wpInternalLinks"></div>';
  if(showWpTest)h+='<div id="wpMetadataTest"></div>';
  h+=researchNavHtml();
  var ev='';if(d.research_reader){var rd=d.research_reader;
@@ -1437,6 +1440,9 @@ function render(d){if(langRedirect(d))return;IMPLEMENTATION=d.implementation||{}
  h+=briefSourcesHtml(s,d);h+=ev;
  h+='<details class="research-details" id="data"><summary>Download complete research data (optional)</summary><p>The JSON contains the full research for independent analysis.</p><p><a class="btn ghost" href="'+esc(API+'/report.json'+Q)+'" download>Download JSON</a></p></details>';
  o.innerHTML=h;
+ if(showWpLinks)window.WordPressMetadataPreview?.mountLinks(document.getElementById('wpInternalLinks'),{
+  publicId:WP_PREVIEW_ID,token:WP_PREVIEW_KEY
+ });
  if(showWpTest)window.WordPressMetadataPreview?.mount(document.getElementById('wpMetadataTest'),{
   url:s.url,source:{kind:'free-growth',public_id:WP_PREVIEW_ID},token:WP_PREVIEW_KEY,testDraftId:WP_TEST_DRAFT_ID
  });
