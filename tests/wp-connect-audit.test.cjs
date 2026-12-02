@@ -701,3 +701,17 @@ test('public link verification requires the approved anchor and paragraph, even 
  const html = menu+'<p>Een <a href="/doel/">concrete aanpak</a> helpt.</p>';
  assert.equal(inspectWordPressPublication(html,source,proposal).expected_link_found,true);
 });
+
+test('NL link preparation preserves a styled paragraph nested in a Custom HTML block', () => {
+ const {prepareNlWordPressLink} = require('../src/growth-wordpress-links.cjs');
+ const source = 'https://nl.contentscale.site/bron/';
+ const target = 'https://nl.contentscale.site/doel/';
+ const paragraph = 'Google AI Overview is de volgende stap.';
+ const raw = '<!-- wp:html -->\n<section><div><p style="color:var(--ink-2)">'+paragraph+'</p></div></section>\n<!-- /wp:html -->';
+ const post = {id:80,type:'page',link:source,status:'publish',modified_gmt:'2026-12-02T12:00:00',content:{raw}};
+ const proposal = {source,target,anchor:'AI Overview',paragraph};
+ const plan = prepareNlWordPressLink(post,proposal);
+ assert.equal(plan.updated_raw,raw.replace('AI Overview','<a href="'+target+'">AI Overview</a>'));
+ assert.equal(plan.backup.raw,raw);
+ assert.throws(()=>prepareNlWordPressLink({...post,content:{raw:raw.replaceAll('wp:html','wp:shortcode')}},proposal),/LINK_RAW_PLACEMENT/);
+});
