@@ -82,14 +82,26 @@ const T = {
 };
 const wrap = body => '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#111;max-width:620px">' + body + '</div>';
 
-function reminderMessage({ url, query, publishedOn, resultLink, stopLink, lang = 'en' }) {
+// The saved editor note is a declaration of work, not proof of ranking or live publication.
+function changeSummary(note, lang) {
+  const value = typeof note === 'string' ? note.trim().slice(0,500) : '';
+  if (!value) return '';
+  const labels = {
+    en: ['Recorded page changes','As reported by the editor; not independently verified.'],
+    nl: ['Geregistreerde paginawijzigingen','Zoals opgegeven door de redacteur; niet onafhankelijk geverifieerd.'],
+    es: ['Cambios registrados en la página','Según lo declarado por el editor; sin verificación independiente.']
+  };
+  const l = labels[lang] || labels.en;
+  return '<h3>' + l[0] + '</h3><p>' + esc(value) + '</p><p><small>' + l[1] + '</small></p>';
+}
+function reminderMessage({ url, query, publishedOn, note, resultLink, stopLink, lang = 'en' }) {
   const t = T[lang] || T.en, l = T[lang] ? lang : 'en', w = windowsOf(publishedOn), d = x => longDate(x, l);
-  return { subject: t.subject, html: wrap('<p>' + t.hello + '</p><p>' + t.intro(url, query, d(publishedOn)) + '</p><h3>' + t.steps + '</h3><ol><li>' + t.s1 + '</li><li>' + t.s2(url) + '</li><li>' +
+  return { subject: t.subject, html: wrap('<p>' + t.hello + '</p><p>' + t.intro(url, query, d(publishedOn)) + '</p>' + changeSummary(note,l) + '<h3>' + t.steps + '</h3><ol><li>' + t.s1 + '</li><li>' + t.s2(url) + '</li><li>' +
     t.s3(d(w.before.start), d(w.before.end)) + '</li><li>' + t.s4(d(w.after.start), d(w.after.end)) + '</li><li>' + t.s5(resultLink) + '</li></ol><p>' + t.noGsc + '</p><p><small>' + t.honest + '</small></p><p><small>' + t.once + ' ' + t.stop(stopLink) + '</small></p>') };
 }
-function confirmationMessage({ url, publishedOn, stopLink, lang = 'en' }) {
+function confirmationMessage({ url, publishedOn, note, stopLink, lang = 'en' }) {
   const t = T[lang] || T.en, l = T[lang] ? lang : 'en';
-  return { subject: t.cSubject, html: wrap('<p>' + t.hello + '</p><p>' + t.cIntro(url, longDate(publishedOn, l), longDate(dueAt(publishedOn), l)) + '</p><p><small>' + t.stop(stopLink) + '</small></p>') };
+  return { subject: t.cSubject, html: wrap('<p>' + t.hello + '</p><p>' + t.cIntro(url, longDate(publishedOn, l), longDate(dueAt(publishedOn), l)) + '</p>' + changeSummary(note,l) + '<p><small>' + t.stop(stopLink) + '</small></p>') };
 }
 
 // Before/after from the uploaded exports: only exports filtered on exactly this page count; each period must fall on its
@@ -99,6 +111,7 @@ function compareUploads(uploads, publishedOn, term) {
   const w = windowsOf(publishedOn), ok = (uploads || []).filter(u => u.status === 'VERIFIED_FOR_PAGE' && u.period_start && u.period_end);
   const pick = side => ok.filter(u => side === 'before' ? u.period_end < publishedOn : u.period_start > publishedOn).slice(-1)[0] || null;
   const view = u => u && { period: { start: u.period_start, end: u.period_end }, totals: u.totals || null, file_name: u.file_name,
+    ...(u.source ? { source: u.source, report_title: u.report_title || null } : {}),
     search_term_row: gscExport.termInExport({ queries: u.queries || [] }, term),
     matches_window: null };
   const before = view(pick('before')), after = view(pick('after'));
@@ -118,12 +131,28 @@ function compareUploads(uploads, publishedOn, term) {
     note: 'Search Console numbers for this exact page, 4 weeks before and after the update. A change is not proof that the update caused it.' };
 }
 
-function brevo(fetchImpl) {
+// Historical comparisons use only exact-page exports within their own measurement window.
+function compareHistory(history,uploads,term,activeDate=null){
+ const dates=[...new Set([...(Array.isArray(history)?history:[]).map(x=>x&&x.published_on),activeDate].filter(x=>typeof x==='string'&&YMD.test(x)))].sort();
+ return dates.map(date=>{
+  const w=windowsOf(date);
+  const eligible=(uploads||[]).filter(u=>u.status==='VERIFIED_FOR_PAGE'&&u.period_start&&u.period_end&&(
+   (u.period_start>=w.before.start&&u.period_end<=w.before.end)||(u.period_start>=w.after.start&&u.period_end<=w.after.end)));
+  const result=compareUploads(eligible,date,term);
+  const overlapping=dates.filter(other=>other!==date&&other>=w.before.start&&other<=w.after.end);
+  return {...result,overlapping_publications:overlapping};
+ });
+}
+
+function brevo(fetchImpl,{classify=false}={}) {
   return ({ to, subject, html }) => {
     const key = process.env.BREVO_API_KEY; if (!key || typeof fetchImpl !== 'function') return Promise.resolve(false);
     return fetchImpl('https://api.brevo.com/v3/smtp/email', { method: 'POST', headers: { 'Content-Type': 'application/json', 'api-key': key }, signal: AbortSignal.timeout(10000),
       body: JSON.stringify({ to: to.map(email => ({ email })), sender: { email: process.env.FROM_EMAIL || 'info@contentscale.site', name: process.env.SENDER_NAME || 'ContentScale Growth' }, subject, htmlContent: html }) })
-      .then(r => !!(r && r.ok)).catch(() => false);
+      .then(r => {
+        if(r?.ok)return true;
+        return classify && !(r && r.status >= 400 && r.status < 500 && r.status !== 408) ? 'unknown' : false;
+      }).catch(() => classify ? 'unknown' : false);
   };
 }
 // The language of the e-mail: the language the visitor used the check in (owner 2026-11-12: "Spanish is Spanish, English
@@ -138,17 +167,20 @@ const modelFor = model => model === undefined ? (() => { try { return require('.
 // Sends every due reminder once (at most 3 attempts). links: { result(row), stop(token) }.
 async function sendDueFreeReminders(pool, storage, { send, links, now = new Date(), model } = {}) {
   let sent = 0, failed = 0;
-  for (const row of await storage.dueReminders(pool, { now })) {
+  for (const {id} of await storage.dueReminders(pool, { now })) {
+    const row = await storage.claimReminder(pool,{id,now});
+    if(!row)continue;
     const lang = languageOf(row);
     // Written languages (en/nl/es) go as written; any other language is translated and checked, else English.
     const own = T[lang] ? lang : null, write = msg => own ? msg : localize(msg, lang, { model: modelFor(model) });
-    const m = await write(reminderMessage({ url: row.url, query: String(row.query || (row.summary && row.summary.checked && row.summary.checked.search_term) || ''), publishedOn: row.published_on,
+    const m = await write(reminderMessage({ url: row.url, query: String(row.query || (row.summary && row.summary.checked && row.summary.checked.search_term) || ''), publishedOn: row.published_on, note: row.published_note,
       resultLink: links.result(row), stopLink: links.stop(row.reminder_token, row), lang: own || 'en' }));
-    const ok = await Promise.resolve(send({ to: recipientsOf(row), subject: m.subject, html: m.html })).catch(() => false);
-    await storage.markReminder(pool, { id: row.id, sent: ok });
-    if (ok) sent++; else failed++;
+    const outcome = await Promise.resolve().then(() => send({ to: recipientsOf(row), subject: m.subject, html: m.html })).catch(() => 'unknown');
+    const accepted = outcome === true;
+    await storage.markReminder(pool, { id: row.id, sent: accepted, ...(outcome !== true && outcome !== false ? {unknown:true} : {}) });
+    if (accepted) sent++; else failed++;
   }
   return { sent, failed };
 }
 
-module.exports = { recipientsOf, readPublishedOn, reminderMessage, confirmationMessage, compareUploads, sendDueFreeReminders, brevo, languageOf, modelFor, dueAt, windowsOf, T };
+module.exports = { compareHistory, recipientsOf, readPublishedOn, reminderMessage, confirmationMessage, compareUploads, sendDueFreeReminders, brevo, languageOf, modelFor, dueAt, windowsOf, T };

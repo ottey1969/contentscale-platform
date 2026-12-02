@@ -4,8 +4,9 @@
  const token=String(location.pathname.split('/')[2]||'');
  const pageId=Number(new URLSearchParams(location.search).get('page_id'));
  const requestedQuestion=String(new URLSearchParams(location.search).get('query')||'').trim();
+ const requestedMarket=String(new URLSearchParams(location.search).get('market')||'').trim();
  const base='/api/tracker-client/'+encodeURIComponent(token)+'/growth/cms-export';
- const safe={source:null,proposal:null,exported:false,publicationRecorded:false,loadingSource:false,priorPublication:null,publicationChoice:null,newPublication:false,publicationId:null};
+ const safe={savedQuestionConfirmed:false,source:null,proposal:null,proposalState:'NOT_LOADED',verifiedLinkSuggestion:null,exported:false,publicationRecorded:false,loadingSource:false,priorPublication:null,publicationChoice:null,newPublication:false,publicationId:null};
  // Local persistence per client/page; source text and approvals remain server-authoritative.
  const removalKey='growth-removed:'+encodeURIComponent(token)+':'+pageId;
  // Removals are remembered on the server per page (any browser or device) and, as a fallback, in this browser.
@@ -63,13 +64,12 @@
    sourceButtonStates.forEach(function(s){s.button.disabled=s.disabled});
    document.querySelectorAll('button').forEach(function(b){if(!known.has(b))b.disabled=false});
    sourceButtonStates=[];
-   $('generateEditorialDraft').disabled=!safe.source;
    flagRows.forEach(function(f){f.refresh()});
    ready();
   }
  }
  $('backToGrowth').href='/track/'+encodeURIComponent(token)+'/growth';
- $('researchReviewLink').href='/track/'+encodeURIComponent(token)+'/growth/auto-research?page_id='+encodeURIComponent(pageId);
+ $('researchReviewLink').href='/track/'+encodeURIComponent(token)+'/growth/auto-research?page_id='+encodeURIComponent(pageId)+(requestedQuestion?'&query='+encodeURIComponent(requestedQuestion):'')+(requestedMarket?'&market='+encodeURIComponent(requestedMarket):'');
  function status(id,msg,error){
   const el=$(id);el.textContent=msg;el.style.color=error?'#b91c1c':'#166534';
  }
@@ -89,6 +89,7 @@
   setTimeout(function(){button.classList.remove('growth-pressed')},350);
  },true);
  function ready(){
+   if($('checkSource')&&!safe.savedQuestionConfirmed&&!safe.loadingSource)$('checkSource').disabled=true;
   if(safe.loadingSource){
    document.querySelectorAll('button').forEach(function(b){b.disabled=true});
    return;
@@ -96,12 +97,26 @@
   var hasManual=safe.source&&safe.source.manual_source_required;
   var manualReady=!hasManual||($('manualAcknowledged').checked&&$('manualOriginalHtml').value.trim().length>=120);
   var facts=[...document.querySelectorAll('.fact-item')],open=facts.filter(x=>!x.checked),factsChecked=!open.length;
-  $('download').disabled=!!safe.exported||!(safe.source&&$('approved').checked&&manualReady&&factsChecked);
+  $('download').disabled=!!safe.exported||!(safe.savedQuestionConfirmed&&safe.source&&safe.proposalState==='READY'&&safe.proposal&&$('title').value.trim()&&$('meta').value.trim()&&$('heading').value.trim()&&$('copy').value.trim().length>=30&&$('approved').checked&&manualReady&&factsChecked);
   $('download').textContent=safe.exported?'4. CMS handoff ZIP downloaded':'4. Download reviewed CMS handoff ZIP';
-  $('download').style.background=safe.exported?'#94a3b8':'';
+  var unlock=$('cmsUnlockHint');
+  if(unlock){
+   unlock.dataset.stage=!$('download').disabled&&!safe.exported?'ready':'locked';
+   unlock.textContent=safe.exported?'✓ CMS handoff ZIP downloaded. Publish the changes and record the real date.':
+    !safe.source?'Select the saved research question and check the original page.':
+    safe.proposalState==='LOADING'?'Loading the saved Growth content proposal for this question…':
+    safe.proposalState!=='READY'?'Growth has not saved a content proposal for this exact question. Return to Growth to select improvements and create the proposal; no extra AI call starts here.':
+    !$('heading').value.trim()||!$('copy').value.trim()?'Review the saved Growth proposal or write checked copy using the research.':
+    !$('approved').checked||!factsChecked?'Review factual claims and approve the Growth draft.':
+    $('download').disabled?'Finish the remaining checks to unlock the CMS download.':
+    '✓ Growth content reviewed and approved. The blue CMS download button is active.';
+  }
   // Owner 2026-11-01: a grey button without a reason. Say exactly what is still missing.
   var missing=[];
-  if(!safe.source)missing.push('check the original page first (step 1)');
+  if(!safe.savedQuestionConfirmed)missing.push('select a matching saved Growth research question first');
+   if(!safe.source)missing.push('check the original page first (step 1)');
+   if(!$('title').value.trim()||!$('meta').value.trim())missing.push('review and enter the new SEO title and description for this exact question');
+  if(safe.source&&safe.proposalState!=='READY')missing.push('complete Growth writing for this exact customer question before a CMS package exists');
   if(hasManual&&!manualReady)missing.push('paste the original page HTML and tick that it is not live-verified');
   if(open.length)missing.push('confirm the '+facts.length+' statement'+(facts.length===1?'':'s')+' (one tick “I checked all …” above, or each one; '+open.length+' open, marked in yellow)');
   if(!$('approved').checked)missing.push('tick “I reviewed the actual page…” at the end of step 3');
@@ -293,45 +308,77 @@
   return out;
  }
  // The checked Growth proposal for this page is used as-is: same H2s, text, placement and fact-check list.
+ function fillSeoFromSavedProposal(proposal){
+  if(!proposal||!Array.isArray(proposal.sections)||!proposal.sections.length)return;
+  const first=proposal.sections[0],h2=String(first.h2||'').trim(),content=String(first.text||'').replace(/\s+/g,' ').trim();
+  if(!h2||content.length<30)return;
+  // This is a starting point grounded in the EXISTING reviewed Growth copy, not a new AI claim.
+  if(!$('title').value.trim())$('title').value=h2.slice(0,100);
+  if(!$('meta').value.trim()){
+   const sentence=(content.match(/^.{35,220}?[.!?](?:\s|$)/)||[])[0]||content.slice(0,155);
+   $('meta').value=sentence.trim().slice(0,155);
+  }
+  const note=$('seoDraftNotice');
+  if(note){note.hidden=false;note.textContent='Drafted from the saved Growth proposal for this exact customer question. Check the wording, page relevance, factual claims and length before approval. No additional AI generation was used.'}
+ }
  async function loadProposal(src){
   try{
-   var exactQuestion=String($('query').value||requestedQuestion||src.working_keyword||'').trim();
-   var res=await fetch(base+'/proposal?page_id='+encodeURIComponent(pageId)+'&query='+encodeURIComponent(exactQuestion),{cache:'no-store',credentials:'same-origin'});
+   var exactQuestion=String($('query').value||'').trim();
+   safe.proposalState='LOADING';ready();
+   var requestedId=new URLSearchParams(location.search).get('proposal_id');
+   var res=await fetch(base+'/proposal?page_id='+encodeURIComponent(pageId)+'&query='+encodeURIComponent(exactQuestion)+(requestedId?'&proposal_id='+encodeURIComponent(requestedId):''),{cache:'no-store',credentials:'same-origin'});
    var d=await res.json();
    if(!res.ok||d.success!==true||safe.source!==src)return;
    if(!d.proposal||!(d.proposal.sections||[]).length){
-    var no=$('growthProposal');if((d.other_query_proposals||[]).length&&no){
-     no.hidden=false;no.textContent='';
-     var warn=document.createElement('p');warn.textContent='No reviewed Growth proposal for this exact question: “'+exactQuestion+'”. Older concepts for '+(d.other_query_proposals||[]).map(function(p){return '“'+p.focus_query+'”'}).join(', ')+' are kept as history, but are not safe to reuse automatically. Run Growth for this question first.';
-     no.appendChild(warn);
-    }
-    return;
+    safe.proposal=null;safe.proposalState='MISSING';
+    $('title').value='';$('meta').value='';$('heading').value='';$('copy').value='';
+    $('growthAdditionalSections').textContent='';$('growthVerifiedLinkFields').hidden=true;
+    $('linkUrl').value='';$('linkText').value='';
+    $('growthReviewContent').hidden=true;$('growthSeoFields').hidden=true;
+    var box=$('growthProposal');box.hidden=false;box.textContent='';
+    var reason=document.createElement('strong');reason.textContent='Growth content proposal missing for this customer question';box.appendChild(reason);
+    var note=document.createElement('p');note.textContent='This exact question has research, but no saved content proposal. In Growth, select the supported improvements and click “Write selected with AI (concepts for review)”. Once writing is saved, the matching CMS handoff becomes available automatically. No extra generation is started by opening this page.';box.appendChild(note);
+    var none=document.createElement('p');none.textContent='No placeholder content has been created.';box.appendChild(none);
+    var act=document.createElement('a');act.textContent='Go to Growth writing → Select topics and prepare CMS';act.href=$('researchReviewLink').href+'#growthGapChoice';act.style.cssText='display:inline-block;margin:8px 0;color:#1d4ed8;font-weight:700';box.appendChild(act);
+    ready();return;
    }
-   if($('heading').value.trim()||$('copy').value.trim()||document.querySelector('[data-growth-draft-section]'))return;
+   if($('heading').value.trim()||$('copy').value.trim()||document.querySelector('[data-growth-draft-section]')){safe.proposalState='READY';ready();return}
    var p=d.proposal,box=$('growthProposal');box.textContent='';box.hidden=false;
+   if(String(p.focus_query||'').trim().toLowerCase()!==exactQuestion.toLowerCase()){
+    safe.proposal=null;safe.proposalState='MISSING';$('growthReviewContent').hidden=true;$('growthSeoFields').hidden=true;ready();
+    var earlier=document.createElement('p');earlier.textContent='Saved proposal #'+p.id+' concerns “'+p.focus_query+'”, not the exact selected question “'+exactQuestion+'”. This older draft cannot be reused for a different intent. Open Growth research for this question.';box.appendChild(earlier);return;
+   }
    var summary=document.createElement('strong');summary.textContent='Growth research proposal #'+p.id+' · '+String(p.created_at||'').slice(0,10);box.appendChild(summary);
    var fact=document.createElement('p');fact.className='small';
    fact.textContent='This is an UNAPPROVED draft for “'+String(p.focus_query||exactQuestion)+'”. It is not a verified content gap or fact-checked article. Review the original research before accepting any text.';
    box.appendChild(fact);
-   var next=document.createElement('p');next.setAttribute('role','status');next.setAttribute('aria-live','polite');next.className='small';next.textContent='Progress: research proposal available → review useful claims → approve → download CMS package.';box.appendChild(next);
+   var next=document.createElement('p');next.setAttribute('role','status');next.setAttribute('aria-live','polite');next.className='small';next.textContent='Saved Growth copy loaded automatically. Review claims, approve and download.';box.appendChild(next);
    var summaryList=document.createElement('p');summaryList.textContent='Suggested sections: '+(p.sections||[]).map(function(x){return x.h2}).join(' · ');box.appendChild(summaryList);
-   var review=document.createElement('button');review.type='button';review.textContent='Review proposed text and claims →';
+   var review=document.createElement('button');review.type='button';review.textContent='Growth proposal loaded · review proposed text and claims';
    review.className='growth-primary-finish';box.appendChild(review);
-   var skip=document.createElement('button');skip.type='button';skip.textContent='Skip this draft · write verified content myself';
+   var skip=document.createElement('button');skip.type='button';skip.textContent='Discard this proposal · write checked content myself';
    skip.style.cssText='margin-left:8px';box.appendChild(skip);
    skip.addEventListener('click',function(){
-    safe.proposal=null;box.hidden=true;box.textContent='';
+    safe.proposal=null;safe.proposalState='MISSING';box.hidden=true;box.textContent='';$('growthReviewContent').hidden=true;$('growthSeoFields').hidden=true;
+    $('heading').value='';$('copy').value='';$('growthAdditionalSections').textContent='';$('mainPlacement').textContent='';
     $('approved').checked=false;ready();
-    status('downloadStatus','Saved draft #'+p.id+' was skipped. No draft text was added; use your own fact-checked copy or return to Growth research.',false);
+    status('downloadStatus','Saved proposal #'+p.id+' discarded. Review the research and write checked content yourself.',false);
    });
    review.addEventListener('click',function(){
     if(review.disabled)return;
-    review.disabled=true;skip.hidden=true;summaryList.hidden=true;
-    next.textContent='Progress: reviewing selected claims. Next: approve verified edits and download the CMS package.';
+    review.disabled=true;skip.hidden=false;summaryList.hidden=true;
+    next.textContent='Review the saved Growth proposal below. Verify all claims, approve it and download.';
     var first=p.sections[0];
     // The server has already matched the saved proposal to the selected customer intent. Do not reject valid 24-hour emergency repair variants by exact spelling.
-    safe.proposal=p;
+    safe.proposal=p;safe.proposalState='READY';
+    $('growthReviewContent').hidden=false;$('growthSeoFields').hidden=false;
     $('heading').value=first.h2;$('copy').value=first.text;
+    fillSeoFromSavedProposal(p);
+    if(safe.verifiedLinkSuggestion){
+     $('linkUrl').value=safe.verifiedLinkSuggestion.url;
+     $('linkText').value=safe.verifiedLinkSuggestion.label||'';
+     showVerifiedLink();
+    }
     $('mainPlacement').textContent='';if(first.placement)$('mainPlacement').appendChild(placementSelect(first.placement));
     p.sections.slice(1,5).forEach(function(x,i){addSection(x.h2,x.text,'Growth proposal section '+(i+2),x.placement)});
     if(!$('query').value&&p.focus_query)$('query').value=p.focus_query;
@@ -363,12 +410,21 @@
     review.hidden=true;
     reapplyRemovals();$('approved').checked=false;ready();
    });
+   if(safe.source===src&&$('query').value.trim()===exactQuestion)review.click();
    reapplyRemovals();
    $('approved').checked=false;ready();
-  }catch(e){/* no proposal: manual or AI-assisted text stays available */}
+  }catch(e){
+   safe.proposal=null;safe.proposalState='ERROR';$('growthReviewContent').hidden=true;$('growthSeoFields').hidden=true;
+   var box=$('growthProposal');box.hidden=false;box.textContent='Could not load the saved Growth proposal. Return to Growth, check the saved writing result and try again.';ready();
+  }
  }
  function esc(x){return String(x==null?'':x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
  // AI proposal for title, meta description and link text: filled in for review; the current values stay one click away.
+ function showVerifiedLink(){
+  var hasLink=safe.proposalState==='READY'&&!!$('linkUrl').value.trim();
+  $('growthVerifiedLinkFields').hidden=!hasLink;
+  if(!hasLink)$('linkText').value='';
+ }
  async function loadSeoProposal(target,linkUrl){
   try{
    var res=await fetch(base+'/seo-proposal?page_id='+encodeURIComponent(pageId)+'&query='+encodeURIComponent(String($('query').value||requestedQuestion||'').trim())+(linkUrl?'&link='+encodeURIComponent(linkUrl):''),{cache:'no-store',credentials:'same-origin'});
@@ -376,12 +432,13 @@
    var old=target.querySelector&&target.querySelector('.seo-proposal');if(old)old.remove();
    var box=document.createElement('div');box.className='note seo-proposal';target.appendChild(box);
    if(linkUrl&&!d.link_url){
-    if($('linkUrl').value===linkUrl){$('linkUrl').value='';$('linkText').value=''}
+    if($('linkUrl').value===linkUrl){$('linkUrl').value='';$('linkText').value='';showVerifiedLink()}
     var note=document.createElement('p');
     note.textContent='Internal link not verified as a direct working page ('+String(d.link_verification||'unknown')+'). It was removed; no 301 or unverified link will enter the CMS package.';
     box.appendChild(note);
    }else if(linkUrl&&d.link_url&&d.link_url!==linkUrl){
     if($('linkUrl').value===linkUrl)$('linkUrl').value=d.link_url;
+    showVerifiedLink();
     var note=document.createElement('p');
     note.textContent='Redirect resolved: the proposed link now points straight to '+d.link_url+'.';
     box.appendChild(note);
@@ -390,7 +447,7 @@
    // The owner's own values are kept from the first time only (a second source check must not keep the AI text as "current").
    if(!safe.seoOriginal)safe.seoOriginal={title:$('title').value,meta:$('meta').value,link:$('linkText').value};
    var cur=d.current||{},prev=safe.seoOriginal;
-   $('title').value=d.title;$('meta').value=d.meta_description;if(d.link_text&&$('linkUrl').value)$('linkText').value=d.link_text;
+   $('title').value=d.title;$('meta').value=d.meta_description;if(d.link_text&&$('linkUrl').value)$('linkText').value=d.link_text;showVerifiedLink();
    var h=document.createElement('strong');h.textContent='SEO title, description'+(d.link_text?' and link text':'')+' proposed by AI — review before you download';box.appendChild(h);
    var w=document.createElement('p');w.className='small';w.textContent=(d.why?d.why+' ':'')+'Checked: length, the search term in the title, no number, superlative or promise that is not already on your page. Current title: “'+(cur.title||prev.title)+'”.';box.appendChild(w);
    var back=document.createElement('button');back.type='button';back.textContent='Use my current title and description';
@@ -401,16 +458,20 @@
  async function loadResearchSuggestions(src){
   var target=$('growthResearchHints');
   try{
-   var url='/api/tracker-client/'+encodeURIComponent(token)+'/growth/auto-research?page_id='+encodeURIComponent(pageId);
+   // Read only the stored report for this exact question; opening CMS must never trigger paid research.
+   var exactQuery=String($('query').value||'').trim();
+   var url='/api/tracker-client/'+encodeURIComponent(token)+'/growth/auto-research/saved?page_id='+encodeURIComponent(pageId)+(exactQuery?'&query='+encodeURIComponent(exactQuery):'')+(new URLSearchParams(location.search).get('market')?'&market='+encodeURIComponent(new URLSearchParams(location.search).get('market')):'');
    var res=await fetch(url,{cache:'no-store',credentials:'same-origin'});
-   if(!res.ok)throw Error('Research unavailable');
-   var d=await res.json(),x=d.handoff_suggestions||{};
-   if(d.success!==true||Number(d.page_id)!==pageId||d.url!==src.canonical_url||x.safe!==true)throw Error('Source identity changed');
+   if(!res.ok)throw Error('Saved research unavailable');
+   var saved=await res.json();
+   if(saved.success!==true||saved.found!==true||!saved.report)throw Error('No saved research for this exact customer question');
+   var d=saved.report,x=d.handoff_suggestions||{};
+   if(safe.source!==src||$('query').value.trim()!==exactQuery)throw Error('Research question changed while loading');
+    if(d.url!==src.canonical_url||x.safe!==true)throw Error('Saved report source identity did not match');
    if(d.competitor_overview&&typeof window.renderGrowthCompetitorOverview==='function'){var ov=$('growthCompetitorOverview');ov.textContent='';try{ov.hidden=!window.renderGrowthCompetitorOverview(d.competitor_overview,ov)}catch(e){ov.hidden=true}}
-   try{$('linkUrl').placeholder=new URL(src.canonical_url).origin+'/a-related-page/';$('linkText').placeholder='Words that say where the link goes'}catch(e){}
-   if(!$('query').value&&x.query)$('query').value=x.query;
-   if(!$('title').value&&x.title)$('title').value=x.title;
-   if(!$('meta').value&&x.meta)$('meta').value=x.meta;
+   showVerifiedLink(); // No fake link or inputs when no verified internal destination exists.
+   // No arbitrary research hint can relabel a customer question or mark SEO metadata reviewed.
+   // SEO fields are filled only by a deliberate new draft or by the editor.
    // "Verified" only when Search Console has a verified row for the working query in the field (not for any query).
    var wq=$('query').value.trim().toLowerCase();
    if((x.verified_queries?x.verified_queries.indexOf(wq)>=0:x.verified_query)&&$('evidence').value==='needs_access')$('evidence').value='verified';
@@ -432,32 +493,43 @@
     target.appendChild(topics);
    }
    if(x.internal_url){
-    // Filled in automatically for review (the editor approves the whole package; the fields stay editable).
-    if(!$('linkUrl').value)$('linkUrl').value=x.internal_url;
-    if(!$('linkText').value&&x.internal_label)$('linkText').value=x.internal_label;
+    // A link is a separately verified candidate, not a substitute for an approved content section.
+    safe.verifiedLinkSuggestion={url:x.internal_url,label:x.internal_label||''};
+    if(safe.proposalState==='READY'){
+     if(!$('linkUrl').value)$('linkUrl').value=x.internal_url;
+     if(!$('linkText').value&&x.internal_label)$('linkText').value=x.internal_label;
+    }
+    showVerifiedLink();
     var sug=document.createElement('p');sug.textContent='Internal link filled in by Growth: '+x.internal_url+(x.internal_reason?'. '+x.internal_reason:'')+' Check it, change it or clear both fields.';target.appendChild(sug);
    }
-   else{var none=document.createElement('p');none.textContent='No internal link suggested by the research. The link is optional: leave both fields empty, or add a page of your own site that helps this reader next.';target.appendChild(none)}
-   void loadSeoProposal(target,x.internal_url||'');
+   else{showVerifiedLink()}
+   // No automatic AI SEO request: opening the form should be free of AI-generation calls.
    if(!x.meta||!x.title){
     var missing=document.createElement('p');
     missing.textContent='Missing SEO metadata requires an editor-written, source-checked proposal.';
     target.appendChild(missing);
    }
    ready();
-  }catch(e){target.hidden=false;target.textContent='Research could not be loaded. Manual review stays available without GSC.';}
+  }catch(e){target.hidden=false;target.textContent='No saved research for this exact customer question. Open Growth research explicitly to run or review it. Opening the CMS form did not trigger paid research.';}
  }
  if(!Number.isSafeInteger(pageId)||pageId<1){
   status('sourceStatus','A valid tracked page ID is required. Return to Growth and select a page.',true);
   $('checkSource').disabled=true;
  }
  if(requestedQuestion)$('query').value=requestedQuestion;
+ if(!requestedQuestion)$('query').placeholder='Select the saved research question below — do not use the tracked seed';
+ showVerifiedLink();
+ $('query').addEventListener('input',function(){if(new URLSearchParams(location.search).get('proposal_id')){var u=new URL(location.href);u.searchParams.delete('proposal_id');history.replaceState(null,'',u.pathname+u.search)}safe.savedQuestionConfirmed=false;safe.source=null;safe.proposal=null;safe.proposalState='NOT_LOADED';safe.verifiedLinkSuggestion=null;safe.seoOriginal=null;safe.exported=false;$('approved').checked=false;$('title').value='';$('meta').value='';$('heading').value='';$('copy').value='';$('growthAdditionalSections').textContent='';$('growthProposal').hidden=true;$('growthProposal').textContent='';$('existingMetadata').hidden=true;$('linkUrl').value='';$('linkText').value='';showVerifiedLink();$('savedQuestionChooser').hidden=false;$('checkSource').disabled=true;ready()});
+ $('query').addEventListener('change',function(){void recoverSavedQuestions()});
  $('approved').addEventListener('change',ready);
  if($('confirmAll'))$('confirmAll').addEventListener('change',function(){var on=this.checked;document.querySelectorAll('.fact-item').forEach(function(x){x.checked=on});ready()});
  $('manualAcknowledged').addEventListener('change',ready);
  $('manualOriginalHtml').addEventListener('input',ready);
  $('checkSource').addEventListener('click',async function(){
-  this.disabled=true;buttonProgress(this,true);safe.source=null;lockWhileLoading(true);
+  if(!safe.savedQuestionConfirmed||!$('query').value.trim()){
+    status('sourceStatus','Choose the exact saved customer question first. The tracked seed is not a substitute.',true);$('savedQuestionChooser').hidden=false;return;
+   }
+   this.disabled=true;buttonProgress(this,true);safe.source=null;safe.proposal=null;safe.proposalState='NOT_LOADED';safe.verifiedLinkSuggestion=null;$('growthReviewContent').hidden=true;$('growthSeoFields').hidden=true;lockWhileLoading(true);
   try{
    const response=await fetch(base+'/source?page_id='+encodeURIComponent(pageId),{cache:'no-store',credentials:'same-origin'});
    const data=await response.json();
@@ -470,7 +542,8 @@
    $('canonicalUrl').textContent='Original URL: '+data.canonical_url+
     (needsManual?' · No saved page HTML — manually supply unverified original source.':
      ' · revision fingerprint saved · nothing was changed.');
-   if(!$('query').value) $('query').value=data.working_keyword||'';
+   // Never replace a lost customer question with the tracked seed keyword.
+    var seedNote=$('trackedSeedNote');if(seedNote)seedNote.textContent='Tracked seed keyword (different from customer question): '+(data.working_keyword||'not set');
    if(needsManual){
     status('sourceStatus','No saved Tracker HTML. Retrieving public original URL automatically…',false);
     try{
@@ -480,10 +553,10 @@
      if(!liveResponse.ok||liveData.success!==true)throw Error(liveData.code||'Public HTML unavailable');
      $('manualOriginalHtml').value=liveData.html;
      const title=/<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(liveData.html);
-     if(title&&!$('title').value)$('title').value=title[1].replace(/<[^>]*>/g,' ').trim().slice(0,100);
+     if(title){$('existingTitle').textContent='Current page title: '+title[1].replace(/<[^>]*>/g,' ').trim().slice(0,100);$('existingMetadata').hidden=false}
      const desc=(liveData.html.match(/<meta\b[^>]*>/gi)||[]).find(x=>/\bname\s*=\s*["']description["']/i.test(x));
      const meta=desc&&/\bcontent\s*=\s*["']([^"']+)["']/i.exec(desc);
-     if(meta&&!$('meta').value)$('meta').value=meta[1].slice(0,220);
+     if(meta){$('existingMeta').textContent='Current page description (not checked): '+meta[1].slice(0,220);$('existingMetadata').hidden=false}
      $('canonicalUrl').textContent='Original URL: '+data.canonical_url+
       ' · public HTML retrieved '+(liveData.retrieved_at||'')+
       ' · not browser-rendered, not saved, publication still needs editor approval.';
@@ -498,59 +571,11 @@
   }catch(err){status('sourceStatus',err.message||'Could not verify original source',true)}
   finally{lockWhileLoading(false);var verified=!!safe.source;buttonProgress(this,false,verified);this.disabled=verified;this.textContent=verified?'1. Original Tracker page checked':'1. Check original Tracker page';if(verified){this.style.background='#94a3b8';this.style.color='#fff'}else{this.style.background='';this.style.color=''}ready()}
  });
- $('generateEditorialDraft').addEventListener('click',async function(){
-  if(!safe.source)return;
-  var btn=this;
-  if(btn.dataset.requestPending==='true')return;
-  btn.dataset.requestPending='true';
-  var originalLabel=btn.textContent;
-  // Keep the running task unmistakable, and prevent competing actions or duplicate requests.
-  var lockedButtons=[...document.querySelectorAll('button')].filter(b=>b!==btn);
-  var previousButtonStates=lockedButtons.map(b=>({button:b,disabled:b.disabled}));
-  lockedButtons.forEach(b=>{b.disabled=true;b.dataset.growthDraftLocked='true'});
-  btn.disabled=true;
-  btn.textContent='⏳ Generating draft… please wait';
-  buttonProgress(btn,true);
-  status('aiDraftStatus','Generating your draft from the original page. Please wait; other actions are temporarily unavailable.',false);
-  try{
-   var r=await fetch(base+'/editor-draft',{method:'POST',credentials:'same-origin',
-    cache:'no-store',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({page_id:pageId,focus_query:$('query').value.trim()})});
-   var output=await r.json();
-   if(!r.ok||output.success!==true)throw Error(output.code||'Draft not available');
-   if(output.status!=='AI_DRAFT_REVIEW_REQUIRED'||!output.draft){
-    status('aiDraftStatus','AI is optional: '+(output.status||'Unconfigured')+'. You can continue with the regular reviewed CMS handoff.',true);
-    return;
-   }
-   if(output.canonical_url!==safe.source.canonical_url||Number(output.page_id)!==pageId)
-    throw Error('Source identity changed');
-   var draft=output.draft;
-   if(draft.seo_title)$('title').value=draft.seo_title;
-   if(draft.meta_description)$('meta').value=draft.meta_description;
-   var parts=draft.sections||[];
-   if(parts.length){
-    $('heading').value=parts[0].h2;
-    $('copy').value=(parts[0].paragraphs||[]).join('\n\n');
-   }
-   // An AI draft replaces the checked Growth proposal; the package then no longer claims to come from it.
-   safe.proposal=null;$('growthProposal').hidden=true;$('growthProposal').textContent='';$('mainPlacement').textContent='';
-   $('growthAdditionalSections').textContent='';
-   parts.slice(1,5).forEach(function(section,i){addSection(section.h2,(section.paragraphs||[]).join('\n\n'),'AI draft section '+(i+2)+' · verify facts',null)});
-   reapplyRemovals();
-   $('approved').checked=false;ready();
-   status('aiDraftStatus','Editable AI draft prepared from the original page. All claims and each section still require your review and explicit approval.',false);
-  }catch(err){status('aiDraftStatus',String(err.message||err),true)}
-  finally{
-   buttonProgress(btn,false,false);
-   delete btn.dataset.requestPending;
-   btn.textContent=originalLabel;
-   btn.disabled=!safe.source;
-   previousButtonStates.forEach(item=>{if(item.button.dataset.growthDraftLocked==='true'){item.button.disabled=item.disabled;delete item.button.dataset.growthDraftLocked}});
-   ready();
-  }
- });
  function build(){
+  showVerifiedLink();
   const src=safe.source;if(!src)throw Error('Check the saved original page first');
+   if(!safe.savedQuestionConfirmed)throw Error('Confirm the saved Growth question before the CMS package');
+   if(safe.proposalState!=='READY'||!safe.proposal)throw Error('A saved Growth content proposal for this exact customer question is required');
   if(!$('approved').checked)throw Error('Editorial approval is required');
   const heading=$('heading').value.trim(),copy=$('copy').value.trim();
   if(!heading||copy.length<30)throw Error('Provide a useful H2 and at least 30 characters of approved copy');
@@ -755,6 +780,131 @@
   if(!safe.exported)return;
   if(ev.target&&ev.target.matches('input,textarea,select')){safe.exported=false;ready()}
  });
+ // The proposal written by Growth binds the exact customer question and source
+ // research page. It is the authority, NOT the seed keyword or an old query URL.
+ async function recoverSelectedProposal(){
+  var proposalId=String(new URLSearchParams(location.search).get('proposal_id')||'').trim();
+  if(!/^[1-9][0-9]*$/.test(proposalId))return false;
+  try{
+   var res=await fetch(base+'/proposal?page_id='+encodeURIComponent(pageId)+'&proposal_id='+encodeURIComponent(proposalId),
+    {credentials:'same-origin',cache:'no-store'});
+   var data=await res.json();
+   if(!res.ok||data.success!==true||!data.proposal||Number(data.proposal.id)!==Number(proposalId))throw Error('Saved proposal not available');
+   var p=data.proposal,question=String(p.focus_query||'').trim();
+   if(!question||!Array.isArray(p.sections)||!p.sections.length)throw Error('Saved writing has no reviewable content');
+   $('query').value=question;safe.savedQuestionConfirmed=true;
+   var url=new URL(location.href);url.searchParams.set('query',question);
+   history.replaceState(null,'',url.pathname+url.search);
+   var sourcePage=Number(p.research_page_id)||pageId;
+   $('researchReviewLink').href='/track/'+encodeURIComponent(token)+'/growth/auto-research?page_id='+encodeURIComponent(sourcePage)+'&query='+encodeURIComponent(question)+(requestedMarket?'&market='+encodeURIComponent(requestedMarket):'');
+   $('savedQuestionChooser').hidden=true;
+   $('checkSource').disabled=false;
+   ready();if(!$('checkSource').disabled)$('checkSource').click();
+   return true;
+  }catch(e){
+   var wrap=$('savedQuestionChooser');wrap.hidden=false;
+   var choices=$('savedQuestionChoices');choices.textContent='';
+   var p=document.createElement('p');
+   p.textContent='This saved Growth proposal ID could not be verified for this page. Return to the Growth writing result and open its CMS link; an older query will not be substituted.';
+   choices.appendChild(p);
+   $('query').value='';safe.savedQuestionConfirmed=false;ready();
+   return true;
+  }
+ }
+ // Recover older links safely: show saved page/question pairs instead of inserting the seed.
+ async function recoverSavedQuestions(){
+  var wrap=$('savedQuestionChooser'),choices=$('savedQuestionChoices');if(!wrap||!choices)return;
+  try{
+   var resp=await fetch('/api/tracker-client/'+encodeURIComponent(token)+'/growth/auto-research/queries?page_id='+encodeURIComponent(pageId),
+    {cache:'no-store',credentials:'same-origin'});
+   var data=await resp.json();if(!resp.ok||data.success!==true)throw Error('Saved question lookup unavailable');
+   var questions=Array.isArray(data.questions)?data.questions:[];
+    // The CMS destination may differ from the research source page. Saved
+    // writing proposals are the authoritative selections for this destination.
+    var proposed=[];
+    try{
+     var pr=await fetch(base+'/proposal?page_id='+encodeURIComponent(pageId),{cache:'no-store',credentials:'same-origin'});
+     var pd=await pr.json();
+     if(pr.ok&&pd.success===true&&Array.isArray(pd.available_proposals))proposed=pd.available_proposals;
+    }catch(_){}
+    // Old links may carry an unrelated question. Never accept it as the
+    // current CMS writing task merely because an unrelated research row exists.
+    var oldRequested=String($('query').value||'').trim();
+    if(proposed.length){
+     wrap.hidden=false;choices.textContent='';
+     var intro=document.createElement('p');
+     intro.textContent=oldRequested?'This older CMS link says “'+oldRequested+'”. Select the actual saved Growth content proposal below instead; the old question is not automatically used.':'Choose the saved Growth writing proposal for this page.';
+     choices.appendChild(intro);
+     proposed.forEach(function(p){
+      var button=document.createElement('button');button.type='button';
+      button.textContent=String(p.focus_query||'Untitled Growth proposal')+' · '+p.sections_count+' section(s)';
+      button.style.cssText='margin:5px 6px 5px 0;padding:9px 12px;background:#eff6ff;color:#1e40af;border:1px solid #93c5fd;border-radius:8px;text-align:left';
+      button.addEventListener('click',function(){
+       var url=new URL(location.href);
+       url.searchParams.set('proposal_id',String(p.id));
+       url.searchParams.set('query',String(p.focus_query||''));
+       history.replaceState(null,'',url.pathname+url.search);
+       // Reuse the exact verified server proposal and its research source.
+       void recoverSelectedProposal();
+      });
+      choices.appendChild(button);
+     });
+     safe.savedQuestionConfirmed=false;$('query').value='';ready();
+     return;
+    }
+   // Keep saved variations separate by market, but never repeat identical question/market combinations.
+   var seen=new Set();
+   questions=questions.filter(function(q){var key=String(q.question||'').trim().toLowerCase()+'|'+String(q.market||'').trim().toUpperCase();if(!q.question||seen.has(key))return false;seen.add(key);return true});
+   var current=String($('query').value||'').trim();
+   var market=String(new URLSearchParams(location.search).get('market')||'').trim().toUpperCase();
+   var matched=questions.some(function(q){return String(q.question).trim().toLowerCase()===current.toLowerCase()&&String(q.market||'').toUpperCase()===market});
+   // Legacy links without an exact proposal ID cannot silently confirm any
+    // question. Even a matching research entry may not have written content.
+    if(current&&matched){
+     var legacy=document.createElement('p');
+     legacy.textContent='The old CMS URL requested “'+current+'”, but it did not identify a saved writing proposal. Choose this research question explicitly below if it is correct.';
+     choices.textContent='';choices.appendChild(legacy);
+    }
+   // An explicit user-supplied question is never silently replaced, even when an older report exists.
+   // Even one historical report must be chosen deliberately: it may be a different intent.
+   if(true){
+    wrap.hidden=false;
+    var hadLegacy=!!(current&&matched);
+    if(!hadLegacy)choices.textContent='';
+    // The URL alone is unverified. Empty the field until the editor selects
+    // the actual saved research question.
+    safe.savedQuestionConfirmed=false;
+    $('query').value='';
+    ready();
+    if(current&&!matched){var note=document.createElement('p');note.textContent='This exact question has no saved completed research for the selected page and market. The suggestions below are older, different research questions; they cannot be substituted for it.';choices.appendChild(note);
+     var go=document.createElement('a');go.textContent='Open Growth research for this exact question →';go.href='/track/'+encodeURIComponent(token)+'/growth/auto-research?page_id='+encodeURIComponent(pageId)+'&query='+encodeURIComponent(current)+(market?'&market='+encodeURIComponent(market):'');go.style.cssText='display:inline-block;margin:8px 0;color:#1d4ed8;font-weight:700';choices.appendChild(go)}
+    if(!questions.length){var no=document.createElement('p');no.textContent='There is no saved Growth research question or writing proposal for this destination page. Use the original Growth research link to select the intended question and save writing first.';choices.appendChild(no);return}
+    questions.forEach(function(q){
+     var btn=document.createElement('button');btn.type='button';btn.textContent=q.question+(q.market?' · '+q.market:'');
+     btn.style.cssText='margin:5px 6px 5px 0;padding:9px 12px;background:#fff;color:#1e40af;border:1px solid #93c5fd;border-radius:8px;text-align:left';
+     btn.addEventListener('click',function(){choose(q)});choices.appendChild(btn);
+    });
+   }
+  }catch(e){wrap.hidden=false;choices.textContent='Could not look up previous Growth questions. Open the exact Growth research URL and use its CMS link.'}
+  function choose(q){
+   var question=String(q.question||'').trim(),market=String(q.market||'').trim();if(!question)return;
+   $('query').value=question;safe.savedQuestionConfirmed=true;safe.source=null;safe.proposal=null;safe.proposalState='NOT_LOADED';safe.verifiedLinkSuggestion=null;$('approved').checked=false;
+   $('title').value='';$('meta').value='';$('existingTitle').textContent='';$('existingMeta').textContent='';$('existingMetadata').hidden=true;
+   $('linkUrl').value='';$('linkText').value='';showVerifiedLink();
+   $('evidence').value='needs_access';$('checkSource').disabled=false;$('checkSource').textContent='1. Check original Tracker page';
+   
+   var url=new URL(location.href);url.searchParams.set('query',question);
+   if(market)url.searchParams.set('market',market);else url.searchParams.delete('market');
+   history.replaceState(null,'',url.pathname+url.search);
+   $('researchReviewLink').href='/track/'+encodeURIComponent(token)+'/growth/auto-research?page_id='+encodeURIComponent(pageId)+'&query='+encodeURIComponent(question)+(market?'&market='+encodeURIComponent(market):'');
+   wrap.hidden=true;choices.textContent='';
+   $('heading').value='';$('copy').value='';$('growthAdditionalSections').textContent='';
+   $('growthProposal').hidden=true;$('growthProposal').textContent='';
+   ready();if(!$('checkSource').disabled)$('checkSource').click();
+  }
+ }
  // Direct from Growth: verify owner, source and research automatically; never approve or publish.
- if(Number.isSafeInteger(pageId)&&pageId>0)Promise.resolve().then(()=>{if(!$('checkSource').disabled)$('checkSource').click()});
+ if(Number.isSafeInteger(pageId)&&pageId>0)Promise.resolve().then(async()=>{
+  if(!await recoverSelectedProposal())await recoverSavedQuestions();
+ });
 })();
