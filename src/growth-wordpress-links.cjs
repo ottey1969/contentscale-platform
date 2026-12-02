@@ -3,6 +3,7 @@
 const {createHash} = require('node:crypto');
 const {parseFragment} = require('parse5');
 const {readLiveWordPressInventory} = require('./growth-wordpress-inventory.cjs');
+const {fingerprintWordPressRevision} = require('./growth-wordpress-revision.cjs');
 const {inspectWordPressPublication} = require('./growth-wordpress-publication.cjs');
 
 const NL_ORIGIN = 'https://nl.contentscale.site';
@@ -70,6 +71,10 @@ function automaticSuggestions(sources, target, query) {
  return ranked.sort((a,b)=>b.score-a.score).slice(0,3).map(({proposal})=>proposal);
 }
 
+function fingerprintLinkReview(kind, postId, proposal, rendered) {
+ return createHash('sha256').update(JSON.stringify([kind,postId,proposal,rendered])).digest('hex');
+}
+
 async function readNlWordPressLinks({target,query,kind,page,source,anchor,fetchImpl,readPublication}) {
  const url = new URL(target);
  if (url.origin !== NL_ORIGIN || url.href !== target || url.username || url.password || url.hash) {
@@ -88,15 +93,61 @@ async function readNlWordPressLinks({target,query,kind,page,source,anchor,fetchI
   .map(item=>item.url);
  let proposal;
  let review_sha256;
+ let source_post_id;
  if (wantsProposal) {
   const item = sources.find(item=>item.url === source);
   if (!item) throw Error('WORDPRESS_LINK_SOURCE_NOT_IN_BATCH');
   if (incoming.includes(source)) throw Error('WORDPRESS_LINK_ALREADY_LINKED');
   proposal = {source,target,anchor:anchor.trim(),...placement(paragraphs(item.rendered),anchor.trim())};
-  review_sha256 = createHash('sha256').update(JSON.stringify([kind,item.id,proposal,item.rendered])).digest('hex');
+  source_post_id = item.id;
+  review_sha256 = fingerprintLinkReview(kind,source_post_id,proposal,item.rendered);
  }
  return {outgoing:publication.outgoing_internal_links,incoming,sources:sources.map(item=>item.url),
-  checked:inventory.items.length,may_have_next_page:inventory.may_have_next_page,...(proposal ? {proposal,review_sha256} : {suggestions:automaticSuggestions(sources.filter(item=>!incoming.includes(item.url)),target,query)})};
+  checked:inventory.items.length,may_have_next_page:inventory.may_have_next_page,...(proposal ? {proposal,review_sha256,source_post_id} : {suggestions:automaticSuggestions(sources.filter(item=>!incoming.includes(item.url)),target,query)})};
 }
 
-module.exports = {NL_ORIGIN,readNlWordPressLinks};
+function prepareNlWordPressLink(post, proposal) {
+ const source = new URL(proposal.source);
+ const target = new URL(proposal.target);
+ if (source.origin !== NL_ORIGIN || target.origin !== NL_ORIGIN || source.href === target.href ||
+     target.username || target.password || target.hash || target.href !== proposal.target) throw Error('WORDPRESS_LINK_SCOPE');
+ const revision = fingerprintWordPressRevision(post,proposal.source);
+ if (!revision.valid || !['page','post'].includes(post.type) || revision.status !== 'publish' ||
+     /elementor/i.test(post.template || '')) throw Error('WORDPRESS_LINK_RAW_UNSUPPORTED');
+ const raw = post.content.raw;
+ if (Buffer.byteLength(raw) > 512 * 1024) throw Error('WORDPRESS_LINK_RAW_UNSUPPORTED');
+ if (inspectWordPressPublication(raw,proposal.source).outgoing_internal_links.includes(proposal.target)) {
+  throw Error('WORDPRESS_LINK_ALREADY_LINKED');
+ }
+ const blocks = raw.includes('<!-- wp:');
+ const nodes = parseFragment(raw,{sourceCodeLocationInfo:true}).childNodes;
+ const matches = nodes.filter(node=>node.tagName === 'p' && node.attrs.length === 0 &&
+  node.childNodes.length === 1 && node.childNodes[0].nodeName === '#text' &&
+  node.childNodes[0].value.trim() === proposal.paragraph);
+ if (matches.length !== 1 || !proposal.anchor || /[\[\]]/.test(proposal.paragraph)) {
+  throw Error('WORDPRESS_LINK_RAW_PLACEMENT');
+ }
+ const {startTag,endTag} = matches[0].sourceCodeLocation;
+ if (!endTag || (blocks && (!/<!-- wp:paragraph -->\s*$/.test(raw.slice(0,startTag.startOffset)) ||
+     !/^\s*<!-- \/wp:paragraph -->/.test(raw.slice(endTag.endOffset))))) throw Error('WORDPRESS_LINK_RAW_PLACEMENT');
+
+ const paragraph = raw.slice(startTag.endOffset,endTag.startOffset);
+ const escape = value=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+ const anchor = escape(proposal.anchor);
+ if (paragraph.split(anchor).length !== 2 || proposal.paragraph.split(proposal.anchor).length !== 2) {
+  throw Error('WORDPRESS_LINK_RAW_PLACEMENT');
+ }
+ const href = escape(proposal.target).replaceAll('"','&quot;');
+ const replaced = paragraph.replace(anchor,()=>'<a href="'+href+'">'+anchor+'</a>');
+ const children = parseFragment(replaced).childNodes;
+ const link = children.find(node=>node.tagName === 'a');
+ const linkText = link?.childNodes.map(node=>node.value).join('');
+ if (linkText !== proposal.anchor ||
+     children.map(node=>node === link ? linkText : node.value).join('').trim() !== proposal.paragraph) {
+  throw Error('WORDPRESS_LINK_RAW_PLACEMENT');
+ }
+ const updated_raw = raw.slice(0,startTag.endOffset)+replaced+raw.slice(endTag.startOffset);
+ return {backup:{revision,raw},updated_raw};
+}
+
+module.exports = {NL_ORIGIN,readNlWordPressLinks,prepareNlWordPressLink,fingerprintLinkReview};
