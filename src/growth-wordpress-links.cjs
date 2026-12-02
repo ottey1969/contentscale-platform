@@ -39,6 +39,16 @@ function automaticSuggestions(sources, target, query) {
  const slug = new URL(target).pathname.split('/').filter(Boolean).at(-1) || '';
  const topic = new Set(((typeof query === 'string' && query.trim()) || slug)
   .toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter(word=>word.length >= 2 && !STOP_WORDS.has(word)) || []);
+ const aiOverview = /(?:^|-)ai-(?:overview|overzicht)(?:-|$)/i.test(slug);
+ if (aiOverview) {
+  topic.add('ai');
+  topic.add('overview');
+  topic.delete('overzicht');
+ }
+ const topicWord = value => {
+  const word = value.toLowerCase();
+  return aiOverview && word === 'overzicht' ? 'overview' : word;
+ };
  if (topic.size < 2) return [];
  const ranked = [];
  for (const item of sources) {
@@ -48,10 +58,11 @@ function automaticSuggestions(sources, target, query) {
    for (const phrase of paragraph.matchAll(/[\p{L}\p{N}]+(?:[ \t-]+[\p{L}\p{N}]+)*/gu)) {
     const words = [...phrase[0].matchAll(/[\p{L}\p{N}]+/gu)];
     for (const [start,first] of words.entries()) {
-     if (!topic.has(first[0].toLowerCase())) continue;
-     const covered = new Set([first[0].toLowerCase()]);
+     const firstWord = topicWord(first[0]);
+     if (!topic.has(firstWord)) continue;
+     const covered = new Set([firstWord]);
      for (const last of words.slice(start+1,start+5)) {
-      const word = last[0].toLowerCase();
+      const word = topicWord(last[0]);
       if (CONNECTORS.has(word)) continue;
       if (!topic.has(word)) break;
       covered.add(word);
