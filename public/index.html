@@ -10,8 +10,8 @@
       <!-- Canonical -->
       <link rel="canonical" href="https://app.contentscale.site/">
       <link rel="alternate" hreflang="en" href="https://app.contentscale.site/">
-      <link rel="alternate" hreflang="nl" href="https://nl.app.contentscale.site/">
-      <link rel="alternate" hreflang="es" href="https://es.app.contentscale.site/">
+      <link rel="alternate" hreflang="nl" href="https://app.contentscale.site/nl/">
+      <link rel="alternate" hreflang="es" href="https://app.contentscale.site/es/">
       <link rel="alternate" hreflang="x-default" href="https://app.contentscale.site/">
       <!-- Open Graph -->
       <meta property="og:title" content="Free Content Score Checker — GRAAF ContentScore Scanner">
@@ -193,7 +193,7 @@
            "description": "ContentScale is a free content quality checker. Scan any URL and get a 100-point ContentScore using the GRAAF Framework (50pts) + CRAFT (30pts) + Technical SEO (20pts) in 30 seconds. No login required.",
            "url": "https://app.contentscale.site/",
            "datePublished": "2026-03-11",
-           "dateModified": "2026-06-22",
+           "dateModified": "2026-12-01",
            "author": {
              "@type": "Person",
              "name": "Ottmar J.G. Francisca",
@@ -527,9 +527,20 @@
 .home-centered-actions {justify-content:center!important;align-items:stretch!important;width:100%}
 .home-centered-actions > a {display:inline-flex!important;align-items:center;justify-content:center;min-height:48px;text-align:center;box-sizing:border-box}
 @media(max-width:600px){.home-growth-tools > div{grid-template-columns:1fr!important}}
-</style></head>
+</style>      <style>
+         .home-language-switcher { display:flex; justify-content:center; gap:8px; padding:8px 12px; background:#111827; }
+         .home-language-switcher a { display:inline-flex; align-items:center; justify-content:center; min-width:48px; min-height:44px; padding:0 12px; border:1px solid #64748b; border-radius:8px; background:#1e293b; color:#fff!important; font-size:.85rem; font-weight:700; text-decoration:none; }
+         .home-language-switcher a:hover { background:#334155; }
+         .home-language-switcher a[aria-current="page"] { background:#6d28d9; border-color:#c4b5fd; }
+         .home-language-switcher a:focus-visible { outline:2px solid #e9d5ff; outline-offset:2px; }
+      </style>
+</head>
    <body class="bg-gray-900">
-<nav aria-label="Language" style="display:flex;justify-content:center;gap:18px;padding:10px;background:#111827;color:#fff"><a hreflang="en" href="https://app.contentscale.site/">EN</a><a hreflang="nl" href="https://nl.app.contentscale.site/">NL</a><a hreflang="es" href="https://es.app.contentscale.site/">ES</a></nav>
+<nav class="home-language-switcher" aria-label="Language">
+         <a hreflang="nl" href="/nl/" lang="nl" aria-label="Nederlands">NL</a>
+         <a hreflang="en" href="/" lang="en" aria-label="English" aria-current="page">EN</a>
+         <a hreflang="es" href="/es/" lang="es" aria-label="Español">ES</a>
+      </nav>
       <a href="#main-content" class="skip-link">Skip to main content</a>
       <div id="loading-screen" style="position:fixed;top:0;left:0;width:100%;height:100%;background:#030712;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;">
          <div style="width:50px;height:50px;border:5px solid #374151;border-top:5px solid #a855f7;border-radius:50%;animation:spin 1s linear infinite;"></div>
@@ -585,7 +596,7 @@
                <div class="nav-desktop" id="navDesktop">
                   <a href="/" class="nav-link active">Home</a>
                   <a href="#leaderboard" onclick="event.preventDefault();var el=document.getElementById('leaderboard-anchor')||document.getElementById('lead-scanner');if(el){el.scrollIntoView({behavior:'smooth',block:'start'});}" class="nav-link">Scanner</a>
-                  <a href="#leaderboard" onclick="event.preventDefault();var el=document.getElementById('leaderboard-anchor')||document.getElementById('lead-scanner');if(el){el.scrollIntoView({behavior:'smooth',block:'start'});}" class="nav-link">Leaderboard</a>
+                  <a href="#leaderboard" onclick="event.preventDefault();switchPageSection('leaderboard');document.getElementById('leaderboard').scrollIntoView({behavior:'smooth',block:'start'});" class="nav-link">Leaderboard</a>
                   <a href="#growth-tools-heading" class="nav-link">Growth tools</a>
                   <a href="/blog" class="nav-link">Blog</a>
                   <a href="https://wa.me/31628073996?text=Hi%20Ottmar!" target="_blank" rel="noopener" style="background:linear-gradient(90deg,#15803d,#16a34a);color:white!important;padding:8px 14px;border-radius:8px;font-size:.82rem;font-weight:700;text-decoration:none;">WhatsApp</a>
@@ -602,7 +613,7 @@
             <div id="mobileMenu" style="display:none;flex-direction:column;gap:4px;padding-bottom:12px;border-top:1px solid #374151;margin-top:4px;">
                <a href="/" style="color:#d1d5db!important;padding:10px 4px;font-size:.9rem;font-weight:600;text-decoration:none;border-bottom:1px solid #1f2937;">Home</a>
                <a href="#leaderboard" style="color:#d1d5db!important;padding:10px 4px;font-size:.9rem;font-weight:600;text-decoration:none;border-bottom:1px solid #1f2937;" onclick="document.getElementById('mobileMenu').style.display='none';event.preventDefault();var el=document.getElementById('leaderboard-anchor')||document.getElementById('lead-scanner');if(el){el.scrollIntoView({behavior:'smooth',block:'start'});}">Scanner</a>
-               <a href="#leaderboard" style="color:#d1d5db!important;padding:10px 4px;font-size:.9rem;font-weight:600;text-decoration:none;border-bottom:1px solid #1f2937;" onclick="document.getElementById('mobileMenu').style.display='none';event.preventDefault();var el=document.getElementById('leaderboard-anchor')||document.getElementById('lead-scanner');if(el){el.scrollIntoView({behavior:'smooth',block:'start'});}">Leaderboard</a>
+               <a href="#leaderboard" style="color:#d1d5db!important;padding:10px 4px;font-size:.9rem;font-weight:600;text-decoration:none;border-bottom:1px solid #1f2937;" onclick="document.getElementById('mobileMenu').style.display='none';event.preventDefault();switchPageSection('leaderboard');document.getElementById('leaderboard').scrollIntoView({behavior:'smooth',block:'start'});">Leaderboard</a>
                <a href="#growth-tools-heading" style="color:#d1d5db!important;padding:10px 4px;font-size:.9rem;font-weight:600;text-decoration:none;border-bottom:1px solid #1f2937;" onclick="document.getElementById('mobileMenu').style.display='none'">Growth tools</a>
                <a href="/blog" style="color:#d1d5db!important;padding:10px 4px;font-size:.9rem;font-weight:600;text-decoration:none;border-bottom:1px solid #1f2937;">Blog</a>
                <a href="https://wa.me/31628073996?text=Hi%20Ottmar!" target="_blank" rel="noopener" style="background:linear-gradient(90deg,#15803d,#16a34a);color:white!important;padding:10px 14px;border-radius:8px;font-size:.9rem;font-weight:700;text-decoration:none;text-align:center;margin-top:4px;">WhatsApp Ottmar</a>
@@ -620,6 +631,86 @@
          </span>
       </div>
       <main id="main-content" class="max-w-7xl mx-auto px-6 py-8">
+         <div id="quick-scanner" class="mb-16">
+            <div class="bg-gradient-to-br from-purple-900 via-indigo-900 to-purple-800 rounded-2xl p-8 border-2 border-purple-500">
+               <div class="text-center mb-8 max-w-3xl mx-auto">
+                  <p class="text-xl text-gray-200 mb-2" style="font-size:0.95rem;font-weight:400;color:#9ca3af!important;">📅 March 11, 2026 &nbsp;·&nbsp; 🔄 Last reviewed: December 1, 2026 &nbsp;·&nbsp; ⏱️ 9 min read &nbsp;·&nbsp; 👤 Ottmar J.G. Francisca</p>
+                  <div style="display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px 20px;background:rgba(0,0,0,0.25);border:1px solid rgba(255,255,255,0.1);border-radius:99px;padding:10px 24px;margin:0 auto 20px;max-width:600px;">
+                     <span style="font-size:0.8rem;color:#d1d5db;white-space:nowrap;">🛡️ Free &amp; Secure Scan</span>
+                     <span style="color:#4b5563;font-size:0.7rem;">|</span>
+                     <span style="font-size:0.8rem;color:#d1d5db;white-space:nowrap;">📊 50+ E-E-A-T Signals</span>
+                     <span style="color:#4b5563;font-size:0.7rem;">|</span>
+                     <span style="font-size:0.8rem;color:#d1d5db;white-space:nowrap;">⚡ Results in &lt; 5 sec</span>
+                  </div>
+                  <div class="flex flex-wrap justify-center gap-x-4 gap-y-2">
+                     <span class="feature-tag">🔍 Free single scan</span>
+                     <span class="feature-tag">•</span>
+                     <span class="feature-tag">📋 I Have a List + Sitemap Scan</span>
+                     <span class="feature-tag">•</span>
+                     <span class="feature-tag">🏆 Leaderboard submission</span>
+                     <span class="feature-tag">•</span>
+                  </div>
+               </div>
+               <div class="mode-toggle-container flex flex-wrap justify-center gap-3 mb-8" style="max-width:450px;margin-left:auto;margin-right:auto;">
+                  <button id="quick-modeSingleBtn" onclick="switchMode('single', true)" class="mode-toggle active" style="flex:1;min-width:120px;">
+                  <i class="fas fa-search mr-2"></i> Scan a Page
+                  </button>
+                  <button id="quick-modeBulkBtn" onclick="switchMode('bulk', true)" class="mode-toggle" style="flex:1;min-width:120px;">
+                  <i class="fas fa-list mr-2"></i> Bulk / List
+                  </button>
+               </div>
+               <div id="quick-singleMode">
+                  <div class="card max-w-3xl mx-auto">
+
+                     <!-- Scan method toggle -->
+                     <div style="display:flex;gap:0;background:#1f2937;border-radius:10px;padding:4px;margin-bottom:16px;border:1px solid #374151;">
+                        <button id="quick-methodUrlBtn" onclick="setScanMethod('url', 'quick-')" style="flex:1;padding:10px 14px;border-radius:7px;font-size:0.85rem;font-weight:700;border:none;cursor:pointer;background:linear-gradient(135deg,#7e22ce,#be185d);color:white;transition:all .2s;">
+                           🔗 Scan by URL <span style="font-size:0.7rem;opacity:.85;margin-left:4px;">— recommended</span>
+                        </button>
+                        <button id="quick-methodHtmlBtn" onclick="setScanMethod('html', 'quick-')" style="flex:1;padding:10px 14px;border-radius:7px;font-size:0.85rem;font-weight:700;border:none;cursor:pointer;background:none;color:#9ca3af;transition:all .2s;">
+                           📋 Paste HTML
+                        </button>
+                     </div>
+
+                     <!-- HTML paste method (fallback) -->
+                     <div id="quick-methodHtmlPanel" style="display:none;">
+                        <div style="background:rgba(79,70,229,0.1);border:1px solid rgba(99,102,241,0.3);border-radius:10px;padding:14px 16px;margin-bottom:16px;">
+                           <div style="font-size:0.82rem;font-weight:800;color:#a5b4fc;margin-bottom:8px;">📋 How to get your page source</div>
+                           <ol style="font-size:0.82rem;color:#d1d5db;line-height:2;margin:0;padding-left:18px;">
+                              <li>Open your page in the browser</li>
+                              <li>Right-click anywhere → <strong style="color:#a5b4fc;">View Page Source</strong></li>
+                              <li>Press <strong style="color:#a5b4fc;">Ctrl+A</strong> then <strong style="color:#a5b4fc;">Ctrl+C</strong></li>
+                              <li>Paste below and click <strong style="color:#a5b4fc;">Scan</strong></li>
+                           </ol>
+                           <div style="margin-top:10px;padding:8px 12px;background:rgba(251,191,36,0.08);border-left:3px solid #fbbf24;border-radius:0 6px 6px 0;font-size:0.78rem;color:#fde68a;">
+                              ⚠️ <strong>Use only if the scanner can't reach your page</strong> — e.g. login walls or bot-blocking. Pasted HTML can score slightly higher because it skips live-rendering checks.
+                           </div>
+                        </div>
+                        <div id="quick-singlePasteWrap">
+                           <textarea id="quick-singlePasteInput" aria-label="Paste your page source HTML here" rows="6" style="width:100%;box-sizing:border-box;font-family:monospace;font-size:0.78rem;line-height:1.6;" placeholder="Paste your page source here...&#10;&#10;How? Open your page → Right-click → View Page Source → Ctrl+A → Ctrl+C → Ctrl+V here" class="w-full p-3 rounded text-sm"></textarea>
+                           <input type="text" id="quick-singlePasteUrl" aria-label="Page URL for report label" placeholder="https://example.com (optional — for report label)" style="width:100%;margin-top:10px;padding:12px;border-radius:8px;font-size:0.85rem;display:block;box-sizing:border-box;">
+                           <button onclick="submitQuickScan('html')" id="quick-singlePasteBtn" class="btn btn-primary" style="background:linear-gradient(135deg,#7e22ce,#be185d);width:100%;margin-top:10px;padding:16px;font-size:1.1rem;font-weight:800;border-radius:10px;display:block;text-align:center;">
+                              <i class="fas fa-search"></i>&nbsp; Scan My Page
+                           </button>
+                        </div>
+                     </div>
+
+                     <!-- URL method (default) -->
+                     <div id="quick-methodUrlPanel">
+                        <div style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.3);border-left:4px solid #10b981;border-radius:0 10px 10px 0;padding:12px 16px;margin-bottom:16px;font-size:0.82rem;color:#6ee7b7;">
+                           ✅ <strong>Recommended — most accurate.</strong> We scan your live page exactly as Google's crawler renders it, with full visibility checks. This is the official ContentScore.
+                        </div>
+                        <div id="quick-singleUrlWrap">
+                           <input type="text" id="quick-singleUrlInput" onkeydown="if (event.key === 'Enter') submitQuickScan('url')" aria-label="Enter website URL to scan" placeholder="https://your-website.com/page-to-scan" style="width:100%;padding:14px;border-radius:8px;font-size:0.95rem;box-sizing:border-box;margin-bottom:10px;">
+                           <button onclick="submitQuickScan('url')" id="quick-singleScanBtn" class="btn btn-primary" style="background:linear-gradient(135deg,#7e22ce,#be185d);width:100%;padding:16px;font-size:1.1rem;font-weight:800;border-radius:10px;">
+                              <i class="fas fa-search"></i>&nbsp; Scan URL
+                           </button>
+                        </div>
+                     </div>
+                  </div>
+               </div>
+            </div>
+         </div>
         
       <!-- H1 + Direct Answer + GRAAF/CRAFT -->
       <div style="max-width:860px;margin:0 auto 48px;">
@@ -656,7 +747,12 @@
             <div style="padding:16px;border:1px solid #475569;border-radius:12px">
               <h3 style="font-size:1.1rem;font-weight:700">Free Growth</h3>
               <p style="color:#cbd5e1;margin:8px 0 14px">Research your page across Google AI Overviews (AIO), Perplexity, Claude (Anthropic), ChatGPT Search and Microsoft Copilot. Review mentions, citations, competitor gaps and improvement opportunities where evidence is available. Access may require approval.</p>
-              <a href="/free-growth" style="display:inline-block;color:#fff;background:#4338ca;padding:9px 14px;border-radius:8px;font-weight:700">Research a page</a>
+              <a href="/free-growth" style="display:inline-block;color:#fff;background:#4338ca;padding:9px 14px;border-radius:8px;font-weight:700">Improve an existing page</a>
+            </div>
+            <div style="padding:16px;border:1px solid #475569;border-radius:12px">
+              <h3 style="font-size:1.1rem;font-weight:700">Free Pre-Write Brief</h3>
+              <p style="color:#cbd5e1;margin:8px 0 14px">Research and plan a new page, then use the brief with your external AI editor.</p>
+              <a href="/free-pre-write?lang=en" style="display:inline-block;color:#fff;background:#4338ca;padding:9px 14px;border-radius:8px;font-weight:700">Plan a new page</a>
             </div>
             <div style="padding:16px;border:1px solid #475569;border-radius:12px">
               <h3 style="font-size:1.1rem;font-weight:700">GSC Audit</h3>
@@ -880,7 +976,7 @@
             <div class="bg-gradient-to-br from-purple-900 via-indigo-900 to-purple-800 rounded-2xl p-8 border-2 border-purple-500">
                <div class="text-center mb-8 max-w-3xl mx-auto">
                   <h2 class="text-4xl font-bold mb-3">How to Check Content Quality in 2026 — And Why Nobody Is Doing It</h2>
-                  <p class="text-xl text-gray-200 mb-2" style="font-size:0.95rem;font-weight:400;color:#9ca3af!important;">📅 March 11, 2026 &nbsp;·&nbsp; 🔄 Last reviewed: June 22, 2026 &nbsp;·&nbsp; ⏱️ 9 min read &nbsp;·&nbsp; 👤 Ottmar J.G. Francisca</p>
+                  <p class="text-xl text-gray-200 mb-2" style="font-size:0.95rem;font-weight:400;color:#9ca3af!important;">⏱️ 9 min read &nbsp;·&nbsp; 👤 Ottmar J.G. Francisca</p>
                   <div style="display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px 20px;background:rgba(0,0,0,0.25);border:1px solid rgba(255,255,255,0.1);border-radius:99px;padding:10px 24px;margin:0 auto 20px;max-width:600px;">
                      <span style="font-size:0.8rem;color:#d1d5db;white-space:nowrap;">🛡️ Free &amp; Secure Scan</span>
                      <span style="color:#4b5563;font-size:0.7rem;">|</span>
@@ -897,15 +993,12 @@
                      <span class="feature-tag">•</span>
                   </div>
                </div>
-               <div class="mode-toggle-container flex flex-wrap justify-center gap-3 mb-8" style="max-width:680px;margin-left:auto;margin-right:auto;">
+               <div class="mode-toggle-container flex flex-wrap justify-center gap-3 mb-8" style="max-width:450px;margin-left:auto;margin-right:auto;">
                   <button id="modeSingleBtn" onclick="switchMode('single')" class="mode-toggle active" style="flex:1;min-width:120px;">
                   <i class="fas fa-search mr-2"></i> Scan a Page
                   </button>
                   <button id="modeBulkBtn" onclick="switchMode('bulk')" class="mode-toggle" style="flex:1;min-width:120px;">
                   <i class="fas fa-list mr-2"></i> Bulk / List
-                  </button>
-                  <button id="modeDiscoverBtn" onclick="switchMode('discover')" class="mode-toggle" style="flex:1;min-width:120px;">
-                  <i class="fas fa-robot mr-2"></i> Find Leads
                   </button>
                </div>
                <div id="singleMode">
@@ -983,6 +1076,7 @@
                      <div id="singleResult" class="hidden mt-4"></div>
                   </div>
                </div>
+               <div id="bulk-mode-position" hidden></div>
                <div id="bulkMode" class="hidden">
                   <div class="card max-w-4xl mx-auto" style="border:2px solid #3b82f6;">
                      <div class="flex flex-wrap items-center gap-3 mb-2 mode-card-header">
@@ -998,7 +1092,7 @@
                               <div style="font-size:3rem;margin-bottom:12px;">🔒</div>
                               <h2 class="text-xl font-bold mb-3">Bulk Scanning is Available on Request</h2>
                               <p class="text-sm mb-2" style="color:#9ca3af!important;">
-                                 Bulk scanning and lead generation are available for businesses and freelancers who want to use ContentScale as a lead generation tool.
+                                 Bulk scanning is available for businesses and freelancers.
                               </p>
                               <p class="text-sm mb-6" style="color:#9ca3af!important;">
                                  Contact me on WhatsApp and I'll get you set up — usually within a few hours.
@@ -1115,7 +1209,7 @@
                               <!-- ✅ BULK EXPORT BUTTONS (NEW) -->
                               <div class="flex gap-3 mb-4 justify-end flex-wrap" id="bulkExportButtons" style="display:none;">
                                  <button onclick="exportBulkCSV()" class="btn" style="background:#1e293b; border:1px solid #4b5563;"><i class="fas fa-file-csv mr-2"></i> Export CSV</button>
-                                 <button onclick="exportBulkPDF()" class="btn btn-primary"><i class="fas fa-file-pdf mr-2"></i> Export Combined PDF</button>
+                                 <button onclick="exportBulkReport()" class="btn btn-primary"><i class="fas fa-file-alt mr-2"></i> Download Recommendations Report</button>
                                  <button onclick="shareAllResults()" class="btn" style="background:linear-gradient(135deg,#0ea5e9,#0284c7);"><i class="fas fa-share-alt mr-2"></i> Share All</button>
                                  <button id="domainBadgeBtn" onclick="showBulkDomainBadge()" style="display:none;" class="btn" style="background:linear-gradient(135deg,#f59e0b,#d97706);"><span style="margin-right:6px;">🏅</span> Domain Badge</button>
                               </div>
@@ -1159,165 +1253,13 @@
                         style="flex:1;min-width:160px;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#ffffff;color:#5b21b6!important;padding:12px 18px;border-radius:8px;font-size:0.88rem;font-weight:800;text-decoration:none;">
                         <i class="fas fa-calendar-alt"></i> Book Free Strategy Call
                      </a>
-                     <a href="https://wa.me/31628073996?text=Hi%20Ottmar!%20I%20want%20to%20find%20leads%20with%20ContentScale" target="_blank" rel="noopener"
-                        style="flex:1;min-width:160px;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);color:white!important;padding:12px 18px;border-radius:8px;font-size:0.88rem;font-weight:700;text-decoration:none;">
-                        <i class="fas fa-search-location"></i> Find Me Leads
-                     </a>
                   </div>
                </div>
 
-               <!-- ══ LEAD CRAWLER REDIRECT PLACEHOLDER ══ -->
-<div id="discoverMode" class="hidden">
-  <div class="max-w-4xl mx-auto">
-    <div class="card" style="border:2px solid #f59e0b;background:linear-gradient(135deg,#1c0a00,#0f172a);padding:48px 40px;text-align:center;margin-bottom:20px;box-shadow:0 0 40px rgba(245,158,11,0.15);">
-      
-      <!-- Icon -->
-      <div style="font-size:4rem;margin-bottom:16px;filter:drop-shadow(0 0 20px rgba(245,158,11,0.4));">🤖</div>
-      
-      <!-- Title -->
-      <h2 style="font-size:2rem;font-weight:900;color:#fde68a;margin-bottom:16px;letter-spacing:-0.5px;">
-        Lead Crawler
-      </h2>
-      
-      <!-- Subtitle -->
-      <p style="color:#9ca3af;font-size:0.95rem;max-width:600px;margin:0 auto 32px;line-height:1.7;">
-        Pick a niche + location. We scrape Google Maps, score every website with ContentScale, 
-        and deliver clean leads with emails & phones. <strong style="color:#fbbf24;">Zero manual work.</strong>
-      </p>
-      
-      <!-- Feature Grid -->
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-bottom:40px;max-width:640px;margin-left:auto;margin-right:auto;">
-        
-        <!-- Step 1 -->
-        <div style="background:rgba(30,41,59,0.6);border:1px solid rgba(245,158,11,0.3);border-radius:12px;padding:18px 12px;text-align:center;transition:all 0.2s;">
-          <div style="font-size:1.8rem;margin-bottom:8px;">📍</div>
-          <div style="color:#fde68a;font-weight:700;font-size:0.8rem;margin-bottom:4px;">1. You Pick</div>
-          <div style="color:#6b7280;font-size:0.7rem;line-height:1.4;">Niche + Location</div>
-        </div>
-        
-        <!-- Step 2 -->
-        <div style="background:rgba(30,41,59,0.6);border:1px solid rgba(245,158,11,0.3);border-radius:12px;padding:18px 12px;text-align:center;transition:all 0.2s;">
-          <div style="font-size:1.8rem;margin-bottom:8px;">🗺️</div>
-          <div style="color:#fde68a;font-weight:700;font-size:0.8rem;margin-bottom:4px;">2. We Find</div>
-          <div style="color:#6b7280;font-size:0.7rem;line-height:1.4;">Google Maps + Websites</div>
-        </div>
-        
-        <!-- Step 3 -->
-        <div style="background:rgba(30,41,59,0.6);border:1px solid rgba(245,158,11,0.3);border-radius:12px;padding:18px 12px;text-align:center;transition:all 0.2s;">
-          <div style="font-size:1.8rem;margin-bottom:8px;">📊</div>
-          <div style="color:#fde68a;font-weight:700;font-size:0.8rem;margin-bottom:4px;">3. Auto-Scan</div>
-          <div style="color:#6b7280;font-size:0.7rem;line-height:1.4;">ContentScore + Contacts</div>
-        </div>
-        
-        <!-- Step 4 -->
-        <div style="background:rgba(30,41,59,0.6);border:1px solid rgba(245,158,11,0.3);border-radius:12px;padding:18px 12px;text-align:center;transition:all 0.2s;">
-          <div style="font-size:1.8rem;margin-bottom:8px;">⚡</div>
-          <div style="color:#fde68a;font-weight:700;font-size:0.8rem;margin-bottom:4px;">4. Export</div>
-          <div style="color:#6b7280;font-size:0.7rem;line-height:1.4;">CSV · Instantly · Ready</div>
-        </div>
-        
-      </div>
-      
-      <!-- Benefits List -->
-      <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:16px;margin-bottom:36px;max-width:580px;margin-left:auto;margin-right:auto;">
-        <div style="display:flex;align-items:center;gap:8px;color:#9ca3af;font-size:0.85rem;">
-          <span style="color:#4ade80;">✓</span> 100–500 leads per search
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;color:#9ca3af;font-size:0.85rem;">
-          <span style="color:#4ade80;">✓</span> ContentScore on every site
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;color:#9ca3af;font-size:0.85rem;">
-          <span style="color:#4ade80;">✓</span> Email & phone extraction
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;color:#9ca3af;font-size:0.85rem;">
-          <span style="color:#4ade80;">✓</span> Instantly.ai integration
-        </div>
-      </div>
-      
-      <!-- CTA Button -->
-      <a href="/lead-crawler" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:12px;background:linear-gradient(135deg,#b45309,#f59e0b);color:white;padding:18px 48px;border-radius:14px;font-size:1.1rem;font-weight:800;text-decoration:none;box-shadow:0 8px 32px rgba(245,158,11,0.35);transition:all 0.2s;position:relative;overflow:hidden;">
-        <span style="font-size:1.3rem;">🚀</span>
-        <span>Open Lead Crawler</span>
-        <span style="font-size:1.3rem;">→</span>
-      </a>
-      
-      <!-- Helper Text -->
-      <p style="color:#6b7280;font-size:0.78rem;margin-top:16px;">
-        Opens in new tab · Requires activation · 
-        <a href="https://wa.me/31628073996?text=Hi%20Ottmar%2C%20I%20want%20access%20to%20the%20Lead%20Crawler" target="_blank" rel="noopener" style="color:#f59e0b;text-decoration:underline;">Contact Ottmar</a>
-      </p>
-      
-    </div>
-  </div>
-</div>
-<!-- ══ END LEAD CRAWLER REDIRECT ══ -->
                      
                  
 
-<!-- ══ LEAD CRAWLER REDIRECT PLACEHOLDER ══ -->
-<div id="discoverMode2" class="hidden">
-  <div class="max-w-4xl mx-auto">
-    <div class="card" style="border:2px solid #f59e0b;background:linear-gradient(135deg,#1c0a00,#0f172a);padding:60px 32px;text-align:center;">
-      <div style="font-size:4rem;margin-bottom:16px;">🚀</div>
-      <h2 style="font-size:1.8rem;font-weight:900;color:#fde68a;margin-bottom:12px;">Lead Crawler</h2>
-      <p style="color:#d1d5db;font-size:1rem;max-width:500px;margin:0 auto 28px;">
-        Pick a niche + city. Apify scrapes Google Maps. ContentScale scores every website. 
-        Export clean data or push directly to Instantly.
-      </p>
-      <a href="/lead-crawler" style="display:inline-flex;align-items:center;gap:10px;background:linear-gradient(135deg,#b45309,#f59e0b);color:white;padding:16px 40px;border-radius:12px;font-size:1.05rem;font-weight:800;text-decoration:none;box-shadow:0 8px 32px rgba(245,158,11,0.3);">
-        🤖 Open Lead Crawler
-      </a>
-      <p style="color:#6b7280;font-size:0.78rem;margin-top:16px;">
-        Opens in new tab · Requires activation
-      </p>
-    </div>
-  </div>
-</div>
-<!-- ══ END LEAD CRAWLER REDIRECT ══ -->
 
-               
-               <div class="mt-8 max-w-3xl mx-auto rounded-xl overflow-hidden border border-purple-400" style="background:linear-gradient(135deg,#5b21b6,#9d174d,#5b21b6);">
-                  <!-- Top section -->
-                  <div style="padding:28px 28px 20px;display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap;">
-                     <!-- Headshot -->
-                     <div style="flex-shrink:0;text-align:center;">
-                        <img src="https://contentscale.site/wp-content/uploads/2025/11/ottmar-francisca-headshot.png" 
-                             alt="Ottmar J.G. Francisca — SEO Specialist Amsterdam" 
-                             width="80" height="80"
-                             style="width:80px;height:80px;border-radius:50%;object-fit:cover;border:3px solid rgba(255,255,255,.4);display:block;margin:0 auto 6px;">
-                        <div style="font-size:10px;color:#f3e8ff;font-weight:700;text-align:center;white-space:nowrap;">Amsterdam, NL</div>
-                     </div>
-                     <!-- Text -->
-                     <div style="flex:1;min-width:200px;">
-                        <div style="font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.12em;color:#f3e8ff;opacity:.8;margin-bottom:6px;">Done-For-You SEO &amp; AI Citation Optimization</div>
-                        <h2 style="font-size:1.2rem;font-weight:900;color:#ffffff;margin-bottom:8px;line-height:1.3;">Work with Ottmar Francisca</h2>
-                        <p style="font-size:0.85rem;color:#e9d5ff;line-height:1.6;margin-bottom:12px;">
-                           Lost traffic after a Google update? Not appearing in AI Overviews? Ottmar handles content recovery, GRAAF rewrites, and AI citation optimization personally — with ongoing measurement. We aim to achieve measurable improvements in Google search performance and AI visibility within 90 days. Results are monitored but cannot be guaranteed.
-                        </p>
-                        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px;">
-                           <span style="background:rgba(255,255,255,.15);border-radius:99px;padding:3px 10px;font-size:11px;color:#fff;">GRAAF Framework</span>
-                           <span style="background:rgba(255,255,255,.15);border-radius:99px;padding:3px 10px;font-size:11px;color:#fff;">AI Citation Briefs</span>
-                           <span style="background:rgba(255,255,255,.15);border-radius:99px;padding:3px 10px;font-size:11px;color:#fff;">Penalty Recovery</span>
-                           <span style="background:rgba(255,255,255,.2);border-radius:99px;padding:3px 10px;font-size:11px;color:#fff;font-weight:700;">From €297/month</span>
-                        </div>
-                     </div>
-                  </div>
-                  <!-- CTA buttons -->
-                  <div style="padding:16px 28px 24px;display:flex;flex-wrap:wrap;gap:10px;border-top:1px solid rgba(255,255,255,.2);">
-                     <a href="https://wa.me/31628073996?text=Hi%20Ottmar!%20I%20want%20help%20with%20my%20SEO" target="_blank" rel="noopener"
-                        style="flex:1;min-width:160px;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:linear-gradient(135deg,#15803d,#16a34a);color:white!important;padding:12px 18px;border-radius:8px;font-size:0.88rem;font-weight:700;text-decoration:none;">
-                        <i class="fab fa-whatsapp"></i> WhatsApp Ottmar
-                     </a>
-                     <a href="https://calendly.com/aioeditors" target="_blank" rel="noopener"
-                        style="flex:1;min-width:160px;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#ffffff;color:#5b21b6!important;padding:12px 18px;border-radius:8px;font-size:0.88rem;font-weight:800;text-decoration:none;">
-                        <i class="fas fa-calendar-alt"></i> Book Free Strategy Call
-                     </a>
-                     <a href="https://wa.me/31628073996?text=Hi%20Ottmar!%20I%20want%20to%20find%20leads%20with%20ContentScale" target="_blank" rel="noopener"
-                        style="flex:1;min-width:160px;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);color:white!important;padding:12px 18px;border-radius:8px;font-size:0.88rem;font-weight:700;text-decoration:none;">
-                        <i class="fas fa-search-location"></i> Find Me Leads
-                     </a>
-                  </div>
-               </div>
             </div>
          </div>
          
@@ -2379,7 +2321,7 @@
     <div class="author-role">About the Author</div>
     <h4>Ottmar J.G. Francisca</h4>
     <p style="font-size:12px; color:#888; text-transform:uppercase; font-weight:600; margin-bottom:8px;">Creator of ContentScale &middot; GRAAF Framework &middot; Amsterdam &#127475;&#127473;</p>
-    <p>Ottmar J.G. Francisca is an independent SEO consultant in Amsterdam and the creator of ContentScale. With 24+ years in operational management for the City of Amsterdam he brings a systems-first, measurement-driven approach to content. He created the GRAAF Framework. <strong>Last reviewed: June 22, 2026.</strong></p>
+    <p>Ottmar J.G. Francisca is an independent SEO consultant in Amsterdam and the creator of ContentScale. With 24+ years in operational management for the City of Amsterdam he brings a systems-first, measurement-driven approach to content. He created the GRAAF Framework. <strong>Last reviewed: December 1, 2026.</strong></p>
     <div class="author-links">
       <a href="https://app.contentscale.site">&#127760; Scanner</a>
       <a href="https://wa.me/31628073996">&#128172; WhatsApp</a>
@@ -2564,11 +2506,36 @@
          window.setBulkMode = function(m) { document._setBulkMode && document._setBulkMode(m); };
          window.switchPageSection = function(s) { document._switchPageSection && document._switchPageSection(s); };
          window.cancelBulkJob = function() { document._cancelBulkJob && document._cancelBulkJob(); };
-         window.setScanMethod = function(method) {
-           var htmlPanel = document.getElementById('methodHtmlPanel');
-           var urlPanel = document.getElementById('methodUrlPanel');
-           var htmlBtn = document.getElementById('methodHtmlBtn');
-           var urlBtn = document.getElementById('methodUrlBtn');
+         function openFullScanner(mode) {
+           switchPageSection('scanner');
+           switchMode(mode);
+           document.getElementById('lead-scanner').scrollIntoView({ block: 'start' });
+         }
+
+         function submitQuickScan(method) {
+           const fromTop = id => document.getElementById('quick-' + id).value;
+           const copyValue = id => { document.getElementById(id).value = fromTop(id); };
+           const isHtml = method === 'html';
+           const inputId = isHtml ? 'singlePasteInput' : 'singleUrlInput';
+           if (!fromTop(inputId).trim()) {
+             document.getElementById('quick-' + inputId).focus();
+             return;
+           }
+
+           openFullScanner('single');
+           setScanMethod(method);
+           copyValue(inputId);
+           if (isHtml) {
+             copyValue('singlePasteUrl');
+           }
+           document.getElementById(isHtml ? 'singlePasteBtn' : 'singleScanBtn').click();
+         }
+
+         window.setScanMethod = function(method, prefix = '') {
+           var htmlPanel = document.getElementById(prefix + 'methodHtmlPanel');
+           var urlPanel = document.getElementById(prefix + 'methodUrlPanel');
+           var htmlBtn = document.getElementById(prefix + 'methodHtmlBtn');
+           var urlBtn = document.getElementById(prefix + 'methodUrlBtn');
            if (!htmlPanel || !urlPanel) return;
            if (method === 'html') {
              htmlPanel.style.display = 'block'; urlPanel.style.display = 'none';
@@ -2775,40 +2742,12 @@
          }
          
          async function submitSitemapWithMeta(domain, avgScore, pageCount, sitemapUrl) {
-           const company_name  = document.getElementById('sbCompanyName')?.value.trim() || domain;
-           const country       = document.getElementById('sbCountry')?.value || '';
-           const niche         = document.getElementById('sbNiche')?.value || '';
-           const business_type = document.getElementById('sbBizType')?.value || '';
-           // Filter ONLY results from this specific domain to avoid cross-scan contamination
+           // Owner 2026-11-28: the sitemap entry needs the same confirmed e-mail; the average comes from the server's scan log.
            const successful = bulkResults.filter(r => r.success && r.score > 0 && r.url && r.url.replace(/https?:\/\//,'').split('/')[0] === domain);
-           const avg = arr => arr.length > 0 ? Math.round(arr.reduce((a,b) => a+b, 0) / arr.length) : 0;
-           // Use passed-in avgScore as authoritative (it was computed at render time from correct results)
-           const payload = {
-             domain: 'https://' + domain,
-             company_name,
-             avg_score:     avgScore,
-             avg_graaf:     avg(successful.map(r => r.metrics?.graaf || 0)),
-             avg_craft:     avg(successful.map(r => r.metrics?.craft || 0)),
-             avg_technical: avg(successful.map(r => r.metrics?.technical || 0)),
-             page_count: pageCount || successful.length,
-             page_scores: successful.map(r => ({ url: r.url, score: r.score, graaf: r.metrics?.graaf||0, craft: r.metrics?.craft||0, technical: r.metrics?.technical||0 })),
-             country, niche, business_type
-           };
-           try {
-             const res = await fetch('/api/sitemap/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-             const data = await res.json();
-             const banner = document.getElementById('sitemapSubmitBanner');
-             if (banner) {
-               if (data.success) {
-                 const msg = data.auto_approved
-                   ? '🏆 Live on leaderboard!'
-                   : '✅ Submitted — pending admin approval';
-                 banner.querySelector('button').outerHTML = `<div style="text-align:center;padding:10px;background:rgba(74,222,128,0.1);border:1px solid #166534;border-radius:8px;color:#4ade80;font-weight:700;">${msg}</div>`;
-               } else {
-                 showToast('❌ Submit mislukt: ' + (data.error || 'unknown'), '#ef4444');
-               }
-             }
-           } catch(e) { showToast('❌ Submit mislukt', '#ef4444'); }
+           openLeaderboardPopup({ kind: 'site', url: 'https://' + domain + '/', score: avgScore, page_urls: successful.map(r => r.url),
+             company_name: document.getElementById('sbCompanyName')?.value.trim() || domain,
+             country: document.getElementById('sbCountry')?.value || '', niche: document.getElementById('sbNiche')?.value || '',
+             business_type: document.getElementById('sbBizType')?.value || '' });
          }
          // ========== END SITEMAP MODE ==========
          
@@ -2983,30 +2922,39 @@
          else { alert('❌ ' + (data.error || 'Failed')); }
          } catch (error) { alert('❌ Error: ' + error.message); }
          }
-         function switchMode(mode) {
+         function switchMode(mode, inQuickScanner = false) {
          window.switchMode = switchMode; document._switchMode = switchMode;
          const singleMode = document.getElementById('singleMode');
          const bulkMode = document.getElementById('bulkMode');
-         const discoverMode = document.getElementById('discoverMode');
+         const quickSingle = document.getElementById('quick-singleMode');
+         const showQuickBulk = inQuickScanner && mode === 'bulk';
+         const bulkPosition = showQuickBulk ? quickSingle : document.getElementById('bulk-mode-position');
+         if (bulkPosition.nextElementSibling !== bulkMode) {
+           bulkPosition.after(bulkMode);
+         }
+         quickSingle.classList.toggle('hidden', showQuickBulk);
+         document.getElementById('quick-modeSingleBtn').classList.toggle('active', !showQuickBulk);
+         document.getElementById('quick-modeBulkBtn').classList.toggle('active', showQuickBulk);
          const singleBtn = document.getElementById('modeSingleBtn');
          const bulkBtn = document.getElementById('modeBulkBtn');
-         const discoverBtn = document.getElementById('modeDiscoverBtn');
-         [singleMode, bulkMode, discoverMode].forEach(el => el && el.classList.add('hidden'));
-         [singleBtn, bulkBtn, discoverBtn].forEach(el => el && el.classList.remove('active'));
+         [singleMode, bulkMode].forEach(el => el && el.classList.add('hidden'));
+         [singleBtn, bulkBtn].forEach(el => el && el.classList.remove('active'));
          if (mode === 'single') {
            if (singleMode) singleMode.classList.remove('hidden');
            if (singleBtn) singleBtn.classList.add('active');
          } else if (mode === 'bulk') {
            if (bulkMode) bulkMode.classList.remove('hidden');
-           if (bulkBtn) bulkBtn.classList.add('active');
+           if (showQuickBulk) {
+             if (singleMode) singleMode.classList.remove('hidden');
+             if (singleBtn) singleBtn.classList.add('active');
+           } else if (bulkBtn) {
+             bulkBtn.classList.add('active');
+           }
            updateBulkCount();
            // Re-render results if we have them (user switched away and came back)
            if (bulkResults.length > 0) renderBulkResults();
            // Restore progress bar if scan still running
            if (isScanning && activeBulkJobId) restoreBulkProgressUI();
-         } else if (mode === 'discover') {
-           if (discoverMode) discoverMode.classList.remove('hidden');
-           if (discoverBtn) discoverBtn.classList.add('active');
          }
          }
          
@@ -3067,6 +3015,10 @@
          const progressText = document.getElementById('singleProgressText');
          let url = input.value.trim();
          if (!url) { alert('Enter URL'); return; }
+         // An e-mail address or a URL with a user name is not a page (owner 2026-11-28).
+         { const _raw = url.trim(); const _mail = /^mailto:/i.test(_raw) || /^[^\s/:?#]+@[^\s/]+\.[a-z]{2,}$/i.test(_raw); let _bad = false;
+           try { const _u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(_raw) ? _raw : 'https://' + _raw); _bad = !!(_u.username || _u.password) || !/^https?:$/.test(_u.protocol); } catch (e) { _bad = true; }
+           if (_mail || _bad) { const _r = document.getElementById('singleResult'); _r.innerHTML = '<div style="background:#1a0a0a;border:2px solid #ef4444;border-radius:14px;padding:18px;margin-top:16px;text-align:center;color:#fca5a5"></div>'; _r.firstChild.textContent = _mail ? "That looks like an e-mail address. Enter a web page address, for example https://example.com/page/" : "Enter a web page address, for example https://example.com/page/"; _r.classList.remove('hidden'); return; } }
          if (!url.startsWith('http')) url = 'https://' + url;
          _lastScannedUrl = url; // track for heartbeat
          button.disabled = true;
@@ -3081,6 +3033,7 @@
          const data = await response.json();
          if (!response.ok || !data.success) throw new Error(data.error || 'Scan failed');
          displayScanResult(data);
+         if (data.score >= 70) showSingleLeaderboardSubmit(data.url || url, data.score);
          progressBar.style.width = '100%';
          progressText.textContent = 'Complete!';
          setTimeout(() => { progress.classList.add('hidden'); button.disabled = false; button.innerHTML = '<i class="fas fa-search mr-2"></i> Start Scan'; }, 1000);
@@ -3867,7 +3820,7 @@
          <div style="font-weight:700;font-size:0.95rem;color:#f1f5f9!important;line-height:1.3;">${rec.title}</div>
          <span style="font-size:0.7rem;color:${p.color}!important;white-space:nowrap;font-weight:600;">${p.label}</span>
          </div>
-         <p style="font-size:0.82rem;color:#94a3b8!important;margin-bottom:10px;">${rec.description.substring(0, 100)}${rec.description.length > 100 ? '...' : ''}</p>
+         <p style="font-size:0.82rem;color:#94a3b8!important;margin-bottom:10px;">${(rec.description || "").substring(0, 100)}${(rec.description || "").length > 100 ? '...' : ''}</p>
          </div>`;
          }).join('');
          return `
@@ -3901,7 +3854,7 @@
          + '<div style="font-weight:700;font-size:0.95rem;color:#f1f5f9!important;line-height:1.3;">' + rec.title + '</div>'
          + '<span style="font-size:0.7rem;color:' + p.color + '!important;white-space:nowrap;font-weight:600;">' + p.label + '</span>'
          + '</div>'
-         + '<p style="font-size:0.82rem;color:#94a3b8!important;margin-bottom:6px;">' + rec.description.substring(0,100) + (rec.description.length>100?'...':'') + '</p>'
+         + '<p style="font-size:0.82rem;color:#94a3b8!important;margin-bottom:6px;">' + (rec.description || "").substring(0,100) + ((rec.description || "").length>100?'...':'') + '</p>'
          + '</div>';
          }).join('');
          return '<div id="' + uid + '" style="display:none;">' + extraCards + '</div>'
@@ -3973,272 +3926,93 @@
          showToast(`✅ Exported ${successful.length} scan${successful.length!==1?'s':''} with up to ${maxRecs} recommendations each`, '#0f7b3a');
          }
          // ✅ EXPORT ALL RESULTS AS ONE COMBINED PDF
-         function exportBulkPDF() {
-         if (!bulkResults || bulkResults.length === 0) {
-         alert('❌ No scan results to export. Run a bulk scan first.');
-         return;
+         function exportBulkReport() {
+           if (!bulkResults.length) return;
+
+           const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+             '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+           }[char]));
+           const priorities = { critical: 'Critical', high: 'High priority', medium: 'Medium priority', low: 'Quick win' };
+           const priorityOrder = Object.keys(priorities);
+           const rank = rec => priorityOrder.includes(rec.priority) ? priorityOrder.indexOf(rec.priority) : priorityOrder.length;
+           const pages = bulkResults.map((result, index) => {
+             const recommendations = result.recommendations?.all ?? result.recommendations;
+             return {
+               ...result,
+               id: 'url-' + (index + 1),
+               recs: result.success && Array.isArray(recommendations)
+                 ? recommendations.filter(Boolean).sort((a, b) => rank(a) - rank(b)) : []
+             };
+           });
+           const successful = pages.filter(page => page.success);
+           const totalRecommendations = successful.reduce((sum, page) => sum + page.recs.length, 0);
+           const today = new Date();
+           const indexRows = pages.map(page => `<tr>
+             <td><a href="#${page.id}">${escape(page.url)}</a></td>
+             <td>${page.success ? escape(page.score) + ' / 100' : 'Scan failed'}</td>
+             <td>${page.success ? page.recs.length : '—'}</td>
+           </tr>`).join('');
+           const sections = pages.map(page => {
+             const metrics = page.metrics || {};
+             const metric = (label, value, max) => value == null ? '' : `<span>${label} ${escape(value)}/${max}</span>`;
+             const cards = page.recs.map(rec => {
+               const priority = priorityOrder.includes(rec.priority) ? rec.priority : '';
+               return `<li>
+                 <h3>${escape(rec.title || 'Recommendation')} <span class="priority ${priority}">${priorities[priority] || 'Info'}</span></h3>
+                 ${rec.description ? `<p>${escape(rec.description)}</p>` : ''}
+                 ${rec.action ? `<p><strong>Recommended action</strong><br>${escape(rec.action)}</p>` : ''}
+                 ${rec.learning ? `<p><strong>Why it matters</strong><br>${escape(rec.learning)}</p>` : ''}
+                 ${rec.target ? `<p><strong>Target</strong><br>${escape(rec.target)}</p>` : ''}
+               </li>`;
+             }).join('');
+             return `<section id="${page.id}" class="page">
+               <header><h2>${escape(page.url)}</h2>
+               ${page.success ? `<div class="metrics"><strong>ContentScore ${escape(page.score)} / 100</strong>
+                 ${metric('GRAAF', metrics.graaf, 50)}${metric('CRAFT', metrics.craft, 30)}${metric('Technical', metrics.technical, 20)}
+               </div>` : ''}</header>
+               ${page.success
+                 ? (cards ? `<ol>${cards}</ol>` : '<p>No recommendations returned for this URL.</p>')
+                 : `<p><strong>Scan failed.</strong> ${escape(page.error || '')}</p>`}
+               <a class="no-print" href="#url-index">Back to URL overview ↑</a>
+             </section>`;
+           }).join('');
+           const html = `<!doctype html>
+           <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+           <title>ContentScale SEO Recommendations Report</title>
+           <style>
+             *{box-sizing:border-box}body{margin:0;background:#f5f3ff;color:#172033;font:15px/1.55 system-ui,sans-serif}
+             main{max-width:1040px;margin:auto;padding:24px}.cover,.page,nav{background:#fff;border:1px solid #ddd6fe;border-radius:14px;padding:clamp(16px,4vw,32px);margin-bottom:20px}
+             .cover{background:#31205c;color:#fff}.cover p{margin:.5rem 0}.cover h1{margin:.3rem 0;line-height:1.2}
+             button{margin-top:12px;padding:10px 16px;border:0;border-radius:8px;background:#fff;color:#4c1d95;font:inherit;font-weight:700;cursor:pointer}
+             h2,h3{margin:0 0 8px;line-height:1.35}a{color:#5b21b6}td,h2,li{overflow-wrap:anywhere}
+             table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:8px;border-bottom:1px solid #e5e7eb}
+             th{background:#f5f3ff}td:nth-child(n+2){white-space:nowrap}.metrics{display:flex;gap:8px 20px;flex-wrap:wrap;color:#4c1d95}
+             ol{margin:14px 0;padding-left:24px}li{padding:12px;margin:8px 0;border:1px solid #e5e7eb;border-radius:8px}
+             li p{margin:6px 0;white-space:pre-wrap}.priority{display:inline-block;font-size:.8rem;color:#334155;background:#f1f5f9;padding:2px 8px;border-radius:2rem}
+             .critical,.high{color:#991b1b;background:#fee2e2}.medium{color:#854d0e;background:#fef3c7}.low{color:#1e40af;background:#dbeafe}
+             @media print{body{background:white}main{max-width:none;padding:0}.no-print{display:none}.cover,.page,nav{padding:14px;border-radius:0}
+             .cover{background:white;color:#31205c}tr,li{break-inside:avoid}section header{break-after:avoid}thead{display:table-header-group}}
+           </style></head><body><main>
+             <header class="cover"><p>ContentScale · ${escape(today.toLocaleDateString('en-GB', {dateStyle:'long'}))}</p>
+             <h1>SEO Recommendations Report</h1>
+             <p>${pages.length} URLs · ${successful.length} scanned successfully · ${pages.length - successful.length} failed · ${totalRecommendations} recommendations</p>
+             <button type="button" class="no-print" onclick="window.print()">Print / Save as PDF</button></header>
+             <nav id="url-index" aria-label="URL overview"><h2>URL overview</h2><table>
+             <thead><tr><th scope="col">URL</th><th scope="col">ContentScore</th><th scope="col">Recommendations</th></tr></thead>
+             <tbody>${indexRows}</tbody></table></nav>
+             ${sections}
+           </main></body></html>`;
+
+           const fileUrl = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+           const link = document.createElement('a');
+           link.href = fileUrl;
+           link.download = 'contentscale-recommendations-' + today.toISOString().slice(0, 10) + '.html';
+           document.body.appendChild(link);
+           link.click();
+           link.remove();
+           setTimeout(() => URL.revokeObjectURL(fileUrl), 30000);
          }
-         const successful = bulkResults.filter(r => r.success);
-         if (successful.length === 0) {
-         alert('⚠️ No successful scans to export. All URLs failed to scan.');
-         return;
-         }
-         showToast(`🔄 Building combined PDF for ${successful.length} site${successful.length!==1?'s':''}...`, '#7e22ce');
-         const today = new Date().toLocaleDateString('en-GB', { day:'numeric', month:'long', year:'numeric' });
-         const priorityLabel = { high: '🔴 High Priority', medium: '🟡 Medium', low: '🔵 Quick Win' };
-         const priorityColor = { high: '#dc2626', medium: '#b45309', low: '#2563eb' };
-         const avgScore = Math.round(successful.reduce((s,r) => s + r.score, 0) / successful.length);
-         const eliteCount     = successful.filter(r => r.score >= 95).length;
-         const excellentCount = successful.filter(r => r.score >= 90 && r.score < 95).length;
-         const strongCount    = successful.filter(r => r.score >= 85 && r.score < 90).length;
-         const goodCount      = successful.filter(r => r.score >= 80 && r.score < 85).length;
-         const solidCount     = successful.filter(r => r.score >= 75 && r.score < 80).length;
-         const qualifiedCount = successful.filter(r => r.score >= 70 && r.score < 75).length;
-         const needsWorkCount = successful.filter(r => r.score < 70).length;
-         
-         // Shared header HTML (matches single-scan PDF exactly)
-         const pdfHeader = `
-         <div style="background:linear-gradient(135deg,#5b21b6,#7e22ce,#be185d);padding:32px 40px 28px;color:white;">
-           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">
-             <div>
-               <div style="font-size:22px;font-weight:900;letter-spacing:-0.5px;">ContentScale</div>
-               <div style="font-size:12px;opacity:0.75;margin-top:2px;">SEO Recovery Platform · Amsterdam</div>
-             </div>
-             <div style="text-align:right;">
-               <div style="font-size:12px;opacity:0.75;">Generated</div>
-               <div style="font-size:13px;font-weight:700;">${today}</div>
-             </div>
-           </div>
-         </div>`;
-         
-         // Shared footer HTML (matches single-scan PDF exactly)
-         const pdfFooter = `
-         <div style="background:#111827;padding:24px 40px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
-           <div>
-             <div style="color:white;font-weight:700;font-size:14px;">ContentScale SEO Platform</div>
-             <div style="color:#9ca3af;font-size:12px;margin-top:2px;">Ottmar JG Francisca · Amsterdam, Netherlands</div>
-           </div>
-           <div style="text-align:right;">
-             <div style="color:#9ca3af;font-size:12px;">app.contentscale.site</div>
-             <div style="color:#9ca3af;font-size:12px;">+31 6 2807 3996</div>
-           </div>
-         </div>`;
-         
-         // Build one page per site
-         const sitePages = successful.map((data, idx) => {
-         const score = data.score || 0;
-         const url = data.url || '';
-         const metrics = data.metrics || {};
-         const stats = data.content_stats || {};
-         const recs = (data.recommendations?.all || data.recommendations || []);
-         const scoreLabel = score >= 90 ? 'Elite' : score >= 80 ? 'Strong' : score >= 70 ? 'Qualified' : score >= 50 ? 'Opportunity' : 'Critical';
-         const scoreColor = score >= 85 ? '#16a34a' : score >= 70 ? '#b45309' : '#dc2626';
-         const scoreColorLight = score >= 85 ? '#4ade80' : score >= 70 ? '#fbbf24' : '#f87171';
-         const recRows = recs.map((r, i) => {
-         const pc = priorityColor[r.priority] || '#6b7280';
-         const pl = priorityLabel[r.priority] || 'Info';
-         return `<div style="border:1px solid #e5e7eb;border-radius:10px;padding:16px 18px;margin-bottom:10px;page-break-inside:avoid;">
-         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:8px;">
-         <div style="font-weight:700;font-size:14px;color:#111827;line-height:1.4;flex:1;">${i+1}. ${r.title}</div>
-         <span style="font-size:11px;color:${pc};font-weight:700;white-space:nowrap;padding:3px 10px;border:1px solid ${pc};border-radius:99px;flex-shrink:0;">${pl}</span>
-         </div>
-         <p style="font-size:13px;color:#374151;margin:0 0 10px;line-height:1.6;">${r.description}</p>
-         <div style="background:#f8fafc;border-radius:8px;padding:10px 14px;${r.learning?'margin-bottom:8px;':''}">
-         <div style="font-size:11px;font-weight:700;color:#7e22ce;margin-bottom:4px;">⚡ ACTION</div>
-         <p style="font-size:13px;color:#1e293b;margin:0;line-height:1.5;">${r.action}</p>
-         </div>
-         ${r.learning ? `<div style="background:#f0f9ff;border-radius:8px;padding:10px 14px;">
-         <div style="font-size:11px;font-weight:700;color:#0369a1;margin-bottom:4px;">📚 WHY IT MATTERS</div>
-         <p style="font-size:12px;color:#374151;margin:0;line-height:1.5;">${r.learning}</p>
-         </div>` : ''}
-         ${r.target ? `<p style="font-size:12px;color:#16a34a;margin:8px 0 0;font-weight:600;">🎯 Target: ${r.target}</p>` : ''}
-         </div>`;
-         }).join('');
-         
-         return `
-         <div style="page-break-before:${idx===0?'avoid':'always'};">
-           <!-- Per-site header: same gradient as single scan -->
-           <div style="background:linear-gradient(135deg,#5b21b6,#7e22ce,#be185d);padding:32px 40px 28px;color:white;">
-             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
-               <div>
-                 <div style="font-size:22px;font-weight:900;letter-spacing:-0.5px;">ContentScale</div>
-                 <div style="font-size:12px;opacity:0.75;margin-top:2px;">SEO Recovery Platform · Amsterdam</div>
-               </div>
-               <div style="text-align:right;">
-                 <div style="font-size:11px;opacity:0.65;">Site ${idx+1} of ${successful.length}</div>
-                 <div style="font-size:13px;font-weight:700;">${today}</div>
-               </div>
-             </div>
-             <div style="font-size:13px;opacity:0.7;word-break:break-all;margin-bottom:6px;">${url}</div>
-             <h2 style="font-size:24px;font-weight:900;margin-bottom:6px;line-height:1.2;">Website SEO Report</h2>
-             <p style="font-size:13px;opacity:0.85;">Full GRAAF + CRAFT analysis with ${recs.length} actionable recommendation${recs.length!==1?'s':''}</p>
-           </div>
-           <!-- Score band -->
-           <div style="padding:28px 40px;background:#f9fafb;border-bottom:2px solid #e5e7eb;">
-             <div style="display:flex;align-items:center;gap:40px;flex-wrap:wrap;">
-               <div style="text-align:center;">
-                 <div style="font-size:72px;font-weight:900;color:${scoreColor};line-height:1;">${score}</div>
-                 <div style="font-size:14px;color:#6b7280;margin-top:2px;">out of 100</div>
-                 <div style="display:inline-block;background:${scoreColor};color:white;font-size:12px;font-weight:700;padding:4px 16px;border-radius:99px;margin-top:8px;">${scoreLabel}</div>
-               </div>
-               <div style="flex:1;min-width:200px;">
-                 <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;border-spacing:0 6px;">
-                   <tr><td style="background:#f5f3ff;padding:12px 16px;border-radius:8px 0 0 8px;font-size:14px;font-weight:600;color:#374151;">GRAAF <span style="font-weight:400;color:#9ca3af;font-size:12px;">Credibility &amp; Relevance</span></td><td style="background:#f5f3ff;padding:12px 16px;border-radius:0 8px 8px 0;font-size:18px;font-weight:900;color:#7e22ce;text-align:right;white-space:nowrap;">${metrics.graaf||0} / 50</td></tr>
-                   <tr><td style="background:#eff6ff;padding:12px 16px;border-radius:8px 0 0 8px;font-size:14px;font-weight:600;color:#374151;">CRAFT <span style="font-weight:400;color:#9ca3af;font-size:12px;">ContentScore</span></td><td style="background:#eff6ff;padding:12px 16px;border-radius:0 8px 8px 0;font-size:18px;font-weight:900;color:#1d4ed8;text-align:right;white-space:nowrap;">${metrics.craft||0} / 30</td></tr>
-                   <tr><td style="background:#fefce8;padding:12px 16px;border-radius:8px 0 0 8px;font-size:14px;font-weight:600;color:#374151;">Technical <span style="font-weight:400;color:#9ca3af;font-size:12px;">Speed &amp; Structure</span></td><td style="background:#fefce8;padding:12px 16px;border-radius:0 8px 8px 0;font-size:18px;font-weight:900;color:#b45309;text-align:right;white-space:nowrap;">${metrics.technical||0} / 20</td></tr>
-                 </table>
-               </div>
-             </div>
-           </div>
-           <!-- Recommendations -->
-           <div style="padding:28px 40px;">
-             <div style="font-size:14px;font-weight:700;color:#111827;margin-bottom:14px;">📋 ${recs.length} Recommendation${recs.length!==1?'s':''}</div>
-             ${recRows || '<p style="color:#6b7280;font-size:13px;">No specific recommendations — site is performing well.</p>'}
-           </div>
-           <!-- Per-site footer: same dark footer as single scan -->
-           <div style="background:#111827;padding:20px 40px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-top:8px;">
-             <div>
-               <div style="color:white;font-weight:700;font-size:13px;">ContentScale SEO Platform</div>
-               <div style="color:#9ca3af;font-size:11px;margin-top:2px;">Ottmar JG Francisca · Amsterdam, Netherlands</div>
-             </div>
-             <div style="text-align:right;">
-               <div style="color:#9ca3af;font-size:11px;">app.contentscale.site</div>
-               <div style="color:#9ca3af;font-size:11px;">+31 6 2807 3996</div>
-             </div>
-           </div>
-         </div>`;
-         }).join('');
-         
-         const html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
-         <title>ContentScale Bulk Scan Report — ${today}</title>
-         <style>
-         * { box-sizing:border-box; margin:0; padding:0; }
-         body { font-family:Arial,Helvetica,sans-serif; background:#fff; color:#111827; }
-         @media print {
-           .no-print { display:none !important; }
-           body { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
-         }
-         </style>
-         </head><body>
-         
-         <!-- ═══ COVER PAGE ═══ -->
-         <div style="min-height:100vh;display:flex;flex-direction:column;page-break-after:always;">
-           <!-- Cover header -->
-           <div style="background:linear-gradient(135deg,#5b21b6,#7e22ce,#be185d);padding:40px 40px 36px;color:white;">
-             <div style="display:flex;align-items:center;justify-content:space-between;">
-               <div>
-                 <div style="font-size:22px;font-weight:900;letter-spacing:-0.5px;">ContentScale</div>
-                 <div style="font-size:12px;opacity:0.75;margin-top:2px;">SEO Recovery Platform · Amsterdam</div>
-               </div>
-               <div style="text-align:right;">
-                 <div style="font-size:12px;opacity:0.75;">Generated</div>
-                 <div style="font-size:13px;font-weight:700;">${today}</div>
-               </div>
-             </div>
-           </div>
-           <!-- Cover body -->
-           <div style="flex:1;background:linear-gradient(160deg,#030712,#1e1b4b);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:60px 40px;text-align:center;">
-             <div style="font-size:52px;font-weight:900;color:white;margin-bottom:10px;line-height:1.1;">Bulk SEO Report</div>
-             <div style="font-size:16px;color:#a5b4fc;margin-bottom:52px;">GRAAF + CRAFT + Technical Analysis</div>
-             <div style="display:flex;gap:28px;flex-wrap:wrap;justify-content:center;margin-bottom:52px;">
-               <div style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);border-radius:14px;padding:22px 36px;text-align:center;">
-                 <div style="font-size:44px;font-weight:900;color:#c084fc;">${successful.length}</div>
-                 <div style="font-size:12px;color:#a78bfa;margin-top:6px;">Sites Scanned</div>
-               </div>
-               <div style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);border-radius:14px;padding:22px 36px;text-align:center;">
-                 <div style="font-size:44px;font-weight:900;color:#4ade80;">${avgScore}</div>
-                 <div style="font-size:12px;color:#a78bfa;margin-top:6px;">Avg Score</div>
-               </div>
-               <div style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);border-radius:14px;padding:16px 24px;text-align:center;min-width:160px;">
-                 <div style="font-size:11px;color:#a78bfa;margin-bottom:8px;font-weight:700;letter-spacing:.5px;">SCORE BREAKDOWN</div>
-                 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:3px;"><span style="font-size:11px;color:#d1d5db;">🏅 95+</span><span style="font-size:13px;font-weight:900;color:#c084fc;">${eliteCount}</span></div>
-                 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:3px;"><span style="font-size:11px;color:#d1d5db;">✨ 90+</span><span style="font-size:13px;font-weight:900;color:#4ade80;">${excellentCount}</span></div>
-                 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:3px;"><span style="font-size:11px;color:#d1d5db;">💪 85+</span><span style="font-size:13px;font-weight:900;color:#86efac;">${strongCount}</span></div>
-                 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:3px;"><span style="font-size:11px;color:#d1d5db;">👍 80+</span><span style="font-size:13px;font-weight:900;color:#fbbf24;">${goodCount}</span></div>
-                 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:3px;"><span style="font-size:11px;color:#d1d5db;">📈 75+</span><span style="font-size:13px;font-weight:900;color:#fde68a;">${solidCount}</span></div>
-                 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:3px;"><span style="font-size:11px;color:#d1d5db;">✅ 70+</span><span style="font-size:13px;font-weight:900;color:#fb923c;">${qualifiedCount}</span></div>
-                 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><span style="font-size:11px;color:#d1d5db;">🔴 &lt;70</span><span style="font-size:13px;font-weight:900;color:#f87171;">${needsWorkCount}</span></div>
-               </div>
-             </div>
-             <!-- Summary table -->
-             <table style="border-collapse:collapse;min-width:500px;max-width:680px;background:rgba(255,255,255,0.05);border-radius:12px;overflow:hidden;width:100%;">
-               <thead><tr style="background:rgba(126,34,206,0.5);">
-                 <th style="padding:11px 16px;text-align:left;color:white;font-size:12px;">#</th>
-                 <th style="padding:11px 16px;text-align:left;color:white;font-size:12px;">Domain</th>
-                 <th style="padding:11px 16px;text-align:right;color:white;font-size:12px;">Score</th>
-                 <th style="padding:11px 16px;text-align:right;color:white;font-size:12px;">Label</th>
-               </tr></thead>
-               <tbody>${successful.map((r,i) => {
-               const lbl = r.score>=90?'🏅 Elite':r.score>=80?'💪 Strong':r.score>=70?'✅ Qualified':r.score>=50?'🟡 Opportunity':'🔴 Critical';
-               const sc = r.score>=85?'#4ade80':r.score>=70?'#fbbf24':r.score>=60?'#fb923c':'#f87171';
-               return `<tr style="border-top:1px solid rgba(255,255,255,0.06);">
-               <td style="padding:9px 16px;color:#a5b4fc;font-size:12px;">${i+1}</td>
-               <td style="padding:9px 16px;color:#f1f5f9;font-size:12px;">${r.url.replace(/https?:\/\//,'').split('/')[0]}</td>
-               <td style="padding:9px 16px;text-align:right;font-weight:700;font-size:13px;color:${sc};">${r.score}</td>
-               <td style="padding:9px 16px;text-align:right;font-size:11px;color:${sc};">${lbl}</td>
-               </tr>`;
-               }).join('')}</tbody>
-             </table>
-           </div>
-           <!-- Cover footer -->
-           <div style="background:#111827;padding:24px 40px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
-             <div>
-               <div style="color:white;font-weight:700;font-size:14px;">ContentScale SEO Platform</div>
-               <div style="color:#9ca3af;font-size:12px;margin-top:2px;">Ottmar JG Francisca · Amsterdam, Netherlands</div>
-             </div>
-             <div style="text-align:right;">
-               <div style="color:#9ca3af;font-size:12px;">app.contentscale.site</div>
-               <div style="color:#9ca3af;font-size:12px;">+31 6 2807 3996</div>
-             </div>
-           </div>
-         </div>
-         
-         <!-- ═══ INDIVIDUAL SITE PAGES ═══ -->
-         ${sitePages}
-         
-         <!-- ═══ BACK COVER ═══ -->
-         <div style="page-break-before:always;display:flex;flex-direction:column;min-height:50vh;">
-           <div style="background:linear-gradient(135deg,#5b21b6,#7e22ce,#be185d);padding:32px 40px 28px;color:white;">
-             <div style="display:flex;align-items:center;justify-content:space-between;">
-               <div>
-                 <div style="font-size:22px;font-weight:900;letter-spacing:-0.5px;">ContentScale</div>
-                 <div style="font-size:12px;opacity:0.75;margin-top:2px;">SEO Recovery Platform · Amsterdam</div>
-               </div>
-               <div style="text-align:right;">
-                 <div style="font-size:12px;opacity:0.75;">End of Report</div>
-                 <div style="font-size:13px;font-weight:700;">${today}</div>
-               </div>
-             </div>
-           </div>
-           <div style="flex:1;background:#111827;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:60px 40px;text-align:center;">
-             <div style="font-size:28px;font-weight:900;color:white;margin-bottom:6px;">ContentScale SEO Platform</div>
-             <div style="font-size:14px;color:#9ca3af;margin-bottom:32px;">Ottmar JG Francisca · Amsterdam, Netherlands</div>
-             <div style="display:flex;gap:16px;justify-content:center;flex-wrap:wrap;font-size:13px;color:#6b7280;margin-bottom:40px;">
-               <span>app.contentscale.site</span><span style="color:#374151;">·</span><span>+31 6 2807 3996</span><span style="color:#374151;">·</span><span>info@contentscale.site</span>
-             </div>
-             <div style="background:rgba(255,255,255,0.04);border:1px solid #374151;border-radius:14px;padding:24px 40px;max-width:500px;">
-               <div style="font-size:13px;color:#9ca3af;line-height:1.8;">
-                 <div style="font-weight:700;color:#a78bfa;margin-bottom:8px;">Report Summary</div>
-                 <div>${successful.length} sites scanned · Avg score: ${avgScore}/100</div>
-                 <div style="margin-top:6px;line-height:2;">🏅 ${eliteCount} Elite &nbsp;·&nbsp; ✨ ${excellentCount} Excellent &nbsp;·&nbsp; 💪 ${strongCount} Strong &nbsp;·&nbsp; 👍 ${goodCount} Good &nbsp;·&nbsp; 📈 ${solidCount} Solid &nbsp;·&nbsp; ✅ ${qualifiedCount} Qualified &nbsp;·&nbsp; 🔴 ${needsWorkCount} Opportunity</div>
-               </div>
-             </div>
-           </div>
-         </div>
-         
-         <div class="no-print" style="position:fixed;bottom:24px;right:24px;z-index:999;">
-           <button onclick="window.print()" style="background:linear-gradient(135deg,#7e22ce,#4f46e5);color:white;border:none;padding:14px 32px;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;box-shadow:0 4px 20px rgba(126,34,206,0.5);">🖨️ Print / Save as PDF</button>
-         </div>
-         </body></html>`;
-         
-         const win = window.open('', '_blank');
-         if (!win) { alert('Please allow popups to export the combined PDF report.'); return; }
-         win.document.write(html);
-         win.document.close();
-         window._lastBulkReportHTML = html;
-         setTimeout(() => { win.focus(); showToast('✅ Combined PDF ready — use Print → Save as PDF', '#0f7b3a'); }, 500);
-         }
-         
+
          // ✅ SHARE ALL — copies individual hosted report URLs to clipboard
          function shareAllResults() {
          if (!bulkResults || bulkResults.length === 0) {
@@ -4402,27 +4176,75 @@
          if (banner) banner.classList.add('hidden');
          scanSingleURL();
          }
-         async function submitSingleToLeaderboard(url, score, name) {
-         const btn = document.getElementById('singleLbBtn');
-         if (btn) { btn.disabled = true; btn.innerHTML = '⏳ Submitting...'; }
+         // Owner 2026-11-28: after a scan of 70+, the visitor can add the page to the leaderboard. Nothing is listed
+         // without consent: an e-mail confirmation link first, then ContentScale's review in Admin → Pending.
+         const LB_TEXT = {"title": "🏆 You scored {score}/100 — add yourself to the ContentScale Leaderboard?", "intro": "Scores of 70 or more qualify. We send you one e-mail to confirm; after a short review your entry appears.", "company": "Company name", "email": "Your e-mail address", "send": "Send confirmation e-mail", "later": "Not now", "reopen": "🏆 Add to the Leaderboard", "sent": "Confirmation e-mail sent. Open it and click the confirmation link to submit your leaderboard entry for review.", "listed": "This page is already on the leaderboard.", "fail": "Could not send the request. Please try again later.", "need": "Fill in your e-mail and tick the box."};
+         const LB_CONSENT = "I own or represent this website. ContentScale may show the company name, the page address, the score and any business location I provide publicly on its leaderboard. I can ask for removal at any time.";
+         function openLeaderboardPopup(opts) {
+         const old = document.getElementById('lbPopup'); if (old) old.remove();
+         const wrap = document.createElement('div');
+         wrap.id = 'lbPopup';
+         wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true');
+         wrap.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:99999;background:rgba(2,6,23,0.72);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto;box-sizing:border-box;';
+         wrap.innerHTML = '<div style="margin:auto;max-width:460px;width:100%;box-sizing:border-box;background:linear-gradient(160deg,#3b0764,#1e1b4b);border:1px solid #7c3aed;border-radius:16px;padding:22px;color:#e5e7eb;box-shadow:0 20px 60px rgba(0,0,0,.5);">'
+           + '<h3 id="lbPopupTitle" style="font-size:1.1rem;font-weight:800;color:#f5f3ff;margin:0 0 6px;"></h3><p id="lbPopupIntro" style="font-size:0.85rem;color:#c4b5fd;margin:0 0 14px;"></p>'
+           + '<label id="lbCompanyLabel" style="display:block;font-size:0.78rem;color:#ddd6fe;margin-bottom:4px;"></label><input id="lbCompany" type="text" maxlength="120" style="width:100%;padding:9px 11px;background:#0f0a2e;border:1px solid #6d28d9;border-radius:8px;color:#fff;margin-bottom:10px;box-sizing:border-box;">'
+           + '<label for="lbCountry" style="display:block;font-size:0.78rem;color:#ddd6fe;margin-bottom:4px;">Country (optional)</label><input id="lbCountry" type="text" maxlength="100" autocomplete="country-name" style="width:100%;padding:9px 11px;border:1px solid #6d28d9;border-radius:8px;margin-bottom:10px;box-sizing:border-box;">'
+           + '<label for="lbState" style="display:block;font-size:0.78rem;color:#ddd6fe;margin-bottom:4px;">State / Province (optional)</label><input id="lbState" type="text" maxlength="100" autocomplete="address-level1" style="width:100%;padding:9px 11px;border:1px solid #6d28d9;border-radius:8px;margin-bottom:10px;box-sizing:border-box;">'
+           + '<label id="lbEmailLabel" style="display:block;font-size:0.78rem;color:#ddd6fe;margin-bottom:4px;"></label><input id="lbEmail" type="email" maxlength="200" autocomplete="email" style="width:100%;padding:9px 11px;background:#0f0a2e;border:1px solid #6d28d9;border-radius:8px;color:#fff;margin-bottom:10px;box-sizing:border-box;">'
+           + '<label style="display:flex;gap:8px;align-items:flex-start;font-size:0.78rem;color:#e9d5ff;margin-bottom:14px;line-height:1.45;"><input id="lbConsent" type="checkbox" style="margin-top:3px;"><span id="lbConsentText"></span></label>'
+           + '<div style="display:flex;gap:8px;"><button id="lbSend" type="button" style="flex:1;padding:12px;background:linear-gradient(135deg,#7e22ce,#be185d);border:none;border-radius:8px;color:#fff;font-weight:800;cursor:pointer;"></button>'
+           + '<button id="lbLater" type="button" style="padding:12px 14px;background:#1e293b;border:1px solid #334155;border-radius:8px;color:#94a3b8;cursor:pointer;"></button></div>'
+           + '<p id="lbNoPromo" style="font-size:0.72rem;color:#a78bfa;margin:10px 0 0;"></p>'
+           + '<p id="lbStatus" role="status" style="font-size:0.8rem;color:#a7f3d0;margin:12px 0 0;"></p></div>';
+         document.body.appendChild(wrap);
+         const $ = id => document.getElementById(id);
+         $('lbPopupTitle').textContent = LB_TEXT.title.replace('{score}', opts.score);
+         $('lbPopupIntro').textContent = LB_TEXT.intro;
+         $('lbCompanyLabel').textContent = LB_TEXT.company; $('lbEmailLabel').textContent = LB_TEXT.email;
+         $('lbConsentText').textContent = LB_CONSENT;
+         $('lbNoPromo').textContent = "Your e-mail is only used for this confirmation and for questions about your entry — never for promotion or newsletters.";
+         $('lbSend').textContent = LB_TEXT.send; $('lbLater').textContent = LB_TEXT.later;
+         $('lbCompany').value = opts.company_name || '';
+         $('lbCountry').value = opts.country || '';
+         $('lbLater').onclick = () => wrap.remove();
+         wrap.addEventListener('click', e => { if (e.target === wrap) wrap.remove(); });
+         $('lbSend').onclick = async () => {
+         const email = $('lbEmail').value.trim();
+         if (!email || !$('lbEmail').checkValidity() || !$('lbConsent').checked) { $('lbStatus').style.color = '#fca5a5'; $('lbStatus').textContent = LB_TEXT.need; return; }
+         $('lbSend').disabled = true;
          try {
-         const res = await fetch('/api/leaderboard/submit', {
-         method: 'POST',
-         headers: { 'Content-Type': 'application/json', 'x-user-id': userId || '' },
-         body: JSON.stringify({ url, score, company_name: name || '', admin_verified: false })
-         });
-         const data = await res.json();
+         const res = await fetch('/api/leaderboard/request', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+           body: JSON.stringify({ kind: opts.kind, url: opts.url, page_urls: opts.page_urls || [], company_name: $('lbCompany').value.trim(), email, consent: true,
+             lang: LB_LANG, country: $('lbCountry').value.trim(), state_region: $('lbState').value.trim(), niche: opts.niche || '', business_type: opts.business_type || '' }) });
+         const data = await res.json().catch(() => ({}));
          if (data.success) {
-         if (btn) { btn.innerHTML = '✅ Submitted — pending review'; btn.style.background = '#065f46'; }
-         showToast('✅ Submitted to leaderboard!', '#0f7b3a');
-         } else {
-         if (btn) { btn.disabled = false; btn.innerHTML = '🏆 Submit to Leaderboard'; }
-         alert('❌ ' + (data.error || 'Submission failed'));
+           $('lbStatus').style.color = '#a7f3d0';
+           $('lbStatus').textContent = data.already_listed ? LB_TEXT.listed : LB_TEXT.sent;
+           $('lbSend').style.display = 'none';
+           $('lbLater').textContent = 'Close';
+           $('lbLater').style.color = '#f1f5f9';
+           $('lbLater').parentElement.before($('lbStatus'));
+           $('lbLater').focus();
+           if (typeof opts.done === 'function') opts.done(data);
+         } else { $('lbStatus').style.color = '#fca5a5'; $('lbStatus').textContent = data.error || LB_TEXT.fail; $('lbSend').disabled = false; }
+         } catch (e) { $('lbStatus').style.color = '#fca5a5'; $('lbStatus').textContent = LB_TEXT.fail; $('lbSend').disabled = false; }
+         };
+         setTimeout(() => $('lbEmail').focus(), 50);
          }
-         } catch(e) {
-         if (btn) { btn.disabled = false; btn.innerHTML = '🏆 Submit to Leaderboard'; }
-         alert('❌ Error: ' + e.message);
+         const LB_LANG = "en";
+         function showSingleLeaderboardSubmit(url, score) {
+         const resultDiv = document.getElementById('singleResult');
+         if (!resultDiv) return;
+         if (!document.getElementById('singleLbBtn')) {
+           const btn = document.createElement('button');
+           btn.id = 'singleLbBtn'; btn.type = 'button';
+           btn.style.cssText = 'display:block;width:100%;margin-top:14px;padding:12px;background:linear-gradient(135deg,#7e22ce,#be185d);border:none;border-radius:10px;color:#fff;font-weight:800;cursor:pointer;';
+           btn.textContent = LB_TEXT.reopen;
+           btn.addEventListener('click', () => openLeaderboardPopup({ kind: 'page', url, score }));
+           resultDiv.appendChild(btn);
          }
+         openLeaderboardPopup({ kind: 'page', url, score });
          }
          let allLeaderboardEntries = [];
          const MEDAL = [
@@ -4434,14 +4256,12 @@
          try {
          const response = await fetch('/api/leaderboard');
          const data = await response.json();
-         if (data.success && data.entries && data.entries.length > 0) {
+         if (data.success && Array.isArray(data.entries)) {
          allLeaderboardEntries = data.entries;
-         renderLeaderboard(data.entries);
-         } else {
-         document.getElementById('top3-container').innerHTML = '<p style="color:#6b7280!important;text-align:center;grid-column:1/-1;padding:2rem 0;">No leaderboard entries yet. Be the first to scan your site!</p>';
+         applyLeaderboardFilters();
          }
-         } catch (e) {
-         document.getElementById('top3-container').innerHTML = '<p style="color:#6b7280!important;text-align:center;grid-column:1/-1;">Unable to load leaderboard.</p>';
+         } catch (error) {
+         console.error('Unable to load leaderboard.', error);
          }
          }
          function applyLeaderboardFilters() {
@@ -4486,8 +4306,10 @@
          renderLeaderboard(allLeaderboardEntries);
          }
          function renderLeaderboard(entries) {
-           const pagePool = (entries||[]).filter(e=>!e.page_count||e.page_count<25).sort((a,b)=>b.score-a.score);
-           const sitePool = (entries||[]).filter(e=>e.page_count&&e.page_count>=25).sort((a,b)=>b.score-a.score);
+           const ranked = [...entries].sort((a,b)=>b.score-a.score);
+           const isSite = entry => Number(entry.page_count) >= 25;
+           const pagePool = ranked.filter(entry => !isSite(entry));
+           const sitePool = ranked.filter(isSite);
            window._lbPagePool=pagePool; window._lbSitePool=sitePool;
            renderPool('page',pagePool); renderPool('site',sitePool);
          }
@@ -4511,12 +4333,14 @@
            const buildCard=(e,i)=>{
              const m=MEDALS[i]||{label:'#'+(i+1),emoji:'',bg:'#111827',border:'#374151',score:'#4ade80'};
              const name=getName(e); const hp=getHp(e);
-             const tags=[e.niche,e.country].filter(Boolean);
+             const escape = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+             const location = [e.state_region,e.country].filter(Boolean).map(escape).join(', ');
+             const tags=[e.niche ? escape(e.niche) : '',location].filter(Boolean);
              return i<3
                ? `<div style="background:${m.bg};border:2px solid ${m.border};border-radius:14px;padding:18px 16px;text-align:center;box-shadow:0 0 20px ${glow};">
                    <div style="font-size:0.6rem;font-weight:800;color:${m.score};letter-spacing:.1em;margin-bottom:4px;">${m.label}</div>
                    <div style="font-size:2.2rem;line-height:1;margin-bottom:4px;">${m.emoji}</div>
-                   <div style="font-weight:800;font-size:0.9rem;color:#f9fafb;margin-bottom:4px;">${name}</div>
+                   <div style="font-weight:800;font-size:0.9rem;color:#f9fafb;margin-bottom:4px;">${escape(name)}</div>
                    <div style="font-size:2rem;font-weight:900;color:${m.score};line-height:1;">${e.score}</div>
                    <div style="font-size:0.65rem;color:rgba(255,255,255,0.4);margin-bottom:6px;">${isPg?'📄 page scan':'🗺️ '+(e.page_count||'?')+' pages avg'}</div>
                    ${tags.length?`<div style="display:flex;flex-wrap:wrap;justify-content:center;gap:3px;margin-bottom:8px;">${tags.map(t=>`<span style="background:rgba(255,255,255,0.1);color:rgba(255,255,255,0.7);font-size:0.62rem;padding:1px 6px;border-radius:99px;">${t}</span>`).join('')}</div>`:''}
@@ -4524,7 +4348,7 @@
                  </div>`
                : `<div style="background:#111827;border:1px solid #374151;border-radius:8px;padding:10px 14px;display:flex;align-items:center;gap:10px;">
                    <span style="font-size:0.75rem;font-weight:800;color:${accent};min-width:24px;">#${i+1}</span>
-                   <span style="flex:1;font-size:0.82rem;font-weight:700;color:#e5e7eb;">${name}</span>
+                   <span style="flex:1;font-size:0.82rem;font-weight:700;color:#e5e7eb;">${escape(name)}${location ? `<span style="display:block;font-size:0.68rem;color:#cbd5e1;">${location}</span>` : ''}</span>
                    <span style="font-size:0.72rem;color:rgba(255,255,255,0.4);">${isPg?'📄':'🗺️ '+(e.page_count||'?')+'p'}</span>
                    <span style="font-size:1rem;font-weight:900;color:${accent};">${e.score}</span>
                  </div>`;
@@ -4640,9 +4464,9 @@
          const scanner = document.getElementById('lead-scanner');
          if (section !== 'scanner') {
          if (scanner) {
-         ['singleMode','bulkMode','discoverMode'].forEach(id => {
+         ['singleMode','bulkMode'].forEach(id => {
          const el = document.getElementById(id);
-         if (el) el.classList.add('hidden');
+         if (el && scanner.contains(el)) el.classList.add('hidden');
          });
          }
          } else {

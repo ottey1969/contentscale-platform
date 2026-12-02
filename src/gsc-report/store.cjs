@@ -36,7 +36,7 @@ async function openReport(pool,t,{count=true}={}){
  return (await pool.query(sql,[t])).rows[0]||null;
 }
 async function listReports(pool,{limit=100}={}){
- return (await pool.query(`SELECT id,token,title,site,lang,created_at,expires_at,revoked_at,views,last_viewed_at,growth_invite IS NOT NULL AS growth,report->>'scope' AS scope
+ return (await pool.query(`SELECT id,token,title,site,lang,created_at,expires_at,revoked_at,views,last_viewed_at,growth_invite IS NOT NULL AS growth,report->>'scope' AS scope,report#>>'{after,period,end}' AS latest_period_end
    FROM gsc_reports ORDER BY created_at DESC LIMIT $1`,[limit])).rows;
 }
 async function revokeReport(pool,id){

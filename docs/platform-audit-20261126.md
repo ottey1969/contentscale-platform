@@ -19,6 +19,8 @@ De broninventarisatie omvatte 307 getrackte bestanden onder `src`, 119 onder `pu
 
 De beheerroute voor het opslaan van AI-antwoorden in Pre-Write kon de bestaande ContentScore-controle en researchstatus van een ingediende of geverifieerde Publisher Edition overschrijven. De route leest de plaatsingsstatus nu onder een PostgreSQL-rijslot en vraagt bij een actieve verificatie of geverifieerde plaatsing om de bestaande expliciete heropeningsstap. Een PostgreSQL-regressie met twee transacties bevestigt dat gelijktijdige publicatieaanmelding de bestaande Brief, editie en kwaliteitsstatus intact laat. Het apart toevoegen en terugvinden van AI-waarnemingen na publicatie vraagt nog een geautoriseerde koppeling tussen de exacte publisher-URL en de juiste Tracker-pagina. De bestaande researchroute is daarvoor geen bewijsbron.
 
+De aparte beheerroute voor waarnemingen registreert de uitgever en de revisie van de geverifieerde editie in het bestaande reviewevent. Een formulier uit een vorige verificatieronde geeft een conflict na herpublicatie op dezelfde URL. De geïsoleerde browser- en PostgreSQL-test controleert dat oude waarnemingen hun oorspronkelijke revisie behouden en als handmatige waarnemingen herkenbaar blijven.
+
 De repo heeft nog meerdere historische app-kopieën en compatibiliteitspatches in het bouwproces. De migratie-inventaris staat in [Canonical Architecture Migration](canonical-architecture-migration.md). Volledige consolidatie van route-eigenaarschap, bedrijfsidentiteit, paginastatussen en bewijsprojecties vereist een route- en datamodelaudit. Deze slice heeft de bestaande bronnen, cycli en opslag gebruikt.
 
 ### CEO-rapport in de achtergrond
@@ -280,3 +282,7 @@ De tabelselectie bevat kolomdefinities, sleutels, constraints, indexen en trigge
 - `pg_depend`, `pg_attrdef` en `pg_get_serial_sequence` voor gebruikte sequences, kolomdefaults, custom datatypes en functies buiten de selectie. Neem alleen de nodige definities op, zonder sequencewaarden.
 
 De database-eigenaar controleert de DDL en functiecode lokaal op credentials, persoonsgegevens en configuratie met gevoelige waarden. Deel alleen de beoordeelde definities via het afgesproken veilige kanaal. Controleer de volledigheid met een restore in een lege geïsoleerde PostgreSQL-database en de bestaande LinkedPod-scheduler. De cataloguscontrole, export en restore wachten op het oorspronkelijke schema of geautoriseerde toegang tot de betreffende Neon-branch.
+
+### Audit20- en CEO-scan hervatten
+
+De gedeelde scanroute kon opslag hergebruiken voor URL's die verschilden in padhoofdletters, queryparameters of een afsluitende slash. Een audit op aangeleverde HTML kon bovendien de hervatting van een live scan beïnvloeden. De route hergebruikt voortaan alleen checkpointbewijs voor dezelfde exact opgevraagde live URL en bewaart handmatige HTML buiten de gedeelde hervattingscache. Een regressie met geïsoleerd PostgreSQL controleert ook een oude handmatige checkpoint en hervatting vanuit een tweede worker. De opgeslagen rapporten en baselines zijn niet gemigreerd.
