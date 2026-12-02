@@ -2,7 +2,7 @@
 /**
  * Plugin Name: ContentScale Connect
  * Description: Read-only SEO audit endpoint for authorized ContentScale integrations.
- * Version: 0.5.0
+ * Version: 0.5.1
  * Requires PHP: 7.4
  */
 if (!defined('ABSPATH')) { exit; }
@@ -96,11 +96,11 @@ function contentscale_staging_rank_math_change(array $plan, bool $rollback = fal
     }
     clean_post_cache($id);
     $post = get_post($id);
-    if (!$post || !in_array($post->post_type, array('post', 'page'), true) || $post->post_status !== 'draft'
-        || ($revision['status'] ?? null) !== 'draft' || get_permalink($id) !== ($revision['url'] ?? null)
+    if (!$post || !in_array($post->post_type, array('post', 'page'), true) || !in_array($post->post_status, $is_fixture ? array('draft') : array('draft', 'publish'), true)
+        || ($revision['status'] ?? null) !== $post->post_status || get_permalink($id) !== ($revision['url'] ?? null)
         || str_replace(' ', 'T', $post->post_modified_gmt) !== ($revision['modified_gmt'] ?? null)
         || hash('sha256', $post->post_content) !== ($revision['raw_sha256'] ?? null)) {
-        return new WP_Error('contentscale_revision_changed', 'The draft revision does not match the review.');
+        return new WP_Error('contentscale_revision_changed', 'The staging revision does not match the review.');
     }
 
     $key = 'rank_math_' . $field;
@@ -171,7 +171,7 @@ add_action('rest_api_init', function () {
         'permission_callback' => function (WP_REST_Request $request) {
             $id = filter_var($request->get_url_params()['id'] ?? null, FILTER_VALIDATE_INT);
             $post = $id ? get_post($id) : null;
-            return $post && $post->post_status === 'draft' && current_user_can('edit_post', $id);
+            return $post && in_array($post->post_status, array('draft', 'publish'), true) && current_user_can('edit_post', $id);
         },
         'callback' => 'contentscale_staging_dispatch',
     ));

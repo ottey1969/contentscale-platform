@@ -58,7 +58,7 @@ function createStagingDispatch(connection, plan, env = process.env, operation = 
   throw Error('WORDPRESS_STAGING_DISABLED');
  }
  const fields = Object.entries(plan.fields);
- if (plan.revision.status !== 'draft' || fields.length !== 1 || fields[0][1].expected.state !== 'present' ||
+ if (!['draft','publish'].includes(plan.revision.status) || fields.length !== 1 || fields[0][1].expected.state !== 'present' ||
      !fields[0][1].expected.value || fields[0][1].expected.value === '0' || fields[0][1].proposed === '0') {
   throw Error('WORDPRESS_STAGING_FIELD_UNSUPPORTED');
  }

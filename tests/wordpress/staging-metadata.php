@@ -20,9 +20,10 @@ $failed = function ($response) {
 };
 $editor = get_user_by('login', 'fixture-editor');
 fixture_assert($editor instanceof WP_User, 'Create a local fixture-editor user with the Editor role');
+$post_status = wp_get_environment_type() === 'staging' ? 'publish' : 'draft';
 $id = wp_insert_post(array(
     'post_type' => 'page', 'post_title' => 'WP Connect metadata fixture',
-    'post_content' => '<p>Fixture body</p>', 'post_status' => 'draft', 'post_author' => $editor->ID
+    'post_content' => '<p>Fixture body</p>', 'post_status' => $post_status, 'post_author' => $editor->ID
 ), true);
 fixture_assert(is_int($id) && $id > 0, 'Fixture draft creation failed');
 try {
@@ -31,7 +32,7 @@ try {
     add_post_meta($id, 'rank_math_title', $original, true);
     $post = get_post($id);
     $revision = array(
-        'post_id' => $id, 'url' => get_permalink($id), 'status' => 'draft',
+        'post_id' => $id, 'url' => get_permalink($id), 'status' => $post_status,
         'modified_gmt' => str_replace(' ', 'T', $post->post_modified_gmt),
         'raw_sha256' => hash('sha256', $post->post_content),
     );
@@ -77,7 +78,7 @@ try {
     $rolled_back = $response->get_data();
     fixture_assert(!is_wp_error($rolled_back) && $rolled_back['status'] === 'ROLLED_BACK', 'Rollback failed');
     fixture_assert(get_post_meta($id, 'rank_math_title', true) === $original, 'Original value was not restored');
-    fixture_assert(get_post_status($id) === 'draft', 'Draft status changed');
+    fixture_assert(get_post_status($id) === $post_status, 'Publication status changed');
     echo "WordPress staging fixture: anonymous refusal, apply, conflict refusal and exact rollback passed\n";
 } finally {
     if (isset($plan)) {
