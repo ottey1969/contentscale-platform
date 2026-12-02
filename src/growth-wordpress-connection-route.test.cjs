@@ -34,7 +34,7 @@ async function run({admin=true,authentication=true,capability=true,domain=url,ch
  assert.match(page.html,/WordPress-website/);
  assert.match(page.html,/type="password"/);
  assert.doesNotMatch(page.html,/ContentScale-beheerderssessiesleutel|id="admin"/);
- assert.match(page.html,/wp-connect-preview\.js\?v=admin-session/);
+ assert.match(page.html,/wp-connect-preview\.js\?v=rank-math-fields/);
  const script=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../public/wp-connect-preview.js'),'utf8');
  assert.match(script,/store\.length/);
  assert.match(script,/super_admin_session_token/);
