@@ -1,6 +1,32 @@
 (() => {
   'use strict';
 
+  function sessionKey(){
+   var preferred=['super_admin_session_token','superAdminToken','super_admin_token','adminToken','admin_token','adminKey','admin_key','lc_admin_key','lcAdminKey','engineAdminKey'];
+   function candidate(value){
+    if(typeof value!=='string')return '';
+    if(/^[a-f0-9]{64}$/i.test(value.trim()))return value.trim();
+    try{var data=JSON.parse(value);if(data&&typeof data==='object'){
+     for(var prop of ['session_token','sessionToken','token','admin_token','adminToken','key']){
+      if(typeof data[prop]==='string'&&/^[a-f0-9]{64}$/i.test(data[prop]))return data[prop];
+     }
+    }}catch(e){}
+    return '';
+   }
+   for(var storageName of ['localStorage','sessionStorage']){
+    try{
+     var store=window[storageName];
+     for(var name of preferred){var token=candidate(store.getItem(name));if(token)return token;}
+     for(var i=0;i<store.length;i++){
+      var name=store.key(i);
+      if(!/admin|super|session|auth/i.test(name||''))continue;
+      var token=candidate(store.getItem(name));if(token)return token;
+     }
+    }catch(e){}
+   }
+   return '';
+  }
+
   function mount(container, {url, source, token, fields = () => ({}), testDraftId}) {
     const panel = document.createElement('details');
     const summary = document.createElement('summary');
@@ -39,6 +65,9 @@
       }
     }
     const admin = field('admin', 'Beheerderssessiesleutel', 'password');
+    admin.autocomplete = 'new-password';
+    admin.required = !sessionKey();
+    admin.parentNode.hidden = !admin.required;
     const submit = document.createElement('button');
     submit.type = 'submit';
     submit.textContent = 'Vergelijk met WordPress';
@@ -77,9 +106,10 @@
         review = null;
         showAction();
       }
-      const adminKey = admin.value;
+      const adminKey = admin.parentNode.hidden ? sessionKey() : admin.value.trim() || sessionKey();
       admin.value = '';
       try {
+        if (!adminKey) throw Error('Open het ContentScale-beheerdersdashboard in deze browser en log opnieuw in.');
         const target = encodeURIComponent(profile.value) + '/' + encodeURIComponent(post.value);
         const draftUrl = testDraftUrl?.value.trim();
         const body = draftUrl
@@ -99,6 +129,10 @@
           body: usesReview ? JSON.stringify({...body,review_sha256:review.hash}) : serialized
         });
         const result = await response.json();
+        if (result.issues?.some(issue=>['ADMIN_SESSION_INVALID','ADMIN_SESSION_REQUIRED'].includes(issue))) {
+          admin.parentNode.hidden = false;
+          throw Error('Je ContentScale-beheerderssessie is verlopen of ongeldig. Log opnieuw in bij het ContentScale-beheerdersdashboard.');
+        }
         if (!response.ok || !result.success) throw Error(result.issues?.join(', ') || 'Voorvertoning niet beschikbaar.');
         if (action === 'approve') {
           if (result.approval?.staging_available) showAction(apply);
@@ -133,5 +167,5 @@
     });
   }
 
-  window.WordPressMetadataPreview = {mount};
+  window.WordPressMetadataPreview = {mount,sessionKey};
 })();
