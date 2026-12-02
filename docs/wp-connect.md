@@ -109,3 +109,7 @@ php tests/wordpress/nl-link-write.php /path/to/local/wordpress/wp-load.php wordp
 ```
 
 The owner can search several batches from the same report and select up to five distinct sources for one `publiceer` confirmation. Each selected placement is rechecked against what was shown, approved, backed up, written and verified separately. Keep the report open until it displays the outcome per source. Successful writes remain recoverable individually from the existing scan. When exactly one connected NL profile exists, WordPress preparation selects it automatically. An ambiguous connection requires an explicit profile ID.
+
+### Admin link audit for customer sites
+
+Open **WP Connect · Linkaudit voor klanten** from an admin Free Growth report. Enter a public HTTPS WordPress site and priority URLs on the exact same origin. The package limits are 5 pages / 5 proposals, 15 / 12 and 30 / 25. Priority pages count toward the page limit. The audit samples the native public page and post collections, reads only public HTML, and reports incoming links within the sample. An unavailable page is marked separately. Suggested anchor text must occur in a plain-text paragraph and match the target topic. Review every suggestion before exporting the CSV. The audit sends no WordPress writes and requires no WordPress credentials.
