@@ -2,9 +2,9 @@
 // Own tables for the free Growth check; nothing here reads or writes Tracker data.
 const crypto=require('node:crypto');
 
-let ensured=null;
+const ensured=new WeakMap();
 function ensureTables(pool){
- if(!ensured)ensured=(async()=>{
+ if(!ensured.has(pool))ensured.set(pool,(async()=>{
   // Adding a column takes the strongest table lock, even with IF NOT EXISTS, and it waits behind every open use of the
   // table (for example the previous app version during a deploy); every request then waits behind it. So: only missing
   // columns are added, and an ALTER waits at most 5 seconds for its lock (it is tried again on the next request).
@@ -138,8 +138,8 @@ function ensureTables(pool){
   // Owner 2026-11-22: notes for nl.contentscale.site pages published before the note field existed (only empty notes).
   try{const n=await require('./publication-note.cjs').backfillNotes(pool,{host:'nl.contentscale.site'});if(n)console.log('[free-growth] publication notes filled:',n)}
   catch(e){console.warn('[free-growth] publication note backfill failed',e&&e.message)}
- })().catch(e=>{ensured=null;throw e});
- return ensured;
+ })().catch(e=>{ensured.delete(pool);throw e}));
+ return ensured.get(pool);
 }
 
 const token=n=>crypto.randomBytes(n).toString('base64url');
