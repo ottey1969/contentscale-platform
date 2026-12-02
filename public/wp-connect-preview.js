@@ -1,10 +1,10 @@
 (() => {
   'use strict';
 
-  function mount(container, {url, source, token, fields = () => ({})}) {
+  function mount(container, {url, source, token, fields = () => ({}), testDraftId}) {
     const panel = document.createElement('details');
     const summary = document.createElement('summary');
-    summary.textContent = 'WordPress-voorvertoning voor beheerders';
+    summary.textContent = testDraftId ? 'WP Connect - test de SEO-titel' : 'WordPress-voorvertoning voor beheerders';
     panel.append(summary);
     const form = document.createElement('form');
     form.method = 'post';
@@ -26,9 +26,17 @@
     const profile = field('profile', 'ContentScale-profiel-ID', 'number');
     const post = field('post', 'WordPress-pagina- of artikel-ID', 'number');
     let testDraftUrl;
+    let testTitle;
     if (source.kind === 'free-growth' && new URL(url).origin === 'https://nl.contentscale.site') {
-      testDraftUrl = field('test-draft', 'URL van het ingestelde NL-testconcept (optioneel)', 'url');
-      testDraftUrl.required = false;
+      testDraftUrl = field('test-draft', testDraftId ? 'URL van het NL-testconcept' : 'URL van het ingestelde NL-testconcept (optioneel)', 'url');
+      testDraftUrl.required = Boolean(testDraftId);
+      if (testDraftId) {
+        post.value = String(testDraftId);
+        post.readOnly = true;
+        testDraftUrl.value = new URL('/?page_id=' + testDraftId,url).href;
+        testTitle = field('test-title','Nieuwe SEO-titel voor de testpagina','text');
+        testTitle.maxLength = 200;
+      }
     }
     const admin = field('admin', 'Beheerderssessiesleutel', 'password');
     const submit = document.createElement('button');
@@ -75,7 +83,7 @@
         const target = encodeURIComponent(profile.value) + '/' + encodeURIComponent(post.value);
         const draftUrl = testDraftUrl?.value.trim();
         const body = draftUrl
-          ? {...fields(),url:draftUrl,source:{...source,kind:'test-draft',report_url:url}}
+          ? {...(testTitle ? {title:testTitle.value} : fields()),url:draftUrl,source:{...source,kind:'test-draft',report_url:url}}
           : {...fields(),url,source};
         const serialized = JSON.stringify(body);
         if (usesReview && (target !== review.target || serialized !== review.serialized)) {

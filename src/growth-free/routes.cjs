@@ -447,9 +447,9 @@ function resultPage(cfg,api,base,id,key,lang='en',explicitLang=false){
 <nav id="growthResultLanguages" aria-label="${esc(({en:'Report language',nl:'Rapporttaal',es:'Idioma del informe'})[lang])}">${languages}</nav>
 ${lang!=='en'?'<script>'+uiTexts.clientScript(lang)+'</script>':''}
 <div id="out" class="card free-research-working" aria-live="polite" aria-busy="true"><p class="kicker">Working</p><h1>Checking your page…</h1><div class="research-progress" role="progressbar" aria-label="Research in progress" aria-valuetext="Research in progress"></div><p id="freeResearchLiveStatus" class="muted" role="status">Reading your page…</p><p class="muted">Reading your page and the pages that rank for your search. This usually takes under a minute. You can keep this page open; the link also works later.</p></div>
-${cfg.wordPressPreviewOwner?'<script src="/wp-connect-preview.js?v=test-draft" defer></script>':''}
+${cfg.wordPressPreviewOwner?'<script src="/wp-connect-preview.js?v=standalone-test" defer></script>':''}
 <script>
-var WP_PREVIEW_OWNER=${js(!!cfg.wordPressPreviewOwner)},WP_PREVIEW_ID=${js(id)},WP_PREVIEW_KEY=${js(key)};
+var WP_PREVIEW_OWNER=${js(!!cfg.wordPressPreviewOwner)},WP_PREVIEW_ID=${js(id)},WP_PREVIEW_KEY=${js(key)},WP_TEST_DRAFT_ID=${js(cfg.wordPressPreviewOwner&&/^[1-9][0-9]{0,14}$/.test(process.env.WP_CONNECT_TEST_DRAFT_ID||'')?Number(process.env.WP_CONNECT_TEST_DRAFT_ID):null)};
 var API=${js(api+'/checks/'+id)},Q=${js(q)},CONTACT=${js(cfg.contactUrl)},SERVICE=${js(cfg.serviceText)},BRAND=${js(cfg.brand)},AUTHOR_NAME=${js(cfg.authorName||'')},AUTHOR_IMG=${js(cfg.authorImage||'')},PAGE_LANG=${js(lang)};
 // The check remembers its language: a link without it (an older link, an e-mail) opens in that language.
 function langRedirect(d){try{if(!${js(explicitLang)}&&d&&d.ui_lang&&d.ui_lang!==PAGE_LANG){var u=new URL(location.href);u.searchParams.set('lang',d.ui_lang);location.replace(u.toString());return true}}catch(e){}return false}
@@ -1374,6 +1374,9 @@ function render(d){if(langRedirect(d))return;IMPLEMENTATION=d.implementation||{}
   h+='<p class="note" data-no-translate><strong>'+esc(cl[0])+'</strong> '+esc(parts[0])+'<span>'+esc(when)+'</span>'+esc(parts[1])+'</p>';
  }
  h+='<p class="muted">Page: <a href="'+esc(s.url)+'" target="_blank" rel="noopener noreferrer">'+esc(s.url)+'</a></p>';
+ var showWpTest=false;
+ try{showWpTest=WP_PREVIEW_OWNER&&WP_TEST_DRAFT_ID&&d.status==='DONE'&&new URL(s.url).origin==='https://nl.contentscale.site'}catch(_e){}
+ if(showWpTest)h+='<div id="wpMetadataTest"></div>';
  h+=researchNavHtml();
  var ev='';if(d.research_reader){var rd=d.research_reader;
   ev+='<details class="research-details" id="firecrawlResearchStatus"><summary>Page reading · '+(rd.enabled?'Firecrawl pilot':'Standard reader')+'</summary>'+
@@ -1433,7 +1436,11 @@ function render(d){if(langRedirect(d))return;IMPLEMENTATION=d.implementation||{}
  h+='<details class="research-details" id="limits"><summary>Research scope and limitations</summary><ul>'+s.limitations.map(function(x){return '<li>'+esc(x)+'</li>'}).join('')+'</ul><p class="note">'+esc(s.promises)+'</p></details>';
  h+=briefSourcesHtml(s,d);h+=ev;
  h+='<details class="research-details" id="data"><summary>Download complete research data (optional)</summary><p>The JSON contains the full research for independent analysis.</p><p><a class="btn ghost" href="'+esc(API+'/report.json'+Q)+'" download>Download JSON</a></p></details>';
- o.innerHTML=h;var activeStage=published?'stepPublish':hasConcepts?'stepPrepare':chosen&&!blocker&&canWrite?'stepPrepare':null;document.querySelectorAll('details.journey-section').forEach(function(el){el.open=el.id===activeStage});wireNowBar();updateNow(chosen);loadLive(d);wireAi();wireGsc();wireGaps(s.gaps,s,d);wireCompleteBrief(s.gaps,s,d);wireSideBySide(d.competitors);wirePub(d.gsc);wireTrackerProof();wireSelf();wireGraaf(d);importLegacyDone();
+ o.innerHTML=h;
+ if(showWpTest)window.WordPressMetadataPreview?.mount(document.getElementById('wpMetadataTest'),{
+  url:s.url,source:{kind:'free-growth',public_id:WP_PREVIEW_ID},token:WP_PREVIEW_KEY,testDraftId:WP_TEST_DRAFT_ID
+ });
+ var activeStage=published?'stepPublish':hasConcepts?'stepPrepare':chosen&&!blocker&&canWrite?'stepPrepare':null;document.querySelectorAll('details.journey-section').forEach(function(el){el.open=el.id===activeStage});wireNowBar();updateNow(chosen);loadLive(d);wireAi();wireGsc();wireGaps(s.gaps,s,d);wireCompleteBrief(s.gaps,s,d);wireSideBySide(d.competitors);wirePub(d.gsc);wireTrackerProof();wireSelf();wireGraaf(d);importLegacyDone();
  var ho=document.getElementById('hireOpen');if(ho)ho.onclick=function(){var f=document.getElementById('hf');f.hidden=false;ho.hidden=true;var n=f.querySelector('input[name=name]');if(n)n.focus()};
  document.getElementById('hf').addEventListener('submit',async function(e){e.preventDefault();var f=e.target,st=document.getElementById('hs'),b=f.querySelector('button');if(!f.consent.checked){st.textContent='Please tick the contact box.';return}b.disabled=true;
   try{var r=await fetch(API+'/hire'+Q,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:f.name.value,email:f.email.value,company:f.company.value,phone:f.phone.value,message:f.message.value,consent:true})});var x=await r.json();if(!x.success)throw Error(x.error||'Not sent');f.outerHTML='<p><strong>Thank you — your request was received.</strong> You will get a reply by email.</p>'}catch(err){st.textContent=err.message;st.className='error';b.disabled=false}});
