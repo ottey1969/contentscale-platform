@@ -20,7 +20,7 @@
      (isDone?' — concept written by Growth':x.writable?' — not written yet':' — add it yourself'));
     if(x.priority&&x.priority.suggested_action)L.push('  - Action: '+x.priority.suggested_action);
     if(x.priority&&x.priority.why)L.push('  - Why: '+x.priority.why.join('; '));
-    (x.examples||[]).forEach(function(e){L.push('  - '+(e.position?'#'+e.position+' ':'')+e.site+(e.heading?': “'+e.heading+'”':''))});
+    (x.examples||[]).forEach(function(e){L.push('  - '+(e.position?'#'+e.position+' ':'')+e.site+(e.heading?': “'+e.heading+'”':'')+(e.url?' · exact source: '+e.url:''))});
     // The concept text written in this session (after a reload the text is in the CMS package, not repeated here).
     (written.sections[String(x.id)]||[]).forEach(function(sec){L.push('','  ### Concept: '+sec.h2,'');
      (sec.paragraphs||[]).forEach(function(p){L.push('  '+p,'')});
@@ -58,15 +58,26 @@
    items.forEach(function(x){var row=el('label',null,box,'check');var c=el('input',null,row);c.type='checkbox';c.value=x.id;if(carried.indexOf(x.id)>=0)c.checked=true;boxes.push({c:c,x:x});
     var t=el('span',null,row);if(x.recommended)el('mark','Recommended ',t);el('strong',x.title,t);
     var wb=el('small',written.ids.has(String(x.id))?' ✓ Written':'',t,'written-badge');b0[String(x.id)]=wb;
-    el('small',' — '+x.status+(x.ranking_pages?' · '+x.ranking_pages+(x.of?' of '+x.of:'')+' ranking page(s)':'')+(x.your_section?' · closest here: “'+x.your_section+'”':'')+(x.ai?' · '+x.ai:'')+(x.writable?'':' · added by the editor, not written'),t);
+    // One line to act on; the reasons and sources fold out under "Why?" (owner 2026-11-12: cards were walls of text).
+    el('small',x.status+(x.ranking_pages?' · '+x.ranking_pages+(x.of?' of '+x.of:'')+' ranking page(s)':'')+(x.writable?'':' · added by the editor, not written'),el('div',null,t));
     if(x.priority&&x.priority.suggested_action)el('small','Action: '+x.priority.suggested_action,el('div',null,t));
-    if(x.priority&&x.priority.why)el('small','Why: '+x.priority.why.join(' · '),el('div',null,t));
-    if(demand(x.growth_potential))el('small',demand(x.growth_potential)+' · business fit: your decision',el('div',null,t));
-    (x.possible_overlap||[]).forEach(function(o){el('small','May overlap with “'+o.title+'”: '+o.reason,el('div',null,t))});
-    // Every source is kept; three are shown, the rest folds out.
-    var ex=x.examples||[],show=function(e,into){el('small',(e.position?'#'+e.position+' ':'')+e.site+(e.heading&&e.heading!==x.title?': “'+e.heading+'”':''),el('div',null,into))};
-    ex.slice(0,3).forEach(function(e){show(e,t)});
-    if(ex.length>3){var more=el('details',null,t);el('summary',ex.length-3+' more source(s)',more);ex.slice(3).forEach(function(e){show(e,more)})}})});
+    var why=el('details',null,t);why.className='why';el('summary','Why?',why);
+    if(x.your_section)el('small','Closest on your page: “'+x.your_section+'”',el('div',null,why));
+    if(x.ai)el('small',x.ai,el('div',null,why));
+    if(x.priority&&x.priority.why)el('small','Why: '+x.priority.why.join(' · '),el('div',null,why));
+    if(demand(x.growth_potential))el('small',demand(x.growth_potential)+' · business fit: your decision',el('div',null,why));
+    (x.possible_overlap||[]).forEach(function(o){el('small','May overlap with “'+o.title+'”: '+o.reason,el('div',null,why))});
+    // Every source is kept.
+    var ex=x.examples||[];ex.forEach(function(e){
+     var source=el('div',null,why);
+     el('small',(e.position?'#'+e.position+' ':'')+e.site+(e.heading&&e.heading!==x.title?': “'+e.heading+'”':''),source);
+     // Research only: show precise source URL; never insert rival links into the CMS copy.
+     if(e.url){try{var u=new URL(e.url);if(u.protocol==='https:'||u.protocol==='http:'){
+       var a=el('a',e.url,source);a.href=u.href;a.target='_blank';a.rel='noopener noreferrer nofollow';
+       a.style.cssText='display:block;overflow-wrap:anywhere;font-size:12px';
+      }}catch(_){el('small','Source URL invalid',source)}}
+    });
+    if(!why.querySelector('small'))why.remove()})});
   if((list.unique_content||[]).length){el('h3','Unique content worth reviewing and preserving ('+list.unique_content.length+')',box);
    var ks=el('ul',null,box);list.unique_content.forEach(function(s){el('li',s.heading,ks)});
    el('p','Only on your page among the ranking pages read (compared by heading words). Unique is not proof that it is correct, current or strong: value not assessed, strength not measured. It is not rewritten.',box,'small')}
@@ -86,6 +97,32 @@
   var actions=el('p',null,box),status=el('p',null,box,'small'),out=el('div',null,box);
   if(typeof options.write==='function'&&list.writing_allowed!==false){
    var w=el('button','Write selected with AI (concepts for review)',actions);w.type='button';w.style.cssText='background:#2563eb;color:white;font-weight:700';
+   // Fresh research is a required safe next step when headings have changed.
+   var staleBlocked=false,staleButton=null;
+   function showStaleRefresh(message){
+    staleBlocked=true;w.disabled=true;w.textContent='Page changed · refresh research first';w.style.background='#94a3b8';
+    status.textContent='Your page changed since this research. No outdated suggestions were written. Your selection is preserved.';
+    if(staleButton)return;
+    var panel=el('section',null,out,'growth-stale-refresh');
+    panel.style.cssText='margin:12px 0;padding:14px;border:1px solid #2563eb;border-radius:10px;background:#eff6ff';
+    el('strong','Next: refresh research for this updated page',panel);
+    if(message)el('p',message,panel,'small');
+    el('p','Growth will recheck the current page and source pages. Existing choices are saved and matching topics are offered again for your approval.',panel);
+    staleButton=el('button','Refresh research for this page →',panel);staleButton.type='button';
+    staleButton.style.cssText='background:#1d4ed8;color:white;border:0;border-radius:8px;padding:10px 14px;font-weight:700';
+    var progress=el('p',null,panel,'small');progress.setAttribute('role','status');progress.setAttribute('aria-live','polite');
+    staleButton.addEventListener('click',async function(){
+     staleButton.disabled=true;staleButton.textContent='Refreshing research…';progress.textContent='Starting research on the updated page…';
+     try{
+      if(typeof options.rerunResearch!=='function')throw Error('Refresh is unavailable in this view. Open the owner Growth page.');
+      await options.rerunResearch();
+      progress.textContent='Research complete. Review the updated topics and approve the selection.';
+     }catch(e){
+      progress.textContent='Refresh failed: '+String(e&&e.message||e)+'. Your existing selection remains saved.';
+      staleButton.disabled=false;staleButton.textContent='Retry refresh research →';
+     }
+    });
+   }
    if(!document.getElementById('growthWriteAnimation')){var css=el('style',null,document.head);css.id='growthWriteAnimation';css.textContent='@keyframes growthWritePulse{0%,100%{opacity:1}50%{opacity:.55}}button[aria-busy="true"]{animation:growthWritePulse 1s ease-in-out infinite;cursor:progress}@media(prefers-reduced-motion:reduce){button[aria-busy="true"]{animation:none}}'}
    el('small',' Your whole selection is kept; each run writes the next 4 not written yet. Page elements are added by the editor. Nothing is published.',actions);
    var finish=null; // The single primary CMS action lives in the Finish section below.
@@ -97,7 +134,8 @@
     try{var r=await options.write(p.map(function(x){return x.id}));
      if(r&&r.code==='WRITING_IN_PROGRESS'){status.textContent='Concepts for this list are being written right now (started '+(r.run&&r.run.started_at||'')+'). Wait a moment and reload; nothing is written twice.';return}
      if(r&&r.code==='SELECTION_ALREADY_WRITTEN'){w.textContent='Already written';w.disabled=true;ready(r.last_run&&r.last_run.cms_url);status.textContent='Everything you selected has been written already.'+(r.last_run&&r.last_run.cms_url?' The latest concepts are in the CMS package.':'');return}
-     if(!r||r.success===false)throw Error((r&&(r.code||r.reason))||'Writing not available');
+     if(r&&['PAGE_HEADINGS_CHANGED','PAGE_CHANGED_SINCE_RESEARCH_RERUN_RESEARCH','PAGE_NOT_READABLE_NOW_RERUN_RESEARCH'].includes(r.code)){showStaleRefresh(r.error||'The original headings no longer match this page.');return}
+     if(!r||r.success===false)throw Error((r&&(r.error||r.reason||r.code))||'Writing not available');
      if(r.stored===true&&!r.storage_error){dl.hidden=false;
       (r.sections||[]).forEach(function(s){if(s.item_id){written.ids.add(String(s.item_id));(written.sections[String(s.item_id)]=written.sections[String(s.item_id)]||[]).push(s)}});mark()}
      if(r.storage_error)el('p','These concepts could not be stored, so nothing is marked as written and the items stay selected. Copy what you need and try again.',out,'error');
@@ -116,9 +154,23 @@
      if(pending)el('p','Still to write from your selection ('+r.pending.length+'): '+r.pending.map(function(x){return x.title}).join(' · ')+'. Click again to write the next ones.',out,'small');
      (r.unlinked_sections||[]).forEach(function(x){el('p','Not linked to a selected item and not used: “'+x.h2+'” — '+x.reason,out,'small')});
      if(r.new_page_package&&r.new_page_package.url){var np=el('a','Download the new page package (Markdown with the evidence dossier)',el('p',null,out));np.href=r.new_page_package.url}
-     if(r.cms_handoff&&r.cms_handoff.url)ready(r.cms_handoff.url)
-    }catch(e){status.textContent='Not written: '+String(e.message||e)+'. Your selection and the research are kept; you can download the brief.'}
-    finally{w.removeAttribute('aria-busy');if(w.textContent!=='Writing complete'&&w.textContent!=='Already written'){w.disabled=false;w.textContent='Write next selected topics';w.style.background='#2563eb'}}
+     if(r.cms_handoff&&r.cms_handoff.url){
+       ready(r.cms_handoff.url);
+       if(r.stored===true&&!r.storage_error){
+        // The user already requested writing. After it is SAVED, show the exact
+        // same-question CMS handoff right here; never require a new draft request.
+        try{
+         var dest=new URL(r.cms_handoff.url,location.origin);
+         if(dest.origin===location.origin&&/^\/track\/[^/]+\/growth\/cms-export$/.test(dest.pathname)&&dest.searchParams.get('query')){
+          var cms=el('a','Review saved Growth draft → Open CMS handoff',el('p',null,out));
+          cms.href=dest.pathname+dest.search;
+          cms.style.cssText='display:inline-block;background:#1d4ed8;color:white;padding:12px 16px;border-radius:8px;text-decoration:none;font-weight:750';
+         }
+        }catch(_){}
+       }
+      }
+    }catch(e){var message=String(e&&e.message||e);if(/PAGE_HEADINGS_CHANGED|PAGE_CHANGED_SINCE_RESEARCH|PAGE_NOT_READABLE_NOW_RERUN_RESEARCH|headings changed since the research|page changed since the research/i.test(message))showStaleRefresh(message);else status.textContent='Not written: '+message+'. Your selection and the research are kept; you can download the brief.'}
+    finally{w.removeAttribute('aria-busy');if(!staleBlocked&&w.textContent!=='Writing complete'&&w.textContent!=='Already written'){w.disabled=false;w.textContent='Write next selected topics';w.style.background='#2563eb'}}
    });
   }
   // The editor's first action is writing. The brief is a secondary artifact, available only after

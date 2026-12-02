@@ -22,6 +22,30 @@
   var MAX_ANSWER = 16000, EXCERPT = 2800;
   var OBJECTIVE = 'AI Answer Research — Write for Citation Potential';
   var MISSION = 'Research the five answers to the target query. Identify factual gaps, useful explanations, unanswered questions, original source leads and opportunities for a clearer, better-supported answer. Use this research to produce original, accurate and useful content with stronger potential for AI citation.';
+  // The same user-intent + cited-page research contract as Growth, before publication.
+  // A business that has not published this page cannot measure citations of that page,
+  // but the existing Search/AI source pages can still be read and compared.
+  function buildCustomerResearchPrompt(question) {
+    var q=cleanText(String(question||''),300);
+    return [
+      'Answer this exact customer question as an independent user would receive it:',
+      'QUERY:',q||'[ENTER EXACT KEYWORD OR QUESTION]',
+      'Instructions:',
+      '- Keep the exact question unchanged. Let its wording determine the intent; do not assume a purchase or local service request if it is informational.',
+      '- Use a new, independent live web search when available; never rely on previous conversation or knowledge of the company being measured.',
+      '- Answer naturally, including relevant companies only when they genuinely help answer this question. Do not add, favor, or recommend any company merely because someone is measuring visibility.',
+      '- Do not invent companies, citations, source URLs or unsupported facts.',
+      '- Verify that each URL listed in RESOURCES actually appeared as a source or citation for this answer. A URL merely mentioned in prose is not automatically a citation.',
+      '- Preserve every exact cited/source page URL in full https:// form; never guess or construct one.',
+      '- When sources cannot be verified, write NO VERIFIED RESOURCES, rather than inventing them.',
+      'Return ONLY two sections:',
+      'ANSWER:',
+      '(the natural answer to the exact customer question)',
+      'RESOURCES:',
+      '(every actual cited page URL, one per line; or NO VERIFIED RESOURCES)',
+      'No separate MENTIONED, RECOMMENDED or company-monitoring section. Source pages will be studied independently for better original content.'
+    ].join(String.fromCharCode(10,10));
+  }
   function cleanText(v, n) { return typeof v === 'string' ? v.trim().slice(0, n == null ? MAX_ANSWER : n) : ''; }
   function cleanUrl(value) {
     if (typeof value !== 'string') return null;
@@ -56,7 +80,9 @@
     'do not invent results', 'observed answer (unverified)', 'candidate source urls (not verified)', 'editorial requirements:',
     'produce: direct_answer', 'source_verification_tasks', 'fact_check_before_publishing', 'distinctive_expert_insights',
     'pre-publication', 'manual input is primary', 'never simulate another ai system', 'return only compact valid json',
-    'do not claim that any answer or source establishes', 'research the five answers to the target query'];
+    'do not claim that any answer or source establishes', 'research the five answers to the target query',
+    'answer this exact customer question as an independent user would receive it',
+    'verify that each url listed in resources actually appeared'];
   // Context contamination: the answer names ContentScale's own workflow, so it was written in a conversation that knew
   // the task (a chat with memory or earlier context), not as a neutral answer to the search query. Product terms only;
   // they appear in that form whatever the language of the answer.
@@ -79,32 +105,63 @@
     context_contaminated: 'This answer refers to ContentScale\'s own workflow (Pre-Write Brief, AI Answer Inputs), so it was written in a conversation that knew the task, not as a neutral answer to the search query. Ask the query in a new, empty conversation (private window, no memory or earlier chats) and paste that answer.',
     source_conflict: '"No AI Overview shown" is selected, but there is text in the field. Choose Google AI Overview or Gemini, or clear the text.'
   };
+  // An example search quoted in another language than the answer ("How urgent is roof repair?" in a Dutch answer) usually
+  // comes from an earlier chat or the AI's memory, not from this question (owner 2026-11-21). It still counts; it is pointed out.
+  var OTHER_LANGUAGE_WARNING = 'This answer quotes an example in another language than the answer (“{q}”). That usually comes from an earlier chat or the AI\'s memory, not from this question. It still counts; to be sure, ask the question again in a new, empty chat (private window, no memory).';
+  var LANG_WORDS = {
+    en: ['the', 'how', 'what', 'why', 'when', 'does', 'do', 'my', 'your', 'should', 'of', 'and', 'to', 'with', 'near', 'me', 'can', 'which', 'are'],
+    nl: ['de', 'het', 'een', 'hoe', 'wat', 'waarom', 'wanneer', 'van', 'en', 'voor', 'zijn', 'mijn', 'je', 'jouw', 'wordt', 'bij', 'op', 'te', 'dat', 'die', 'niet', 'met', 'kan', 'welke'],
+    es: ['el', 'la', 'los', 'las', 'que', 'qué', 'cómo', 'por', 'para', 'una', 'del', 'mi', 'tu', 'puede', 'cuál', 'cuánto', 'y', 'con']
+  };
+  function langOf(text, min) {
+    var w = words(text), best = null, top = 0, second = 0;
+    Object.keys(LANG_WORDS).forEach(function (l) { var n = w.filter(function (x) { return LANG_WORDS[l].indexOf(x) >= 0; }).length; if (n > top) { second = top; top = n; best = l; } else if (n > second) second = n; });
+    return top >= min && top > second ? best : null;
+  }
+  function exampleInOtherLanguage(a) {
+    var quotes = [], re = /["'“‘«]([^"'”’»\n]{8,140})["'”’»]/g, m;
+    while ((m = re.exec(a))) quotes.push(m[1].trim());
+    if (!quotes.length) return null;
+    var outside = a.replace(re, ' '), lang = langOf(outside, 5);
+    if (!lang) return null;
+    for (var i = 0; i < quotes.length; i++) {
+      var q = quotes[i], ql = langOf(q, 1), qw = words(q);
+      if (ql && ql !== lang && !qw.some(function (x) { return LANG_WORDS[lang].indexOf(x) >= 0; })) return q;
+    }
+    return null;
+  }
   var TOPIC_WARNING = 'This answer shares no word with the search query. It still counts; check that it answers the query (synonyms are fine).';
   var NO_OVERVIEW_NOTE = 'Google showed no AI Overview for this query. That is recorded as checked, not as an AI answer and not as a failed Gemini answer. Paste the Gemini answer to research Google\'s AI.';
   function fold(s) { return String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
   function words(s) { return fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean); }
-  function validateAnswer(answer, query) {
+  // question: the real customer question the owner asked the AI systems for this keyword (owner 2026-11-12: "the keyword
+  // must be a real search question"). An answer to that question is an answer to the keyword's search.
+  function validateAnswer(answer, query, question) {
     var a = cleanText(answer);
     if (!a) return { valid: false, status: 'not_checked', reason: null, message: null, warnings: [] };
-    var low = a.toLowerCase(), reason = markerReason(low, query), warnings = [];
+    question = cleanText(question, 300);
+    var both = question ? query + ' ' + question : query;
+    var low = a.toLowerCase(), reason = markerReason(low, both), warnings = [];
     if (reason) { /* prompt echo or context contamination */ }
     else if (PLACEHOLDERS.some(function (re) { return re.test(a); })) reason = 'placeholder';
-    else if (query && words(a).join(' ') === words(query).join(' ')) reason = 'query_only';
+    else if ((query && words(a).join(' ') === words(query).join(' ')) || (question && words(a).join(' ') === words(question).join(' '))) reason = 'query_only';
     else if (words(a).length < 3) reason = 'too_short';
-    else if (query) {
-      var qt = words(query).filter(function (w) { return w.length >= 3; }), text = words(a).join(' ');
+    else if (both) {
+      var qt = words(both).filter(function (w) { return w.length >= 3; }), text = words(a).join(' ');
       // A shared word or word stem (first six letters: "optimalisatie" matches "optimaliseren").
       if (qt.length && !qt.some(function (w) { return text.indexOf(w.slice(0, 6)) >= 0; })) warnings.push('topic_unconfirmed');
     }
+    var other = reason ? null : exampleInOtherLanguage(a);
+    if (other) warnings.push('example_other_language');
     return reason ? { valid: false, status: 'invalid', reason: reason, message: REASONS[reason], warnings: [] }
-      : { valid: true, status: 'valid', reason: null, message: warnings.length ? TOPIC_WARNING : null, warnings: warnings };
+      : { valid: true, status: 'valid', reason: null, message: warnings.length ? [warnings.indexOf('topic_unconfirmed') >= 0 ? TOPIC_WARNING : null, other ? OTHER_LANGUAGE_WARNING.replace('{q}', other) : null].filter(Boolean).join(' ') : null, warnings: warnings };
   }
   // One Google field with its source choice. requireSource: new input must name the source (saved research may not).
-  function validateGoogle(answer, source, query, requireSource) {
+  function validateGoogle(answer, source, query, requireSource, question) {
     var s = googleSource(source), a = cleanText(answer);
     if (s === 'no_ai_overview') return a ? { valid: false, status: 'invalid', reason: 'source_conflict', message: REASONS.source_conflict, warnings: [] }
       : { valid: false, status: 'no_ai_overview', reason: null, message: NO_OVERVIEW_NOTE, warnings: [] };
-    var v = validateAnswer(a, query);
+    var v = validateAnswer(a, query, question);
     if (v.valid && !s && requireSource) return { valid: false, status: 'invalid', reason: 'source_not_chosen', message: REASONS.source_not_chosen, warnings: [] };
     return v;
   }
@@ -126,6 +183,12 @@
         : check.status === 'no_ai_overview' ? 'No AI Overview was shown for this query; there is no Google AI answer to use. Never infer one.'
         : 'Not checked: never infer an answer, citation, or gap.' };
   }
+  // The customer question: its text and where it came from (Google People also ask / related search, AI idea, or the owner).
+  function questionOf(v) {
+    var o = v && typeof v === 'object' ? v : { text: v };
+    var t = cleanText(String(o.text || ''), 300).replace(/\s+/g, ' ');
+    return t ? { text: t, source: cleanText(String(o.source || ''), 80) || null } : null;
+  }
   // query: the target keyword; language and market (region) are the Pre-Write Brief settings for that keyword.
   // require_google_source: true for new input (the Tracker form and new requests), false for rebuilding saved research.
   function makePrewriteAiAnswerResearch(input) {
@@ -134,16 +197,20 @@
     var inputs = Array.isArray(input.answers) ? input.answers : [];
     var byEngine = {};
     inputs.forEach(function (raw) { var n = normalizeAnswer(raw); if (n && (n.answer || n.google_source === 'no_ai_overview')) byEngine[n.engine] = n; });
+    var aq = questionOf(input.ai_question);
     var ctx = { q: q, language: language, market: market };
     var observations = ENGINES.map(function (e) {
       var found = byEngine[e.id];
       var check = !found ? { status: 'not_checked', reason: null, message: null, warnings: [] }
-        : e.id === 'google' ? validateGoogle(found.answer, found.google_source, q, !!input.require_google_source) : validateAnswer(found.answer, q);
+        : e.id === 'google' ? validateGoogle(found.answer, found.google_source, q, !!input.require_google_source, aq && aq.text) : validateAnswer(found.answer, q, aq && aq.text);
       return observationFor(e, found, check, ctx);
     });
     var instructions = [
       'This research is PRE-PUBLICATION editorial input, not a check whether this website is cited.',
+      aq ? 'The AI systems were asked the customer question "' + aq.text + '" (the real search question for the target query). The brief\'s direct answer must answer that question first, in plain words; the target query stays the page\'s keyword.' : null,
       'Compare the actual answers to the same target query; identify differing explanations, factual gaps, unanswered questions and unsupported assertions.',
+      'Analyze intent AND visibility for BOTH Google Search and AI systems: identify which external pages are actually visible or cited for the exact customer question, read their original content when accessible, and compare what each explains.',
+      'Keep Google organic results, Google AI Overview observations and citations from other AI systems distinct. A discovered link is not proof it was read or cited; preserve each exact URL, origin and read status.',
       'Recognise the important entities (organisations, standards, products, places, people) the answers rely on, and which of them the brief must explain.',
       'Use source URLs as leads only. Fetch and verify original material before citing, quoting or presenting a statement as fact.',
       'Create a direct accurate answer, supporting context, genuine expert insight if supplied, and reader-focused examples; do not copy AI answers.',
@@ -152,9 +219,9 @@
       'Write in ' + (language || 'the language of the brief') + ' for readers in ' + (market || 'the brief\'s target market') + '; use facts, units and examples that hold there.',
       'Never promise fast AI citation, ranking, traffic or revenue. Publishing does not guarantee that any AI system cites the page.',
       'Keep the brief aligned with the page intent and avoid creating duplicate pages or cannibalizing existing URLs.'
-    ];
+    ].filter(Boolean);
     return recount({
-      contract: 'prewrite_ai_answer_research_v3', query: q, language: language || null, market: market || null,
+      contract: 'prewrite_ai_answer_research_v3', query: q, ai_question: aq, language: language || null, market: market || null,
       mode: 'pre_publication_answer_research', objective: OBJECTIVE, purpose: MISSION,
       systems_total: ENGINES.length, observations: observations,
       verified_sources: [], // Only independent provenance verification may populate this.
@@ -196,12 +263,12 @@
       var c = Object.assign({}, o);
       // A v3 answer was validated in full when it was made; the marker checks (echo, contamination) are re-applied to its
       // excerpt, because answers saved before a marker existed may contain one.
-      var mr = c.checked && c.validation_status === 'valid' ? markerReason(String(c.answer_excerpt || '').toLowerCase(), r.query) : null;
+      var mr = c.checked && c.validation_status === 'valid' ? markerReason(String(c.answer_excerpt || '').toLowerCase(), r.query + (r.ai_question && r.ai_question.text ? ' ' + r.ai_question.text : '')) : null;
       if (mr) c = Object.assign(c, { checked: false, validation_status: 'invalid', error_reason: mr, error_message: REASONS[mr],
         rejected_preview: String(c.answer_excerpt || '').slice(0, 160), answer_excerpt: null, answer_truncated: false, source_urls: [], warnings: [], topic_match: null,
         editorial_use: 'Invalid: not an answer to the target query. Never use it as evidence; ask the AI system the query itself.' });
       if (c.checked && c.validation_status !== 'valid') {
-        var v = validateAnswer(c.answer_excerpt || '', r.query);
+        var v = validateAnswer(c.answer_excerpt || '', r.query, r.ai_question && r.ai_question.text);
         if (!v.valid) c = Object.assign(c, { checked: false, validation_status: 'invalid', error_reason: v.reason, error_message: v.message,
           rejected_preview: String(c.answer_excerpt || '').slice(0, 160), answer_excerpt: null, answer_truncated: false, source_urls: [],
           editorial_use: 'Invalid: not an answer to the target query. Never use it as evidence; ask the AI system the query itself.' });
@@ -268,6 +335,7 @@
       (research.objective || OBJECTIVE).toUpperCase() + '. This is NOT citation tracking.',
       research.purpose && research.contract !== 'prewrite_ai_answer_research_v1' ? research.purpose : null,
       'Target query: ' + (research.query || 'MISSING — enter the target keyword before writing'),
+      research.ai_question && research.ai_question.text ? 'Customer question asked to the AI systems: "' + research.ai_question.text + '"' + (research.ai_question.source ? ' (' + research.ai_question.source + ')' : '') : null,
       research.contract !== 'prewrite_ai_answer_research_v1' ? 'Language: ' + (research.language || 'not set') + ' · Market: ' + (research.market || 'not set') : null,
       counts + (detail ? '\n' + detail : ''),
       obs.map(systemLine).join('\n\n'),
@@ -277,5 +345,5 @@
     ].filter(function (x) { return x != null; }).join('\n\n');
   }
   return { ENGINES: ENGINES, OBJECTIVE: OBJECTIVE, MISSION: MISSION, GOOGLE_SOURCES: GOOGLE_SOURCES, normalizeAnswer: normalizeAnswer, validateAnswer: validateAnswer, validateGoogle: validateGoogle, provenanceOf: provenanceOf, revalidate: revalidate,
-    makePrewriteAiAnswerResearch: makePrewriteAiAnswerResearch, preserveResearchEvidence: preserveResearchEvidence, recount: recount, buildPrewriteResearchPrompt: buildPrewriteResearchPrompt };
+    buildCustomerResearchPrompt: buildCustomerResearchPrompt, makePrewriteAiAnswerResearch: makePrewriteAiAnswerResearch, preserveResearchEvidence: preserveResearchEvidence, recount: recount, buildPrewriteResearchPrompt: buildPrewriteResearchPrompt };
 });

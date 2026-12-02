@@ -49,6 +49,10 @@ const TOOL_PAGE=/\b(?:tool|software|platform|app|checker|tracker|generator|analy
 // Who provides a service (English and Dutch; no sector words). Plural nouns name a list of providers.
 const PROVIDER_NOUNS=/\b(agencies|companies|firms|experts|specialists|consultants|consultancies|providers|freelancers|bureaus|specialisten|adviseurs|bedrijven)\b/;
 const PROVIDER_PAGE=/\b(services?|agency|consult(?:ing|ant|ants|ancy)|specialists?|experts?|hire|freelancers?|bureau|firm|diensten|specialisten|adviesbureau)\b/;
+const PROVIDER_NOUNS_ES=/\b(?:agencias|empresas|expertos|especialistas|consultores|consultoras|profesionales|asesores|bureaus|adviesbureaus|consultants)\b/;
+const PROVIDER_PAGE_ES=/\b(?:consultor(?:a|es)?|consultor[ií]a|agencia|servicios?|experto|especialista|asesor(?:[ií]a)?|contratar|freelance|profesional|adviseur|adviesbureau|consultant|consultancy)\b/;
+const COMMERCIAL_ES=/\b(?:mejor(?:es)?|ranking|precios?|tarifas?|comparativa|opiniones|alternativas|beste|prijzen|vergelijking|kosten)\b|rese[nñ]as|cu[aá]nto cuesta|cu[aá]nto cobra/;
+const INFO_ES=/\s(?:qu[eé] es|qu[eé] hace|c[oó]mo|por qu[eé]|gu[ií]a|consejos|pasos|wat is|hoe|waarom|handleiding)\s/;
 const NON_COMMERCIAL_BEST=/\bbest\s+(?:practices?|ways?|time|approach|method)\b/gi;
 // A title phrased as a question ("WTF is AI citation tracking?") is an explainer; a page under a product path
 // (/features/, /solutions/, /tools/, /pricing) is the product's own page. Both only decide titles nothing else classifies.
@@ -63,6 +67,8 @@ function classifyTitle(title,snippet='',url=''){
 }
 function classifyTitleText(title,snippet=''){
  const raw=String(title||'')+' '+String(snippet||''),t=raw.toLowerCase();
+ // A career guide (salary, how to become) explains the job; a word like "plan" in it does not make it a comparison.
+ if(/\b(?:sueldo|salario|salary|salaris|gehalt|how to become|hoe word je)\b|c[oó]mo ser\b|c[oó]mo convertirse/i.test(String(title||'')))return 'INFORMATIONAL_GUIDE';
  // Local service: an explicit local marker (near me, 'City, ST', ZIP), a company/provider listing, or a US state named in
  // the TITLE (a snippet names places in passing). Never a list of trades.
  const cityState=/\b[A-Z][a-z]+(?: [A-Z][a-z]+)?,? (?:[A-Z]{2})\b(?! [a-z])/.test(raw)&&!/\b(?:AI|SEO|PDF|USA|FAQ|CEO|ROI|KPI|CMS|API)\b/.test(raw.match(/\b[A-Z][a-z]+(?: [A-Z][a-z]+)?,? [A-Z]{2}\b/)?.[0]||'');
@@ -77,6 +83,12 @@ function classifyTitleText(title,snippet=''){
  if(/\b(what is|what are|what to do|how to|how do|how much|how long|how many|why|when to|guide|tips|ways|steps|strateg(?:y|ies)|explained|everything you need|need to know|what you need|what [a-z ]{0,30}need to|best practices?|checklist|examples|getting started|quick reference|introduction to|beginner'?s?|basics|overview|tutorial|faqs?|signs of|causes of)\b|\b\d+ (?:tips|ways|steps|strategies|best practices)\b/.test(tt))return 'INFORMATIONAL_GUIDE';
  // A provider's own page for a service, without a place ("Expert-Led GEO Services", "GEO-optimalisatie bureau").
  if(PROVIDER_PAGE.test(tt))return 'SERVICE_PROVIDER';
+ // Spanish and Dutch titles (owner 2026-11-12: "consultor geo" in Spain gave 7 of 8 results UNCLASSIFIED, so Growth blocked
+ // with SERP_INTENT_NOT_ESTABLISHED). Accented words are matched without \b, which does not work next to é or ó.
+ if((PROVIDER_NOUNS_ES.test(tt)||PROVIDER_PAGE_ES.test(tt))&&(/\b(?:mejor(?:es)?|top|ranking|beste)\b/.test(tt)||/^\s*(?:los\s+|las\s+|de\s+)?\d+\s/.test(tt)))return 'PROVIDER_LIST';
+ if(COMMERCIAL_ES.test(tt))return 'COMMERCIAL_COMPARISON';
+ if(INFO_ES.test(' '+tt.replace(/[¿¡:|–—-]/g,' ')+' '))return 'INFORMATIONAL_GUIDE';
+ if(PROVIDER_PAGE_ES.test(tt))return 'SERVICE_PROVIDER';
  // A software product's own page: the title names the tool itself, not a guide about it or a list of tools.
  if(TOOL_PAGE.test(tt))return 'PRODUCT_TOOL';
  return 'UNCLASSIFIED';
@@ -85,8 +97,11 @@ function classifyTitleText(title,snippet=''){
 // intent family (the destination check treats a guide as compatible with a local SERP for the same reason).
 // Someone looking for a tool reads tool pages and "best tools" comparisons alike; both serve choosing a product.
 // Someone choosing a provider reads providers' own pages and lists of providers alike.
+// Someone asking what a provider costs reads price comparisons and providers' own pages alike: choosing whom to hire
+// (owner 2026-11-12, "¿Cuánto cobra un consultor GEO?": 4 price pages, 3 providers, 1 provider list was "mixed").
 const COMPATIBLE_FAMILY={LOCAL_SERVICE:['INFORMATIONAL_GUIDE'],PRODUCT_TOOL:['COMMERCIAL_COMPARISON'],
- SERVICE_PROVIDER:['PROVIDER_LIST','LOCAL_SERVICE'],PROVIDER_LIST:['SERVICE_PROVIDER','LOCAL_SERVICE']};
+ SERVICE_PROVIDER:['PROVIDER_LIST','LOCAL_SERVICE','COMMERCIAL_COMPARISON'],PROVIDER_LIST:['SERVICE_PROVIDER','LOCAL_SERVICE','COMMERCIAL_COMPARISON'],
+ COMMERCIAL_COMPARISON:['SERVICE_PROVIDER','PROVIDER_LIST','PRODUCT_TOOL']};
 const MIN_LEADS=3,MIN_AGREEMENT=0.6;
 // pages: competitor pages actually read [{url,html}]. A result whose title/snippet is unclassifiable is classified a second
 // time from the H1 of its own page, so a terse title does not make an otherwise clear SERP "mixed".

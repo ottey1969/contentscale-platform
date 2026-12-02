@@ -8,9 +8,46 @@
  var runMarket=param('market'),runQuery=param('query');
  var runParams=(runMarket?'&market='+encodeURIComponent(runMarket):'')+(runQuery?'&query='+encodeURIComponent(runQuery):'');
  var endpoint='/api/tracker-client/'+encodeURIComponent(token)+'/growth/auto-research?page_id='+encodeURIComponent(id)+runParams;
+ // Update this page's Search Console data (owner), then let the next research run use it instead of a cached run.
+ var gscBtn=document.getElementById('gscUpdate'),gscSt=document.getElementById('gscUpdateStatus');
+ async function refreshGscForPage(display,trigger){
+  var msg=display||gscSt;
+  if(trigger)trigger.disabled=true;
+  if(msg)msg.textContent='Checking optional Google Search Console access for this page…';
+  try{
+   var r=await fetch('/api/tracker-client/'+encodeURIComponent(token)+'/gsc-autofetch-page',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({page_id:Number(id)})});
+   var j=await r.json().catch(function(){return {}});
+   if(!r.ok||!j.success){
+    if(msg)msg.textContent='Search Console could not be imported: '+String(j.error||j.code||'HTTP '+r.status)+'. This optional source is separate from Google Search grounding.';
+    if(trigger)trigger.disabled=false;
+    return false;
+   }
+   var cleared=await fetch('/api/tracker-client/'+encodeURIComponent(token)+'/growth/research-cache/clear?page_id='+encodeURIComponent(id)+runParams,{method:'POST',credentials:'same-origin',cache:'no-store'});
+   if(!cleared.ok)throw Error('GSC import finished, but the old research cache could not be cleared');
+   if(msg)msg.textContent='Imported '+Number(j.saved||0)+' Search Console term(s). Exact-page and exact-query coverage must be checked in a new Growth run; no metrics are assumed.';
+   var again=document.getElementById('retryResearch');if(again){again.hidden=false;again.classList.add('tg-attention')}
+   // Imported GSC data will be considered on the next user-started full research run.
+   if(trigger)trigger.disabled=false;
+   return true;
+  }catch(e){
+   if(msg)msg.textContent='Search Console update failed: '+String(e&&e.message||e)+'. Grounding does not provide private Search Console data.';
+   if(trigger)trigger.disabled=false;
+   return false;
+  }
+ }
+ if(gscBtn)gscBtn.addEventListener('click',function(){refreshGscForPage(gscSt,gscBtn)});
+ function addOptionalGscAction(parent){
+  var group=node('div',null,parent);group.className='growth-inline-gsc';group.style.cssText='margin:10px 0;display:flex;flex-direction:column;align-items:flex-start;gap:6px';
+  var btn=node('button','Import Google Search Console (optional)',group);btn.type='button';
+  btn.style.cssText='background:#1d4ed8;color:white;padding:9px 14px;border:0;border-radius:8px;font-weight:600';
+  var st=node('small','Google grounding examines public Search results; Search Console requires authorized access and may have no row for this exact query.',group);
+  st.setAttribute('role','status');st.setAttribute('aria-live','polite');
+  btn.addEventListener('click',function(){refreshGscForPage(st,btn)});
+  return group;
+ }
  var last=null;
  var savedEndpoint='/api/tracker-client/'+encodeURIComponent(token)+'/growth/auto-research/saved?page_id='+encodeURIComponent(id)+runParams;
- var trackerGrowthStyle=document.createElement('style');trackerGrowthStyle.textContent="\n/* Tracker Growth guided actions */\n.cs-growth-guidance{padding:12px 14px;border-left:4px solid #2563eb;background:rgba(37,99,235,.06);border-radius:6px}\n.cs-growth-action-list{display:grid;gap:12px;margin:12px 0 18px}.cs-growth-action{border:1px solid #cbd5e1;border-radius:12px;padding:16px;transition:border-color .2s ease,box-shadow .2s ease,opacity .2s ease}.cs-growth-action-head{display:flex;gap:12px;align-items:flex-start}.cs-growth-state{font-size:22px;font-weight:700;line-height:1.2}.cs-growth-action-copy{flex:1}.cs-growth-action-copy p{margin:4px 0 12px}.cs-growth-action-button{border:0;border-radius:8px;padding:10px 16px;font-weight:700;cursor:pointer;transition:transform .15s ease,background .2s ease}.cs-growth-action-button:focus-visible{outline:3px solid #1d4ed8;outline-offset:3px}.cs-growth-action-button:active{transform:scale(.98)}.cs-growth-current{border-color:#2563eb;box-shadow:0 0 0 1px #2563eb}.cs-growth-current .cs-growth-state{color:#2563eb}.cs-growth-current .cs-growth-action-button{background:#2563eb;color:white}.cs-growth-done{border-color:#15803d}.cs-growth-done .cs-growth-state{color:#15803d}.cs-growth-done .cs-growth-action-button{background:#15803d;color:white}.cs-growth-future{opacity:.73}.cs-growth-future .cs-growth-action-button{background:#e2e8f0;color:#475569;cursor:not-allowed}.cs-growth-action-detail{border-top:1px solid #cbd5e1;padding-top:10px;margin-top:12px;animation:csGrowthReveal .24s ease-out}.cs-growth-action-detail[hidden]{display:none}@keyframes csGrowthReveal{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:translateY(0)}}@media(prefers-reduced-motion:reduce){.cs-growth-action,.cs-growth-action-button,.cs-growth-action-detail{animation:none;transition:none}}\n";(document.head||main).appendChild(trackerGrowthStyle);
+ var trackerGrowthStyle=document.createElement('style');trackerGrowthStyle.textContent="\n.tg-cockpit{background:linear-gradient(135deg,#0f3d3e,#1b5e5a);color:#fff;border:0}.tg-cockpit h2{color:#fff;margin:.3em 0}.tg-cockpit p{color:#e2f1ef}.tg-eyebrow{font-size:12px;font-weight:700;letter-spacing:.04em;background:rgba(255,255,255,.14);padding:3px 9px;border-radius:999px}.tg-cockpit a.tg-go{background:#fff;color:#0b2252}.tg-sub a{color:#fff}.tg-flow{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.tg-flow a{color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:6px 12px;font-size:13px;font-weight:700;text-decoration:none}.tg-flow a.active{background:rgba(255,255,255,.22)}.tg-flow a.done{border-color:#4ade80}\n.tg-found ul{margin:6px 0 0}.tg-evidence{background:white;border:1px solid #d9e1ec;border-radius:12px;padding:14px 18px;margin:14px 0}.tg-evidence>summary{font-weight:700;cursor:pointer}.tg-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}.tg-tabs button{background:#f1f5f9;color:#172337;border:1px solid #d9e1ec;font-weight:600}.tg-tabs button[aria-selected=true]{background:#1d4ed8;color:#fff}.tg-pane>section{border:0;padding:0}\n.tg-self{margin-top:16px;border-top:1px solid #e5eaf2;padding-top:8px}.tg-bar{position:fixed;left:0;right:0;bottom:0;z-index:50;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;padding:12px 16px;background:#0f3d3e;color:#fff;box-shadow:0 -6px 20px rgba(0,0,0,.18)}.tg-bar[hidden]{display:none}.tg-bar small{display:block;color:#cde7e4}.tg-bar a.tg-go{background:#fff;color:#0b2252;padding:9px 14px;border-radius:8px;font-weight:700;text-decoration:none}.tg-bar a.tg-top{color:#cde7e4}\n/* Tracker Growth guided actions */\n.cs-growth-guidance{padding:12px 14px;border-left:4px solid #2563eb;background:rgba(37,99,235,.06);border-radius:6px}\n.cs-growth-action-list{display:grid;gap:12px;margin:12px 0 18px}.cs-growth-action{border:1px solid #cbd5e1;border-radius:12px;padding:16px;transition:border-color .2s ease,box-shadow .2s ease,opacity .2s ease}.cs-growth-action-head{display:flex;gap:12px;align-items:flex-start}.cs-growth-state{font-size:22px;font-weight:700;line-height:1.2}.cs-growth-action-copy{flex:1}.cs-growth-action-copy p{margin:4px 0 12px}.cs-growth-action-button{border:0;border-radius:8px;padding:10px 16px;font-weight:700;cursor:pointer;transition:transform .15s ease,background .2s ease}.cs-growth-action-button:focus-visible{outline:3px solid #1d4ed8;outline-offset:3px}.cs-growth-action-button:active{transform:scale(.98)}.cs-growth-current{border-color:#2563eb;box-shadow:0 0 0 1px #2563eb}.cs-growth-current .cs-growth-state{color:#2563eb}.cs-growth-current .cs-growth-action-button{background:#2563eb;color:white}.cs-growth-done{border-color:#15803d}.cs-growth-done .cs-growth-state{color:#15803d}.cs-growth-done .cs-growth-action-button{background:#15803d;color:white}.cs-growth-future{opacity:.73}.cs-growth-future .cs-growth-action-button{background:#e2e8f0;color:#475569;cursor:not-allowed}.cs-growth-action-detail{border-top:1px solid #cbd5e1;padding-top:10px;margin-top:12px;animation:csGrowthReveal .24s ease-out}.cs-growth-action-detail[hidden]{display:none}@keyframes csGrowthReveal{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:translateY(0)}}@media(prefers-reduced-motion:reduce){.cs-growth-action,.cs-growth-action-button,.cs-growth-action-detail{animation:none;transition:none}}\n";trackerGrowthStyle.textContent+="\n.growth-ai-prominent{border:2px solid #bfdbfe!important;background:linear-gradient(145deg,#eff6ff,#fff 55%)!important;box-shadow:0 9px 28px rgba(29,78,216,.09);animation:growthAiArrive .3s ease-out;scroll-margin-top:22px}\n.growth-ai-prominent h2{color:#1e40af}.growth-ai-state{font-weight:700;color:#1e3a8a}.growth-ai-progress{height:9px;background:#dbeafe;border-radius:99px;overflow:hidden;margin:8px 0 14px}.growth-ai-progress>span{height:100%;display:block;background:#2563eb;border-radius:99px;transition:width .4s ease}.growth-ai-manual{background:white;border:1px solid #cbd5e1;border-radius:10px;padding:14px;margin-top:12px}.growth-ai-manual>summary{cursor:pointer;font-weight:700}.growth-ai-prominent a[href=\"#growthGapChoice\"]{display:inline-block;padding:8px 13px;border-radius:8px;background:#1d4ed8;color:white;font-weight:700;text-decoration:none}.growth-ai-prominent a:focus-visible{outline:3px solid #f59e0b;outline-offset:2px}\n@keyframes growthAiArrive{from{opacity:.45;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}@media(prefers-reduced-motion:reduce){.growth-ai-prominent{animation:none}.growth-ai-progress>span{transition:none}}\n";trackerGrowthStyle.textContent+="\n.tg-run-live{outline:2px solid #2563eb;outline-offset:6px;border-radius:8px;animation:tgRunPulse 1.6s ease-in-out infinite}@keyframes tgRunPulse{0%,100%{outline-color:#93c5fd}50%{outline-color:#2563eb}}@media(prefers-reduced-motion:reduce){.tg-run-live{animation:none}}.tg-found{background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:14px 16px;margin:12px 0;scroll-margin-top:96px}\n";(document.head||main).appendChild(trackerGrowthStyle);
  function node(tag,text,parent){
   var n=document.createElement(tag);if(text!==undefined&&text!==null)n.textContent=String(text);
   if(parent)parent.appendChild(n);return n;
@@ -21,6 +58,47 @@
   }catch{return node('span',label,parent)}
  }
  var researchDetails=null;
+ // First-screen research actions; distinguish choosing a question from running a scan.
+ var questionBox=document.getElementById('customerQuestion'),firstPanel=null,firstBtn=null,firstState=null;
+ if(questionBox){
+  firstPanel=node('section',null);firstPanel.id='growthFirstResearchActions';
+  firstPanel.style.cssText='margin:12px 0;padding:16px;border:1px solid #2563eb;border-radius:10px;background:#eff6ff;color:#172554';
+  node('h2','Research setup · review all inputs first',firstPanel);
+  node('p','Complete the customer question, target market, optional AI answers and Search Console inputs. Then start one complete Growth research run.',firstPanel);
+  firstBtn=node('button','Run Growth Research →',firstPanel);firstBtn.type='button';firstBtn.id='growthFirstStart';
+  firstBtn.style.cssText='background:#1d4ed8;color:white;border:0;border-radius:6px;padding:10px 16px;cursor:pointer;font-weight:700';
+  firstState=node('p','No new Growth research started.',firstPanel);firstState.setAttribute('role','status');firstState.id='growthFirstResearchState';
+  firstState.style.cssText='margin:10px 0 0;font-size:13px';
+  questionBox.insertAdjacentElement('afterend',firstPanel);
+  var earlyAi=document.getElementById('growthAiEarly');
+  if(!earlyAi){earlyAi=node('div',null,firstPanel);earlyAi.id='growthAiEarly'}
+  else firstPanel.appendChild(earlyAi);
+  earlyAi.style.cssText='margin-top:12px;padding:12px;border:1px solid #94a3b8;border-radius:8px;background:white;color:#0f172a';
+  // The owner first reviews/enters the five AI systems; market/language comes directly afterwards.
+  // Move the existing settings form (do not clone it): its isolated save handler remains bound.
+  var marketSettings=document.getElementById('marketSetting');
+  if(marketSettings)questionBox.insertAdjacentElement('afterend',marketSettings);
+  var optionalInputs=document.getElementById('growthBeforeResearch');
+  if(optionalInputs)optionalInputs.insertAdjacentElement('afterend',firstPanel);
+  else if(marketSettings)marketSettings.insertAdjacentElement('afterend',firstPanel);
+  if(earlyAi)firstPanel.insertBefore(earlyAi,firstBtn);
+  firstBtn.addEventListener('click',function(){run()});
+ }
+ function moveToResearch(id){
+  var el=document.getElementById(id);if(!el)return;el.style.scrollMarginTop='96px';
+  var reduced=false;try{reduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){}
+  var go=function(){try{el.scrollIntoView({behavior:reduced?'auto':'smooth',block:'start'})}catch(e){el.scrollIntoView()}};
+  if(typeof requestAnimationFrame==='function')requestAnimationFrame(go);else go();
+ }
+ function runProgressText(active){
+  var el=document.getElementById('researchStatus');if(!el)return;
+  el.setAttribute('role','status');el.setAttribute('aria-live','polite');el.classList.toggle('tg-run-live',!!active);
+  if(active)el.setAttribute('aria-busy','true');else el.removeAttribute('aria-busy');
+ }
+ function firstProgress(message,running){
+  if(firstState)firstState.textContent=message;
+  if(firstBtn){firstBtn.disabled=!!running;firstBtn.textContent=running?'Research running…':'Run Growth Research →'}
+ }
  function section(title){var s=node('section',null,researchDetails||container);node('h2',title,s);return s}
  function table(headers,rows,parent){
   var t=node('table',null,parent),head=node('thead',null,t),tr=node('tr',null,head);
@@ -37,16 +115,20 @@
  // Pop-up before writing when no AI answer for this search term is at most 14 days old: the editor chooses.
  // Resolves 'WITH_AI' (answers present), 'WITHOUT_AI' (editor continues) or null (editor checks AI first).
  function aiGate(d){
-  var c=d.ai_check;if(c&&c.summary&&c.summary.checked>0)return Promise.resolve('WITH_AI');
+  var c=d.ai_check, summary=c&&c.summary;
+  // One saved answer is NOT equivalent to the five-engine Pre-Write research contract.
+  if(summary&&summary.total===5&&summary.checked===5&&summary.verifiable===5)return Promise.resolve('WITH_AI');
   if(!c)c={search_term:runQuery||'this search',older_answers_not_counted:0,max_age_days:14};
   return new Promise(function(resolve){
    var dlg=document.createElement('dialog');dlg.className='growth-ai-gate';dlg.setAttribute('aria-labelledby','aiGateTitle');
-   node('h2','No current AI answers for “'+c.search_term+'”',dlg).id='aiGateTitle';
-   node('p',(c.older_answers_not_counted?c.older_answers_not_counted+' AI answer(s) are older than '+c.max_age_days+' days and no longer count. ':'No AI answer was pasted for this search term. ')+
-    'Without them, the concepts are based on Google and the ranking pages only; whether AI systems cite your page for this search is unknown.',dlg);
+   node('h2','AI research incomplete for “'+c.search_term+'”',dlg).id='aiGateTitle';
+   node('p','Verified AI systems: '+(summary?summary.verifiable:0)+' of 5; answers collected: '+(summary?summary.checked:0)+' of 5. '+
+    (c.older_answers_not_counted?c.older_answers_not_counted+' older answer(s) no longer count. ':'')+
+    'The remaining systems have not been verified for this search. Continue using Google and readable ranking-page evidence only, or collect the missing AI answers first.',dlg);
    var row=node('p',null,dlg);
-   var first=node('button','Check AI answers first',row);first.type='button';
-   var without=node('button','Continue without AI check',row);without.type='button';without.style.marginLeft='8px';without.style.background='#475569';
+   var hasWritingResearch=!!(c.prewrite_reuse&&c.prewrite_reuse.status==='MATCHED'&&(c.prewrite_reuse.items||[]).filter(function(x){return ['EDITORIAL_ONLY','REUSED_SOURCE_BACKED','OUTDATED','EXCERPT_ONLY'].includes(x.status)}).length===5);
+   var first=node('button',hasWritingResearch?'Review optional AI citation evidence':'Check AI answers first',row);first.type='button';
+   var without=node('button',hasWritingResearch?'Continue writing with the five saved Pre-Write answers':'Continue with incomplete AI research',row);without.type='button';without.style.marginLeft='8px';without.style.background='#475569';
    var done=function(v){try{dlg.close()}catch(e){}dlg.remove();resolve(v)};
    first.addEventListener('click',function(){done(null);var box=document.getElementById('growthAiCheck');if(box)box.scrollIntoView({behavior:'smooth'})});
    without.addEventListener('click',function(){done('WITHOUT_AI')});
@@ -65,40 +147,131 @@
   var req=ready.blockers.some(function(b){return b.required});
   ready.status=req?'NOT_READY_FOR_PUBLICATION':ready.blockers.length?'READY_FOR_OWNER_APPROVAL_WITH_NOTES':'READY_FOR_OWNER_APPROVAL';
  }
+ // AI gap: what the pages AI cites (where it does not cite this page) have and this page does not, as the Google gap.
+ function renderAiGap(box,g){
+  if(!g||g.status==='NO_CITED_PAGES')return;
+  var w=node('div',null,box);w.className='ai-gap';node('h4','What the pages AI cites have that your page does not',w);
+  if(g.status==='RUNNING'){node('p','The pages AI cites are being read now (your saved AI answers are used, nothing to paste again). The comparison appears here by itself in a moment.',w);
+   // Only this block is refreshed, from the saved answers, every 5 s for at most 2 minutes.
+   var tries=0,tick=function(){tries++;fetch('/api/tracker-client/'+encodeURIComponent(token)+'/growth/ai-check?page_id='+encodeURIComponent(id),{credentials:'same-origin',cache:'no-store'})
+    .then(function(r){return r.json()}).then(function(j){var ng=j&&j.ai_check&&j.ai_check.gap;
+     if(ng&&ng.status!=='RUNNING'&&w.isConnected){var parent=w.parentNode,mark=w.nextSibling;parent.removeChild(w);var tmp=document.createElement('div');renderAiGap(tmp,ng);while(tmp.firstChild)parent.insertBefore(tmp.firstChild,mark);
+      // The "Do it yourself" list in step 1 gets the facts and topics from the pages AI cites as well.
+      if(last&&last.ai_check){last.ai_check.gap=ng;renderAiContentTasks(last,document.getElementById('growthGapChoice'));var sb=document.getElementById('growthSelfDo');if(sb)selfRender(sb,selfItems(last));if(NOWC){NOWC.selfOpen=selfItems(last).filter(function(x){return !selfDone()[x.id]}).length;trUpdate(trPicked())}}return}
+     if(tries<24&&w.isConnected)setTimeout(tick,5000)}).catch(function(){if(tries<24&&w.isConnected)setTimeout(tick,5000)})};
+   setTimeout(tick,5000);return}
+  if(g.status==='FAILED'){node('p','The pages AI cites could not be compared this time. Paste an answer again to retry.',w);return}
+  if(g.status==='OWN_PAGE_UNREADABLE'){node('p','Your page could not be read just now, so the pages AI cites were not compared with it.',w);return}
+  node('p','For the AI systems that do not cite you: the pages they cite, read and compared with your page. Observations only; add only what is true for your business, in your own words.',w);
+  if(g.status==='NOTHING_READABLE')node('p','None of the cited pages could be read automatically. Open them yourself (links below).',w);
+  if((g.missing_facts||[]).length){node('strong','Facts they state and your page does not',w);var fl=node('ul',null,w);
+   g.missing_facts.forEach(function(f){var li=node('li',f.label+' — on '+f.sites.join(', '),fl);if(f.example)node('small',' '+f.example.site+': “'+f.example.excerpt+'”',li)})}
+  if((g.missing_topics||[]).length){node('strong','Topics they cover and your page does not ('+g.missing_topics.length+')',w);
+   node('small',g.topics_basis==='TOPICS_COMPARED'?' Compared by topic: a section on your page that answers the same question counts, also when worded differently.':' Compared by heading words only: check each one, your page may answer it in other words.',w);
+   var tl=node('ul',null,w);g.missing_topics.forEach(function(t){var li=node('li',t.topic+(t.coverage==='PARTLY'?' (partly on your page)':t.coverage==='UNSURE'?' (not sure: check whether your page answers this)':'')+' — '+t.sites.join(', '),tl);
+    if(t.examples&&t.examples[0]&&t.examples[0].excerpt)node('small',' “'+t.examples[0].excerpt+'”',li)})}
+  var el=g.elements||{},miss=(el.elements_they_have_and_this_page_lacks||[]).map(function(e){return e.label+' ('+e.ranking_pages_with_it+' of '+e.of+')'}).concat((el.structured_data_they_have_and_this_page_lacks||[]).map(function(e){return 'Structured data: '+e.type+' ('+e.ranking_pages_with_it+' of '+e.of+')'}));
+  if(miss.length){node('strong','Page elements they have and your page does not',w);var ml=node('ul',null,w);miss.forEach(function(m){node('li',m,ml)})}
+  var det=node('details',null,w);node('summary','Pages AI cites ('+(g.pages||[]).length+')',det);var pl=node('ul',null,det);
+  (g.pages||[]).forEach(function(p){var li=node('li',null,pl),a=node('a',p.site,li);a.href=p.url;a.target='_blank';a.rel='noopener noreferrer nofollow';
+   node('small',' · cited by '+p.cited_by.join(', ')+' · '+p.status+(p.read&&(p.headings||[]).length?' · '+p.headings.filter(function(h){return h.status==='MISSING'}).length+' of '+p.headings.length+' heading(s) not on your page':''),li)});
+ }
  function renderAiCheck(box,d){
   var c=d.ai_check,x=c.summary||{};while(box.childNodes.length>1)box.removeChild(box.lastChild);
-  var recent=(x.engines||[]).filter(function(e){return e.checked}).length;
-  var total=x.total||(x.engines||[]).length,complete=total>0&&recent===total&&(x.engines||[]).every(function(e){return e.verifiable});
-  node('p',complete?'AI research complete — '+recent+'/'+total+' checked. No additional AI answers required.':'AI-system checks for this exact search: '+recent+' of '+total+' current (within '+(c.max_age_days||14)+' days). This is saved check evidence, not a new live AI scan.',box);
-  node('p',String(x.headline||'')+'. '+String(x.explanation||''),box);
+  var engines=x.engines||[],recent=engines.filter(function(e){return e.checked}).length;
+  var pre=c.prewrite_reuse,preItems=pre&&pre.status==='MATCHED'?(pre.items||[]):[];
+  var writingStatuses=['EDITORIAL_ONLY','REUSED_SOURCE_BACKED','OUTDATED','EXCERPT_ONLY'];
+  var prePresent=preItems.filter(function(item){return writingStatuses.includes(item.status)}).length;
+  var total=x.total||engines.length||5,verifiable=Number(x.verifiable)||0;
+  var overview=node('section',null,box);overview.id='growthAiResearchOverview';
+  overview.style.cssText='margin:8px 0 12px;padding:14px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;color:#172337';
+  node('strong','AI Research · Pre-Write + Growth',overview);
+  var metrics=node('div',null,overview);metrics.style.cssText='display:flex;flex-wrap:wrap;gap:12px;margin:10px 0';
+  function stat(value,label){
+   var tile=node('div',null,metrics);tile.style.cssText='flex:1 1 150px;border:1px solid #dbe3ee;border-radius:8px;padding:10px;background:white';
+   var num=node('strong',String(value),tile);num.style.cssText='font-size:24px;display:block';
+   node('small',label,tile);
+  }
+  stat(prePresent+'/5','Writing answers available');
+  stat(verifiable+'/5','Citation sources verifiable');
+  node('p',(pre&&pre.status==='MATCHED'?'Pre-Write Brief #'+pre.brief_id+' · ':'')+recent+' of '+total+' Growth observations saved. Writing answers are kept; citation verification is separate and optional.',overview).className='info';
+  var details=node('details',null,overview);details.id='growthAiSourceDetails';
+  node('summary','Show details per AI system',details);
+  node('p','Existing writing research never needs to be pasted again. Citation checks require a real source list from the original answer; editorial source leads are not assumed to be citations.',details).className='info';
+  if(pre&&pre.status==='MATCHED'){
+   var preList=node('ul',null,details);
+   preItems.forEach(function(item){
+    var description=item.status==='REUSED_SOURCE_BACKED'?'Writing answer available · eligible source list':
+     item.status==='EDITORIAL_ONLY'?'Writing answer available · sources not verified':
+     item.status==='OUTDATED'?'Writing answer saved · citation check outdated':
+     item.status==='EXCERPT_ONLY'?'Writing excerpt saved · full citation answer unavailable':
+     item.status==='INVALID'?'Invalid submission · not used as writing evidence':'No saved Pre-Write answer';
+    node('li',item.label+': '+description+(item.checked_at?' · '+String(item.checked_at).slice(0,10):''),preList);
+   });
+  }
   var history=new Map((c.prior_checks||[]).map(function(e){return [e.id,e.checked_at]}));
-  var ul=node('ul',null,box);(x.engines||[]).forEach(function(e){
+  var obsList=node('ul',null,details);
+  engines.forEach(function(e){
    var previous=history.get(e.id),when=e.checked_at||previous;
-   // Validation contract: an invalid answer is named with its reason and not counted; a topic warning is shown, not hidden.
-   var bad=(x.invalid_engines||[]).filter(function(i){return i.id===e.id})[0];
-   var label=e.checked?(!e.verifiable?'Checked, sources not verifiable':e.exact_page_cited?'Checked, cites this exact page':e.own_site_cited?'Checked, cites this website':'Checked, no citation to this website'):bad?'INVALID, not counted — '+String(bad.message||bad.reason||''):previous?'Previously checked, expired':'Not checked for this search';
-   var li=node('li',e.label+': '+label+(when?' · '+String(when).slice(0,10):'')+(e.checked&&e.verifiable?' · '+e.sources+' cited sources':'')+(e.topic_warning?' · Check the topic: this answer shares no word with “'+String(c.search_term||'')+'”. It counts (synonyms are fine); replace it if it answers another question.':''),ul);
-   if(bad||e.topic_warning)li.style.color=bad?'#b42318':'#92400e';
+   var bad=(x.invalid_engines||[]).find(function(i){return i.id===e.id});
+   var status=e.checked?(e.verifiable?(e.exact_page_cited?'Source cites this page':e.own_site_cited?'Source cites this website':'Source checked, no citation to your site'):'Saved observation · sources not verifiable'):
+    bad?'Invalid observation':previous?'Previous observation expired':'No current citation observation';
+   node('li',e.label+': '+status+(when?' · '+String(when).slice(0,10):''),obsList);
   });
-  if(c.older_answers_not_counted)node('small',c.older_answers_not_counted+' answer(s) older than '+c.max_age_days+' days are not counted. Paste them again to refresh.',box);
-  if(complete){var goStep=node('p',null,box),continueLink=node('a','Continue to Step 3 · Write selected improvements',goStep);continueLink.href='#growthGapChoice';}
+  if(d.automatic_ai_status)node('small','Automatic Gemini check: '+String(d.automatic_ai_status).replace(/_/g,' ').toLowerCase()+'. This is not a Google AI Overview check.',details);
+  renderAiGap(box,c.gap);
+  // A newer AI check (automatic answer, a paste, the comparison finished) also updates "Do it yourself" in step 1.
+  if(d.gap_list){renderAiContentTasks(d,document.getElementById('growthGapChoice'));var sbx=document.getElementById('growthSelfDo');if(sbx){selfRender(sbx,selfItems(d));if(NOWC){NOWC.selfOpen=selfItems(d).filter(function(x){return !selfDone()[x.id]}).length;trUpdate(trPicked())}}}
+  if(!d.gap_list&&x.visibility_actions&&x.visibility_actions.length){var nx=node('div',null,box);nx.className='ai-next-steps';node('h4','Next steps to be cited by AI',nx);
+   x.visibility_actions.forEach(function(v){node('strong',v.title,nx);node('p',v.why,nx);var ol=node('ol',null,nx);v.steps.forEach(function(t){node('li',t,ol)})})}
+  if(c.older_answers_not_counted)node('small',c.older_answers_not_counted+' older Growth observation(s) are excluded from current citation checks. Writing answers remain preserved.',details);
+  var goStep=node('p',null,box),continueLink=node('a','Continue to choose page improvements →',goStep);continueLink.href='#growthGapChoice';
   if(!c.can_paste){node('small','Only the Tracker owner can add AI answers.',box);return}
-  var form=complete?node('details',null,box):node('div',null,box);
-  if(complete)node('summary','Optional · Recheck or replace an AI answer',form);
-  node('p','Copy the prompt, paste it into a new chat with web search on, then paste the complete answer (including RESOURCES) at the AI system you used.',form);
-  var pr=node('textarea',null,form);pr.rows=5;pr.readOnly=true;pr.value=c.prompt;pr.style.width='100%';
-  var cp=node('button','Copy prompt',form);cp.type='button';cp.addEventListener('click',function(){pr.select();if(navigator.clipboard)navigator.clipboard.writeText(pr.value);cp.textContent='Copied ✓'});
-  var sel=node('select',null,form);(c.engines||[]).forEach(function(e){var o=node('option',e.label,sel);o.value=e.id});
-  var ta=node('textarea',null,form);ta.rows=6;ta.style.width='100%';ta.placeholder='Paste the complete AI answer here';ta.maxLength=c.max_paste||20000;
-  var go=node('button','Analyse answer',form);go.type='button';var st=node('small',null,form);st.setAttribute('role','status');
+  var existing=new Set(preItems.filter(function(item){return ['EDITORIAL_ONLY','REUSED_SOURCE_BACKED','OUTDATED','EXCERPT_ONLY'].includes(item.status)}).map(function(item){return item.engine}));
+  (x.engines||[]).forEach(function(e){if(e.checked)existing.add(e.id)});
+  var missing=(c.engines||[]).filter(function(e){return !existing.has(e.id)});
+  var form=node('details',null,box);form.className='growth-ai-manual';
+  if(missing.length&&box.parentNode&&box.parentNode.id==='growthAiEarly')form.open=true;
+  node('summary',missing.length?'Add a missing AI-system answer (optional)':'All five writing answers are present · no input needed',form);
+  node('p',missing.length?'Already saved answers are protected. Enter only a missing system, or deliberately unlock replacement below.':'All existing Pre-Write answers remain available for writing. You do not need to enter them again. For updated citation evidence, explicitly choose to replace a system.',form);
+  var changeBtn=node('button','Replace or refresh an existing AI answer (optional)',form);changeBtn.type='button';
+  changeBtn.className='ghost';changeBtn.style.cssText='background:#475569;color:white;margin:8px 0';
+  var unlocked=false;
+  var editArea=node('div',null,form);
+  var selector=node('select',null,editArea);
+  // The question the prompt asks: Google's own question for this search term, the best match (owner 2026-11-12).
+  if(c.ai_question&&c.ai_question.text){var qa=node('p',null,editArea);qa.id='growthAiQuestionAsked';node('strong','Question asked: ',qa);qa.appendChild(document.createTextNode('“'+c.ai_question.text+'” '));
+   node('small','· '+(c.ai_question.label||'Google')+' · the best real Google question for “'+c.search_term+'”',qa)}
+  var promptArea=node('textarea',null,editArea);promptArea.rows=5;promptArea.readOnly=true;promptArea.value=c.prompt;promptArea.style.width='100%';
+  var cp=node('button','Copy research prompt',editArea);cp.type='button';cp.addEventListener('click',function(){promptArea.select();if(navigator.clipboard)navigator.clipboard.writeText(promptArea.value);cp.textContent='Copied ✓'});
+  var answer=node('textarea',null,editArea);answer.rows=6;answer.style.width='100%';answer.placeholder='Paste a new complete AI answer including RESOURCES';answer.maxLength=c.max_paste||20000;
+  var go=node('button','Analyse and save this answer',editArea);go.type='button';
+  var feedback=node('small',null,editArea);feedback.setAttribute('role','status');
+  function updateChoices(){
+   selector.textContent='';
+   var options=(c.engines||[]).filter(function(e){return unlocked||!existing.has(e.id)});
+   options.forEach(function(e){var op=node('option',e.label,selector);op.value=e.id});
+   editArea.hidden=options.length===0;
+   if(!options.length)feedback.textContent='Nothing missing. Existing answers are protected.';
+  }
+  changeBtn.addEventListener('click',function(){
+   unlocked=!unlocked;
+   changeBtn.textContent=unlocked?'Cancel replacement · protect existing answers':'Replace or refresh an existing AI answer (optional)';
+   updateChoices();
+   if(unlocked)feedback.textContent='Replacement enabled for this action only. Select the exact AI system you want to update; saved evidence changes only after Analyse and save.';
+   else feedback.textContent='Existing answers protected. Only missing systems can be entered.';
+  });
+  updateChoices();
   go.addEventListener('click',async function(){
-   if(!ta.value.trim()){st.textContent='Paste the answer first.';return}
-   go.disabled=true;st.textContent='Analysing…';
-   try{var r=await fetch('/api/tracker-client/'+encodeURIComponent(token)+'/growth/ai-answer?page_id='+encodeURIComponent(id),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
-     body:JSON.stringify({engine:sel.value,text:ta.value,query:c.search_term,page_url:c.page_url,google_urls:((d.search_discovery&&d.search_discovery.leads)||[]).map(function(l){return l.url})})});
-    var j=await r.json();if(!j.success)throw Error(j.error||j.code||'Not analysed');
+   if(!answer.value.trim()){feedback.textContent='Paste the new answer first.';return}
+   if(existing.has(selector.value)&&!unlocked){feedback.textContent='Existing answer protected. Use the explicit replacement control first.';return}
+   go.disabled=true;feedback.textContent='Analysing…';
+   try{
+    var r=await fetch('/api/tracker-client/'+encodeURIComponent(token)+'/growth/ai-answer?page_id='+encodeURIComponent(id),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
+     body:JSON.stringify({engine:selector.value,text:answer.value,query:c.search_term,page_url:c.page_url,replace_existing:unlocked&&existing.has(selector.value),google_urls:((d.search_discovery&&d.search_discovery.leads)||[]).map(function(l){return l.url})})});
+    var j=await r.json();if(!r.ok||!j.success)throw Error(j.error||j.code||'Not analysed');
     if(j.ai_check){d.ai_check=j.ai_check;if(last)last.ai_check=j.ai_check;renderAiCheck(box,d)}
-   }catch(e){st.textContent=String(e.message||e);go.disabled=false}
+   }catch(e){feedback.textContent=String(e.message||e);go.disabled=false}
   });
  }
  function render(d){
@@ -110,12 +283,12 @@
   var ownerReport=main.getAttribute('data-owner-draft')==='true'&&d.access?.owner_report===true;
   var outcome=ownerReport&&d.editorial_work_packet?.editorial_decision?
    d.editorial_work_packet.editorial_decision:(d.editorial_decision_gate||{});
-  var primary=section('Step 1 · What Growth found and proposes');
+  var primary=section('Step 1 · What Growth found and proposes');primary.id='growthDecision';
   node('h3',d.outcome_context?d.outcome_context.headline:String(outcome.decision||'DATA_BLOCKED').replace(/_/g,' '),primary);
   if(d.outcome_context){var ocx=d.outcome_context;
    if(ocx.distinction)node('p',ocx.distinction,primary);
-   if((ocx.open_checks||[]).length){node('strong','Still open — not a content question',primary);var olist=node('ol',null,primary);
-    ocx.open_checks.forEach(function(c){var li=node('li',c.detail,olist);node('div','What to do: '+c.action,li)})}
+   if((ocx.open_checks||[]).length){node('strong','Open checks — measured, unknown or optional',primary);var olist=node('ol',null,primary);
+    ocx.open_checks.forEach(function(c){var li=node('li',c.detail,olist);node('div','What to do: '+c.action,li);if(['TARGET_PAGE_NOT_MEASURED','GOOGLE_SHOWS_ANOTHER_PAGE','SEARCH_CONSOLE_DATA_OLD'].includes(c.code))addOptionalGscAction(li)})}
    var oc=node('p',ocx.note+' ',primary);if((ocx.topics||[]).length){var go=node('a','Go to the list ↓',oc);go.href='#growthGapChoice'}}
   node('p',String(outcome.reason||outcome.next_action||'A verified editorial decision was not available.'),primary);
   if(outcome.target_url){var chosen=node('p','Target page: ',primary);link(outcome.target_url,outcome.target_url,chosen)}
@@ -249,12 +422,12 @@
   // One clear next step: AI answers only when needed, otherwise continue with selection.
   var aiSummary=d.ai_check&&d.ai_check.summary;
   var aiDone=!!(aiSummary&&aiSummary.total>0&&aiSummary.checked===aiSummary.total&&aiSummary.verifiable===aiSummary.total);
-  var nav=node('p',null,primary),next=node('a',aiDone?'Continue to Step 3 · Write selected improvements':'Go to Step 2 · Check AI answers',nav);
+  var nav=node('p',null,primary);nav.id='growthDecisionNav';var next=node('a',aiDone?'Choose the improvements to write':'Review AI systems research (optional)',nav);
   next.href=aiDone?'#growthGapChoice':'#growthAiCheck';
   if(aiDone)node('small','AI answers have been saved for this query. You can continue with the selected improvements.',nav);
   // AI answers for this search term: offered right after the decision, read fresh on every load, never re-running research.
-  if(d.ai_check){var aiBox=section('Step 2 · AI answers for “'+d.ai_check.search_term+'” — optional');aiBox.id='growthAiCheck';
-   if(!d.ai_check.summary||!d.ai_check.summary.checked)node('p','No current AI-system answers available. When you choose Write selected with AI in Step 3, a pop-up will let you check AI systems first or continue using Google research only.',aiBox);
+  if(d.ai_check){var aiBox=section('AI systems research · “'+d.ai_check.search_term+'”');aiBox.id='growthAiCheck';
+   if(!d.ai_check.summary||!d.ai_check.summary.checked)node('p','No current independently verified AI answers. Gemini may check automatically; you may research other engines or continue using Google evidence. Writing will ask for your choice if required.',aiBox);
    renderAiCheck(aiBox,d);
    if(keepText){var t2=aiBox.querySelector('textarea:not([readonly])'),s2=aiBox.querySelector('select');if(t2)t2.value=keepText;if(s2&&keepEngine)s2.value=keepEngine}}
   // What the ranking pages have and this page does not: the editor chooses what goes on the page (Growth's own proposal
@@ -263,9 +436,8 @@
   var renderChecklist=typeof window!=='undefined'&&window.renderGrowthGapChecklist;
   if(d.gap_list&&typeof renderChecklist==='function'){
    var gl=d.gap_list,writeUrl=gl.id&&gl.write_url;
-   var choiceBox=node('section',null,container);choiceBox.id='growthGapChoice';
-   node('h2','Step 3 · Choose more improvements from the ranking pages — optional',choiceBox);
-   node('p','Everything the ranking pages have and this page does not. Growth\'s proposal in step 1 is one suggestion; tick what you want on your page and Growth writes concepts only for that. Each written concept is stored for this page; the CMS package lists it so you can add it next to the proposal.',choiceBox);
+   var choiceBox=node('details',null,container);choiceBox.id='growthGapChoice';choiceBox.hidden=true;
+   node('summary','Optional editorial writing controls — the full content inventory is in the brief',choiceBox);
    try{renderChecklist({...gl,target_url:d.url},choiceBox,{write:writeUrl?async function(ids){
     // Without AI answers of the last 14 days the editor decides first: check AI, or continue without it.
     var choice=await aiGate(d);if(!choice)return {success:false,code:'Check the AI answers first (see “AI answers for …” above); your selection is kept.'};
@@ -273,7 +445,32 @@
     var post=function(u,b){return fetch(u,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){return r.json()})};
     var sel=await post(writeUrl.replace('/auto-research/write','/auto-research/selection'),{gap_list_id:gl.id,item_ids:ids});
     if(!sel||sel.success===false)return sel;
-    return post(writeUrl,{gap_list_id:gl.id,item_ids:ids,ai_check_choice:choice})}:null})}catch(e){}
+    var written=await post(writeUrl,{gap_list_id:gl.id,item_ids:ids,ai_check_choice:choice});
+    // Once the user's explicit writing action finishes, expose the real saved
+    // CMS handoff immediately, using its own query rather than the page seed.
+    if(written&&written.success===true&&written.stored===true&&written.cms_handoff?.url){
+     d.cms_handoff=written.cms_handoff;
+     if(d.gap_list){
+      d.gap_list.cms_url=written.cms_handoff.url;
+      var newlyWritten=(written.sections||[]).map(function(sec){return String(sec.item_id||'')}).filter(Boolean);
+      d.gap_list.written_ids=[...new Set([...(d.gap_list.written_ids||[]).map(String),...newlyWritten])];
+     }
+     pointHandoff(d);
+     var handoff=document.getElementById('growthEditorHandoff');
+     if(handoff){
+      if(handoff.parentNode)handoff.parentNode.hidden=false;
+      handoff.textContent='Review saved Growth copy → Prepare CMS package';
+     }
+     var finish=document.getElementById('growthFinalActions');
+     if(finish){
+      finish.hidden=false;
+      var note=finish.querySelector('.growth-finish-note');
+      if(note)note.textContent='✓ Growth copy saved for this question. Review the sections and claims in the CMS handoff. Nothing was published.';
+     }
+     if(NOWC){NOWC.written=(d.gap_list?.written_ids||[]).length||1;trUpdate(trPicked())}
+    }
+    return written}:null,
+    rerunResearch:refreshChangedPageResearch})}catch(e){}
   }
   // Everything below is the evidence behind steps 1–3: collapsed, so the page shows the decisions first.
   researchDetails=node('details',null,container);researchDetails.id='growthEvidence';
@@ -407,6 +604,17 @@
     catch(_){copyExample.textContent='Clipboard unavailable — use report JSON'}
    });
   }
+  // Owner-only Growth -> Pre-Write handoff. The Tracker validates page id and exact URL
+  // before filling the Brief, preventing cross-account and cross-page contamination.
+  if(main.getAttribute('data-owner-draft')==='true' && d.url){
+   var pwSection=section('Need deeper content research?');
+   node('p','Open this exact page and working question in Pre-Write. Review existing HTML before adding a new section.',pwSection);
+   var params='prewrite=1&page_id='+encodeURIComponent(id)+'&url='+encodeURIComponent(d.url)+
+     '&keyword='+encodeURIComponent(String(runQuery||d.search_discovery?.target_query||d.practical_growth_plan?.focus_query||''));
+   var prewrite=node('a','Open this page in Pre-Write',pwSection);
+   prewrite.href='/track/'+encodeURIComponent(token)+'?'+params;
+   prewrite.className='growth-prewrite-handoff';
+  }
   var discovery=d.search_discovery||{};
   // Optional shared renderer (growth-competitor-overview.js); the report renders fully without it.
   var renderOverview=typeof window!=='undefined'&&window.renderGrowthCompetitorOverview;
@@ -458,7 +666,7 @@
     if(pair.tracked_page_excerpt)node('p','Your observed excerpt: '+pair.tracked_page_excerpt,block);
     node('small',pair.interpretation,block);
     node('small','What to do: '+pair.editorial_action,block);
-    link(pair.competitor_url,'Competitor source',block);
+    link(pair.competitor_url,pair.competitor_url||'Competitor source unavailable',block);
    });
   }
   var questions=plan.competitors?.comparison_questions||[];
@@ -469,7 +677,7 @@
     var block=node('div',null,s);
     node('strong',q.observed_heading,block);
     node('small',q.editorial_check,block);
-    link(q.competitor_url,'Observed source',block);
+    link(q.competitor_url,q.competitor_url||'Observed source unavailable',block);
    });
   }
   s=section('Prepared improvement · review before publishing');
@@ -698,12 +906,19 @@
    }
    if(sc){
     node('h3','Possible new pages (research first)',beyond);
-    if((sc.candidates||[]).length){
-     sc.candidates.forEach(function(c){
+    // An already tracked keyword isn't a separate page opportunity (owner: "Research: consultor geo" on the consultor geo page).
+    var normTopic=function(v){return String(v||'').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()};
+    var topic=normTopic(d.original_tracked_keyword),sameUrl=function(v){return String(v||'').replace(/\/+$/,'')===String(d.url||'').replace(/\/+$/,'')};
+    var tw=topic?topic.split(' ').filter(function(w){return w.length>2}):[];
+    // A variant that holds every word of this page's tracked keyword ("consultor geo españa") belongs to this page too.
+    var variantOfThis=function(q){var w=normTopic(q).split(' ');return tw.length>0&&tw.every(function(x){return w.indexOf(x)>=0})};
+    var candidates=(sc.candidates||[]).filter(function(c){return !(topic&&normTopic(c.query)===topic)&&!variantOfThis(c.query)&&!(c.url&&sameUrl(c.url))});
+    if(candidates.length){
+     candidates.forEach(function(c){
       addAction('Research: '+c.query, String(c.impressions)+' impressions · '+String(c.clicks)+' clicks · position '+String(c.best_position),
        ['Next step: '+String(c.next||'Start a Pre-Write brief and verify live SERP intent and overlap.'),'Related terms: '+String((c.variants||[]).join(', ')||c.query),'This is a candidate, not approval to publish.']);
      });
-    }else node('p',String(sc.note||'No candidates.'),beyond);
+    }else node('p',(sc.candidates||[]).length?'No separate page to research: the suggested keyword already belongs to this page. Continue with the improvements above.':String(sc.note||'No candidates.'),beyond);
     if((sc.belongs_elsewhere||[]).length){
      var other=node('details',null,beyond);node('summary','Queries already served by tracked pages',other);
      (sc.belongs_elsewhere||[]).forEach(function(x){var item=node('p',x.query+' → ',other);link(x.url,x.url,item)});
@@ -831,31 +1046,353 @@
   document.getElementById('downloadResearch').hidden=false;
   document.getElementById('researchStatus').textContent=
    d.report_completion?.owner_only?
-    'Owner Growth report · editorial draft: '+String(d.editorial_review_draft?.status||'UNKNOWN')+
-     ' · no automatic publication.':
+    'Research ready'+(d.saved_at?' (saved '+String(d.saved_at).slice(0,10)+')':'')+'. Nothing is published automatically.':
    d.editorial_review_draft?.status==='PREPARING'?
     'Automatic research complete · preparing owner-only editorial review draft (NOT publishing)…':
     'Research-only report · a full editorial draft requires the Tracker owner link.';
+  organize(d);
  }
+ // Clear flow (owner 2026-11-12, as Free Growth): one action at a time, three steps (choose · write · publish & measure),
+ // what is done collapses, and the evidence (Growth's analysis, AI answers, research details) sits in tabs below.
+ function esc(x){return String(x==null?'':x).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+ var NOWC=null,nowObs=null;
+ function trNow(c,n){
+  var stage=c.published?3:c.written?2:n?2:1;
+  var now=c.published?{t:'Publication recorded · review measurement',why:'The publication date is saved. Growth only measures actual before/after results when the correct evidence is available.',b:'View measurement',to:'growthNextAction'}:c.written?{t:'Check the text and prepare the CMS package',why:'AI wrote concepts for '+c.written+' topic(s). Open the CMS package, approve the content and publish it in your own CMS. Then confirm when it went live in step 3.',b:'Go to step 2',to:'growthFinalActions'}
+   :!c.hasList?{t:c.headline||'Read what Growth found',why:'There is no list of topics to choose from for this search. The evidence below says why and what to do next.',b:'See the evidence',to:'growthEvidenceAll'}
+   :n?(document.getElementById('growthWriteButton')?{t:'Let AI write the '+n+' chosen topic(s)',why:'Click “Write selected with AI” under the list. You check every concept before it goes into the CMS package.',b:'Go to the write button',to:'growthWriteButton'}
+    :{t:'Download the editor brief for the '+n+' chosen topic(s)',why:'AI writing is not available here; hand the brief under the list to whoever writes your page.',b:'Go to the list',to:'growthGapChoice'})
+   :{t:'Choose what to add to your page',why:'Tick the topics you want on your page. Growth writes only what you tick.',b:'Choose topics',to:'growthGapChoice'};
+  return {stage:stage,now:now}}
+ // Research has already been completed before this report is rendered.
+ // The report itself is the next step; no second Choose / Write wizard.
+ function trCockpit(c,n){
+  return '<span class="tg-eyebrow">GROWTH RESEARCH REPORT</span>'+
+   '<h2 id="trackerActionTitle">Complete Growth Brief</h2>'+
+   '<p>Review the priorities and full content inventory below. Complete, partial, missing and unknown topics remain available to the editor.</p>'+
+   '<p><a class="growth-primary-finish tg-go" href="#growthAiContentTasks">Open complete writing brief →</a></p>'+
+   '<p class="tg-sub"><a href="#growthNextAction">Publish & measure</a></p>';
+ }
+ function trUpdate(n){
+  if(!NOWC)return;
+  var card=document.getElementById('trackerNextAction');if(card)card.innerHTML=trCockpit(NOWC,n);
+  var bar=document.getElementById('trNowBar');if(bar)bar.hidden=true;
+ }
+ // The third step is deliberately simple: publish in the owner's CMS, confirm the
+ // real publication timestamp once, then inspect the separately measured outcomes.
+ // The same-page / same-question check prevents accidentally re-recording an older update.
+ function publishedQuery(){return String((last&&last.ai_check&&last.ai_check.search_term)||(last&&last.editorial_decision_gate&&last.editorial_decision_gate.focus_query)||(last&&last.search&&last.search.focus_query)||runQuery||'').trim()}
+ function publicationMatch(record){
+  if(!record||!last)return false;
+  var expected='',actual='';try{expected=new URL(String(last.url||'')).href;actual=new URL(String(record.url||'')).href;if(expected.endsWith('/'))expected=expected.slice(0,-1);if(actual.endsWith('/'))actual=actual.slice(0,-1)}catch(e){return false}
+  var q=publishedQuery();
+  return !!q&&actual===expected&&String(record.query||'').trim().toLowerCase()===q.toLowerCase();
+ }
+ function setPublishState(record){
+  var wizard=document.getElementById('growthPublishWizard'),status=document.getElementById('growthPublishState');
+  var notRecorded=document.getElementById('growthPublishNotRecorded'),recorded=document.getElementById('growthPublishRecorded');
+  if(!wizard||!status||!notRecorded||!recorded)return;
+  notRecorded.hidden=!!record;recorded.hidden=!record;
+  var measure=document.getElementById('growthMeasurementCTA');if(measure)measure.hidden=!record;
+  status.textContent=record?'Publication registered: '+String(record.published_at||'date unavailable').slice(0,16).replace('T',' ')+'.':'No publication recorded yet for this exact page and question.';
+  if(NOWC){NOWC.published=!!record;trUpdate(trPicked())}
+ }
+ async function restorePublicationRecord(){
+  var wizard=document.getElementById('growthPublishWizard');if(!wizard||!last)return;
+  var status=document.getElementById('growthPublishState');
+  try{
+   var response=await fetch('/api/tracker-client/'+encodeURIComponent(token)+'/growth/measurement',{credentials:'same-origin',cache:'no-store'});
+   var payload=await response.json().catch(function(){return {}});
+   if(!response.ok||!payload.success)throw Error(payload.error||'Measurement unavailable');
+   var matches=(payload.records||[]).filter(publicationMatch).sort(function(a,b){return String(b.published_at||'').localeCompare(String(a.published_at||''))});
+   setPublishState(matches[0]||null);
+  }catch(e){if(status)status.textContent='Could not check existing publication records. Reload before recording again: '+String(e.message||e)}
+ }
+ function trPicked(){return document.querySelectorAll('#growthGapChoice input[type=checkbox]:checked').length}
+ function selfKey(){return 'trackerGrowthSelfDone:'+token+':'+id}
+ function selfDone(){try{return JSON.parse(localStorage.getItem(selfKey())||'{}')}catch(e){return {}}}
+ function selfItems(d){var out=[],c=d.ai_check||{},g=c.gap,acts=(c.summary&&c.summary.visibility_actions)||[];
+  ((g&&g.missing_facts)||[]).forEach(function(f){out.push({id:'fact:'+f.key,title:'State on your page: '+f.label.toLowerCase(),why:'The pages AI cites state it ('+f.sites.join(', ')+'); your page does not. Only add it when it is true for your business.'+(f.example?' Example from '+f.example.site+': “'+f.example.excerpt+'”':'')})});
+  // Content tasks go to Growth / external AI, never into the manual checklist.
+  acts.filter(function(a){return a.id!=='choose_ai_topics'&&a.id!=='compare_cited_pages'}).forEach(function(a){out.push({id:'act:'+a.id,title:a.title,why:a.why,steps:a.steps})});
+  return out}
+ function aiContentTasks(d){
+  return ((d.ai_check?.gap?.missing_topics)||[]).filter(t=>t&&t.topic).map(t=>({
+   topic:String(t.topic),coverage:String(t.coverage||'UNKNOWN'),
+   sites:Array.isArray(t.sites)?t.sites:[],examples:Array.isArray(t.examples)?t.examples:[]
+  }));
+ }
+ function externalAiContentBrief(d,topics){
+  if(!window.GrowthCompleteAiBrief||typeof window.GrowthCompleteAiBrief.build!=='function')
+   throw Error('Complete Growth brief builder unavailable. Reload the research page; do not use a partial brief.');
+  return window.GrowthCompleteAiBrief.build(d,{topics:topics,query:runQuery||d.ai_check?.search_term||d.gap_list?.focus_query||''});
+ }
+
+
+ var PRIO_TIER={MOST_IMPORTANT:'Most important',IMPORTANT:'Important',USEFUL:'Useful',OPTIONAL:'Optional'};
+ var PRIO_ACTION={ADD:'Add a section',IMPROVE:'Improve an existing section',ADD_ELEMENT:'Add a page element',ADD_OWN_FACT:'Add your own fact'};
+ function renderContentPriorities(cp,box){
+  if(!cp||!((cp.items||[]).length||(cp.trim||[]).length))return;
+  var sec=node('section',null,box);sec.id='growthContentPriorities';sec.className='tg-priorities';
+  node('h3','What to put in your content — most to least important',sec);
+  node('p',cp.status==='RESEARCH_ONLY'?'Research only: the evidence check did not confirm a content change. Use this order to review, not to publish.':
+   'Ordered by what the research observed. Review every point and check the facts; nothing is published automatically.',sec).className='muted';
+  var ol=node('ol',null,sec);
+  (cp.items||[]).slice(0,25).forEach(function(x){
+   var li=node('li',null,ol);li.className='tg-prio-item';
+   var head=node('div',null,li);node('strong',x.title,head);head.appendChild(document.createTextNode(' '));
+   node('span',PRIO_TIER[x.tier]||x.tier,head).className='tg-prio-tier';head.appendChild(document.createTextNode(' '));node('span',PRIO_ACTION[x.action]||x.action,head).className='tg-prio-action';
+   node('small',x.where,li).style.display='block';
+   var p=node('p',null,li);(x.instruction_parts||[x.instruction]).forEach(function(t){node('span',t+' ',p)});
+   if(x.needs_business_fact)node('p','Needs your own confirmed fact.',li).className='tg-prio-fact';
+   var det=node('details',null,li);node('summary','Why this position · score '+x.score,det);
+   var ul=node('ul',null,det);(x.why||[]).forEach(function(w){node('li',w,ul)});
+   (x.evidence||[]).slice(0,5).forEach(function(e){var a=node('a',e.heading||e.site||e.url,node('li',null,ul));a.href=e.url;a.target='_blank';a.rel='noopener noreferrer'});
+  });
+  if((cp.trim||[]).length){
+   node('h3','What could be shorter or moved — does not answer this search',sec);
+   node('p','Not deleted automatically. Check each section against what the searcher wants.',sec).className='muted';
+   var tl=node('ol',null,sec);cp.trim.forEach(function(t){var li=node('li',null,tl);node('strong',t.heading,li);node('small',' · '+t.reason,li);node('p',t.instruction,li)});
+  }
+  var how=node('details',null,sec);node('summary','How the order is calculated',how);node('p',cp.method,how).className='muted';
+ }
+ function renderAiContentTasks(d,choice){
+  var topics=aiContentTasks(d),box=document.getElementById('growthAiContentTasks');
+  if(!box){box=document.createElement('section');box.id='growthAiContentTasks';box.className='tg-self';
+   box.style.cssText='border:1px solid #93c5fd;background:#eff6ff;border-radius:12px;padding:16px;margin:16px 0';
+   var place=document.querySelector('.tg-found')||choice;
+   if(place&&place.parentNode)place.parentNode.insertBefore(box,place.nextSibling);
+   else container.appendChild(box)}
+  box.textContent='';box.hidden=!(d&&d.gap_list||d&&d.search_discovery||d&&d.ai_check);if(box.hidden)return;
+  node('h3','Complete Growth AI Research & Writing Brief · '+topics.length+' AI-source topics',box);
+  if(!topics.length)node('p','No AI-cited content gaps were identified or verified in this run. The complete research brief is still available, including Google research, current-page evidence, missing information, and the NO CHANGE option.',box).className='info';
+  node('p','Pre-Write-grade work package: exact customer question and URL, current-page structure, ranked competitors, AI answer evidence, observed gaps, FAQ/PAA leads, entities, sources, statistics and quote verification, internal links, SEO metadata, CMS HTML output, editorial QA and measurement instructions. Missing research is clearly marked — it is never invented.',box).className='info';
+  // Same list as Free Growth (owner 2026-11-19): what to put in the content, most to least important, and what can go.
+  renderContentPriorities(d.content_priorities,box);
+  // The complete editorial inventory is displayed in the brief itself, not only in its download.
+  var builder=window.GrowthCompleteAiBrief;
+  var inventory=builder&&typeof builder.contentInventory==='function'?builder.contentInventory(d):[];
+  var priorities=node('section',null,box);priorities.id='growthBriefPriorities';
+  node('h3','Priorities and research coverage',priorities);
+  var blocked=(d.evidence_warnings||[]).length||d.page_content?.signals?.available!==true;
+  if(blocked)node('p','Research limitations need review; unknown coverage must not be treated as missing content.',priorities);
+  var counts=['PARTIAL','MISSING','COMPLETE','UNKNOWN','REVIEW_CONFLICT'].map(function(kind){return kind+': '+inventory.filter(function(x){return x.coverage===kind}).length});
+  node('p',counts.join(' · '),priorities);
+  var high=inventory.filter(function(x){return x.coverage==='PARTIAL'||x.coverage==='MISSING'||x.coverage==='REVIEW_CONFLICT'});
+  if(high.length){
+   var shortlist=node('ol',null,priorities);
+   high.forEach(function(x){node('li',x.coverage+' — '+x.topic,shortlist)});
+  }else node('p','No confirmed addition priorities from this report. Complete and unknown topics remain available below for editorial review.',priorities);
+  var inventoryBox=node('details',null,box);inventoryBox.id='growthCompleteContentInventory';inventoryBox.open=true;
+  node('summary','Full useful content inventory ('+inventory.length+' topics) — nothing silently filtered',inventoryBox);
+  var itemList=node('ol',null,inventoryBox);
+  inventory.forEach(function(x){
+   var item=node('li',null,itemList);
+   node('strong',x.topic+' — '+x.coverage,item);
+   var observations=node('details',null,item);node('summary','Research observations ('+x.observations.length+')',observations);
+   x.observations.forEach(function(o){
+    var entry=node('div',null,observations);entry.style.cssText='padding:8px 0;border-bottom:1px solid #e2e8f0';
+    node('small',o.source+' · reported coverage '+o.reported_coverage,entry);
+    var data=o.details||{};
+    if(data.reader_question)node('p','Reader question: '+data.reader_question,entry);
+    if(data.competitor_excerpt)node('p','Observed excerpt: '+data.competitor_excerpt,entry);
+    (Array.isArray(data.examples)?data.examples:[]).forEach(function(ex){
+     if(ex.excerpt)node('p','Source excerpt: '+ex.excerpt,entry);
+     if(ex.url)link(ex.url,ex.url,entry);
+    });
+    if(data.url)link(data.url,data.url,entry);
+    if(data.competitor_url)link(data.competitor_url,data.competitor_url,entry);
+   });
+  });
+  node('small','COMPLETE means already covered according to saved research, not an independently verified claim. PARTIAL means improve without duplicating. MISSING means consider an intent-relevant addition. UNKNOWN means inspect the original source before deciding.',inventoryBox);
+  var ul=node('ul',null,box);
+  topics.forEach(t=>{var li=node('li',null,ul);node('strong',t.topic,li);
+   node('small','Reported coverage: '+t.coverage+' · source domains: '+(t.sites.join(', ')||'unknown'),li)});
+  var btn=node('button','Copy FULL AI research + writing brief',box);btn.type='button';
+  btn.style.cssText='border:0;border-radius:8px;background:#1d4ed8;color:#fff;padding:10px 14px;cursor:pointer';
+  var save=node('button','Download full AI brief (.md)',box);save.type='button';
+  save.style.cssText='margin-left:8px;border:1px solid #1d4ed8;border-radius:8px;background:white;color:#1d4ed8;padding:10px 14px;cursor:pointer';
+  var status=node('small','',box);status.setAttribute('role','status');
+  function completeBrief(){return externalAiContentBrief(d,topics)}
+  var guide=node('small','',box);guide.textContent='The package contains the entire saved Growth research context and an exact external-AI deliverable contract, not just these '+topics.length+' headings. Review any NOT AVAILABLE / UNVERIFIED evidence limitations.';
+  btn.addEventListener('click',async function(){
+   try{
+    var draft=completeBrief();
+    if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(draft);
+    else{
+     var input=document.createElement('textarea');input.value=draft;document.body.appendChild(input);input.select();
+     if(!document.execCommand('copy'))throw Error('Copy unavailable');input.remove();
+    }
+    status.textContent='Complete '+draft.length+'-character work brief copied. Send it to your external AI. Missing evidence remains flagged.';
+   }catch(e){status.textContent='Complete brief unavailable; no partial prompt was copied. '+String(e.message||e)}
+  });
+  save.addEventListener('click',function(){
+   try{
+    var draft=completeBrief(),url=URL.createObjectURL(new Blob([draft],{type:'text/markdown;charset=utf-8'}));
+    var a=document.createElement('a');a.href=url;a.download='contentscale-growth-complete-ai-research-brief.md';
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(function(){URL.revokeObjectURL(url)},2000);
+    status.textContent='Complete research and writing brief downloaded. External AI should cite real sources and mark unverified facts.';
+   }catch(e){status.textContent='Complete brief unavailable; no partial file was generated. '+String(e.message||e)}
+  });
+ }
+ function selfRender(box,list){box.textContent='';if(!list.length){box.hidden=true;return}box.hidden=false;var dn=selfDone();
+  var open=list.filter(function(x){return !dn[x.id]}),fin=list.filter(function(x){return dn[x.id]});
+  node('h3','Manual website / business actions ('+open.length+' open)',box);node('p','Only tasks requiring external account access or confirmation of real business facts. AI writing tasks are in the separate Growth / external AI brief. Tick after actually completing a task.',box).className='info';
+  var add=function(x,parent){var li=node('li',null,parent),lab=node('label',null,li),cb=node('input',null,lab);cb.type='checkbox';cb.checked=!!dn[x.id];
+   node('strong',' '+x.title,lab);var det=node('details',null,li);node('summary','Why and how',det);node('small',x.why,det);if((x.steps||[]).length){var ol=node('ol',null,det);x.steps.forEach(function(t){node('li',t,ol)})}
+   cb.addEventListener('change',function(){var d2=selfDone();if(cb.checked)d2[x.id]=1;else delete d2[x.id];try{localStorage.setItem(selfKey(),JSON.stringify(d2))}catch(e){}selfRender(box,list);if(NOWC){NOWC.selfOpen=list.filter(function(y){return !selfDone()[y.id]}).length;trUpdate(trPicked())}})};
+  var ul=node('ul',null,box);ul.style.listStyle='none';ul.style.padding='0';open.forEach(function(x){add(x,ul)});
+  if(fin.length){var dd=node('details',null,box);node('summary','Done ('+fin.length+')',dd);var u2=node('ul',null,dd);u2.style.listStyle='none';fin.forEach(function(x){add(x,u2)})}}
+ function organize(d){
+  // Needs a real DOM (a browser); minimal test DOMs keep the plain report order.
+  if(typeof document.querySelectorAll!=='function'||typeof container.insertBefore!=='function')return;
+  var gl=d.gap_list,outcome=(d.editorial_decision_gate||{}),ocx=d.outcome_context;
+  var written=gl?(gl.written_ids||[]).length:0;
+  var decision=document.getElementById('growthDecision'),aiBox=document.getElementById('growthAiCheck'),choice=document.getElementById('growthGapChoice'),ev=document.getElementById('growthEvidence');
+  var keepDecision=!!(decision&&main.getAttribute('data-owner-draft')==='true'&&(d.editorial_work_packet?.editorial_decision||outcome).decision==='IMPROVE_EXISTING'&&(d.editorial_work_packet?.editorial_decision||outcome).proposed_text);
+  var nav=document.getElementById('growthDecisionNav');if(nav)nav.remove();
+  // 1. Do this now + what the check found, at the top of the report.
+  var top=document.createElement('section');top.id='trackerNextAction';top.className='tg-cockpit';top.hidden=true;container.insertBefore(top,container.firstChild);
+  var found=document.createElement('section');found.className='tg-found';found.hidden=true;container.insertBefore(found,top.nextSibling);
+  node('strong','Research results · verified scope and next action',found);var fl=node('ul',null,found);
+  var head=ocx&&ocx.headline||null;
+  if(head)node('li','Editorial assessment (not a measured Google ranking result): '+head,fl);
+  var sdx=d.search_discovery||{},leads=sdx.leads||[],logs=sdx.competitor_fetch_log||[];
+  var opened=sdx.fetched_competitor_urls||[],readCount=Math.max(opened.length,logs.filter(function(x){return ['READ','READABLE','FETCHED','SUCCESS'].includes(x.outcome)}).length);
+  var ownRead=!!(d.page_content&&d.page_content.signals&&d.page_content.signals.available);
+  node('li','Your page: '+(ownRead?'HTML structure inspected':'HTML could not be confirmed readable; comparisons may be incomplete'),fl);
+  node('li','Google Search: '+leads.length+' result leads; '+readCount+' competitor pages opened. A found URL is not proof that its article was analyzed.',fl);
+  if(sdx.search_term_used)node('li','Google used “'+sdx.search_term_used+'”. AI systems still use the original customer question.',fl);
+  var gapCount=gl&&Array.isArray(gl.items)?gl.items.length:0;
+  node('li',gl?(gapCount?'Current competitor run: '+gapCount+' candidate topic(s) for editorial review (not proven missing).':'Current competitor run: 0 new topic candidates. Saved Growth proposals belong to a separate writing history and may target another question. '+(gl.evidence?.reason||'Inspect readable competitor evidence before deciding whether to rerun.')):'No completed Google topic-comparison list available.',fl);
+  var as=d.ai_check&&d.ai_check.summary,ag=d.ai_check&&d.ai_check.gap;
+  var verifiedAi=as&&Array.isArray(as.engines)?as.engines.filter(function(e){return e.verifiable}):[];
+  var citedAi=verifiedAi.filter(function(e){return e.own_site_cited});
+  var exactAi=verifiedAi.filter(function(e){return e.exact_page_cited});
+  node('li',verifiedAi.length?
+   'AI citation evidence: your website is cited in '+citedAi.length+' of '+verifiedAi.length+' source-verifiable AI answer(s); exact page cited in '+exactAi.length+'. The remaining '+Math.max(0,5-verifiedAi.length)+' system(s) have unknown citation status.':
+   'AI citation evidence: NOT VERIFIED. 0/5 AI systems have usable source evidence, so whether your website is cited is UNKNOWN — this does not mean 0 citations.',fl);
+  if(ag&&Array.isArray(ag.pages))node('li','AI-visible source pages: '+ag.pages.filter(function(p){return p.read}).length+' readable of '+ag.pages.length+' checked; their facts still require verification.',fl);
+  var checks=(ocx&&ocx.open_checks)||[];
+  checks.slice(0,4).forEach(function(c){
+   if(!c||!c.detail)return;
+   var item=node('li',null,fl);node('span','Still to verify: '+c.detail,item);
+   if(['TARGET_PAGE_NOT_MEASURED','GOOGLE_SHOWS_ANOTHER_PAGE','SEARCH_CONSOLE_DATA_OLD'].includes(c.code))addOptionalGscAction(item);
+   else if(c.code==='AI_SOURCES_NOT_VERIFIED'){var a=node('a','Review AI sources (optional)',item);a.href='#growthAiCheck'}
+   else if(c.code==='MOSTLY_BEYOND_PAGE_ONE'||c.code==='LOW_CLICK_RATE_ON_PAGE_ONE'){
+    node('small',' Next: '+c.action,item);
+   }
+  });
+  if((d.evidence_warnings||[]).length)node('li','Some sources were unavailable or incomplete; review the limitations.',fl);
+  var aiFound=node('li',null,fl),aiJump=node('a','Review AI research',aiFound);aiJump.href='#growthAiCheck';
+  var evl=node('li',null,fl),eva=node('a','Open source evidence',evl);eva.href='#growthEvidenceAll';
+  // The AI systems research is visible BEFORE topics, not buried under evidence tabs.
+  // This matches the Free Growth flow; AI answers remain optional.
+  if(aiBox){aiBox.classList.add('growth-ai-prominent');container.insertBefore(aiBox,found.nextSibling);}
+  // 2. Step 1: Growth's own concrete edit (when there is one), then the list, then "Do it yourself".
+  renderAiContentTasks(d,choice);
+  var currentBrief=document.getElementById('growthAiContentTasks');
+  if(aiBox&&currentBrief){
+   var aiDetails=document.createElement('details');aiDetails.id='growthAiObservations';
+   node('summary','AI systems observations and source details',aiDetails);
+   aiDetails.appendChild(aiBox);currentBrief.appendChild(aiDetails);
+  }
+  if(choice){var wb=[].slice.call(choice.querySelectorAll('button')).filter(function(b){return /Write selected with AI/.test(b.textContent)})[0];if(wb)wb.id='growthWriteButton';}
+  if(decision&&!keepDecision){var dh=decision.querySelector('h2');if(dh)dh.textContent='Growth’s analysis of this search'}
+  if(aiBox){var ah=aiBox.querySelector('h2');if(ah&&d.ai_check)ah.textContent='AI systems research · '+d.ai_check.search_term}
+  // Editorial proposals are included in the brief evidence, not shown as a separate step.
+  // 3. Step 2 and step 3 (static parts of the page).
+  var publishPanel=document.getElementById('growthNextAction');if(publishPanel)publishPanel.hidden=false;
+  var fin=document.getElementById('growthFinalActions');if(fin){fin.hidden=false;var fh=fin.querySelector('h2');if(fh)fh.textContent='Optional CMS preparation';
+   var note=fin.querySelector('.growth-finish-note'),ho=document.getElementById('growthEditorHandoff'),checked=!!((d.cms_handoff&&d.cms_handoff.url)||gl?.cms_url);
+   if(note)note.textContent=written||checked?'Your written concepts are saved. Open the CMS package to review the complete draft and approve it before downloading. Nothing is published automatically.':gl?'Nothing written yet: tick topics in step 1 and click “Write selected with AI”. The CMS package opens here once concepts are written.':'No content change is ready for a CMS package for this research.';
+   if(ho&&ho.parentNode)ho.parentNode.hidden=!(written||checked)}
+  var meas=document.querySelector('#growthNextAction > h2');if(meas)meas.textContent='Publish and measure';
+  // 4. Evidence: one closed section with tabs.
+  var all=document.createElement('details');all.id='growthEvidenceAll';all.className='tg-evidence';var brief=document.getElementById('growthAiContentTasks');if(brief)brief.appendChild(all);else container.appendChild(all);
+  node('summary','What was checked — technical evidence (Growth analysis · Google research details)',all);
+  var tabs=node('div',null,all);tabs.className='tg-tabs';var panes=[];
+  [['decision','Growth’s analysis',decision],['research','Research details',ev]].forEach(function(t){if(!t[2])return;
+   var b=node('button',t[1],tabs);b.type='button';b.setAttribute('data-tab',t[0]);var pane=node('div',null,all);pane.className='tg-pane';pane.setAttribute('data-tab',t[0]);pane.appendChild(t[2]);panes.push(pane);
+   if(t[0]==='research'&&t[2].tagName==='DETAILS')t[2].open=true;
+   b.addEventListener('click',function(){trTab(t[0])})});
+  if(panes.length)trTab(panes[0].getAttribute('data-tab'));
+  // Keep research scope available once, inside the brief's technical appendix.
+  found.hidden=false;all.appendChild(found);
+  var followups=selfItems(d);if(followups.length){var manual=document.createElement('section');manual.id='growthSelfDo';manual.className='tg-self';container.appendChild(manual);node('h3','Manual follow-ups — after reviewing the brief',manual);selfRender(manual,followups)}
+  // 5. The next action: live while ticking, and in a bar at the bottom when the card is out of view.
+  NOWC={published:false,written:written||((d.cms_handoff&&d.cms_handoff.url)||gl?.cms_url?1:0),hasList:!!(gl&&(gl.items||[]).length),headline:head,selfOpen:selfItems(d).filter(function(x){return !selfDone()[x.id]}).length};
+  var bar=document.getElementById('trNowBar');if(!bar){bar=document.createElement('div');bar.id='trNowBar';bar.className='tg-bar';bar.hidden=true;document.body.appendChild(bar)}
+  trUpdate(trPicked());restorePublicationRecord();
+  if(choice&&!choice.dataset.nowWired){choice.dataset.nowWired='1';choice.addEventListener('change',function(e){if(e.target&&e.target.type==='checkbox')trUpdate(trPicked())})}
+  // The duplicate sticky research wizard is intentionally retired.
+ }
+ function trTab(name){document.querySelectorAll('#growthEvidenceAll .tg-pane').forEach(function(p){p.hidden=p.getAttribute('data-tab')!==name});document.querySelectorAll('#growthEvidenceAll .tg-tabs button').forEach(function(b){b.setAttribute('aria-selected',String(b.getAttribute('data-tab')===name))})}
+ // Every in-page link opens what it points at (a closed evidence tab, a closed details) and scrolls to it.
+ if(typeof document.addEventListener==='function')document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href^="#"]');if(!a)return;var el=document.getElementById(a.getAttribute('href').slice(1));if(!el)return;
+  e.preventDefault();var all=el.id==='growthEvidenceAll'?el:el.closest('#growthEvidenceAll');if(all){all.open=true;var pane=el.closest('.tg-pane');if(pane)trTab(pane.getAttribute('data-tab'))}
+  var dt=el.closest('details');while(dt){dt.open=true;dt=dt.parentElement&&dt.parentElement.closest('details')}if(el.tagName==='DETAILS')el.open=true;
+  requestAnimationFrame(function(){el.scrollIntoView({block:'start'})})});
  // A checked edit proposal is stored for the page that should change (not this research page): the CMS package opens there.
  function pointHandoff(r){
-  var a=document.getElementById('growthEditorHandoff'),h=r&&r.cms_handoff;
+  var a=document.getElementById('growthEditorHandoff'),h=r&&(r.cms_handoff||(r.gap_list?.cms_url?{url:r.gap_list.cms_url,target_page_id:r.gap_list.target_page_id}:null));
   if(!a||!h||typeof h.url!=='string'||h.url.indexOf('/track/')!==0)return;
-  a.href=h.url;a.textContent='Prepare the CMS package with the checked Growth text';
+  var target=new URL(h.url,location.origin);
+  if(target.origin!==location.origin)return;
+  // The stored writing result is authoritative. Do not overwrite its question
+  // with an old page keyword or an unrelated research page URL.
+  var savedQuestion=String(target.searchParams.get('query')||'').trim();
+  if(!savedQuestion){
+   savedQuestion=String(r.gap_list?.focus_query||r.editorial_decision_gate?.focus_query||runQuery||'').trim();
+   if(savedQuestion)target.searchParams.set('query',savedQuestion);
+  }
+  if(!target.searchParams.get('market')&&runMarket)target.searchParams.set('market',runMarket);
+  a.href=target.pathname+target.search;
+  a.textContent='Review saved Growth copy and prepare CMS package'+(savedQuestion?' for “'+savedQuestion+'”':'');
+ }
+ // Share Free Growth's genuinely grounded Gemini check; never misattribute other AI providers.
+ var autoAiPending=false;
+ async function triggerAutomaticAi(d){
+  if(!d||!d.ai_check||autoAiPending)return;
+  var c=d.ai_check,already=(c.summary&&c.summary.engines||[]).some(function(e){return e.id==='google_aio'&&e.checked&&e.verifiable});
+  if(already){d.automatic_ai_status='ALREADY_CHECKED';var ready=document.getElementById('growthAiCheck');if(ready)renderAiCheck(ready,d);return}
+  autoAiPending=true;d.automatic_ai_status='RUNNING';
+  var box=document.getElementById('growthAiCheck');if(box)renderAiCheck(box,d);
+  try{
+   var r=await fetch('/api/tracker-client/'+encodeURIComponent(token)+'/growth/ai-answer/automatic?page_id='+encodeURIComponent(id)+runParams,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'});
+   var j=await r.json();if(!r.ok||!j.success)throw Error(j.code||'Automatic provider unavailable');
+   d.automatic_ai_status=j.status;
+   if(j.ai_check){d.ai_check=j.ai_check;if(last&&last===d)last.ai_check=j.ai_check;renderAiContentTasks(d,document.getElementById('growthGapChoice'))}
+  }catch(e){d.automatic_ai_status='PROVIDER_UNAVAILABLE'}
+  finally{autoAiPending=false;var current=document.getElementById('growthAiCheck');if(current)renderAiCheck(current,d)}
  }
  // While the research runs, the optional AI check for the page's keyword (no research is started for it).
  async function showAiEarly(){
   var early=document.getElementById('growthAiEarly');if(!early||early.childNodes.length)return;
   try{var r=await fetch('/api/tracker-client/'+encodeURIComponent(token)+'/growth/ai-check?page_id='+encodeURIComponent(id)+runParams,{credentials:'same-origin',cache:'no-store'});
-   var j=await r.json();if(!j.success||!j.ai_check||container.childNodes.length)return;
+   var j=await r.json();if(!j.success||!j.ai_check||early.childNodes.length)return;
    var box=node('section',null,early);node('h2','AI answers for “'+j.ai_check.search_term+'” — optional',box);
    renderAiCheck(box,{ai_check:j.ai_check});
   }catch(e){}
  }
+ // Inline stale-page action runs the same owner research route as the top button,
+ // but first invalidates the cached old page snapshot. The persisted selection
+ // is not deleted: the server maps pending choices onto the new research.
+ async function refreshChangedPageResearch(){
+  var url='/api/tracker-client/'+encodeURIComponent(token)+'/growth/research-cache/clear?page_id='+encodeURIComponent(id)+runParams;
+  var r=await fetch(url,{method:'POST',credentials:'same-origin',cache:'no-store'});
+  var data=await r.json().catch(function(){return {}});
+  if(!r.ok||!data.success)throw Error(data.code||'Could not refresh old research cache');
+  var success=await run();
+  if(!success)throw Error('The new research did not complete. Your earlier selection remains saved.');
+  return true;
+ }
  async function run(){
   var status=document.getElementById('researchStatus');
   // Visible activity while the research runs (a spinner; a still mark with reduced motion).
-  status.className='working';if(status.setAttribute)status.setAttribute('aria-busy','true');status.textContent=(runMarket||runQuery?'This run, chosen by the Opportunity Finder: '+(runQuery?'“'+runQuery+'”':'')+(runMarket?' in '+runMarket.toUpperCase():'')+' (your page setting is not changed). ':'')+'Analyzing the page, Search Console queries and the ranking pages… AI answers are optional: you can paste them below while this runs.';
+  firstProgress('Growth is checking the page and search competitors. AI systems are tracked separately.',true);
+  status.className='working';runProgressText(true);moveToResearch('researchStatus');if(status.setAttribute)status.setAttribute('aria-busy','true');status.textContent=(runMarket||runQuery?'This run, chosen by the Opportunity Finder: '+(runQuery?'“'+runQuery+'”':'')+(runMarket?' in '+runMarket.toUpperCase():'')+' (your page setting is not changed). ':'')+'Researching the existing page, available Google Search evidence and publicly accessible competitor pages… AI-source checks are separate and only count when verifiable. This run does not publish changes.';
   showAiEarly();
   document.getElementById('retryResearch').disabled=true;
   try{
@@ -868,12 +1405,16 @@
    });
    var result=await response.json();
    if(!response.ok||result.success!==true)throw Error(result.code||'Research unavailable');
-   last=result;render(result);pointHandoff(result);
-  }catch(e){status.textContent='Research could not complete: '+String(e.message||e);status.className='error';
-   document.getElementById('retryResearch').hidden=false
+   last=result;render(result);pointHandoff(result);showAiEarly();firstProgress('Research complete. Review the evidence and next action below.',false);runProgressText(false);moveToResearch('growthAiContentTasks');if(owner)triggerAutomaticAi(result);
+   return true;
+  }catch(e){firstProgress('Growth research failed: '+String(e.message||e)+'. No completed report was saved.',false);runProgressText(false);moveToResearch('researchStatus');status.textContent='Research could not complete: '+String(e.message||e);status.className='error';
+   document.getElementById('retryResearch').hidden=false;return false
   }finally{document.getElementById('retryResearch').disabled=false;if(status.className==='working')status.className='';if(status.removeAttribute)status.removeAttribute('aria-busy')}
  }
  document.getElementById('retryResearch').addEventListener('click',run);
+ // The finish step says "your concepts are saved": only shown once there is a report (organize() decides what it says).
+ var finishBox=document.getElementById('growthFinalActions');if(finishBox&&typeof document.querySelectorAll==='function')finishBox.hidden=true;
+ var publishOnLoad=document.getElementById('growthNextAction');if(publishOnLoad)publishOnLoad.hidden=true;
  async function restore(){
   var status=document.getElementById('researchStatus');
   // Never expose a stale download control if this viewer cannot load the owner report.
@@ -883,14 +1424,17 @@
    var saved=await response.json();
    if(!response.ok||saved.success!==true)throw Error(saved.code||'SAVED_REPORT_UNAVAILABLE');
    if(saved.found&&saved.report&&saved.report.success===true){
-    last=saved.report;render(saved.report);pointHandoff(saved.report);
+    last=saved.report;render(saved.report);pointHandoff(saved.report);showAiEarly();// Loading a saved report never starts an optional AI provider check.
     status.textContent='Saved research restored ('+String(saved.report.saved_at||'date unavailable').slice(0,10)+'). No new scan was run.';
-    document.getElementById('retryResearch').hidden=false;
+    firstProgress('Previous research available ('+String(saved.report.saved_at||'date unavailable').slice(0,10)+'). This is not a new scan of your current inputs. Choose Run Growth Research when ready.',false);
+    document.getElementById('retryResearch').hidden=true;
     return;
    }
-   status.textContent='No saved research report for this page, market and query. Run research to create one.';
+   status.textContent='No saved research report for this page, market and query yet. ';
+   firstProgress('Ready for the first Growth research run after all inputs are reviewed.',false);
+   // The only primary research action stays in the setup panel.
   }catch(e){status.textContent='Saved report could not be loaded: '+String(e.message||e)+'. No new scan was run.'}
-  document.getElementById('retryResearch').hidden=false;
+  document.getElementById('retryResearch').hidden=true;
  }
 
  // Market save is isolated in /growth-market-controls.js so a report-rendering failure cannot disable it.
@@ -913,5 +1457,7 @@
   document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(href),2000);
  });
+ // Input changes do not start an implicit research run.
+ showAiEarly();
  restore();
 })();

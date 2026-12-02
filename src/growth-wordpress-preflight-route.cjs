@@ -1,9 +1,11 @@
 'use strict';
+const {wordpressCredentialStore}=require('./growth-wordpress-credentials.cjs');
+const {fetchGrowthWordPressJson}=require('./growth-wordpress-https.cjs');
 const {createHash}=require('node:crypto');
 const {loadGrowthTrackerEvidence}=require('./growth-canonical-loader.cjs');
 const {createGrowthWordPressCandidateReader}=require('./growth-wordpress-candidate-reader.cjs');
 // Live, admin-only candidate discovery. No WP writes and no DB mutations.
-function registerGrowthWordPressPreflightRoute({app,pool,verifyEngineAccess,fetchImpl=globalThis.fetch}={}){
+function registerGrowthWordPressPreflightRoute({app,pool,verifyEngineAccess,fetchImpl=fetchGrowthWordPressJson}={}){
  if(typeof app?.get!=='function'||typeof pool?.query!=='function'||typeof verifyEngineAccess!=='function')
   throw Error('GROWTH_ROUTE_DEPENDENCIES_REQUIRED');
  app.get('/api/growth/wordpress/preflight/:clientId/:pageId',verifyEngineAccess,async(req,res)=>{
@@ -31,7 +33,7 @@ function registerGrowthWordPressPreflightRoute({app,pool,verifyEngineAccess,fetc
    if(issues.length===0){
     try {
      const read=createGrowthWordPressCandidateReader({siteUrl:profileRow.wp_url,
-      username:profileRow.wp_user,applicationPassword:profileRow.wp_app_password,fetchImpl});
+      username:profileRow.wp_user,applicationPassword:wordpressCredentialStore().open(profileRow.wp_app_password,profileRow),fetchImpl});
      candidate=await read({url});
     }catch(error){issues.push(error.message||'WORDPRESS_CANDIDATE_READ_FAILED');}
    }

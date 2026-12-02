@@ -10,9 +10,15 @@ h1{font-size:26px;margin:.3em 0}h2{font-size:17px;margin-top:20px}label{display:
 input,select,textarea{box-sizing:border-box;width:100%;padding:11px;border:1px solid #bac5d6;border-radius:7px;background:#fff;color:#172337;font:inherit}
 textarea{resize:vertical;min-height:100px}button{border:0;border-radius:8px;background:#1d4ed8;color:#fff;font-weight:750;padding:11px 16px;cursor:pointer}
 button:disabled{opacity:.5;cursor:not-allowed}button{transition:background-color .18s ease,transform .15s ease,box-shadow .18s ease}button:not(:disabled):active,button.growth-pressed{transform:scale(.98);filter:brightness(1.08)}button[data-busy="true"]{position:relative;padding-right:42px;cursor:progress;animation:growthButtonPulse 1.2s ease-in-out infinite}button[data-busy="true"]::after{content:"";position:absolute;right:14px;top:50%;width:14px;height:14px;margin-top:-9px;border:2px solid rgba(255,255,255,.55);border-top-color:white;border-radius:50%;animation:growthButtonSpin .7s linear infinite}button[data-done="true"]{background:#15803d;color:white}@keyframes growthButtonSpin{to{transform:rotate(360deg)}}@keyframes growthButtonPulse{50%{filter:brightness(1.1)}}@media(prefers-reduced-motion:reduce){button,button[data-busy="true"],button[data-busy="true"]::after{animation:none;transition:none}}.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:20px}
+/* One saved Growth proposal, editorial approval, then CMS download. */
+#download{background:#1d4ed8;color:#fff}
+#download:disabled{background:#d8dee8!important;color:#526076!important;border:1px solid #b8c3d3;opacity:1;box-shadow:none}
+#download:not(:disabled){background:#1d4ed8!important;color:#fff!important;box-shadow:0 4px 12px rgba(29,78,216,.2)}
+#cmsUnlockHint{font-weight:700;padding:10px 13px;border-radius:8px;background:#f1f5f9;color:#475569}
+#cmsUnlockHint[data-stage="ready"]{background:#eff6ff;color:#1d4ed8;border:1px solid #93c5fd}
 .small{font-size:13px;color:#64748b}.note{border-left:3px solid #2563eb;padding:12px;background:#eff6ff;border-radius:5px}
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}fieldset{margin:20px 0;padding:14px;border:1px solid #d7e0ee;border-radius:8px}
-.check{display:flex;gap:10px;align-items:flex-start}.check[hidden]{display:none}.check input{width:auto;margin-top:7px}
+.check{display:flex;gap:10px;align-items:flex-start}.check[hidden],.form-grid[hidden]{display:none}.check input{width:auto;margin-top:7px}
 [role=status]{white-space:pre-wrap;font-weight:650;overflow-wrap:anywhere}a{color:#1d4ed8}@media(max-width:650px){.form-grid{grid-template-columns:1fr}main{padding:16px}}
 </style>
 <script defer src="/growth-competitor-overview.js"></script>
@@ -34,6 +40,7 @@ button:disabled{opacity:.5;cursor:not-allowed}button{transition:background-color
 <form id="handoffForm">
 <fieldset><legend>2. Review the existing page and evidence</legend>
 <p id="canonicalUrl" class="small">Original page not checked yet.</p>
+<p id="trackedSeedNote" class="small" aria-live="polite"></p>
 <div id="growthResearchHints" class="note" hidden aria-live="polite"></div>
 <div id="growthCompetitorOverview" class="note" hidden></div>
 <p class="small"><a id="researchReviewLink" href="#">Open automatic Search / AI / competitor research for this page</a></p>
@@ -41,36 +48,53 @@ button:disabled{opacity:.5;cursor:not-allowed}button{transition:background-color
 <div><label for="cms">Website editor</label><select id="cms"><option value="generic">Other / custom CMS</option><option value="wix">Wix</option><option value="wordpress">WordPress</option><option value="webflow">Webflow</option><option value="squarespace">Squarespace</option><option value="custom">Custom</option></select></div>
 <div><label for="evidence">Research evidence</label><select id="evidence"><option value="needs_access">Needs access — no verified GSC</option><option value="observed">Observed — editor-reviewed source</option><option value="verified">Verified — exact GSC page/query data</option></select></div>
 </div>
-<label for="query">Working query (never claim an unverified ranking)</label><input id="query" maxlength="300">
-<label for="title">Reviewed SEO title</label><input id="title" maxlength="100" required>
-<label for="meta">Reviewed meta description</label><textarea id="meta" maxlength="220" rows="2" required></textarea>
+<label for="query">Customer question for this Growth draft (exact research intent)</label>
+<p class="small">This must match the customer question from the original Growth research. A tracked seed is not a substitute.</p><input id="query" maxlength="300" autocomplete="off"><div id="savedQuestionChooser" class="note" hidden aria-live="polite"><strong>Select the saved Growth research question</strong><p class="small">This CMS link did not contain a question, or the exact saved report was not found. Choose the correct previous research below. No new scan or credits are used.</p><div id="savedQuestionChoices"></div></div>
+<div id="existingMetadata" class="note" hidden><strong>Existing page metadata — reference only, not approved for this research question</strong><p id="existingTitle" class="small"></p><p id="existingMeta" class="small"></p></div>
+<div id="growthSeoFields" hidden><label for="title">SEO title draft from saved Growth content · review required</label><input id="title" maxlength="100" required>
+<label for="meta">Meta description draft for this customer question · review required</label>
+<p id="seoDraftNotice" class="small" hidden></p><p class="small">Do not reuse unconfirmed promises about availability, response time, licensing, service area or phone numbers.</p><textarea id="meta" maxlength="220" rows="2" required></textarea>
+<label class="check"><input id="personalVoice" type="checkbox"><span><strong>This page presents me as a person</strong> (a personal brand, for example you as a specialist): “I” and “my” are allowed in the title, description and text.</span></label></div>
 </fieldset>
-<fieldset><legend>3. Approve useful content for the original page</legend>
-<div class="actions"><button type="button" id="generateEditorialDraft" disabled>Optional AI-assisted draft from the original page</button><small id="aiDraftStatus" role="status">Only if an AI provider is configured; the normal no-GSC, no-provider handoff remains available.</small></div>
+<fieldset><legend>3. Review saved Growth content for the original page</legend>
+<p class="note"><strong>Growth content handoff:</strong> only a saved content proposal for the exact selected customer question can be reviewed and exported. If only research has been saved, Growth must first create the writing proposal. No duplicate AI draft is generated here.</p>
 <div id="growthProposal" class="note" hidden aria-live="polite"></div>
-<div id="mainPlacement"></div>
-<label for="heading">New approved H2 heading</label><input id="heading" required>
-<label for="copy">Fact-checked copy (at least 30 characters)</label><textarea id="copy" rows="7" required placeholder="Use real customer-approved facts and documented evidence. No invented reviews, rankings or projects."></textarea>
+<div id="growthReviewContent" hidden><div id="mainPlacement"></div>
+<label for="heading">Review the proposed H2 heading · approve before publication</label><input id="heading" required>
+<label for="copy">Reviewed copy (at least 30 characters; verify all factual and safety claims)</label><textarea id="copy" rows="7" required placeholder="Use real customer-approved facts and documented evidence. No invented reviews, rankings or projects."></textarea>
 <div id="growthAdditionalSections" aria-label="Additional optional drafted sections"></div>
-<div id="growthEarlier" class="note" hidden aria-live="polite"></div>
-<div class="form-grid"><div><label for="linkUrl">Optional contextual internal link URL</label><input id="linkUrl" type="url" placeholder="https://example.com/service/"></div><div><label for="linkText">Internal link label</label><input id="linkText" placeholder="Related service"></div></div>
+
+<div class="form-grid" id="growthVerifiedLinkFields" hidden><div><label for="linkUrl">Optional contextual internal link URL</label><input id="linkUrl" type="url"></div><div><label for="linkText">Internal link label</label><input id="linkText"></div></div>
 <label class="check" id="confirmAllWrap" hidden><input id="confirmAll" type="checkbox"><span id="confirmAllText">I checked every statement listed above.</span></label>
-<p id="noStatementsNote" class="small" hidden>No statement needs a separate tick: Growth checked this text for figures, named sources, promises and claims about what a tool does, and found none to confirm. Your review below still covers the whole text.</p>
-<label class="check"><input id="approved" type="checkbox" required><span>I reviewed the actual page, the proposed facts, source evidence and link. I approve a package for a human editor, not automatic publication.</span></label>
+<p id="noStatementsNote" class="small" hidden>No individual verification notes were generated. This does not prove that the text is correct or publication-ready. Review every factual and safety claim before approving.</p>
+<label class="check"><input id="approved" type="checkbox" required><span>I reviewed the actual page, the proposed facts, source evidence and link. I approve a package for a human editor, not automatic publication.</span></label></div>
 </fieldset>
+<p id="cmsUnlockHint" data-stage="locked" role="status" aria-live="polite">Review the saved Growth proposal, verify claims, then approve to unlock the CMS package.</p>
 <div class="actions"><button id="download" type="submit" disabled>4. Download reviewed CMS handoff ZIP</button><span id="downloadStatus" role="status"></span></div>
 <p id="downloadWhy" class="small" role="status" hidden></p>
 </form>
 <section id="publicationWrap" class="note" hidden aria-label="Record actual publication">
-<h2>5. After the change is live: record the publication</h2>
-<p>Only fill this in once the editor has actually published the change on the original page. This starts the 28-day measurement; it does not change the website.</p>
-<form id="publicationForm" novalidate>
+<h2>Finish · Record your published update</h2>
+<p>After you publish the approved changes in your own CMS, confirm the actual date below. Growth will measure eligible results later. It does not publish anything for you.</p>
+<div id="existingPublicationChoice" class="note" hidden>
+ <strong>Publication already recorded for this page and question.</strong>
+ <p id="previousPublicationSummary">Choose whether you are correcting the existing record or reporting a different, newer change that is already live.</p>
+ <div class="actions">
+  <button type="button" id="editPreviousPublication">Edit existing publication</button>
+  <button type="button" id="newPublishedUpdate">Register a newer published change</button>
+ </div>
+ <p class="small">A correction updates the original measurement record. A different, later publication starts a separate measurement period and can send a new confirmation e-mail with the changed content.</p>
+ </div>
+ <p id="publicationVersionChoice" role="status" aria-live="polite"></p>
+ <label id="reusePublicationEmailLabel" class="check" hidden><input id="reusePublicationEmail" type="checkbox" checked><span>For this later publication, send an updated confirmation and reminder to previously opted-in reminder recipients (when available).</span></label>
+ <form id="publicationForm" novalidate>
 <label class="check"><input id="confirmPublished" type="checkbox" required><span>I confirm that the changes were actually published on the live website. Record the real publication date below.</span></label>
 <label for="publishedAt">Publication date and time</label><input id="publishedAt" type="datetime-local" required>
 <label for="publicationNotes">What was actually published?</label><textarea id="publicationNotes" rows="3" maxlength="3000" required></textarea>
-<label for="reminderEmails">Remind me after 28 days by e-mail (optional, up to 5 addresses, separated by commas)</label><input id="reminderEmails" type="text" inputmode="email" autocomplete="email" placeholder="you@example.com, colleague@example.com">
-<p class="small">At the end of the test period (day 32) Growth reads the Search Console numbers itself and e-mails you a link to enter your enquiries for both periods. Nothing else to do now; you can change the text, date and addresses later.</p>
-<div class="actions"><button type="submit" id="recordPublication">Save publication checkpoint</button><span id="publicationStatus" role="status"></span></div>
+<details id="publicationReminderOptions"><summary>Optional · Reminder e-mails</summary><label for="reminderEmails">Remind me after 28 days (up to 5 e-mail addresses, separated by commas)</label><input id="reminderEmails" type="text" inputmode="email" autocomplete="email" placeholder="you@example.com, colleague@example.com"></details>
+<p class="small">After saving: Growth keeps the publication time. Where authorized, comparable Search Console periods are checked when they become available. You can also record your enquiries later; missing data is never counted as zero.</p>
+<div class="actions"><button type="submit" id="recordPublication">Confirm publication → start measurement</button><span id="publicationStatus" role="status"></span></div>
+<p id="publicationMeasurement" hidden><a id="publicationMeasureLink" class="primary" href="#">View your measurement status →</a></p>
 </form>
 </section>
 <p class="small">Includes editable Markdown, indexable HTML fragments, SEO metadata, a preservation checklist and an honest measurement plan. For Wix, use native heading/text elements, not an iframe.</p>

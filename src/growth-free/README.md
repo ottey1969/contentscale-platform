@@ -11,12 +11,19 @@ A public lead tool, **separate from the Tracker**. A visitor enters one page
   or this exact page is cited, which sites AI cites instead, and which of those also rank in Google.
   No AI API is called (no cost); answers are stored per check (`growth_free_ai_answers`) and included in the JSON.
   A test keeps the prompt identical to the Quick Scan prompt in `src/index.js`;
+* **Customer questions (form helper)**: "Suggest customer questions" reads what the page offers (title, H1, H2 only) and shows
+  Google's own questions for the search in the market (People also ask, related searches, through Serper) plus labelled AI
+  ideas (`src/growth-customer-questions.cjs`, shared with Tracker Growth). One click puts a question in the search term.
+  An access key is required, at most 10 per hour per visitor;
 * **Search Console (optional, no Google sign-in)**: the visitor uploads the Search Console export (Performance →
   filter Page → "Exact URL" → this page → Export → Download CSV, a ZIP) or one queries CSV, in the form or later on the
   result. Read by `gsc-export.cjs` (any language, any number format). It counts as evidence only when filtered on exactly
   this page (`Filters.csv`, or a `Pages.csv` with only this page): then the research uses the search terms like the
   Tracker's page-verified Search Console data. Otherwise it is shown as "not verified for this page". Stored per check
   (`growth_free_gsc_uploads`), deleted with the check, never in the Tracker;
+* **From the free rank tracker** (`src/rank-free/handoff.cjs`): a link with `topic` (the tracked keyword) and `rt` (a
+  signed handoff) fills in the owner's e-mail address and lets the check pick the best customer question about the topic;
+  the publication date recorded here marks the keyword as changed in the tracker. Without `rt` nothing changes;
 * **Result page order**: one step bar — 1 Research (AI answers, Search Console, Google), 2 Choose, 3 Text (AI concepts
   when writing is on — the default — otherwise the editor writes), 4 CMS package, 5 Publish & measure (opens once the change is live).
   The JSON is optional research data at the end, not a step.
@@ -163,4 +170,6 @@ Each item names the ranking pages and their Google positions. Tick what should g
 - `invited` (you and invited people);
 - `all` (default: every visitor; AI prepares the selected sections, at most `GROWTH_FREE_WRITES_PER_CHECK` runs of four).
 
-`GROWTH_FREE_WRITES_PER_CHECK` is the limit per check (default 3). The page is read again publicly, the text is checked against it, and failing sentences are marked for the editor. The last result stays on the result page. Nothing is published.
+`GROWTH_FREE_WRITES_PER_CHECK` is the limit per check (default 3); `GROWTH_FREE_WRITES_PER_DAY` caps AI writing runs of visitors' checks per 24 hours (default 40; the owner's checks do not count). The AI rewrite of a first-person title/description is limited to 5 per check. E-mails (confirmation, reminder) go to the first address only, unless the owner or an approved invitation made the check.
+
+No customer question typed: the check asks Google (Serper, one search) for what the page offers and researches the best matching question; AI ideas only with approved access. The result shows the question used and the other questions, each as a new check. A typed question always wins. The page is read again publicly, the text is checked against it, and failing sentences are marked for the editor. The last result stays on the result page. Nothing is published.

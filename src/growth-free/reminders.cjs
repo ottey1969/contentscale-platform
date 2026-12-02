@@ -23,7 +23,7 @@ function readPublishedOn(v, now = new Date()) {
   return { value: s };
 }
 
-const LOCALE = { en: 'en-GB', nl: 'nl-NL' };
+const LOCALE = { en: 'en-GB', nl: 'nl-NL', es: 'es-ES' };
 const ymd = d => d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10);
 const longDate = (d, lang) => new Date(ymd(d) + 'T12:00:00Z').toLocaleDateString(LOCALE[lang] || 'en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
@@ -61,18 +61,47 @@ const T = {
     stop: link => 'Wil je zulke e-mails niet? <a href="' + esc(link) + '">Stop deze herinnering</a>.',
     cSubject: 'Herinnering ingesteld: we mailen je vier weken na je aanpassing',
     cIntro: (url, d, due) => 'Je hebt ' + d + ' ingevuld als de datum waarop je aanpassing van <a href="' + esc(url) + '">' + esc(url) + '</a> live ging. Op ' + due + ' krijg je één e-mail met uitleg hoe je de 4 weken vóór en na vergelijkt in Google Search Console.',
+  },
+  es: {
+    subject: 'Cuatro semanas después de tu cambio: ¿cómo va tu página en Google?',
+    hello: 'Hola:',
+    intro: (url, q, d) => 'El ' + d + ' actualizaste <a href="' + esc(url) + '">' + esc(url) + '</a>' + (q ? ' para la búsqueda “' + esc(q) + '”' : '') + ', después del análisis gratuito de Growth. Han pasado cuatro semanas, así que ya puedes ver si más personas encuentran la página en Google.',
+    steps: 'Qué hacer (unos dos minutos)',
+    s1: 'Abre Google Search Console → Rendimiento → Resultados de búsqueda.',
+    s2: url => 'Añade el filtro Página → “URL exacta” → <strong>' + esc(url) + '</strong>.',
+    s3: (a, b) => 'Fecha → Personalizado: <strong>' + a + ' – ' + b + '</strong> (las 4 semanas antes del cambio). Haz clic en Exportar → Descargar CSV. Recibes un ZIP.',
+    s4: (a, b) => 'Haz lo mismo para <strong>' + a + ' – ' + b + '</strong> (las 4 semanas después del cambio).',
+    s5: link => 'Sube los dos archivos ZIP en <a href="' + esc(link) + '">tu página de resultados</a>. Allí ves, uno al lado del otro, cuántas veces se mostró la página en Google y cuántos clics recibió, antes y después.',
+    noGsc: '¿No tienes Search Console? En la misma página de resultados puedes empezar un análisis nuevo: vuelve a comparar tu página con las páginas que Google muestra ahora.',
+    honest: 'Un cambio en Google no demuestra que lo causara tu actualización: la temporada, otras webs y el propio Google también influyen.',
+    once: 'Este es el único recordatorio para este análisis.',
+    stop: link => '¿No quieres correos como este? <a href="' + esc(link) + '">Detén este recordatorio</a>.',
+    cSubject: 'Recordatorio activado: te escribiremos cuatro semanas después de tu cambio',
+    cIntro: (url, d, due) => 'Indicaste el ' + d + ' como la fecha en que tu cambio de <a href="' + esc(url) + '">' + esc(url) + '</a> se publicó. El ' + due + ' recibirás un correo que explica cómo comparar en Google Search Console las 4 semanas antes y después.',
   }
 };
 const wrap = body => '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#111;max-width:620px">' + body + '</div>';
 
-function reminderMessage({ url, query, publishedOn, resultLink, stopLink, lang = 'en' }) {
+// The saved editor note is a declaration of work, not proof of ranking or live publication.
+function changeSummary(note, lang) {
+  const value = typeof note === 'string' ? note.trim().slice(0,500) : '';
+  if (!value) return '';
+  const labels = {
+    en: ['Recorded page changes','As reported by the editor; not independently verified.'],
+    nl: ['Geregistreerde paginawijzigingen','Zoals opgegeven door de redacteur; niet onafhankelijk geverifieerd.'],
+    es: ['Cambios registrados en la página','Según lo declarado por el editor; sin verificación independiente.']
+  };
+  const l = labels[lang] || labels.en;
+  return '<h3>' + l[0] + '</h3><p>' + esc(value) + '</p><p><small>' + l[1] + '</small></p>';
+}
+function reminderMessage({ url, query, publishedOn, note, resultLink, stopLink, lang = 'en' }) {
   const t = T[lang] || T.en, l = T[lang] ? lang : 'en', w = windowsOf(publishedOn), d = x => longDate(x, l);
-  return { subject: t.subject, html: wrap('<p>' + t.hello + '</p><p>' + t.intro(url, query, d(publishedOn)) + '</p><h3>' + t.steps + '</h3><ol><li>' + t.s1 + '</li><li>' + t.s2(url) + '</li><li>' +
+  return { subject: t.subject, html: wrap('<p>' + t.hello + '</p><p>' + t.intro(url, query, d(publishedOn)) + '</p>' + changeSummary(note,l) + '<h3>' + t.steps + '</h3><ol><li>' + t.s1 + '</li><li>' + t.s2(url) + '</li><li>' +
     t.s3(d(w.before.start), d(w.before.end)) + '</li><li>' + t.s4(d(w.after.start), d(w.after.end)) + '</li><li>' + t.s5(resultLink) + '</li></ol><p>' + t.noGsc + '</p><p><small>' + t.honest + '</small></p><p><small>' + t.once + ' ' + t.stop(stopLink) + '</small></p>') };
 }
-function confirmationMessage({ url, publishedOn, stopLink, lang = 'en' }) {
+function confirmationMessage({ url, publishedOn, note, stopLink, lang = 'en' }) {
   const t = T[lang] || T.en, l = T[lang] ? lang : 'en';
-  return { subject: t.cSubject, html: wrap('<p>' + t.hello + '</p><p>' + t.cIntro(url, longDate(publishedOn, l), longDate(dueAt(publishedOn), l)) + '</p><p><small>' + t.stop(stopLink) + '</small></p>') };
+  return { subject: t.cSubject, html: wrap('<p>' + t.hello + '</p><p>' + t.cIntro(url, longDate(publishedOn, l), longDate(dueAt(publishedOn), l)) + '</p>' + changeSummary(note,l) + '<p><small>' + t.stop(stopLink) + '</small></p>') };
 }
 
 // Before/after from the uploaded exports: only exports filtered on exactly this page count; each period must fall on its
@@ -82,40 +111,76 @@ function compareUploads(uploads, publishedOn, term) {
   const w = windowsOf(publishedOn), ok = (uploads || []).filter(u => u.status === 'VERIFIED_FOR_PAGE' && u.period_start && u.period_end);
   const pick = side => ok.filter(u => side === 'before' ? u.period_end < publishedOn : u.period_start > publishedOn).slice(-1)[0] || null;
   const view = u => u && { period: { start: u.period_start, end: u.period_end }, totals: u.totals || null, file_name: u.file_name,
+    ...(u.source ? { source: u.source, report_title: u.report_title || null } : {}),
     search_term_row: gscExport.termInExport({ queries: u.queries || [] }, term),
     matches_window: null };
   const before = view(pick('before')), after = view(pick('after'));
-  if (before) before.matches_window = before.period.start === w.before.start && before.period.end === w.before.end;
-  if (after) after.matches_window = after.period.start === w.after.start && after.period.end === w.after.end;
+  // Search Console's "Last 28 days" ends one to three days before the export, so an export of 28 days that ends at most
+  // two days before the window's end counts as these 4 weeks; the exact dates stay visible next to it.
+  const shift = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / DAY);
+  const fits = (p, win) => { const days = shift(p.start, p.end) + 1, lag = shift(p.end, win.end); return days >= 27 && days <= 29 && lag >= 0 && lag <= 2; };
+  if (before) before.matches_window = fits(before.period, w.before);
+  if (after) after.matches_window = fits(after.period, w.after);
+  if (before && before.totals && before.totals.period_inferred) before.period.inferred = String(before.totals.period_inferred);
+  if (after && after.totals && after.totals.period_inferred) after.period.inferred = String(after.totals.period_inferred);
   const missing = [!before && 'before', !after && 'after'].filter(Boolean);
+  // A verified export whose file does not say which dates it covers: shown, never placed on a side by guessing.
+  const undated = (uploads || []).filter(u => u.status === 'VERIFIED_FOR_PAGE' && !(u.period_start && u.period_end)).slice(-1)[0] || null;
   return { published_on: publishedOn, windows: w, before, after, missing, ready: !missing.length,
+    undated: undated && { file_name: undated.file_name, totals: undated.totals || null, uploaded_at: undated.created_at || null },
     note: 'Search Console numbers for this exact page, 4 weeks before and after the update. A change is not proof that the update caused it.' };
 }
 
-function brevo(fetchImpl) {
+// Historical comparisons use only exact-page exports within their own measurement window.
+function compareHistory(history,uploads,term,activeDate=null){
+ const dates=[...new Set([...(Array.isArray(history)?history:[]).map(x=>x&&x.published_on),activeDate].filter(x=>typeof x==='string'&&YMD.test(x)))].sort();
+ return dates.map(date=>{
+  const w=windowsOf(date);
+  const eligible=(uploads||[]).filter(u=>u.status==='VERIFIED_FOR_PAGE'&&u.period_start&&u.period_end&&(
+   (u.period_start>=w.before.start&&u.period_end<=w.before.end)||(u.period_start>=w.after.start&&u.period_end<=w.after.end)));
+  const result=compareUploads(eligible,date,term);
+  const overlapping=dates.filter(other=>other!==date&&other>=w.before.start&&other<=w.after.end);
+  return {...result,overlapping_publications:overlapping};
+ });
+}
+
+function brevo(fetchImpl,{classify=false}={}) {
   return ({ to, subject, html }) => {
     const key = process.env.BREVO_API_KEY; if (!key || typeof fetchImpl !== 'function') return Promise.resolve(false);
     return fetchImpl('https://api.brevo.com/v3/smtp/email', { method: 'POST', headers: { 'Content-Type': 'application/json', 'api-key': key }, signal: AbortSignal.timeout(10000),
       body: JSON.stringify({ to: to.map(email => ({ email })), sender: { email: process.env.FROM_EMAIL || 'info@contentscale.site', name: process.env.SENDER_NAME || 'ContentScale Growth' }, subject, htmlContent: html }) })
-      .then(r => !!(r && r.ok)).catch(() => false);
+      .then(r => {
+        if(r?.ok)return true;
+        return classify && !(r && r.status >= 400 && r.status < 500 && r.status !== 408) ? 'unknown' : false;
+      }).catch(() => classify ? 'unknown' : false);
   };
 }
-// The language of the page: the one chosen for the check, else the one the research used (the page's html lang).
-const languageOf = row => String((row.market && row.market.language) || row.hl || (row.report && row.report.search_discovery && row.report.search_discovery.search_locale && row.report.search_discovery.search_locale.hl) || 'en').toLowerCase().slice(0, 3);
+// The language of the e-mail: the language the visitor used the check in (owner 2026-11-12: "Spanish is Spanish, English
+// is English"); for older checks the language chosen for the market, else the one the research used (the page's html lang).
+// Who gets the e-mails: the first address, which the visitor entered for themselves. The other addresses only for the
+// owner's own checks and approved invitations: otherwise anyone could make this sender e-mail strangers.
+const recipientsOf = row => { const all = Array.isArray(row.emails) && row.emails.length ? row.emails : [row.email];
+  return row.access_label === 'admin' || row.invite_id ? all.filter(Boolean) : [all[0] || row.email].filter(Boolean); };
+const languageOf = row => String(row.ui_lang || (row.market && row.market.language) || row.hl || (row.report && row.report.search_discovery && row.report.search_discovery.search_locale && row.report.search_discovery.search_locale.hl) || 'en').toLowerCase().slice(0, 3);
 const modelFor = model => model === undefined ? (() => { try { return require('../growth-task-meaning.cjs').geminiModel(); } catch (e) { return null; } })() : model;
 
 // Sends every due reminder once (at most 3 attempts). links: { result(row), stop(token) }.
 async function sendDueFreeReminders(pool, storage, { send, links, now = new Date(), model } = {}) {
   let sent = 0, failed = 0;
-  for (const row of await storage.dueReminders(pool, { now })) {
+  for (const {id} of await storage.dueReminders(pool, { now })) {
+    const row = await storage.claimReminder(pool,{id,now});
+    if(!row)continue;
     const lang = languageOf(row);
-    const m = await localize(reminderMessage({ url: row.url, query: String(row.query || (row.summary && row.summary.checked && row.summary.checked.search_term) || ''), publishedOn: row.published_on,
-      resultLink: links.result(row), stopLink: links.stop(row.reminder_token, row), lang: T[lang] ? lang : 'en' }), lang, { model: modelFor(model) });
-    const ok = await Promise.resolve(send({ to: [row.email], subject: m.subject, html: m.html })).catch(() => false);
-    await storage.markReminder(pool, { id: row.id, sent: ok });
-    if (ok) sent++; else failed++;
+    // Written languages (en/nl/es) go as written; any other language is translated and checked, else English.
+    const own = T[lang] ? lang : null, write = msg => own ? msg : localize(msg, lang, { model: modelFor(model) });
+    const m = await write(reminderMessage({ url: row.url, query: String(row.query || (row.summary && row.summary.checked && row.summary.checked.search_term) || ''), publishedOn: row.published_on, note: row.published_note,
+      resultLink: links.result(row), stopLink: links.stop(row.reminder_token, row), lang: own || 'en' }));
+    const outcome = await Promise.resolve().then(() => send({ to: recipientsOf(row), subject: m.subject, html: m.html })).catch(() => 'unknown');
+    const accepted = outcome === true;
+    await storage.markReminder(pool, { id: row.id, sent: accepted, ...(outcome !== true && outcome !== false ? {unknown:true} : {}) });
+    if (accepted) sent++; else failed++;
   }
   return { sent, failed };
 }
 
-module.exports = { readPublishedOn, reminderMessage, confirmationMessage, compareUploads, sendDueFreeReminders, brevo, languageOf, modelFor, dueAt, windowsOf, T };
+module.exports = { compareHistory, recipientsOf, readPublishedOn, reminderMessage, confirmationMessage, compareUploads, sendDueFreeReminders, brevo, languageOf, modelFor, dueAt, windowsOf, T };
