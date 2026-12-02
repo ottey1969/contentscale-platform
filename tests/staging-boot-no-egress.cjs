@@ -11,4 +11,29 @@ net.Socket.prototype.connect=function(...args){
  if(!local(host))throw Error('STAGING-CI-EGRESS-DENIED: '+String(host).slice(0,70));
  return rawConnect.apply(this,args);
 };
-globalThis.fetch=async()=>{throw Error('STAGING-CI-EXTERNAL-FETCH-DENIED')};
+const confirmationAttempts=new Map();
+globalThis.fetch=async(url, options)=>{
+ const website=/^https:\/\/(commercial-[a-f0-9]{16}\.example)\/$/.exec(String(url));
+ if(website && /^Mozilla.*ContentScalePublicContactCheck/.test(options?.headers?.['User-Agent']||'')){
+  const html='<html lang="en"><head><title>Roofing contractor</title></head><body><h1>Roof repair services</h1>'+
+    '<p>Our roofing team provides emergency repairs and inspections for local businesses.</p>'.repeat(12)+
+    '<a href="/contact">Contact our roofing team</a></body></html>';
+  const response=new Response(html,{headers:{'Content-Type':'text/html'}});
+  Object.defineProperty(response,'url',{value:String(url)});
+  return response;
+ }
+
+ if(process.env.BREVO_API_KEY==='staging-ci-quick-scan-fixture'
+   && url==='https://api.brevo.com/v3/smtp/email' && options?.method==='POST'){
+  const email=JSON.parse(options.body).to?.[0]?.email||'';
+  if(/^(retry|unknown)\+[0-9a-f]+@confirm\.example$/.test(email)){
+   const attempts=(confirmationAttempts.get(email)||0)+1;
+   confirmationAttempts.set(email,attempts);
+   if(attempts===1 && email.startsWith('unknown+')) throw Error('STAGING-CI-PROVIDER-RESPONSE-LOST');
+   if(attempts===1)return new Response('{}',{status:429,headers:{'Retry-After':'0'}});
+   if(attempts===2)return new Response('{}',{status:201});
+   throw Error('STAGING-CI-DUPLICATE-CONFIRMATION');
+  }
+ }
+ throw Error('STAGING-CI-EXTERNAL-FETCH-DENIED');
+};
