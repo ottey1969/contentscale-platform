@@ -43,5 +43,15 @@ jobs:
         run: npm run test:quality
       - name: Lint browser and server source
         run: npm run lint
+      - name: Build installable WP Connect plugin
+        run: |
+          cd wordpress
+          zip -X -r "${RUNNER_TEMP}/contentscale-connect.zip" contentscale-connect
+          unzip -t "${RUNNER_TEMP}/contentscale-connect.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contentscale-connect-installation
+          path: ${{ runner.temp }}/contentscale-connect.zip
+          if-no-files-found: error
       - name: Done
         run: echo "OK — CEO domain boundary and startup syntax verified"
