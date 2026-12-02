@@ -94,7 +94,7 @@ test('an existing Free Growth report can switch language and clarify a search wi
   const app = require('express')();
   const { registerFreeGrowth, freeGrowthConfig } = require('../src/growth-free/routes.cjs');
   const key = 'fixture-access-for-local-test';
-  registerFreeGrowth(app, null, { config: freeGrowthConfig({
+  registerFreeGrowth(app, null, { storage:{ensureTables:async()=>{},getCheck:async()=>null}, config: freeGrowthConfig({
     GROWTH_FREE_ACCESS_KEYS: JSON.stringify([{ key, label: 'fixture' }])
   }) });
   const server = app.listen(0);

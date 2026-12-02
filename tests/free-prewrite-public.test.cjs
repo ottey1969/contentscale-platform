@@ -193,6 +193,15 @@ test('private public briefs in Chromium use the canonical publication history fo
       const reopened = await browser.newPage();
       await reopened.goto(savedUrl);
       await reopened.waitForFunction(() => document.querySelector('#entries').textContent.includes('LIVE_PUBLIC_HTTPS'));
+      if (lang === 'es') {
+        const handoff = reopened.locator('#decision a[href*="#prewrite="]');
+        assert.equal(await handoff.count(),0);
+        await reopened.context().addCookies([ownerCookie()]);
+        await reopened.reload();
+        await handoff.waitFor();
+        const growthUrl = new URL(await handoff.getAttribute('href'),origin);
+        assert.equal(growthUrl.searchParams.get('url'),actualUrl);
+      }
       await reopened.close();
       if (lang === 'en') {
         // The visitor's second brief this week, from the same computer: refused before the form is even filled in
@@ -269,6 +278,97 @@ test('private public briefs in Chromium use the canonical publication history fo
     if (server) await new Promise(resolve => server.close(resolve));
     await pool.end();
     await admin.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE');
+    await admin.end();
+  }
+});
+
+test('a published CREATE brief transfers five dated AI answers only through the owner Growth handoff', {
+  skip: !disposable && 'Requires disposable PostgreSQL', timeout: 30000
+}, async () => {
+  const { randomBytes, createHash } = require('node:crypto');
+  const { Pool } = require('pg');
+  const { registerFreePrewrite } = require('../src/free-prewrite.cjs');
+  const { registerFreeGrowth, freeGrowthConfig } = require('../src/growth-free/routes.cjs');
+  const { sign } = require('../src/owner-session.cjs');
+  const schema = 'prewrite_handoff_' + randomBytes(8).toString('hex');
+  const admin = new Pool({ connectionString: database });
+  const pool = new Pool({ connectionString: database, options: '-c search_path=' + schema });
+  const adminKey = 'handoff-owner-fixture-123456';
+  const previous = process.env.GROWTH_FREE_ADMIN_KEY;
+  process.env.GROWTH_FREE_ADMIN_KEY = adminKey;
+  try {
+    await admin.query('CREATE SCHEMA ' + schema);
+    await pool.query(`CREATE TABLE prewrite_briefs (
+      id SERIAL PRIMARY KEY, client_id INT, status TEXT, keyword TEXT, language TEXT, region TEXT,
+      brief_json JSONB, public_site TEXT, public_access_hash TEXT UNIQUE, published_url TEXT, created_at TIMESTAMPTZ)`);
+    const publicSite = 'https://handoff.example/';
+    const url = publicSite + 'published-guide/';
+    const query = 'Hoe maak je een planning?';
+    const key = 'a'.repeat(64);
+    const timestamp = '2026-01-01T12:00:00.000Z';
+    const engines = ['google_aio','chatgpt','perplexity','claude','copilot'];
+    const brief = {
+      content_decision:{recommended_treatment:'CREATE_NEW_PAGE'},meta_package:{url_slug:'original-plan'},
+      customer_question:{text:query},
+      ai_system_evidence:Object.fromEntries(engines.map(engine=>[engine,{
+        text:'Opgeslagen nulmeting voor '+engine+'. Maak eerst een planning en verdeel het werk in afzonderlijke stappen.',
+        checked_at:timestamp
+      }]))
+    };
+    await pool.query(`INSERT INTO prewrite_briefs(status,keyword,language,region,brief_json,public_site,public_access_hash,published_url,created_at)
+      VALUES ('published',$1,'nl','nl',$2,$3,$4,$5,$6)`,
+    ['Planning',brief,publicSite,createHash('sha256').update(key).digest('hex'),url,timestamp]);
+    const app = express();
+    app.use(express.json());
+    registerFreePrewrite(app,pool);
+    const growth = registerFreeGrowth(app,pool,{
+      config:freeGrowthConfig({GROWTH_FREE_ADMIN_KEY:adminKey,GROWTH_FREE_ACCESS_KEYS:JSON.stringify([
+        {key:'public-test-key',label:'public',hosts:['test.example']}
+      ])}),
+      engine:async()=>({statusCode:200,report:{success:true,editorial_decision_gate:{decision:'NO_CHANGE'}}}),
+      engineDeps:{aiGapModel:null,groundedAnswer:async()=>({status:'NOT_CONFIGURED'})}
+    });
+    const api = request(app);
+    const exp = String(Date.now()+60000);
+    const cookie = 'gf_admin='+exp+'.'+sign(adminKey,exp);
+    const result = () => api.get('/api/free-pre-write/result').set('Authorization','Bearer '+key);
+    assert.equal((await result().expect(200)).body.growth_handoff_url,undefined);
+    const {growth_handoff_url:handoff} = (await result().set('Cookie',cookie).expect(200)).body;
+    const link = new URL(handoff,'https://app.example');
+    assert.equal(link.searchParams.get('url'),url);
+    assert.equal(link.searchParams.get('query'),query);
+    const input = {prewrite_ref:key,url,query,market:'NL',language:'nl',consent:true,no_gsc:true,
+      email:'handoff@example.test',key:'public-test-key'};
+    const start = body=>api.post('/api/free-growth/checks').set('Cookie',cookie)
+      .set('X-Requested-With','growth-free-admin').send(body);
+    const unauthorized = await api.post('/api/free-growth/checks').send(input);
+    assert.ok([403,409].includes(unauthorized.status),unauthorized.text);
+    await start({...input,url:publicSite+'original-plan/'}).expect(409);
+    await start({...input,query:'Andere vraag'}).expect(409);
+    await start({...input,market:'ES'}).expect(409);
+    const accepted = await start(input).expect(202);
+    await growth.idle();
+    const report = () => api.get('/api/free-growth/checks/'+accepted.body.id+'?k='+accepted.body.key);
+    const owner = (await report().set('Cookie',cookie).expect(200)).body;
+    assert.equal(owner.proof_history.prewrite.target.url,url);
+    assert.deepEqual(owner.proof_history.prewrite_ai_baseline.map(x=>x.engine).sort(),engines.sort());
+    assert.ok(owner.proof_history.prewrite_ai_baseline.every(x=>new Date(x.recorded_at).toISOString()===timestamp));
+    assert.equal(owner.ai.saved_answers.length,0);
+    assert.equal(owner.ai.ai_question.text,query);
+    const {saveAiAnswer} = require('../src/growth-free/store.cjs');
+    const {rows:[{id:checkId}]} = await pool.query('SELECT id FROM growth_free_checks WHERE public_id=$1',[accepted.body.id]);
+    await saveAiAnswer(pool,{checkId,engine:'chatgpt',rawText:'Nieuwe meting',parsed:{answer:'Nieuwe meting'}});
+    const after = (await report().set('Cookie',cookie).expect(200)).body;
+    assert.equal(after.ai.saved_answers.length,1);
+    assert.equal(after.proof_history.prewrite_ai_baseline.length,5);
+    const visitor = (await report().expect(200)).body;
+    assert.equal(visitor.proof_history.prewrite,null);
+    assert.deepEqual(visitor.proof_history.prewrite_ai_baseline,[]);
+  } finally {
+    if(previous===undefined) delete process.env.GROWTH_FREE_ADMIN_KEY;
+    else process.env.GROWTH_FREE_ADMIN_KEY = previous;
+    await pool.end();
+    await admin.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE');
     await admin.end();
   }
 });

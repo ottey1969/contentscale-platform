@@ -1046,6 +1046,12 @@ function proofOverview(p){
  h+='<h3 data-no-translate><a href="#stepReview">'+esc(l.actions)+'</a></h3>';
  h+=actions.length?'<ul>'+actions.map(function(x){return '<li>'+esc(x.title)+'</li>'}).join('')+'</ul>':'<p class="muted" data-no-translate>'+esc(l.unknown)+'</p>';
  if(applied.length)h+='<ul>'+applied.map(function(x){return '<li>✓ '+esc(x.title)+' · '+esc(x.at||'')+'</li>'}).join('')+'</ul>';
+ if(p.prewrite_ai_baseline&&p.prewrite_ai_baseline.length){
+  var baselineTitle={nl:'AI-nulmeting uit Free Pre-Write',en:'AI baseline from Free Pre-Write',es:'Medición inicial de IA de Free Pre-Write'}[PAGE_LANG];
+  h+='<h3>'+esc(baselineTitle)+'</h3>'+p.prewrite_ai_baseline.map(function(item){
+   return '<details><summary>'+esc(item.engine)+' · '+esc(item.recorded_at||l.unknown)+'</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(item.text)+'</pre></details>';
+  }).join('');
+ }
  if(p.prewrite)h+='<details><summary>Pre-Write Brief</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(JSON.stringify(p.prewrite.brief,null,2))+'</pre></details>';
  return h;
 }
@@ -1848,7 +1854,7 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
       const summary=summarizeFreeGrowth(out.report,{url:job.url,query:job.query});
       // The AI systems are asked the best real Google question for the search term, not the bare keyword (owner 2026-11-12).
       try{const loc=out.report.search_discovery&&out.report.search_discovery.search_locale||{};
-       const aq=await aiQuestionForTerm({term:job.query,gl:loc.gl||'us',hl:loc.hl||'en',...(engineDeps.questionFetch?{fetchImpl:engineDeps.questionFetch}:{})});
+       const aq=job.prewriteHandoff?{text:job.query,source:'PREWRITE_HANDOFF'}:await aiQuestionForTerm({term:job.query,gl:loc.gl||'us',hl:loc.hl||'en',...(engineDeps.questionFetch?{fetchImpl:engineDeps.questionFetch}:{})});
        if(aq)out.report.ai_question=aq}catch(e){}
       if(job.approved){
        const provider=engineDeps.groundedAnswer||groundedGeminiAnswer;
@@ -1970,6 +1976,22 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
    if(sessionValid(req)&&req.get&&req.get('x-requested-with')==='growth-free-admin'){
     const input=readInput(b,res);if(!input)return;
     await storage.ensureTables(pool);
+    if (b.prewrite_ref) {
+     const prewrite = require('../free-prewrite.cjs');
+     const handoff = await prewrite.resolveOwnerGrowthHandoff(pool,b.prewrite_ref,input.url,input.query);
+     if (handoff) {
+      const market = String(handoff.market || '').toUpperCase().replace(/^UK$/,'GB');
+      if ((market && (input.market?.countries || []).join(',') !== market) ||
+          (handoff.language && input.market?.language !== handoff.language)) {
+       return res.status(409).json({success:false,error:'Use the country and language from the original Pre-Write research.'});
+      }
+      input.prewriteBriefId = handoff.id;
+      input.prewriteBaseline = handoff.answers;
+     } else {
+      input.prewriteBriefId = await prewrite.resolveGrowthSource(pool,b.prewrite_ref,input.url,input.query);
+      if (!input.prewriteBriefId) return res.status(409).json({success:false,error:'The Pre-Write Brief does not match this published page and question.'});
+     }
+    }
     return await start(res,input,{accessLabel:'admin',marketingConsent:tipsOf(b),fresh:b.fresh===true});
    }
    // From the free rank tracker with a valid handoff: access of its own (also when approval is required), own weekly limit.
@@ -2121,15 +2143,30 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
   // A verified Search Console export changes the research, so a stored result without it is not reused.
   const treated=await treatedFor({url:input.url,market:input.market,owner:accessLabel==='admin',inviteId});
   if(input.query&&treated.some(q=>questionKey(q)===questionKey(input.query)))return res.status(409).json({success:false,code:'QUESTION_ALREADY_TREATED',error:'This question has already been published for this page and market. Choose a different customer question.'});
-  const cacheEligible=!input.gsc&&!input.sitemap&&!input.topic&&!input.aiAnswers.length&&!input.rankRef&&(Boolean(input.query)||!treated.length);
+  const cacheEligible=!input.gsc&&!input.sitemap&&!input.topic&&!input.aiAnswers.length&&!input.prewriteBriefId&&!input.rankRef&&(Boolean(input.query)||!treated.length);
   const cached=!fresh&&cacheEligible?await storage.recentResult(pool,{url:input.url,query:input.query,market:input.market,engineVersion:engineVersion(),accessLabel,inviteId}):null;
   // A cached result costs nothing, so it never uses up an invitation.
   if(!cached&&beforeRun&&!(await beforeRun()))return;
-  const row=await storage.createCheck(pool,{email:input.email,emails:input.emails,ipHash,url:input.url,host:input.host,query:input.query,marketingConsent,cached,cacheEligible,accessLabel,inviteId,market:input.market,uiLang:input.uiLang||null,gscDeclined:!!input.gscDeclined});
+  const create = db => storage.createCheck(db,{email:input.email,emails:input.emails,ipHash,url:input.url,host:input.host,query:input.query,marketingConsent,cached,cacheEligible,accessLabel,inviteId,market:input.market,uiLang:input.uiLang||null,gscDeclined:!!input.gscDeclined,prewriteBriefId:input.prewriteBriefId});
+  let row;
+  if (input.prewriteBaseline?.length) {
+   const db = await pool.connect();
+   try {
+    await db.query('BEGIN');
+    row = await create(db);
+    for (const item of input.prewriteBaseline) {
+     await storage.saveAiAnswer(db,{checkId:row.id,engine:item.engine,rawText:item.text,parsed:item.parsed,recordedAt:item.recordedAt});
+    }
+    await db.query('COMMIT');
+   } catch (error) {
+    await db.query('ROLLBACK').catch(()=>{});
+    throw error;
+   } finally { db.release(); }
+  } else row = await create(pool);
   await saveStartAnswers(row,input.url,input.aiAnswers);
   if(input.gsc)await storage.saveGscUpload(pool,{checkId:row.id,fileName:input.gsc.fileName,upload:input.gsc.upload});
   await attachRank(row,input.rankRef);
-  if(!cached){queue.push({id:row.id,url:input.url,query:input.query,topic:input.topic,market:input.market,inviteId,approved:accessLabel==='admin'||!!inviteId,treated,gscAudit:input.gsc?.upload?.source==='GSC_REPORT'?input.gsc.upload:null,gscRows:gscRowsOf(input.gsc,input.url),sitemap:input.sitemap});pump()}
+  if(!cached){queue.push({id:row.id,url:input.url,query:input.query,topic:input.topic,market:input.market,inviteId,approved:accessLabel==='admin'||!!inviteId,prewriteHandoff:input.prewriteBaseline!==undefined,treated,gscAudit:input.gsc?.upload?.source==='GSC_REPORT'?input.gsc.upload:null,gscRows:gscRowsOf(input.gsc,input.url),sitemap:input.sitemap});pump()}
   res.status(202).json({success:true,id:row.public_id,key:row.access_key,status:row.status,result_url:resultUrl(row)});
  }
  // A check started from the free rank tracker: the tracker account is the access. The e-mail address of the tracker
@@ -2199,10 +2236,11 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
   if(row.status==='FAILED'||!term)return null;
   let answers=[];
   try{answers=await storage.listAiAnswers(pool,row.id)}catch(e){console.warn('[free-growth] AI answers unavailable',String(e&&e.code||'unknown'))}
+  const current = answers.filter(item=>!item.parsed?.prewrite_baseline);
   const aq=aiQuestionOf(row);
-  const summary=ai.summarizeAiAnswers(answers,{pageUrl:row.url,googleUrls:googleUrlsOf(row),query:term,question:aq&&aq.text});
-  const gap=summary.verifiable>0?withStepTwo(await aiGapFor(row,answers,{wait:waitGap}),row.summary&&row.summary.gaps):null;
-  return {search_term:term,ai_question:aq,prompt:ai.growthVerificationPrompt(term,aq&&aq.text),engines:ai.ENGINES,max_paste:ai.MAX_PASTE,answers,summary,gap};
+  const summary=ai.summarizeAiAnswers(current,{pageUrl:row.url,googleUrls:googleUrlsOf(row),query:term,question:aq&&aq.text});
+  const gap=summary.verifiable>0?withStepTwo(await aiGapFor(row,current,{wait:waitGap}),row.summary&&row.summary.gaps):null;
+  return {search_term:term,ai_question:aq,prompt:ai.growthVerificationPrompt(term,aq&&aq.text),engines:ai.ENGINES,max_paste:ai.MAX_PASTE,answers:current,summary,gap};
  }
  // With an uploaded Search Console export, the "not used" limitation says what was actually used.
  function withGscLimits(summary,gscPart){
@@ -2236,17 +2274,19 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
  const writingInfo=(row,req)=>({allowed:writingAllowed(row,req),owner_unlocked:!!config.adminKey&&sessionValid(req),
   owner_login_available:!!config.adminKey&&config.writing!=='off',
   remaining:Math.max(0,(config.writeLimit||3)-Number(row.write_count||0)),last:withStyle(viewOf(row.written))});
- async function proofHistoryOf(row,gsc,aiPart,measurements){
+ async function proofHistoryOf(row,gsc,aiPart,measurements,owner){
   const {checked,headline,explanation}=row.summary||{};
   let answers=aiPart?.answers||[];
   if(typeof storage.listAiAnswerObservations==='function'){
    try{answers=await storage.listAiAnswerObservations(pool,row.id)}catch{}
   }
-  const prewrite=row.prewrite_brief_id?await require('../free-prewrite.cjs').sourceForGrowth(pool,row.prewrite_brief_id,row.url,row.query):null;
+  const prewrite=row.prewrite_brief_id?await require('../free-prewrite.cjs').sourceForGrowth(pool,row.prewrite_brief_id,row.url,row.query,{owner}):null;
   return {
    prewrite,
+   prewrite_ai_baseline:owner ? answers.filter(item=>item.parsed?.prewrite_baseline)
+    .map(item=>({engine:item.engine,recorded_at:item.created_at,text:item.raw_text,source:item.parsed.source})) : [],
    baseline:{url:row.url,finished_at:row.finished_at,checked:checked||null,headline:headline||null,explanation:explanation||null},
-   gsc,ai:{summary:aiPart?.summary||null,gap:aiPart?.gap||null,answers:answers.map(({engine,parsed,created_at})=>({engine,parsed,recorded_at:created_at})),
+   gsc,ai:{summary:aiPart?.summary||null,gap:aiPart?.gap||null,answers:answers.filter(item=>!item.parsed?.prewrite_baseline).map(({engine,parsed,created_at})=>({engine,parsed,recorded_at:created_at})),
     automatic:row.report?.automatic_ai_answers?.gemini?{gemini:{status:row.report.automatic_ai_answers.gemini.status,source:row.report.automatic_ai_answers.gemini.source}}:null},
    recommendations:row.summary?.gaps||null,implementation:row.implementation||{},publication:publicationOf(row),contentscore_history:measurements
   };
@@ -2273,7 +2313,7 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
    // One list, most to least important, from the observed research signals (owner 2026-11-19). Never a publish instruction.
    content_priorities:row.status==='DONE'?buildContentPriorities({summary:shown.summary,aiGap:shown.aiGap,report:row.report,bestOwnPage:bestOwn}):null,
    summary:withPlainEvidence(withGscLimits(withAiLimits(shown.summary,aiPart),gscPart),row)||null,cached:!!row.cached_from,error_code:row.error_code||null,
-   proof_history:row.status==='DONE'?await proofHistoryOf(row,gscPart,aiPart,csHistory):null,contentscore_history:csHistory,contentscore_comparison:cs.compare(csHistory),implementation:row.implementation||{},selected_item_ids:Array.isArray(row.selected_item_ids)?row.selected_item_ids:[],writing:row.status==='DONE'?writingInfo(row,req):null,publication:row.status==='DONE'?publicationOf(row):null,
+   proof_history:row.status==='DONE'?await proofHistoryOf(row,gscPart,aiPart,csHistory,sessionValid(req)):null,contentscore_history:csHistory,contentscore_comparison:cs.compare(csHistory),implementation:row.implementation||{},selected_item_ids:Array.isArray(row.selected_item_ids)?row.selected_item_ids:[],writing:row.status==='DONE'?writingInfo(row,req):null,publication:row.status==='DONE'?publicationOf(row):null,
    offer:offerOf((config.accessKeys||[]).find(k=>k.label===row.access_label)||config),
    new_check_url:(()=>{if(row.access_label==='admin')return basePath+'/admin';
     const k=(config.accessKeys||[]).find(x=>x.label===row.access_label);
@@ -2323,7 +2363,7 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
   const [aiPart,gscPart,bestOwn]=await Promise.all([aiFor(row),gscFor(row),bestOwnFor(row)]);
   const report=row.report?.gsc_audit_evidence?{...row.report,gsc_audit_evidence:{...row.report.gsc_audit_evidence,report_id:undefined}}:row.report;
   const cs=require('./contentscore.cjs');
-  const proof=await proofHistoryOf(row,gscPart,aiPart,cs.mergeHistory(row.url,row.contentscore_history,await cs.sharedHistory(pool,row)));
+  const proof=await proofHistoryOf(row,gscPart,aiPart,cs.mergeHistory(row.url,row.contentscore_history,await cs.sharedHistory(pool,row)),sessionValid(req));
   res.set('Cache-Control','no-store').set('Content-Disposition',`attachment; filename="growth-check-${row.public_id}.json"`)
    .json({generated_by:config.brand+' free Growth check',url:row.url,search_term:row.query||null,checked_at:row.finished_at,
     disclaimer:'Research data only. No ranking or traffic increase is promised. '+(gscPart.latest?(gscPart.latest.used_in_research?'A Search Console export verified for this exact page was used.':gscPart.latest.status==='VERIFIED_FOR_PAGE'?'The latest page-verified Search Console export was not used in the original research.':'A Search Console export was uploaded but is not verified for this exact page; it was not used as evidence.'):'Google Search Console data was not used.'),

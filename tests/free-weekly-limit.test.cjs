@@ -192,7 +192,7 @@ test('Free Pre-Write result reports the running step while generating',{skip:!di
  const prev={...process.env};Object.assign(process.env,{FREE_PREWRITE_PER_WEEK:'0'});
  try{
   await pool.query(`CREATE TABLE prewrite_briefs (id SERIAL PRIMARY KEY, client_id INT, status TEXT, keyword TEXT, language TEXT, region TEXT,
-   brief_json JSONB, created_at TIMESTAMP DEFAULT NOW(), public_site TEXT, public_access_hash TEXT UNIQUE)`);
+   brief_json JSONB, created_at TIMESTAMP DEFAULT NOW(), public_site TEXT, public_access_hash TEXT UNIQUE, published_url TEXT)`);
   const {registerFreePrewrite}=require('../src/free-prewrite.cjs');
   const app=express();app.use(express.json());
   let release;const hold=new Promise(r=>{release=r});

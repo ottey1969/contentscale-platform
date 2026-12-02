@@ -506,7 +506,7 @@ test('long imported source URLs stay inside Free Growth cards at desktop and mob
 }, async () => {
   const app = require('express')();
   const { registerFreeGrowth } = require('../src/growth-free/routes.cjs');
-  registerFreeGrowth(app, null);
+  registerFreeGrowth(app, null, {storage:{ensureTables:async()=>{},getCheck:async()=>null}});
   const server = app.listen(0);
   let browser;
   try {
