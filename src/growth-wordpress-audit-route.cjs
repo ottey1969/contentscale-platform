@@ -200,7 +200,7 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
        return deny(502,'WORDPRESS_STAGING_WRITE_UNVERIFIED');
       }
       let recorded = false;
-      try { recorded = Boolean(await save(event(stagingRollback ? 'STAGING_ROLLED_BACK' : 'STAGING_APPLIED',stagingRollback ? 'Rank Math rollback verified on a staging draft.' : 'Rank Math change verified on a staging draft.'))); }
+      try { recorded = Boolean(await save(event(stagingRollback ? 'STAGING_ROLLED_BACK' : 'STAGING_APPLIED',stagingRollback ? 'Rank Math rollback verified on staging.' : 'Rank Math change verified on staging.'))); }
       catch {}
       return res.json({success:true,execution:result,history_recorded:recorded,publication_allowed:false});
      }

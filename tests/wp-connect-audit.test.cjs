@@ -442,7 +442,7 @@ test('metadata previews bind empty versus absent Rank Math values to different h
  assert.notEqual(absent.review_sha256,empty.review_sha256);
 });
 
-test('staging dispatch requires the configured exact origin and signs an unpublished single-field plan', async () => {
+test('staging dispatch requires the configured exact origin and signs an eligible single-field plan', async () => {
  const {createHmac} = require('node:crypto');
  const {createStagingDispatch} = require('../src/growth-wordpress-metadata-execution.cjs');
  const configuration = {WP_CONNECT_STAGING_ORIGIN:'https://stage.example',WP_CONNECT_STAGING_METADATA_SECRET:'s'.repeat(32)};
@@ -460,6 +460,7 @@ test('staging dispatch requires the configured exact origin and signs an unpubli
    return {ok:true,status:201,json:async()=>({status:'APPLIED',post_id:12,field:'title',unrelated:'private'})};
   }};
  assert.throws(()=>createStagingDispatch({...connection,siteUrl:'https://production.example/'},plan,configuration),/STAGING_DISABLED/);
- assert.throws(()=>createStagingDispatch(connection,{...plan,revision:{...plan.revision,status:'publish'}},configuration),/FIELD_UNSUPPORTED/);
+ assert.throws(()=>createStagingDispatch(connection,{...plan,revision:{...plan.revision,status:'private'}},configuration),/FIELD_UNSUPPORTED/);
+ assert.equal(typeof createStagingDispatch(connection,{...plan,revision:{...plan.revision,status:'publish'}},configuration),'function');
  assert.deepEqual(await createStagingDispatch(connection,plan,configuration)(),{status:'APPLIED',post_id:12,field:'title'});
 });
