@@ -83,15 +83,19 @@ test('Cockpit: the best opportunity is the first thing the owner sees, with a li
  const imp=await call(posts['/api/tracker-client/:token/growth/gsc-country-import'],{params:{token:'owner-tok'},body:{}});
  assert.equal(imp.body.success,true);assert.equal(imp.body.rows,2);assert.equal(imp.body.countries,2);
  const page=await call(routes['/track/:token/growth'],{params:{token:'owner-tok'},query:{}});
- const html=page.html,best=html.indexOf('Best opportunity for potential customers — Opportunity Finder (an order, not a prediction)'),next=html.indexOf('Your next action');
- assert(best>0&&best<next,'the opportunity comes before the old next action');
+ // Since the page-first Cockpit (775ac9f, 2026-11-17) the page choice comes first and the Opportunity Finder sits under
+ // Advanced; there the best opportunity must still come before every other opportunity list.
+ const html=page.html,best=html.indexOf('Best opportunity for potential customers — Opportunity Finder (an order, not a prediction)');
+ const pageFirst=html.indexOf('Choose the page to improve'),lists=['Research opportunities without GSC','Top click opportunities','Prioritized page opportunities'].map(k=>html.indexOf(k));
+ assert(pageFirst>0&&best>pageFirst,'the page choice comes first, then the Opportunity Finder');
+ assert(lists.every(i=>i>0&&best<i),'the best opportunity comes before the other opportunity lists');
  // The Cockpit orders for qualified leads: the consultant term (wants to hire) comes first; the topic term with more
  // impressions is named and stays listed.
  assert.match(html,/“generative engine optimization consultant” in United States → https:\/\/contentscale\.site\/generative-engine-optimization-consultant\//);
- assert.match(html,/href="\/track\/owner-tok\/growth\/auto-research\?page_id=2582&amp;market=US&amp;query=generative%20engine%20optimization%20consultant"/);
+ assert.match(html,/href="\/track\/owner-tok\/growth\/auto-research\?page_id=2582&amp;market=US&amp;query=generative%20engine%20optimization%20consultant&amp;why=opportunity"/);
  assert.match(html,/Next action:<\/strong> Improve this page for a commercial search/);assert.match(html,/Why it matters commercially:<\/strong> “generative engine optimization consultant”: wants to hire or buy/);
  assert.match(html,/Most search traffic:<\/strong> “content scaling” in GB \(300 impressions\)/);
- assert.match(html,/href="\/track\/owner-tok\/growth\/auto-research\?page_id=2295&amp;market=GB&amp;query=content%20scaling"/);
+ assert.match(html,/href="\/track\/owner-tok\/growth\/auto-research\?page_id=2295&amp;market=GB&amp;query=content%20scaling&amp;why=opportunity"/);
  assert.match(html,/Not yet known:/);assert.match(html,/Not all Search Console data was read:<\/strong> the import reached the maximum of 125,000 rows/);assert.match(html,/Next opportunities \(1\)/);
  // Without Search Console access on the server: a clear message, nothing changed.
  const noAccess={};registerGrowthCockpit({get(){},post(p,...h){noAccess[p]=h}},{query:async sql=>sql.includes('FROM tracker_clients')?{rows:[{id:10,domain:'contentscale.site',token:'owner-tok'}]}:{rows:[]}},{gscCountry:{tokenProvider:async()=>null}});

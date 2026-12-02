@@ -16,16 +16,32 @@ const TEST_BRIEF = { test_stub: 'TEST reply from the e2e Gemini stub; not a real
   evidence: { trust_signals: ['TEST t1', 'TEST t2'], experience_to_include: 'TEST x', official_sources: ['https://example.org/a', 'https://example.org/b', 'TEST AI-only lead — https://example.com/ai-only-lead?utm_source=chatgpt.com'] },
   balance: { limitations: ['TEST limitation'] }, use_cases: [1, 2].map(i => ({ audience: 'TEST audience ' + i, scenario: 'TEST scenario', benefit: 'TEST benefit' })),
   conclusion: { recap: 'TEST recap', recommendation: 'TEST recommendation' }, action_plan: [1, 2, 3].map(i => ({ step: i, action: 'TEST action ' + i })) };
+const livePage = require('../src/growth-public-html-reader.cjs');
+const fetchPublic = livePage.fetchPublicGrowthHtml;
+livePage.fetchPublicGrowthHtml = async (url, options) => {
+  if (url === 'https://test-free-prewrite.example/' || url === 'https://test-free-prewrite.example/sitemap.xml') {
+    const html = url.endsWith('.xml') ? '<urlset><url><loc>https://test-free-prewrite.example/previous-topic/</loc></url></urlset>'
+      : '<main><h1>TEST publication website</h1><a href="/previous-topic/">Previous topic</a></main>';
+    return { html, status: 200, final_url: url, retrieved_at: new Date().toISOString(), redirect_chain: [] };
+  }
+  return fetchPublic(url, options);
+};
 globalThis.fetch = async function (url, init) {
   const u = String(url && url.url || url || '');
   if (/generativelanguage\.googleapis\.com\/v1beta\/models\/[^/]+:generateContent/.test(u)) {
     if (capture) fs.appendFileSync(capture, JSON.stringify({ url: u.replace(/key=[^&]+/, 'key=TEST'), body: init && init.body ? String(init.body) : '' }) + '\n');
-    const text = JSON.stringify(TEST_BRIEF);
+    // The small "answer the People Also Ask questions" call: answer exactly the questions it was given (TEST text).
+    const prompt = (() => { try { return JSON.parse(String(init && init.body || '{}')).contents[0].parts[0].text; } catch (e) { return ''; } })();
+    const paa = /Answer each People Also Ask question/.test(prompt) ? (() => { try { return JSON.parse(prompt.split('QUESTIONS:\n')[1].split('\n\nBRIEF CONTEXT')[0]); } catch (e) { return []; } })() : null;
+    const text = paa ? JSON.stringify({ paa_questions: paa.map(q => ({ q, a: 'TEST answer from the Brief for: ' + q })) }) : JSON.stringify(TEST_BRIEF);
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 } }), { status: 200, headers: { 'content-type': 'application/json' } });
   }
   if (/^https:\/\/google\.serper\.dev\/search/.test(u)) {
     const organic = [1, 2, 3, 4, 5].map(i => ({ position: i, link: 'https://example.org/test-result-' + i, title: 'TEST result ' + i, snippet: 'TEST snippet ' + i + ' from the e2e Serper stub.' }));
-    return new Response(JSON.stringify({ organic, peopleAlsoAsk: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    // A query with "TEST paa" gets two People Also Ask questions (the Brief stub has no answers for them).
+    const q = (() => { try { return String(JSON.parse(String(init && init.body || '{}')).q || ''); } catch (e) { return ''; } })();
+    const peopleAlsoAsk = /TEST paa/i.test(q) ? [{ question: 'TEST what is a paa question?' }, { question: 'TEST how is it answered?' }] : [];
+    return new Response(JSON.stringify({ organic, peopleAlsoAsk }), { status: 200, headers: { 'content-type': 'application/json' } });
   }
   return denied(url, init);
 };

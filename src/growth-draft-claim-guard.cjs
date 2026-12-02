@@ -51,6 +51,9 @@ function capabilityClaim(sentence){
  if(IMPERATIVE_VERB.test(withoutLead(sentence))&&!FIRST_PERSON.test(sentence))return null;
  const m=sentence.match(CAP_S)||sentence.match(CAP_AMB);if(m)return m[0];
  const p=sentence.match(CAP_PLURAL);
+ // "allowing systems to identify…", "helps platforms to rank…": a purpose (infinitive), how such systems work in general,
+ // not a statement about what a particular product does (owner report 2026-11-09, generic vector-search explanation).
+ if(p&&/\bto\s+\w+$/i.test(p[0]))return null;
  if(p&&!CAP_ADVICE_LEAD.test(sentence)&&!/\bto\s+(?:\w+\s+){0,1}$/i.test(sentence.slice(0,sentence.indexOf(p[0]))))return p[0];
  return null;
 }
@@ -153,6 +156,8 @@ function assessDraftClaims({text='',destinationText='',query='',brandLabel=''}={
  for(let sentence of sentencesOf(text)){
   const original=sentence,local=[];
   if(EDITOR_NOTE.test(sentence)){rewrites.push({before:original,after:'',changes:[{from:'internal note addressed to an editor',to:'(sentence removed from reader-facing copy)'}]});continue}
+  // A question asserts nothing (a question heading or the reader's own question): no claim rule applies to it.
+  if(/\?["')\]’”]*$/.test(sentence.trim())){kept.push(sentence);continue}
   const flag=(code,reason)=>local.push({code,reason});
   // Absolute words that can be weakened safely are weakened first; whatever remains is judged.
   let softened=sentence;const applied=[];

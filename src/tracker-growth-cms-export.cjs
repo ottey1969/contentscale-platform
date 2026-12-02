@@ -2,10 +2,12 @@
 const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
 const {prepareGrowthCmsHandoff,packageGrowthZip}=require('./growth-cms-handoff.cjs');
 const {fetchPublicGrowthHtml}=require('./growth-public-html-reader.cjs');
+const {resolveGrowthInternalLink}=require('./growth-internal-link-resolver.cjs');
 const {generateGrowthEditorDraft,sourceFacts}=require('./growth-source-grounded-editor.cjs');
 const {normalizeGrowthResearchContext}=require('./growth-editorial-research-context.cjs');
 const {loadGrowthOptionalGsc}=require('./growth-optional-gsc-draft-evidence.cjs');
 const {recentProposals,combineProposals,proposalById}=require('./growth-proposal-store.cjs');
+const {sameIntent}=require('./growth-cms-query-intent.cjs');
 const sha=x=>createHash('sha256').update(x).digest('hex');
 async function loadEditablePage(pool,token,pageId,{allowMissingHtml=false,allowLockedResearchDraft=false}={}){
  const id=Number(pageId);
@@ -139,14 +141,14 @@ function registerTrackerGrowthCmsExport(app,pool,{fetchLive=fetchPublicGrowthHtm
     }
    }catch(_err){topics=[];}
    const draftKey=[v.client.id,v.page.id,sourceOrigin,v.page.case_study_active?'locked':'unlocked',
-    sha(String(original||'')),focus,topics.join('|'),sha(JSON.stringify(liveResearch.observations)),sha(JSON.stringify(liveResearch.reader_task||null)),
+    sha(String(original||'')),focus,topics.join('|'),sha(JSON.stringify(liveResearch.observations)),sha(JSON.stringify(liveResearch.reader_task||null)),sha(JSON.stringify(liveResearch.prewrite_editorial_answers||[])),
     sha(JSON.stringify(gscContext)),req.body?.flag_fallback===true?'flag':'strict'].join(':');
    const cached=draftCache.get(draftKey);
    let out;
    if(cached&&Date.now()-cached.created<DRAFT_TTL)out=await cached.promise;
    else{
     const promise=Promise.resolve().then(()=>generateDraft({sourceHtml:original,pageUrl:v.page.url,focusQuery:focus,topics,
-     researchObservations:liveResearch.observations,gscContext,readerTask:liveResearch.reader_task||null,
+     researchObservations:liveResearch.observations,prewriteEditorialAnswers:liveResearch.prewrite_editorial_answers||[],gscContext,readerTask:liveResearch.reader_task||null,
      fallbackFlagged:req.body?.flag_fallback===true}));
     draftCache.set(draftKey,{created:Date.now(),promise});
     try{out=await promise;
@@ -175,11 +177,30 @@ function registerTrackerGrowthCmsExport(app,pool,{fetchLive=fetchPublicGrowthHtm
   try{
    const v=await loadEditablePage(pool,req.params.token,req.query?.page_id,{allowMissingHtml:true});
    if(v.status!==200)return res.status(v.status).json({success:false,code:v.code});
-   const {latest:p,earlier}=combineProposals(await recentProposals(pool,{clientId:v.client.id,targetPageId:v.page.id,targetUrl:v.page.url}));
-   const shape=x=>({id:Number(x.id),created_at:x.created_at,focus_query:x.focus_query,kind:x.kind||null,sections:x.sections,review:x.review,evidence_label:x.evidence_label,intent_note:x.intent_note});
-   // earlier: the other proposals and written concepts for this page (last 30 days), with only the sections that a newer
-   // one does not already contain. The editor adds them to the same package; nothing is merged without that choice.
-   res.set('Cache-Control','private, no-store').json({success:true,proposal:p?shape(p):null,earlier:earlier.map(shape)});
+   // A concept for another question is historical input, not the current
+   // CMS proposal. Never silently relabel emergency repair as roof leak.
+   const wanted=String(req.query?.query||'').trim().toLowerCase().replace(/\s+/g,' ');
+   const all=await recentProposals(pool,{clientId:v.client.id,targetPageId:v.page.id,targetUrl:v.page.url});
+   const selectedId=Number(req.query?.proposal_id);
+   let exact=null;
+   if(Number.isSafeInteger(selectedId)&&selectedId>0){
+    const candidate=await proposalById(pool,{clientId:v.client.id,id:selectedId});
+    if(candidate&&Number(candidate.target_page_id)===Number(v.page.id)&&candidate.target_url===v.page.url)exact=candidate;
+   }
+   // The stored proposal is the authority for the question. Never use a stale
+   // browser query or the page seed to relabel an already-written concept.
+   if(req.query?.proposal_id&&(!exact||!Array.isArray(exact.sections)||!exact.sections.length))
+    return res.status(409).json({success:false,code:'SELECTED_GROWTH_PROPOSAL_NOT_FOUND'});
+   const aligned=all.filter(x=>wanted&&sameIntent(x.focus_query,wanted));
+   const p=exact||aligned[0]||null;
+   const shape=x=>({id:Number(x.id),created_at:x.created_at,focus_query:x.focus_query,
+    research_page_id:x.research_page_id?Number(x.research_page_id):null,
+    kind:x.kind||null,sections:x.sections,review:x.review,evidence_label:x.evidence_label,intent_note:x.intent_note});
+   const available=all.filter(x=>Array.isArray(x.sections)&&x.sections.some(y=>y&&y.h2))
+    .map(x=>({id:Number(x.id),focus_query:x.focus_query,created_at:x.created_at,
+     research_page_id:x.research_page_id?Number(x.research_page_id):null,sections_count:x.sections.length})).slice(0,15);
+   res.set('Cache-Control','private, no-store').json({success:true,working_query:p?.focus_query||wanted,
+    proposal:p?shape(p):null,proposal_id_matched:!!exact,available_proposals:available,query_match_required:true});
   }catch(e){console.warn('[growth-cms-proposal]',String(e?.code||'UNAVAILABLE'));res.status(503).json({success:false,code:'GROWTH_PROPOSAL_UNAVAILABLE'})}
  });
  // AI proposal for the SEO title, meta description and internal link text (owner link only; filled in for review).
@@ -187,12 +208,18 @@ function registerTrackerGrowthCmsExport(app,pool,{fetchLive=fetchPublicGrowthHtm
   try{
    const v=await loadEditablePage(pool,req.params.token,req.query?.page_id,{allowMissingHtml:true});
    if(v.status!==200)return res.status(v.status).json({success:false,code:v.code});
-   let linkUrl=null;try{const u=new URL(String(req.query?.link||''));if(u.protocol==='https:'&&u.origin===new URL(v.page.url).origin)linkUrl=u.href}catch{}
+   let linkUrl=null,linkStatus=null;
+   if(req.query?.link){
+    const checked=await resolveGrowthInternalLink(String(req.query.link),v.page.url,{fetchLive});
+    linkUrl=checked.url;linkStatus=checked.status;
+   }
+   const requested=String(req.query?.query||v.page.keyword||'').trim();
    const rows=await recentProposals(pool,{clientId:v.client.id,targetPageId:v.page.id,targetUrl:v.page.url}).catch(()=>[]);
-   const concepts=[...new Set(rows.flatMap(r=>(r.sections||[]).map(x=>x.h2)).filter(Boolean))];
+   const current=rows.find(p=>sameIntent(p.focus_query,requested));
+   const concepts=[...new Set((current?.sections||[]).map(x=>x.h2).filter(Boolean))];
    const model=seoModel===undefined?require('./growth-task-meaning.cjs').geminiModel():seoModel;
-   const out=await require('./growth-seo-meta-proposal.cjs').proposeSeoMeta({model,query:String(rows[0]?.focus_query||v.page.keyword||''),html:v.page.html_content,concepts,linkUrl});
-   res.set('Cache-Control','private, no-store').json({success:true,...out,link_url:linkUrl,published:false});
+   const out=await require('./growth-seo-meta-proposal.cjs').proposeSeoMeta({model,query:requested,html:v.page.html_content,concepts,linkUrl});
+   res.set('Cache-Control','private, no-store').json({success:true,...out,link_url:linkUrl,link_verification:linkStatus,published:false});
   }catch(e){console.warn('[growth-seo-proposal]',String(e?.code||'UNAVAILABLE'));res.status(503).json({success:false,code:'SEO_PROPOSAL_UNAVAILABLE'})}
  });
  // Flagged sentences the owner removed from this page's draft (owner link only), remembered on the server.
@@ -206,8 +233,9 @@ function registerTrackerGrowthCmsExport(app,pool,{fetchLive=fetchPublicGrowthHtm
  app.post('/api/tracker-client/:token/growth/cms-export/removals',async(req,res)=>{
   try{const v=await loadEditablePage(pool,req.params.token,req.body?.page_id,{allowMissingHtml:true});
    if(v.status!==200)return res.status(v.status).json({success:false,code:v.code});
-   const how=['REMOVED_BY_BUTTON','NOT_IN_TEXT_ANYMORE'].includes(req.body?.how)?req.body.how:'REMOVED_BY_BUTTON';
-   const saved=await removals.saveRemoval(pool,{clientId:v.client.id,pageId:v.page.id,sentence:req.body?.sentence,how});
+   const how=['REMOVED_BY_BUTTON','NOT_IN_TEXT_ANYMORE','KEPT_BY_OWNER','UNDONE'].includes(req.body?.how)?req.body.how:'REMOVED_BY_BUTTON';
+   const saved=how==='UNDONE'?await removals.deleteDecision(pool,{clientId:v.client.id,pageId:v.page.id,sentence:req.body?.sentence})
+    :await removals.saveRemoval(pool,{clientId:v.client.id,pageId:v.page.id,sentence:req.body?.sentence,how});
    if(!saved)return res.status(400).json({success:false,code:'SENTENCE_REQUIRED'});
    res.set('Cache-Control','private, no-store').json({success:true,...saved,how,live_page_changed:false});
   }catch(e){res.status(503).json({success:false,code:'REMOVAL_NOT_SAVED'})}
@@ -250,23 +278,57 @@ function registerTrackerGrowthCmsExport(app,pool,{fetchLive=fetchPublicGrowthHtm
     const p=await proposalById(pool,{clientId:v.client.id,id:req.body.growth_proposal_id});
     if(!p||Number(p.target_page_id)!==Number(v.page.id)||p.target_url!==v.page.url)
      return res.status(409).json({success:false,code:'GROWTH_PROPOSAL_NOT_FOR_THIS_PAGE'});
+    if(!sameIntent(p.focus_query,req.body?.focus_query))
+     return res.status(409).json({success:false,code:'GROWTH_PROPOSAL_FOR_ANOTHER_QUERY',message:'The saved concept is for a different reader task. It cannot be put into this package without review for the selected customer question.'});
+
     growthProposal={id:Number(p.id),sections:p.sections};
    }
-   // Earlier concepts the editor added to this package: each must belong to this page and URL.
-   const added=Array.isArray(req.body?.added_growth_proposal_ids)?[...new Set(req.body.added_growth_proposal_ids.map(Number))].slice(0,10):[];
-   for(const id of added){
-    if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({success:false,code:'GROWTH_PROPOSAL_ID_INVALID'});
-    const p=await proposalById(pool,{clientId:v.client.id,id});
-    if(!p||Number(p.target_page_id)!==Number(v.page.id)||p.target_url!==v.page.url)
-     return res.status(409).json({success:false,code:'GROWTH_PROPOSAL_NOT_FOR_THIS_PAGE'});
+   if(Array.isArray(req.body?.added_growth_proposal_ids)&&req.body.added_growth_proposal_ids.length)
+    return res.status(409).json({success:false,code:'LEGACY_PROPOSAL_ADDITIONS_NOT_SUPPORTED'});
+   // Sentences the owner kept ("it is true") come from the stored decisions for this page, never from the request.
+   let decisions=[];try{decisions=await removals.loadRemovals(pool,{clientId:v.client.id,pageId:v.page.id})}catch(e){}
+   // A redirect is a valid incoming alias but never an outbound CMS link.
+   // A valid owner-supplied href is rewritten to the verified direct 200 target.
+   const approvedForExport=Array.isArray(req.body?.approved_changes)?req.body.approved_changes:[];
+   const linkCache=new Map();
+   const ownOrigin=new URL(v.page.url).origin;
+   for(const change of approvedForExport){
+    const html=String(change?.html||'');
+    for(const m of html.matchAll(/\bhref=(["'])([^"']+)\1/gi)){
+     const url=m[2];
+     if(url.startsWith('#'))continue; // in-page anchors are not redirecting outbound links
+     let target;try{target=new URL(url,v.page.url)}catch{continue}
+     if(target.origin!==ownOrigin)continue;
+     if(!['https:','http:'].includes(target.protocol))continue;
+     const absolute=target.href;
+     if(!linkCache.has(url)){
+      if(linkCache.size>=12)return res.status(409).json({success:false,code:'TOO_MANY_INTERNAL_LINKS_TO_VERIFY'});
+      linkCache.set(url,await resolveGrowthInternalLink(absolute,v.page.url,{fetchLive}));
+     }
+     const checked=linkCache.get(url);
+     if(!checked.url)return res.status(409).json({success:false,code:'INTERNAL_LINK_NOT_DIRECT_200',
+       link_url:url,verification:checked.status,message:'Use the verified final URL. This internal link could not be validated as a direct 200 page.'});
+    }
    }
-   const result=prepareGrowthCmsHandoff({growthProposal,reviewNotes:req.body?.review_notes||null,addedProposalIds:added,
+   const fixedChanges=approvedForExport.map(change=>{
+    if(!change||typeof change.html!=='string')return change;
+    let html=change.html;
+    for(const [oldUrl,verified] of linkCache){
+     if(!verified.url||oldUrl===verified.url)continue;
+     html=html.split('href="'+oldUrl+'"').join('href="'+verified.url+'"')
+       .split("href='"+oldUrl+"'").join("href='"+verified.url+"'");
+    }
+    return {...change,html};
+   });
+   const result=prepareGrowthCmsHandoff({growthProposal,reviewNotes:removals.applyKept(req.body?.review_notes||null,decisions),addedProposalIds:[],
     canonicalUrl:v.page.url,originalHtml,sourceExpectedSha256:originalHash,
     caseStudyLocked:v.page.case_study_active,editorApproved:req.body?.editor_approved===true,
     cms:req.body?.cms||'generic',pageTitle:req.body?.seo_title,
-    metaDescription:req.body?.meta_description,changes:req.body?.approved_changes,
+    metaDescription:req.body?.meta_description,changes:fixedChanges,
     focusQuery:req.body?.focus_query||'',evidenceScope:scope,
-    language:req.body?.language||'en'
+    language:req.body?.language||'en',
+    // The owner's choice for this package: the page presents a person ("I", "my" allowed). Default: the service speaks.
+    personalVoiceAllowed:req.body?.personal_voice===true
    });
    if(result.status!=='HANDOFF_READY_FOR_EDITOR')
     return res.status(409).set('Cache-Control','no-store').json({success:false,code:'EDITOR_REVIEW_REQUIRED',issues:result.issues,warnings:result.warnings,

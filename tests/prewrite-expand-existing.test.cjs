@@ -41,6 +41,23 @@ test('a CREATE_NEW_PAGE decision becomes EXPAND_EXISTING_PAGE for a full match; 
   assert.equal(expand.content_decision.closest_existing_url, 'https://nl.contentscale.site/seo-content-optimalisatie/');
 });
 
+test('Pre-Write: a full URL slug in another market never forces a new Spanish page into English Growth', () => {
+  const onlyEnglish = ['https://en.example.site/consultor-geo/', 'https://example.site/seo/'];
+  const b = { content_decision:{ recommended_treatment:'CREATE_NEW_PAGE', closest_existing_url:'none' } };
+  const c = E.findSameIntentPages('consultor geo', onlyEnglish, {region:'es'});
+  assert.equal(c[0].full,true,'the words really do match the English slug');
+  assert.equal(c[0].market_match,false);
+  E.applyExistingPageDecision(b,c);
+  assert.equal(b.content_decision.recommended_treatment,'CREATE_NEW_PAGE');
+  assert.equal(b.content_decision.cross_market_overlap_requires_review,true);
+  assert.deepEqual(b.content_decision.cross_market_url_overlap,['https://en.example.site/consultor-geo/']);
+  const local = { content_decision:{ recommended_treatment:'CREATE_NEW_PAGE' } };
+  E.applyExistingPageDecision(local,E.findSameIntentPages('consultor geo',
+    ['https://en.example.site/consultor-geo/', 'https://es.example.site/consultor-geo/'],{region:'es'}));
+  assert.equal(local.content_decision.recommended_treatment,'EXPAND_EXISTING_PAGE');
+  assert.equal(local.content_decision.closest_existing_url,'https://es.example.site/consultor-geo/');
+});
+
 test('findings for Growth: competitor gaps, sections and questions; never statistics, quotes or AI-answer links', () => {
   const f = E.briefFindingsForGrowth({ keyword: 'seo content optimalisatie',
     definitive_outline: [{ h2: 'TEST Wat is het', cover: ['TEST definitie'] }, { h2: 'TEST Meten', cover: [] }],
@@ -113,4 +130,47 @@ test('Growth: "Expand this page in Growth" opens the tracked page with keyword, 
   // Without "from", or for a read-only viewer, no Brief panel.
   assert.doesNotMatch((await call(routes['GET /track/:token/growth/auto-research'], req({ page_id: '12' }))).body, /briefFindings/);
   assert.doesNotMatch((await call(routes['GET /track/:token/growth/auto-research'], { ...req({ page_id: '12', from: 'brief_id=41' }), growth: { can_edit: false, pages } })).body, /briefFindings/);
+});
+
+// Owner 2026-11-13: "cuánto cuesta un consultor geo" proposed a new page next to /consultor-geo/ (which has a price section).
+test('core words decide when price or question words make the keyword longer than the address', () => {
+  const { findSameIntentPages } = require('../src/prewrite-existing-page.cjs');
+  const full = (k, u) => findSameIntentPages(k, u, {}).filter(x => x.full).map(x => x.url);
+  const es = ['https://es.contentscale.site/consultor-geo/', 'https://es.contentscale.site/que-es-geo/', 'https://es.contentscale.site/chatgpt-recomiende-mi-empresa/'];
+  assert.deepEqual(full('cuánto cuesta un consultor geo', es), ['https://es.contentscale.site/consultor-geo/']);
+  assert.deepEqual(full('cómo hacer que chatgpt recomiende mi empresa', es), ['https://es.contentscale.site/chatgpt-recomiende-mi-empresa/']);
+  assert.deepEqual(full('how much does a geo consultant cost', ['https://contentscale.site/generative-engine-optimization-consultant/']), ['https://contentscale.site/generative-engine-optimization-consultant/']);
+  // Not over-matching: a different topic, one core word only, or a comparison with an extra core word stays a new page.
+  assert.deepEqual(full('wat kost een geo consultant', ['https://nl.contentscale.site/wat-is-geo/', 'https://nl.contentscale.site/diensten/']), []);
+  assert.deepEqual(full('wat kost geo', ['https://nl.contentscale.site/wat-is-geo/']), []);
+  assert.deepEqual(full('agencia geo o consultor geo', es), []);
+  const hit = findSameIntentPages('cuánto cuesta un consultor geo', es, {})[0];
+  assert.equal(hit.core_match, true);
+});
+
+test('a price question about one subject goes to the service page (owner 2026-11-13: tarifas generative engine optimization)', () => {
+  const { findSameIntentPages: find } = require('../src/prewrite-existing-page.cjs');
+  const es = ['https://es.contentscale.site/consultor-geo/', 'https://es.contentscale.site/que-es-geo/', 'https://es.contentscale.site/visibilidad-en-ia/'];
+  const en = ['https://contentscale.site/generative-engine-optimization-consultant/', 'https://contentscale.site/what-is-geo/'];
+  const best = (k, u) => (find(k, u, { region: '' }).find(x => x.full) || {}).url || null;
+  assert.equal(best('tarifas generative engine optimization', es), 'https://es.contentscale.site/consultor-geo/');
+  assert.equal(best('geo pricing', en), 'https://contentscale.site/generative-engine-optimization-consultant/');
+  assert.equal(best('generative engine optimization consultant cost', en), 'https://contentscale.site/generative-engine-optimization-consultant/');
+  assert.equal(best('qué es geo', es), 'https://es.contentscale.site/que-es-geo/', 'not a price question: the address must hold every word');
+  assert.equal(best('tarifas geo', ['https://es.contentscale.site/que-es-geo/']), null, 'a price question never lands on a definition page');
+});
+
+test('the default market (no locale subdomain or path) still counts: EN root pages and single-market sites (owner 2026-11-14)', () => {
+  const site = ['https://contentscale.site/generative-engine-optimization-consultant/', 'https://nl.contentscale.site/seo-content-optimalisatie/',
+    'https://es.contentscale.site/consultor-geo/', 'https://contentscale.site/seo-content-optimization/'];
+  const decide = (k, urls, region) => E.applyExistingPageDecision({ content_decision: { recommended_treatment: 'CREATE_NEW_PAGE' } }, E.findSameIntentPages(k, urls, { region })).content_decision;
+  assert.equal(decide('generative engine optimization consultant cost', site, 'us').closest_existing_url, 'https://contentscale.site/generative-engine-optimization-consultant/');
+  assert.equal(decide('seo content optimization', site, 'gb').recommended_treatment, 'EXPAND_EXISTING_PAGE');
+  assert.equal(decide('roof repair houston', ['https://perfectroofingteam.com/roof-repair-houston/'], 'us').recommended_treatment, 'EXPAND_EXISTING_PAGE', 'a single-market client site');
+  // The site has its own Spanish market: the English root page is another market for a Spanish Brief.
+  const es = decide('seo content optimization', site, 'es');
+  assert.equal(es.recommended_treatment, 'CREATE_NEW_PAGE');
+  assert.deepEqual(es.cross_market_url_overlap, ['https://contentscale.site/seo-content-optimization/']);
+  assert.equal(E.marketOf('https://example.com/ai/tools/'), '', '"ai" is not a market');
+  assert.equal(E.marketOf('https://example.com/es/consultor/'), 'es');
 });
