@@ -1,7 +1,7 @@
 'use strict';
 const {wordpressCredentialStore}=require('./growth-wordpress-credentials.cjs');
 
-const {hasWordPressApproval,findAppliedStagingReport,buildStagingExecutionPlan,createStagingDispatch} = require('./growth-wordpress-metadata-execution.cjs');
+const {hasWordPressApproval,findAppliedStagingReport,buildStagingExecutionPlan,createStagingDispatch,isConfiguredTestDraft} = require('./growth-wordpress-metadata-execution.cjs');
 const {parseMetadataProposal,buildMetadataPreview} = require('./growth-wordpress-metadata-preview.cjs');
 const {createHash} = require('node:crypto');
 const {createGrowthWordPressEditReader} = require('./growth-wordpress-edit-reader.cjs');
@@ -41,6 +41,7 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
   let provenance;
   let sourceKey;
   let briefSnapshot;
+  let testDraft = false;
   if (previewMode) {
    if ((!proposal && source?.kind !== 'free-prewrite') || typeof previewUrl !== 'string' || previewUrl.length > 2048) {
     return deny(400,'WORDPRESS_METADATA_PROPOSAL_INVALID');
@@ -50,6 +51,10 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
    if (target.protocol !== 'https:' || target.href !== previewUrl || target.username || target.password || target.hash) {
     return deny(400,'WORDPRESS_METADATA_PROPOSAL_INVALID');
    }
+   testDraft = source?.kind === 'test-draft';
+   if (testDraft && !isConfiguredTestDraft(target.origin,postId)) {
+    return deny(409,'WORDPRESS_TEST_DRAFT_NOT_CONFIGURED');
+   }
    const hostname = target.hostname.replace(/\.$/,'');
    if (hostname === 'perfectroofingteam.com' || hostname.endsWith('.perfectroofingteam.com')) {
     return deny(409,'WORDPRESS_BASELINE_LOCK');
@@ -58,7 +63,7 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
 
   if (previewMode && source !== undefined) {
    const token = /^Bearer ([A-Za-z0-9_-]{24,64})$/.exec(req.headers?.authorization || '')?.[1];
-   if (!token || !source || !['free-prewrite','free-growth'].includes(source.kind)) {
+   if (!token || !source || !['free-prewrite','free-growth','test-draft'].includes(source.kind)) {
     return deny(400,'WORDPRESS_PROPOSAL_SOURCE_INVALID');
    }
    sourceKey = token;
@@ -75,10 +80,12 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
       return deny(400,'WORDPRESS_PROPOSAL_SOURCE_INVALID');
      }
      const check = await require('./growth-free/store.cjs').getCheck(pool,source.public_id,token);
-     if (!check || check.status !== 'DONE' || check.url !== previewUrl) {
+     if (!check || check.status !== 'DONE' || (testDraft
+      ? check.url !== source.report_url || new URL(check.url).origin !== new URL(previewUrl).origin || check.url === previewUrl
+      : check.url !== previewUrl)) {
       return deny(404,'WORDPRESS_PROPOSAL_SOURCE_NOT_FOUND');
      }
-     provenance = {kind:source.kind,id:check.id};
+     provenance = {kind:'free-growth',id:check.id,...(testDraft ? {test_draft:true,report_url:check.url} : {})};
     }
    } catch {
     return deny(503,'WORDPRESS_PROPOSAL_SOURCE_UNAVAILABLE');
@@ -134,6 +141,7 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
    if (mode === 'content' || previewMode) {
     const post = await createGrowthWordPressEditReader(connection)(identity);
     const revision = fingerprintWordPressRevision(post,identity.url);
+    if (testDraft && (post.type !== 'page' || revision.status !== 'draft')) return deny(409,'WORDPRESS_TEST_DRAFT_REQUIRED');
     if (!revision.valid || !['page','post'].includes(post.type)) return deny(409,'WORDPRESS_REVISION_NOT_VERIFIED');
     if (!proposal) return res.json({success:true, content:{type:post.type,raw:post.content.raw,revision}, publication_allowed:false});
 
@@ -159,7 +167,7 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
       }
      };
      const save = entry => provenance.kind === 'free-growth'
-      ? require('./growth-free/store.cjs').recordImplementationReport(pool,provenance.id,entry,{url:identity.url,key:sourceKey})
+      ? require('./growth-free/store.cjs').recordImplementationReport(pool,provenance.id,entry,{url:provenance.report_url || identity.url,key:sourceKey})
       : require('./free-prewrite.cjs').recordWordPressApproval(pool,{
        id:provenance.id,key:sourceKey,snapshot:briefSnapshot,report:entry
       });

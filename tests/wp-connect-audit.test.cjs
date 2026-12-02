@@ -464,3 +464,15 @@ test('staging dispatch requires the configured exact origin and signs an eligibl
  assert.equal(typeof createStagingDispatch(connection,{...plan,revision:{...plan.revision,status:'publish'}},configuration),'function');
  assert.deepEqual(await createStagingDispatch(connection,plan,configuration)(),{status:'APPLIED',post_id:12,field:'title'});
 });
+
+test('live NL test mode allows only the configured draft and rejects published metadata edits', () => {
+ const {createStagingDispatch} = require('../src/growth-wordpress-metadata-execution.cjs');
+ const origin='https://nl.contentscale.site';
+ const connection={siteUrl:origin+'/',username:'editor',applicationPassword:'fixture'};
+ const env={WP_CONNECT_TEST_DRAFT_ID:'12',WP_CONNECT_STAGING_METADATA_SECRET:'s'.repeat(32)};
+ const plan={revision:{post_id:12,status:'draft',url:origin+'/?page_id=12'},review_sha256:'a'.repeat(64),
+  fields:{title:{expected:{state:'present',value:'Before'},proposed:'After'}}};
+ assert.equal(typeof createStagingDispatch(connection,plan,env),'function');
+ assert.throws(()=>createStagingDispatch(connection,{...plan,revision:{...plan.revision,post_id:13}},env),/STAGING_DISABLED/);
+ assert.throws(()=>createStagingDispatch(connection,{...plan,revision:{...plan.revision,status:'publish'}},{...env,WP_CONNECT_STAGING_ORIGIN:origin}),/STAGING_DISABLED/);
+});

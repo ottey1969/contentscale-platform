@@ -14,18 +14,25 @@ fixture_assert(in_array(wp_get_environment_type(), array('local', 'staging'), tr
     && in_array(wp_parse_url(home_url(), PHP_URL_HOST), array('127.0.0.1', 'localhost', '[::1]'), true),
     'Local fixture required');
 fixture_assert(function_exists('contentscale_staging_rank_math_change'), 'Staging writer missing');
-$dispatch = wp_get_environment_type() === 'staging' ? 'rest_do_request' : 'contentscale_staging_dispatch';
+$nl_fixture = getenv('WP_CONNECT_NL_FIXTURE') === '1';
+$dispatch = wp_get_environment_type() === 'staging' || $nl_fixture ? 'rest_do_request' : 'contentscale_staging_dispatch';
 $failed = function ($response) {
     return is_wp_error($response) || $response->get_status() >= 400;
 };
 $editor = get_user_by('login', 'fixture-editor');
 fixture_assert($editor instanceof WP_User, 'Create a local fixture-editor user with the Editor role');
-$post_status = wp_get_environment_type() === 'staging' ? 'publish' : 'draft';
+$post_status = wp_get_environment_type() === 'staging' && !$nl_fixture ? 'publish' : 'draft';
 $id = wp_insert_post(array(
     'post_type' => 'page', 'post_title' => 'WP Connect metadata fixture',
     'post_content' => '<p>Fixture body</p>', 'post_status' => $post_status, 'post_author' => $editor->ID
 ), true);
 fixture_assert(is_int($id) && $id > 0, 'Fixture draft creation failed');
+if ($nl_fixture) {
+    define('CONTENTSCALE_TEST_DRAFT_ID', $id);
+    add_filter('home_url', function ($url) {
+        return preg_replace('~^https?://[^/]+~', 'https://nl.contentscale.site', $url);
+    });
+}
 try {
     $original = 'Fixture original';
     $proposed = 'Fixture updated';
@@ -58,6 +65,10 @@ try {
     $request->set_header('X-ContentScale-Timestamp', $timestamp);
     $request->set_header('X-ContentScale-Signature', hash_hmac('sha256',
         $timestamp . "\napply\n" . $id . "\n" . $request->get_body(), CONTENTSCALE_STAGING_METADATA_SECRET));
+    if ($nl_fixture) {
+        $other = new WP_REST_Request('POST', '/contentscale-connect/v1/staging-apply/' . ($id + 1));
+        fixture_assert($failed($dispatch($other)), 'Unconfigured NL page was accepted');
+    }
     $response = $dispatch($request);
     fixture_assert($response instanceof WP_REST_Response && $response->get_status() === 201, 'Signed dispatch failed');
     fixture_assert($failed($dispatch($request)), 'Repeated dispatch not blocked');

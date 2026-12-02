@@ -2,7 +2,7 @@
 /**
  * Plugin Name: ContentScale Connect
  * Description: Read-only SEO audit endpoint for authorized ContentScale integrations.
- * Version: 0.5.1
+ * Version: 0.6.0
  * Requires PHP: 7.4
  */
 if (!defined('ABSPATH')) { exit; }
@@ -59,12 +59,19 @@ add_action('rest_api_init', function () {
  * This worker expects its caller to verify the saved
  * approval in ContentScale before invoking it.
  */
+function contentscale_configured_test_draft($id) {
+    return home_url('/') === 'https://nl.contentscale.site/'
+        && is_int($id) && $id > 0 && defined('CONTENTSCALE_TEST_DRAFT_ID')
+        && CONTENTSCALE_TEST_DRAFT_ID === $id;
+}
+
 function contentscale_staging_rank_math_change(array $plan, bool $rollback = false) {
     $environment = wp_get_environment_type();
     $host = strtolower(rtrim((string) wp_parse_url(home_url(), PHP_URL_HOST), '.'));
     $is_fixture = $environment === 'local' && in_array($host, array('localhost', '127.0.0.1', '[::1]'), true);
+    $test_draft = contentscale_configured_test_draft($plan['revision']['post_id'] ?? null);
     if (!defined('CONTENTSCALE_ENABLE_STAGING_METADATA') || CONTENTSCALE_ENABLE_STAGING_METADATA !== true
-        || ($environment !== 'staging' && !$is_fixture)
+        || (!$test_draft && (($environment !== 'staging' && !$is_fixture) || $host === 'nl.contentscale.site'))
         || $host === 'perfectroofingteam.com' || substr($host, -strlen('.perfectroofingteam.com')) === '.perfectroofingteam.com') {
         return new WP_Error('contentscale_staging_disabled', 'Staging metadata changes are disabled.');
     }
@@ -96,7 +103,8 @@ function contentscale_staging_rank_math_change(array $plan, bool $rollback = fal
     }
     clean_post_cache($id);
     $post = get_post($id);
-    if (!$post || !in_array($post->post_type, array('post', 'page'), true) || !in_array($post->post_status, $is_fixture ? array('draft') : array('draft', 'publish'), true)
+    if (!$post || !in_array($post->post_type, array('post', 'page'), true) || !in_array($post->post_status, ($is_fixture || $test_draft) ? array('draft') : array('draft', 'publish'), true)
+        || ($test_draft && $post->post_type !== 'page')
         || ($revision['status'] ?? null) !== $post->post_status || get_permalink($id) !== ($revision['url'] ?? null)
         || str_replace(' ', 'T', $post->post_modified_gmt) !== ($revision['modified_gmt'] ?? null)
         || hash('sha256', $post->post_content) !== ($revision['raw_sha256'] ?? null)) {
@@ -161,7 +169,8 @@ function contentscale_staging_dispatch(WP_REST_Request $request) {
 }
 
 add_action('rest_api_init', function () {
-    if (wp_get_environment_type() !== 'staging'
+    $test_mode = defined('CONTENTSCALE_TEST_DRAFT_ID') && contentscale_configured_test_draft(CONTENTSCALE_TEST_DRAFT_ID);
+    if ((!$test_mode && wp_get_environment_type() !== 'staging')
         || !defined('CONTENTSCALE_ENABLE_STAGING_METADATA') || CONTENTSCALE_ENABLE_STAGING_METADATA !== true
         || !defined('CONTENTSCALE_STAGING_METADATA_SECRET')) {
         return;
@@ -171,7 +180,13 @@ add_action('rest_api_init', function () {
         'permission_callback' => function (WP_REST_Request $request) {
             $id = filter_var($request->get_url_params()['id'] ?? null, FILTER_VALIDATE_INT);
             $post = $id ? get_post($id) : null;
-            return $post && in_array($post->post_status, array('draft', 'publish'), true) && current_user_can('edit_post', $id);
+            if (!$post || !current_user_can('edit_post', $id)) {
+                return false;
+            }
+            if (strtolower(rtrim((string) wp_parse_url(home_url(), PHP_URL_HOST), '.')) === 'nl.contentscale.site') {
+                return contentscale_configured_test_draft($id) && $post->post_type === 'page' && $post->post_status === 'draft';
+            }
+            return wp_get_environment_type() === 'staging' && in_array($post->post_status, array('draft', 'publish'), true);
         },
         'callback' => 'contentscale_staging_dispatch',
     ));
