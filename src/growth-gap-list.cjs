@@ -16,6 +16,7 @@ const {createHash}=require('node:crypto');
 const {terms}=require('./growth-one-action-decision.cjs');
 const {matchedTerms}=require('./growth-word-match.cjs');
 const {isFurnitureHeading}=require('./growth-derived-reader-tasks.cjs');
+const {withoutListNumber}=require('./growth-competitor-overview.cjs');
 const clip=(x,n)=>String(x==null?'':x).replace(/\s+/g,' ').trim().slice(0,n);
 const hostOf=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch{return ''}};
 const PAGE={NOT_OBSERVED:'Not on your page',PARTIAL:'Partly on your page'};
@@ -55,7 +56,8 @@ function buildGapList(report={}){
   if((!t.supported_by_competitors&&!t.word_match_supported)||t.destination?.status==='COVERED')continue;
   const confirmed=t.meaning?.status==='SAME_QUESTION',different=t.meaning?.status==='DIFFERENT_QUESTIONS';
   const it={id:'q-'+t.code,group:'QUESTION',writable:true,
-   title:confirmed?t.reader_question:clip(String(t.label||'').replace(/^Competitors teach\s*/i,'').replace(/^[“"]|[”"]$/g,''),200),
+   // A competitor's section number ("4. …", "Stap 2) …") is not part of the reader's question (owner 2026-11-21).
+   title:confirmed?t.reader_question:clip(withoutListNumber(String(t.label||'').replace(/^Competitors teach\s*/i,'').replace(/^[“"]|[”"]$/g,'')),200),
    reader_question:confirmed?t.reader_question:null,
    status:PAGE[t.destination?.status]||'Not on your page',coverage:t.destination?.status==='PARTIAL'?'PARTIAL':'MISSING',
    confidence:confirmed?'AI_CONFIRMED_SAME_QUESTION':different?'AI_SAYS_DIFFERENT_QUESTIONS':'SHARED_WORDS_ONLY',
@@ -86,7 +88,7 @@ function buildGapList(report={}){
   const label=ov.topics_status==='GROUPED'?'Not placed in a topic by AI':'Not grouped ('+String(ov.topics_status||'').toLowerCase().replace(/_/g,' ')+')';
   const loose=[];
   for(const x of rest){
-   const it={id:stableId('s-',['section',key(x.host,x.heading)]),need:{status:'SINGLE_SECTION'},group:'COMPETITOR_SECTION',writable:true,title:clip(x.heading,200),reader_question:null,
+   const it={id:stableId('s-',['section',key(x.host,x.heading)]),need:{status:'SINGLE_SECTION'},group:'COMPETITOR_SECTION',writable:true,title:clip(withoutListNumber(x.heading),200),reader_question:null,
     status:'Not compared with your page',coverage:'NOT_COMPARED',confidence:'NOT_GROUPED',ai:label,your_section:null,placement:null,examples:[],merged:[]};
    if(addEvidence(it,[x]))loose.push(it);
   }
@@ -115,7 +117,7 @@ function buildGapList(report={}){
  const gateBlocked=gate.decision==='DATA_BLOCKED'&&!taskCheckOnly;
  // No comparison (no overview, or not enough readable pages for one) is not evidence either.
  const insufficient=gateBlocked||ov?.status!=='OBSERVED'||readable<MIN_READABLE_PAGES;
- prioritise(items,focus,{newPage,insufficient,readable,gateBlocked});
+ prioritise(items,focus,{newPage,insufficient,readable,gateBlocked,taskCheckOnly:taskCheckOnly&&gate.decision==='DATA_BLOCKED'});
  growthPotential(items,report,qWords);
  const status=items.length||ov?.status==='OBSERVED'?'OBSERVED':(ov?.status||'NOT_AVAILABLE');
  const NEW_LABEL={MISSING_TOPIC:'Topics the ranking pages cover',UNMATCHED_TOPIC:'Other topics the ranking pages cover'};
@@ -151,7 +153,7 @@ function buildGapList(report={}){
 // Why an item is in the list, from what the research observed; no score is shown and nothing is estimated.
 // Blocks that come from the word-based task check after the ranking pages were read, not from missing data.
 const TASK_CHECK_BLOCKERS=new Set(['SHARED_COMPETITOR_REQUIREMENTS','TASK_MEANING_NOT_VERIFIED','SUBSTANTIVE_GAP_NOT_VERIFIED']);
-function prioritise(items,focus,{newPage=false,insufficient=false,readable=0,gateBlocked=false}={}){
+function prioritise(items,focus,{newPage=false,insufficient=false,readable=0,gateBlocked=false,taskCheckOnly=false}={}){
  const q=words(focus||'');
  const CONF={AI_CONFIRMED_SAME_QUESTION:2,AI_GROUPED:1,SHARED_WORDS_ONLY:0,NOT_GROUPED:0,AI_SAYS_DIFFERENT_QUESTIONS:-3};
  for(const it of items){
@@ -200,6 +202,9 @@ function prioritise(items,focus,{newPage=false,insufficient=false,readable=0,gat
  // Recommended: supported by at least two ranking pages, missing or partial, not contradicted by the AI. The link with the
  // search term is word-based, so it orders but never excludes.
  if(!insufficient)items.filter(it=>it.writable&&!it.relevance&&it.priority.sources>=2&&it.coverage!=='NOT_COMPARED'&&it.confidence!=='AI_SAYS_DIFFERENT_QUESTIONS')
+ // After a block by the word-based task check (report 67) a topic is recommended only with real competitor text to work
+ // from (2+ fragments): headings alone, such as navigation boilerplate ("Roofing guides"), are not evidence (#495).
+  .filter(it=>!taskCheckOnly||it.priority.competitor_text_fragments>=2)
   .sort((a,b)=>b.priority.rank-a.priority.rank).forEach(it=>{
    // Two items that may describe the same need are not both recommended: the better-supported one is.
    const n=items.filter(x=>x.recommended).length;

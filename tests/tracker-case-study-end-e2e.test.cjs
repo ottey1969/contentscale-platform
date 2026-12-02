@@ -65,6 +65,86 @@ test('End case study through the real server route', { skip, timeout: 180000 }, 
     assert.deepEqual([after.baseline_at.toISOString(), after.baseline_data, after.baseline_locked], [before.baseline_at.toISOString(), before.baseline_data, true], 'baseline unchanged');
     const ev = (await db.query("SELECT event_data FROM tracker_case_study_events WHERE case_study_id=$1 AND event_type='case_study_ended'", [csId])).rows;
     assert.equal(ev.length, 1); assert.equal(ev[0].event_data.baseline_preserved, true); assert.equal(ev[0].event_data.new_case_study_needs_new_baseline, true);
+    const historyPath = '/api/tracker-client/' + token + '/pages/' + pageId + '/proof-history';
+    const getHistory = (query = '') => fetch(base + historyPath + query).then(async r => ({status:r.status, body:await r.json()}));
+    const endedHistory = await getHistory();
+    assert.equal(endedHistory.status, 200);
+    assert.equal(endedHistory.body.case_study?.status, 'completed');
+    assert.deepEqual(endedHistory.body.case_study.baseline_data, baseline);
+    assert.ok(endedHistory.body.events.some(event => event.event_type === 'case_study_ended'));
+    const brief = { content_decision: { recommended_treatment: 'EXPAND_EXISTING_PAGE', closest_existing_url: url } };
+    const otherClientId = (await db.query("INSERT INTO tracker_clients(token,domain) VALUES ($1,'test-cs.example') RETURNING id", [token + '-other'])).rows[0].id;
+    await db.query("INSERT INTO tracker_pages(tracker_client_id,url,keyword) VALUES ($1,$2,'TEST other client')", [otherClientId, url]);
+    const addBrief = (owner, target) => db.query(`INSERT INTO prewrite_briefs(client_id,keyword,language,brief_json,status)
+      VALUES($1,'TEST geo','nl',$2,'approved') RETURNING id`, [owner, { ...brief, content_decision: { ...brief.content_decision, closest_existing_url: target } }]);
+    const own = (await addBrief(clientId, url)).rows[0].id;
+    const similar = (await addBrief(clientId, url.replace('/test-geo-page/', '/Test-geo-page/'))).rows[0].id;
+    const other = (await addBrief(otherClientId, url)).rows[0].id;
+    const report = { schema: 'contentscale.implementation.v1', url, status: 'implemented', summary: 'TEST implemented update', change_types: ['content'] };
+    await db.query(`UPDATE prewrite_briefs SET implementation_reports=$2::jsonb WHERE id=$1`, [own, JSON.stringify([
+      { recorded_at: '2026-01-01T00:00:00.000000Z', report: { ...report, status: 'not_published', summary: 'TEST earlier draft' } }
+    ])]);
+    const saveReport = (owner, id, data) => fetch(base + '/api/tracker-client/' + owner + '/prewrite-brief/' + id + '/implementation-report', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ report: data })
+    });
+    assert.equal((await saveReport(token, own, report)).status, 200);
+    assert.equal((await saveReport(token, similar, { ...report, url: url.replace('/test-geo-page/', '/Test-geo-page/') })).status, 200);
+    assert.equal((await saveReport(token + '-other', other, report)).status, 200);
+    const beforePublication = await getHistory();
+    assert.deepEqual(beforePublication.body.prewrite_implementations.map(item => [item.brief_id, item.report.status]),
+      [[own, 'not_published'], [own, 'implemented']]);
+    assert.equal(beforePublication.body.prewrite_implementations[1].report.published_at, null);
+    assert.deepEqual(beforePublication.body.case_study.baseline_data, baseline);
+    const published = { ...report, status: 'published', published_at: '2026-01-02T00:00:00Z' };
+    const publication = await fetch(base + '/api/tracker-client/' + token + '/prewrite-brief/' + own + '/publish', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ report: published })
+    });
+    assert.equal(publication.status, 200, log.slice(-1400));
+    assert.equal((await publication.json()).tracker_page_id, pageId);
+    assert.deepEqual((await db.query('SELECT tracker_client_id FROM tracker_pages WHERE url=$1 ORDER BY tracker_client_id', [url])).rows.map(row => row.tracker_client_id), [clientId, otherClientId]);
+    const afterPublication = await getHistory();
+    assert.deepEqual(afterPublication.body.prewrite_implementations.map(item => [item.brief_id, item.report.status]),
+      [[own, 'not_published'], [own, 'implemented'], [own, 'published']]);
+    assert.deepEqual(afterPublication.body.case_study.baseline_data, baseline);
+    const gscStore = require('../src/gsc-report/store.cjs');
+    const growthStore = require('../src/growth-free/store.cjs');
+    await gscStore.ensureTables(db);
+    await growthStore.ensureTables(db);
+    const beforePeriod = { start: '2026-01-01', end: '2026-01-02' };
+    const afterPeriod = { start: '2026-01-03', end: '2026-01-04' };
+    const audit = await gscStore.createReport(db, { lang: 'nl', days: 1, report: {
+      kpis: { period: beforePeriod }, pages: [{ url, source: 'PAGE_EXPORT', clicks: null, impressions: 8 }]
+    } });
+    await gscStore.setAfter(db, audit.id, { period: afterPeriod, pages: [{ url, clicks: 0, impressions: 12 }] });
+    const check = await growthStore.createCheck(db, { email: 'test@example.test', url, host: new URL(url).hostname, query: 'TEST geo' });
+    await growthStore.setStatus(db, check.id, { status: 'DONE' });
+    for (const score of [42, 59]) await growthStore.appendContentScore(db, { checkId: check.id, result: { score } });
+    await growthStore.saveAiAnswer(db, { checkId: check.id, engine: 'chatgpt', rawText: 'TEST unverified', parsed: { sources_verifiable: false } });
+    await growthStore.saveAiAnswer(db, { checkId: check.id, engine: 'chatgpt', rawText: 'TEST verified', parsed: { sources_verifiable: true, sources: [url] } });
+    const linkPath = base + historyPath.replace('/proof-history', '/proof-sources');
+    const linkProof = (target, source) => fetch(target, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(source)
+    });
+    assert.equal((await linkProof(linkPath, { type: 'gsc_audit', key: audit.token })).status, 200);
+    assert.equal((await linkProof(linkPath, { type: 'free_growth', id: check.public_id, key: check.access_key })).status, 200);
+    const sharedProof = (await getHistory()).body;
+    assert.equal(sharedProof.prewrite_implementations[2].report.status, 'published');
+    assert.deepEqual(sharedProof.case_study.baseline_data, baseline);
+    assert.deepEqual(sharedProof.proof_sources.gsc_audit[0].observations.map(row => [row.period, row.clicks]), [[beforePeriod, null], [afterPeriod, 0]]);
+    assert.deepEqual(sharedProof.proof_sources.free_growth[0].contentscore_history.map(row => row.score), [42, 59]);
+    assert.deepEqual(sharedProof.proof_sources.free_growth[0].ai.map(row => row.exact_url_listed), [null, true]);
+    assert.equal((await getHistory('?case_id=abc')).status, 400);
+    const reportToken = crypto.randomBytes(24).toString('hex');
+    const fiveEngines = ['google_aio','chatgpt','perplexity','claude','copilot'];
+    await db.query('UPDATE tracker_case_studies SET report_token=$2 WHERE id=$1',[csId,reportToken]);
+    await db.query(`INSERT INTO tracker_case_study_events(case_study_id,tracker_page_id,event_type,source,event_data)
+      VALUES($1,$2,'cycle_day_30_report','test',$3)`,[csId,pageId,{
+      baseline:{ai_evidence:{google_aio:{exact_page_cited:false}}},
+      current:{ai_evidence:fiveEngines.map(engine=>({engine,exact_page_cited:false}))}
+    }]);
+    const milestone = await fetch(base+'/case-study-report/'+reportToken);
+    assert.equal(milestone.status,200);
+    assert.match(await milestone.text(),/Exact-page AI citations \(5 engines\)<\/th><td>—<\/td><td>0<\/td><td>—<\/td>/);
     // Ending the Case Study ends its evidence checkpoint: the scanner is no longer locked on it.
     const gate = (await db.query('SELECT monitoring_waiting_input,monitoring_gate_label,monitoring_request_at FROM tracker_pages WHERE id=$1', [pageId])).rows[0];
     assert.deepEqual([gate.monitoring_waiting_input, gate.monitoring_gate_label, gate.monitoring_request_at], [false, null, null], 'case-study checkpoint cleared');
@@ -130,6 +210,20 @@ test('End case study through the real server route', { skip, timeout: 180000 }, 
     const rows = (await db.query('SELECT id,status,baseline_data FROM tracker_case_studies WHERE tracker_client_id=$1 ORDER BY id', [clientId])).rows;
     assert.deepEqual(rows.map(r => [r.id, r.status]), [[csId, 'completed'], [second, 'active']]);
     assert.deepEqual(rows[0].baseline_data, baseline, 'the ended baseline is untouched');
+    const originalReading = (await db.query(`INSERT INTO tracker_snapshots(page_id,checked_at,score)
+      VALUES($1,$2,42) RETURNING id`,[pageId, new Date(after.ended_at.getTime()-1000)])).rows[0].id;
+    const nextReading = (await db.query(`INSERT INTO tracker_snapshots(page_id,checked_at,score)
+      SELECT $1,baseline_at+interval '1 second',87 FROM tracker_case_studies WHERE id=$2 RETURNING id`,[pageId,second])).rows[0].id;
+    const currentHistory = await getHistory();
+    assert.equal(currentHistory.body.case_study.id, second);
+    assert.deepEqual(currentHistory.body.snapshots.map(row=>row.id),[nextReading]);
+    assert.deepEqual(currentHistory.body.case_studies.map(study => study.id), [second, csId]);
+    const originalHistory = await getHistory('?case_id=' + csId);
+    assert.deepEqual(originalHistory.body.case_study.baseline_data, baseline);
+    assert.deepEqual(originalHistory.body.snapshots.map(row=>row.id),[originalReading]);
+    assert.ok(originalHistory.body.events.some(event => event.event_type === 'case_study_ended'));
+    const otherPageId = (await db.query("INSERT INTO tracker_pages(tracker_client_id,url,keyword) VALUES ($1,'https://test-cs.example/another/','TEST') RETURNING id",[clientId])).rows[0].id;
+    assert.equal((await fetch(base+historyPath.replace('/pages/'+pageId+'/', '/pages/'+otherPageId+'/')+'?case_id='+csId)).status,404);
     // History events go to the active Case Study first.
     assert.match(SRC, /ORDER BY \(status=\\'active\\'\) DESC,id DESC LIMIT 1/);
     assert.doesNotMatch(log, /\[case-study-end\]/);
