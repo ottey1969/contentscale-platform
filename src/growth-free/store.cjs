@@ -2,9 +2,9 @@
 // Own tables for the free Growth check; nothing here reads or writes Tracker data.
 const crypto=require('node:crypto');
 
-let ensured=null;
+const ensured=new WeakMap();
 function ensureTables(pool){
- if(!ensured)ensured=(async()=>{
+ if(!ensured.has(pool))ensured.set(pool,(async()=>{
   // Adding a column takes the strongest table lock, even with IF NOT EXISTS, and it waits behind every open use of the
   // table (for example the previous app version during a deploy); every request then waits behind it. So: only missing
   // columns are added, and an ALTER waits at most 5 seconds for its lock (it is tried again on the next request).
@@ -138,8 +138,8 @@ function ensureTables(pool){
   // Owner 2026-11-22: notes for nl.contentscale.site pages published before the note field existed (only empty notes).
   try{const n=await require('./publication-note.cjs').backfillNotes(pool,{host:'nl.contentscale.site'});if(n)console.log('[free-growth] publication notes filled:',n)}
   catch(e){console.warn('[free-growth] publication note backfill failed',e&&e.message)}
- })().catch(e=>{ensured=null;throw e});
- return ensured;
+ })().catch(e=>{ensured.delete(pool);throw e}));
+ return ensured.get(pool);
 }
 
 const token=n=>crypto.randomBytes(n).toString('base64url');
@@ -345,14 +345,14 @@ async function listGscUploads(pool,checkId){
  return rows.filter(row=>row.basis!=='GSC_AUDIT_EXACT_PAGE'||active.has(String(row.gsc_report_id)))
   .map(({gsc_report_id,...row})=>row);
 }
-async function saveAiAnswer(pool,{checkId,engine,rawText,parsed}){
- await pool.query(`INSERT INTO growth_free_ai_answers AS prior(check_id,engine,raw_text,parsed) VALUES ($1,$2,$3,$4::jsonb)
+async function saveAiAnswer(pool,{checkId,engine,rawText,parsed,recordedAt=null}){
+ await pool.query(`INSERT INTO growth_free_ai_answers AS prior(check_id,engine,raw_text,parsed,created_at) VALUES ($1,$2,$3,$4::jsonb,COALESCE($5::timestamptz,NOW()))
    ON CONFLICT (check_id,engine) DO UPDATE
      SET raw_text=EXCLUDED.raw_text,parsed=EXCLUDED.parsed,created_at=NOW(),
          observation_history=prior.observation_history||jsonb_build_array(jsonb_build_object(
            'raw_text',prior.raw_text,'parsed',prior.parsed,'created_at',
            to_char(prior.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')))
-   WHERE prior.raw_text IS DISTINCT FROM EXCLUDED.raw_text OR prior.parsed IS DISTINCT FROM EXCLUDED.parsed`,[checkId,engine,rawText,JSON.stringify(parsed)]);
+   WHERE prior.raw_text IS DISTINCT FROM EXCLUDED.raw_text OR prior.parsed IS DISTINCT FROM EXCLUDED.parsed`,[checkId,engine,rawText,JSON.stringify(parsed),recordedAt]);
 }
 // The same answer text already saved for a check with another customer question (owner 2026-11-20: answers from an earlier
 // check ended up in a check about something else). Returns that other question, or null.
@@ -370,6 +370,7 @@ async function answerUsedForOtherQuery(pool,{checkId,rawText,query,owner=false,i
 async function importAiAnswersFromCheck(pool,{targetCheckId,sourceCheckId}){
  const r=await pool.query(`INSERT INTO growth_free_ai_answers(check_id,engine,raw_text,parsed,created_at)
   SELECT $1,engine,raw_text,parsed,created_at FROM growth_free_ai_answers WHERE check_id=$2
+  AND COALESCE(parsed->>'prewrite_baseline','false')<>'true'
   ON CONFLICT(check_id,engine) DO NOTHING RETURNING engine`,[targetCheckId,sourceCheckId]);
  return {imported:r.rows.map(x=>x.engine),count:r.rows.length};
 }
@@ -377,12 +378,12 @@ async function listAiAnswers(pool,checkId){
  return (await pool.query('SELECT engine,raw_text,parsed,created_at FROM growth_free_ai_answers WHERE check_id=$1 ORDER BY engine',[checkId])).rows;
 }
 async function listAiAnswerObservations(pool,checkId){
- const {rows}=await pool.query(`SELECT engine,parsed,created_at,
+ const {rows}=await pool.query(`SELECT engine,parsed,raw_text,created_at,
    COALESCE(to_jsonb(a)->'observation_history','[]'::jsonb) AS history
    FROM growth_free_ai_answers a WHERE check_id=$1 ORDER BY engine`,[checkId]);
- return rows.flatMap(({engine,parsed,created_at,history})=>[
-  ...history.map(item=>({engine,parsed:item.parsed,created_at:item.created_at})),
-  {engine,parsed,created_at}
+ return rows.flatMap(({engine,parsed,raw_text,created_at,history})=>[
+  ...history.map(item=>({engine,parsed:item.parsed,raw_text:item.raw_text,created_at:item.created_at})),
+  {engine,parsed,raw_text,created_at}
  ]);
 }
 const hashToken=t=>crypto.createHash('sha256').update(String(t)).digest('hex');

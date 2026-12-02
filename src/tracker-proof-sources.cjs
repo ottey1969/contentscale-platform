@@ -129,7 +129,7 @@ async function loadProofSources(pool, { clientId, pageId, url, events }) {
     const canReadResearch = await require('./growth-free/gsc-audit-handoff.cjs').auditResearchAvailable(pool,{...row,id});
     const { report, cached_from, ...proof } = row;
     const gsc = (await growth.listGscUploads(pool, id)).filter(item => item.status === 'VERIFIED_FOR_PAGE');
-    const ai = (canReadResearch ? await growth.listAiAnswerObservations(pool, id) : []).map(({ engine, parsed, created_at }) => ({
+    const ai = (canReadResearch ? await growth.listAiAnswerObservations(pool, id) : []).filter(item=>!item.parsed?.prewrite_baseline).map(({ engine, parsed, created_at }) => ({
       engine, recorded_at: created_at, source_status: parsed?.resources_status ?? null,
       exact_url_listed: parsed?.sources_verifiable === true ? (parsed.sources || []).some(source => exact(source, url)) : null
     }));
