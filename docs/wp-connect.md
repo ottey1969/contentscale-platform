@@ -45,3 +45,49 @@ The following backlink candidates were checked in live HTML. Each candidate lack
 | EN | [SEO ContentScore](https://contentscale.site/seo-contentscore/) | [Free SEO Checker](https://contentscale.site/free-seo-checker/) | “free SEO checker” where a reader can run a broader SEO check after scoring content |
 | NL | [Websiteverkeer gedaald](https://nl.contentscale.site/website-verkeer-gedaald/) | [SEO Check](https://nl.contentscale.site/seo-check/) | “gratis SEO-check” in the diagnostic steps for affected pages |
 | ES | [Caída de tráfico web](https://es.contentscale.site/caida-de-trafico-web/) | [SEO Checker gratis](https://es.contentscale.site/seo-checker-gratis/) | “comprobador SEO gratuito” in the diagnostic steps for affected pages |
+
+## Rank Math change preview
+
+`POST /api/growth/wordpress/metadata-preview/:profileId/:postId` uses the existing Growth admin permission and WordPress credentials stored on the ContentScale profile. Submit the exact WordPress permalink as `url` plus one or more of `title`, `description` and `focus_keyword`. The endpoint verifies the same origin, exact post ID and permalink using authenticated WordPress reads. It returns a before/after diff and a SHA-256 review fingerprint scoped to the profile, WordPress revision and stored Rank Math values. This read-only preview works without a Tracker mapping or snapshot. Perfect Roofing Team is excluded independently of its Tracker status.
+
+The fingerprint represents the observed review input. It grants no approval or publication rights. WordPress content and metadata are read separately. The staging apply path revalidates both against fresh data and persists approval and backup evidence in the canonical history before sending a write.
+
+The preview also accepts an optional proposal source. For Free Pre-Write, send `source: { "kind": "free-prewrite" }`, the exact `url`, and the private brief key as an Authorization Bearer token alongside Growth admin authorization. The server reads the saved SEO metadata from an eligible brief for that existing page. For Free Growth, send `source: { "kind": "free-growth", "public_id": "..." }` with the check key as the Bearer token, plus the exact `url` and the editor's proposed metadata fields. The server verifies the completed check and its target. The preview fingerprint includes the source record ID. Source tokens stay out of preview responses.
+
+The signed-in Free tools owner can open the WordPress preview on eligible Free Pre-Write results for existing pages and in the Free Growth CMS package after the source page has loaded. Enter the connected ContentScale profile ID, the WordPress page or post ID, and the existing Growth super-admin session key. The form clears the key after submission and displays the stored and proposed values as text.
+
+After reviewing a sourced preview, the owner can choose **Keur dit voorstel goed**. The admin endpoint `POST /api/growth/wordpress/metadata-approve/:profileId/:postId` takes the same request as the preview plus `review_sha256`. It repeats the source authorization and both WordPress reads. A changed proposal, WordPress revision or stored Rank Math value invalidates the preview. Approval requires a verified Free Pre-Write or Free Growth source.
+
+The existing source Proof & History stores the approval with its exact diff, WordPress revision and observed original Rank Math values. The public history shows the approval summary. The provenance, approver and captured values are internal. This capture is the backup for the currently supported single-field staging change. The staging apply endpoint repeats the revision and metadata checks before dispatch.
+
+WordPress plugin 0.3.0 adds the storage state of the three Rank Math fields. The approval route requires each changed field to be either absent or a single stored string. An explicitly empty string and an absent value have different review fingerprints. Approval refuses a plugin response without verifiable storage state and refuses duplicate or non-string metadata for changed fields.
+
+Before staging execution, `POST /api/growth/wordpress/metadata-execution-check/:profileId/:postId` accepts the same request as approval. It repeats the live WordPress reads and requires the identical approval in the source Proof & History, under the same admin identity. The response describes the expected original state and the proposed values of the changed fields. This is a read-only execution preflight. It does not certify the environment or reserve the revision for a future write.
+
+### WordPress staging write and restore
+
+Plugin 0.5.1 includes a PHP worker for applying and restoring one existing, non-empty Rank Math field on an existing staging page or post. Published staging pages are supported so an existing Free Tools result can target their public permalink. The worker never changes the publication status. Loopback local fixtures only support drafts. The worker requires `CONTENTSCALE_ENABLE_STAGING_METADATA=true` in WordPress, a WordPress environment type of `staging` (or a loopback `local` fixture), and the current user's edit capability. It checks the exact permalink, post status, revision timestamp, raw content hash and current field value before using the native conditional metadata update. It verifies the stored result after the update. Rollback requires the applied value still to be present.
+
+Staging apply and rollback are exposed from the owner preview when the exact WordPress origin matches `WP_CONNECT_STAGING_ORIGIN` and the deployment has a matching 32-byte-or-longer `WP_CONNECT_STAGING_METADATA_SECRET`. Set the same site-specific secret as `CONTENTSCALE_STAGING_METADATA_SECRET` in WordPress. The plugin registers the write routes only in the WordPress `staging` environment with opt-in enabled. WordPress requires edit access and a fresh request signature, and claims each operation once per review. ContentScale records each dispatch and its verified or uncertain outcome in the source Proof & History. Rollback checks the recorded apply and the current field before restoring the original.
+
+If a response or history write is lost, inspect the staging page and reconcile Proof & History. The system does not automatically resend a write. The WordPress metadata condition does not lock the entire draft against simultaneous editing. Absent, empty and multi-field edits are outside the present contract.
+
+To run the fixture against a disposable loopback WordPress installation with the plugin active and an Editor named `fixture-editor`:
+
+```sh
+php tests/wordpress/staging-metadata.php /path/to/local/wordpress/wp-load.php
+```
+
+### External staging pilot setup
+
+Download the `contentscale-connect-installation` artifact from the pull request's **test** workflow and extract its inner `contentscale-connect.zip`. Upload that ZIP through WordPress Plugins and activate it on the staging site. It contains the plugin code and no deployment secrets.
+
+Set the exact HTTPS staging origin and the signing secret in ContentScale. Set the matching secret, staging environment type and opt-in in the staging WordPress configuration. Create a dedicated ContentScale profile whose domain exactly matches that origin. Connect it through `/growth/wordpress/connect` using a dedicated WordPress Application Password. This staging connection checks the profile domain and authenticates against WordPress directly. A Tracker page or mapping is unnecessary.
+
+Use a Free Pre-Write or Free Growth result for an existing page on that exact staging origin. Record the original value, compare and approve the proposal, apply one existing Rank Math field, and verify that Proof & History shows the outcome. Test restore on the same page and verify the original value. A changed page or a changed Rank Math value must be refused.
+
+### One unpublished test page on the NL site
+
+Plugin 0.6.0 supports a single unpublished WordPress page on `https://nl.contentscale.site/` as an alternative pilot target. Create a dedicated draft page with existing test Rank Math metadata. Set its numeric ID in ContentScale as `WP_CONNECT_TEST_DRAFT_ID` and in WordPress as the integer constant `CONTENTSCALE_TEST_DRAFT_ID`. The signed write configuration and a connected ContentScale profile for the exact NL origin are required. The connection can be verified directly against WordPress.
+
+In the owner panel on a completed Free Growth report for the same NL origin, enter the test draft’s exact WordPress URL and ID. The report provides the proposal and its history record. The write targets the configured draft, independently verified through WordPress. ContentScale and WordPress both reject other page IDs and refuse the request if the configured page is published. Use the same panel to verify the result and restore the original value. This mode accepts one existing, non-empty Rank Math field.

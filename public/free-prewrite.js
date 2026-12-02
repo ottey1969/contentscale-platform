@@ -423,6 +423,14 @@
     const card = element('decision');
     card.replaceChildren();
     addText(card, 'h2', result.target.mode + ' · ' + result.target.url);
+    if (['EXPAND','OPTIMIZE'].includes(result.target.mode) && ['open','approved'].includes(result.status) && !result.not_passed) {
+      const sourceKey = key;
+      ownerEngines.then(info => {
+        if (info?.owner && key === sourceKey) window.WordPressMetadataPreview?.mount(card,{
+          url:result.target.url,source:{kind:'free-prewrite'},token:sourceKey
+        });
+      });
+    }
     const reason = result.brief.content_decision?.reason;
     if (reason) addText(card, 'p', reason);
     // Made, but not passed: say so and why, in plain words, above the brief (owner 2026-11-28).
@@ -536,6 +544,12 @@
       researchSection.append(element('brief-readable'));
       renderReadable({}, result);
       researchSection.hidden = false;
+      const historyKey = key;
+      ownerEngines.then(async info => {
+        if (!info?.owner || key !== historyKey) return;
+        const display = await call('/implementation-report');
+        if (key === historyKey) renderHistory(display.history);
+      }).catch(() => {});
       return;
     }
     const display = await call('/implementation-report');

@@ -447,7 +447,9 @@ function resultPage(cfg,api,base,id,key,lang='en',explicitLang=false){
 <nav id="growthResultLanguages" aria-label="${esc(({en:'Report language',nl:'Rapporttaal',es:'Idioma del informe'})[lang])}">${languages}</nav>
 ${lang!=='en'?'<script>'+uiTexts.clientScript(lang)+'</script>':''}
 <div id="out" class="card free-research-working" aria-live="polite" aria-busy="true"><p class="kicker">Working</p><h1>Checking your page…</h1><div class="research-progress" role="progressbar" aria-label="Research in progress" aria-valuetext="Research in progress"></div><p id="freeResearchLiveStatus" class="muted" role="status">Reading your page…</p><p class="muted">Reading your page and the pages that rank for your search. This usually takes under a minute. You can keep this page open; the link also works later.</p></div>
+${cfg.wordPressPreviewOwner?'<script src="/wp-connect-preview.js?v=test-draft" defer></script>':''}
 <script>
+var WP_PREVIEW_OWNER=${js(!!cfg.wordPressPreviewOwner)},WP_PREVIEW_ID=${js(id)},WP_PREVIEW_KEY=${js(key)};
 var API=${js(api+'/checks/'+id)},Q=${js(q)},CONTACT=${js(cfg.contactUrl)},SERVICE=${js(cfg.serviceText)},BRAND=${js(cfg.brand)},AUTHOR_NAME=${js(cfg.authorName||'')},AUTHOR_IMG=${js(cfg.authorImage||'')},PAGE_LANG=${js(lang)};
 // The check remembers its language: a link without it (an older link, an e-mail) opens in that language.
 function langRedirect(d){try{if(!${js(explicitLang)}&&d&&d.ui_lang&&d.ui_lang!==PAGE_LANG){var u=new URL(location.href);u.searchParams.set('lang',d.ui_lang);location.replace(u.toString());return true}}catch(e){}return false}
@@ -768,6 +770,11 @@ async function pkgReadSource(){var el=document.getElementById('pkgSource');if(!e
   var sl=x.source.suggested_link;if(sl&&lu&&ll&&!lu.value.trim()&&!ll.value.trim()){lu.value=sl.url;ll.value=sl.label;var dt=lu.closest('details');if(dt)dt.open=true;
    if(lh)lh.textContent='Chosen automatically: '+(sl.reason==='OFFER_PAGE'?'the page where you offer this help':'the page that fits these sections best')+'. The package puts the link in the section that fits it. Change or empty the field if another page is better.'}
   if(lu&&ll&&!lu.dataset.wired){lu.dataset.wired='1';lu.addEventListener('change',function(){var hit=links.filter(function(l){return l.url===lu.value.trim()})[0];if(hit&&!ll.value.trim())ll.value=hit.label})}if(m&&!m.value){m.value=x.source.meta_description||'';if(x.source.meta_description_source==='FIRST_PARAGRAPH'&&m.value){var mh=document.getElementById('pkgMetaHelp');if(!mh){mh=document.createElement('small');mh.id='pkgMetaHelp';mh.className='muted';m.insertAdjacentElement('afterend',mh)}mh.textContent='Your page has no meta description; this one is taken from its first paragraph. Check it.'}}
+  if(WP_PREVIEW_OWNER&&document.getElementById('pkgSource')===el&&!el.parentNode.querySelector('[data-wp-preview-slot]')){
+   var slot=document.createElement('div');slot.dataset.wpPreviewSlot='true';el.parentNode.insertBefore(slot,document.getElementById('pkgDownload').parentNode);
+   window.WordPressMetadataPreview?.mount(slot,{url:x.source.url,source:{kind:'free-growth',public_id:WP_PREVIEW_ID},token:WP_PREVIEW_KEY,
+    fields:function(){var fields={};if(t.value.trim())fields.title=t.value;if(m.value.trim())fields.description=m.value;return fields}});
+  }
   el.textContent='Original page read now: “'+(x.source.title||x.source.url)+'”, '+x.source.headings.length+' heading(s). The package is refused if the page changes before the download.';(function(){var pc=document.getElementById('pkgPersonal');if(pc&&x.source.speaks_as_person&&!pc.dataset.touched){pc.checked=true;var n=document.getElementById('pkgPersonalNote');if(!n){n=document.createElement('small');n.id='pkgPersonalNote';n.className='muted';pc.parentNode.insertAdjacentElement('afterend',n)}n.textContent='Ticked for you: your page already speaks as a person (“I”, “my”), so that voice is kept. Untick it if this page should speak as a company.'}})();pkgFixVoice(x.voice)}
  catch(err){el.innerHTML=esc(err.message)+' <button type="button" class="ghost" id="pkgReread">Read again</button>';var b=document.getElementById('pkgReread');if(b)b.onclick=pkgReadSource}}
 // Flagged sentences: one click removes the exact sentence from the section text (nothing else); "Remove all" does that for
@@ -1774,6 +1781,7 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
  // A check opened from the free rank tracker carries a signed handoff for one tracked keyword (src/rank-free/handoff.cjs).
  const attachRank=async(row,ref)=>{if(rankHandoff&&ref&&row&&row.public_id)await rankHandoff.attach(row.public_id,ref).catch(()=>{})};
  if(!config.enabled)return null;
+ app.get('/wp-connect-preview.js',(_req,res)=>res.sendFile(require('node:path').resolve(__dirname,'../../public/wp-connect-preview.js')));
  app.get(DEFAULT_AUTHOR_IMAGE,(req,res)=>res.sendFile(path.join(__dirname,'../../public',DEFAULT_AUTHOR_IMAGE),{maxAge:'1d'}));
  const queue=[];let running=0;
  const treatedFor=async scope=>typeof storage.treatedQuestions==='function'?storage.treatedQuestions(pool,scope):[];
@@ -1906,7 +1914,7 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
   const explicitLang=FORM_LANGS.includes(req.query.lang);
   return res.set('Cache-Control','no-store').set('Referrer-Policy','no-referrer').type('html')
    .set('Content-Security-Policy','frame-ancestors '+(()=>{const o=[...new Set((config.accessKeys||[]).flatMap(k=>k.origins))];return (config.accessKeys||[]).some(k=>!k.origins.length)?'*':"'self' "+o.join(' ')})())
-   .send(resultPage(config,apiPath,basePath,safeToken(req.params.id),safeToken(req.query.k),formLang({query:req.query.lang}),explicitLang));
+   .send(resultPage({...config,wordPressPreviewOwner:sessionValid(req)},apiPath,basePath,safeToken(req.params.id),safeToken(req.query.k),formLang({query:req.query.lang}),explicitLang));
  });
 
  // Customer questions for a page (form helper): one Google search through Serper and one AI call. Only with an active
@@ -2410,7 +2418,7 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
  const links={result:row=>baseOf(row)+resultUrl(row),stop:(t,row)=>baseOf(row)+basePath+'/stop/'+encodeURIComponent(t||'')};
  const send=sendEmail||reminders.brevo(fetchImpl);
  const emailConfigured=()=>!!sendEmail||!!process.env.BREVO_API_KEY;
- const publicationOf=row=>({history:(Array.isArray(row.publication_history)?row.publication_history:[]).map(item=>({...item,owner_report:item.report?require('../implementation-report.cjs').ownerReport(item.report,row.ui_lang||'en'):null})),published_on:row.published_on||null,note:row.published_note||null,note_suggestion:row.published_note?null:require('./publication-note.cjs').noteSuggestion(row,row.ui_lang||'nl')||null,reminder_due_at:row.reminder_due_at||null,reminder_sent_at:row.reminder_sent_at||null,
+ const publicationOf=row=>({history:(Array.isArray(row.publication_history)?row.publication_history:[]).map(require('../implementation-report.cjs').publicProofEntry).map(item=>({...item,owner_report:item.report?require('../implementation-report.cjs').ownerReport(item.report,row.ui_lang||'en'):null})),published_on:row.published_on||null,note:row.published_note||null,note_suggestion:row.published_note?null:require('./publication-note.cjs').noteSuggestion(row,row.ui_lang||'nl')||null,reminder_due_at:row.reminder_due_at||null,reminder_sent_at:row.reminder_sent_at||null,
   stopped:!!row.reminder_opt_out_at,email_hint:(Array.isArray(row.emails)&&row.emails.length?row.emails:[row.email]).map(maskEmail).join(', '),email_configured:emailConfigured(),
   windows:row.published_on?reminders.windowsOf(row.published_on):null});
  app.post(apiPath+'/checks/:id/contentscore',async(req,res)=>{
