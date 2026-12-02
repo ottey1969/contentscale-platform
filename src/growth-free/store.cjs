@@ -2,9 +2,9 @@
 // Own tables for the free Growth check; nothing here reads or writes Tracker data.
 const crypto=require('node:crypto');
 
-let ensured=null;
+const ensured=new WeakMap();
 function ensureTables(pool){
- if(!ensured)ensured=(async()=>{
+ if(!ensured.has(pool))ensured.set(pool,(async()=>{
   // Adding a column takes the strongest table lock, even with IF NOT EXISTS, and it waits behind every open use of the
   // table (for example the previous app version during a deploy); every request then waits behind it. So: only missing
   // columns are added, and an ALTER waits at most 5 seconds for its lock (it is tried again on the next request).
@@ -53,6 +53,7 @@ function ensureTables(pool){
   await addColumn('published_note','TEXT');
   await addColumn('publication_history',"JSONB NOT NULL DEFAULT '[]'::jsonb");
   await addColumn('implementation',"JSONB NOT NULL DEFAULT '{}'::jsonb");
+  await addColumn('prewrite_brief_id','INTEGER');
   await addColumn('contentscore_history',"JSONB NOT NULL DEFAULT '[]'::jsonb");
   await addColumn('reminder_due_at','TIMESTAMPTZ');
   await addColumn('reminder_sent_at','TIMESTAMPTZ');
@@ -137,8 +138,8 @@ function ensureTables(pool){
   // Owner 2026-11-22: notes for nl.contentscale.site pages published before the note field existed (only empty notes).
   try{const n=await require('./publication-note.cjs').backfillNotes(pool,{host:'nl.contentscale.site'});if(n)console.log('[free-growth] publication notes filled:',n)}
   catch(e){console.warn('[free-growth] publication note backfill failed',e&&e.message)}
- })().catch(e=>{ensured=null;throw e});
- return ensured;
+ })().catch(e=>{ensured.delete(pool);throw e}));
+ return ensured.get(pool);
 }
 
 const token=n=>crypto.randomBytes(n).toString('base64url');
@@ -164,13 +165,13 @@ async function recentResult(pool,{url,query,market=null,engineVersion=null,acces
      AND invite_id IS NOT DISTINCT FROM $6::bigint AND created_at>NOW()-INTERVAL '24 hours' ORDER BY id DESC LIMIT 1`,[url,query,JSON.stringify(market||null),engineVersion,accessLabel,inviteId])).rows[0]||null;
 }
 
-async function createCheck(pool,{email,emails=null,ipHash,url,host,query,marketingConsent,cached,cacheEligible=false,accessLabel=null,inviteId=null,market=null,uiLang=null,gscDeclined=false}){
+async function createCheck(pool,{email,emails=null,ipHash,url,host,query,marketingConsent,cached,cacheEligible=false,accessLabel=null,inviteId=null,market=null,uiLang=null,gscDeclined=false,prewriteBriefId=null}){
  const row=(await pool.query(`INSERT INTO growth_free_checks
-   (public_id,access_key,email,ip_hash,url,host,query,status,decision,summary,report,cached_from,marketing_consent,finished_at,access_label,invite_id,market,emails,cache_eligible)
-   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12,$13,$14,$15,$16,$17::jsonb,$18::jsonb,$19)
+   (public_id,access_key,email,ip_hash,url,host,query,status,decision,summary,report,cached_from,marketing_consent,finished_at,access_label,invite_id,market,emails,cache_eligible,prewrite_brief_id)
+   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12,$13,$14,$15,$16,$17::jsonb,$18::jsonb,$19,$20)
    RETURNING id,public_id,access_key,status`,
   [token(9),token(18),email,ipHash,url,host,query,cached?'DONE':'QUEUED',cached?cached.decision:null,
-   cached?JSON.stringify(cached.summary):null,cached?JSON.stringify(cached.report):null,cached?cached.id:null,!!marketingConsent,cached?new Date():null,accessLabel,inviteId,JSON.stringify(market||null),JSON.stringify(emails&&emails.length>1?emails:null),cacheEligible===true])).rows[0];
+   cached?JSON.stringify(cached.summary):null,cached?JSON.stringify(cached.report):null,cached?cached.id:null,!!marketingConsent,cached?new Date():null,accessLabel,inviteId,JSON.stringify(market||null),JSON.stringify(emails&&emails.length>1?emails:null),cacheEligible===true,prewriteBriefId])).rows[0];
  if(row&&uiLang)await pool.query('UPDATE growth_free_checks SET ui_lang=$2 WHERE id=$1',[row.id,uiLang]);
  if(row&&uiLang)row.ui_lang=uiLang;
  if(row&&gscDeclined){await pool.query('UPDATE growth_free_checks SET gsc_declined=TRUE WHERE id=$1',[row.id]);row.gsc_declined=true}
@@ -186,7 +187,7 @@ async function setStatus(pool,id,fields){
 
 async function getCheck(pool,publicId,key){
  const row=(await pool.query(`SELECT id,public_id,access_key,url,query,status,decision,summary,report,error_code,cached_from,created_at,finished_at,access_label
-   ,invite_id,written,selected_item_ids,write_count,market,email,emails,published_on::text AS published_on,published_note,publication_history,reminder_due_at,reminder_sent_at,reminder_opt_out_at,ui_lang,topic_texts,implementation,contentscore_history FROM growth_free_checks WHERE public_id=$1 LIMIT 1`,[String(publicId||'').slice(0,40)])).rows[0];
+   ,invite_id,written,selected_item_ids,write_count,market,email,emails,published_on::text AS published_on,published_note,publication_history,reminder_due_at,reminder_sent_at,reminder_opt_out_at,ui_lang,topic_texts,implementation,contentscore_history,prewrite_brief_id FROM growth_free_checks WHERE public_id=$1 LIMIT 1`,[String(publicId||'').slice(0,40)])).rows[0];
  if(!row||!sameKey(row.access_key,key))return null;
  if(!await require('./gsc-audit-handoff.cjs').auditResearchAvailable(pool,row))return null;
  // A check interrupted by a restart never stays "running" forever.
@@ -271,6 +272,41 @@ async function setPublication(pool,{checkId,publishedOn,dueAt,base=null,note=nul
 }
 const DUE_REMINDER_SQL = `reminder_due_at<=$1 AND reminder_sent_at IS NULL AND reminder_opt_out_at IS NULL
    AND reminder_attempts<3 AND reminder_dispatch_state IS NULL AND status='DONE'`;
+async function recordImplementationReport(pool,checkId,report,scope=null){
+ return (await pool.query(`UPDATE growth_free_checks SET publication_history=
+   COALESCE(publication_history,'[]'::jsonb)
+   || CASE WHEN published_on IS NOT NULL AND jsonb_array_length(COALESCE(publication_history,'[]'::jsonb))=0
+        THEN jsonb_build_array(jsonb_build_object('recorded_at',NULL,'published_on',published_on::text,'summary',published_note,'source','legacy','verified',false,'report',NULL))
+        ELSE '[]'::jsonb END
+   || CASE WHEN EXISTS (
+     SELECT 1 FROM jsonb_array_elements(COALESCE(publication_history,'[]'::jsonb)) h WHERE h->'report'=$2::jsonb
+   ) THEN '[]'::jsonb ELSE jsonb_build_array(jsonb_build_object(
+     'recorded_at',to_char(NOW() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'published_on',NULL,'summary',$2::jsonb->>'summary','source','external_ai','report',$2::jsonb
+   )) END
+   WHERE id=$1 AND status='DONE'
+   AND ($3::text IS NULL OR (url=$3 AND access_key=$4))
+   RETURNING publication_history`,[checkId,JSON.stringify(report),scope?.url ?? null,scope?.key ?? null])).rows[0]||null;
+}
+
+async function recordPublicationVerification(pool,checkId,index,record,proof){
+ if(index<0){
+  const entry={...record,live_verification_history:[proof]};
+  return (await pool.query(`UPDATE growth_free_checks
+    SET publication_history=COALESCE(publication_history,'[]'::jsonb)||jsonb_build_array($2::jsonb)
+    WHERE id=$1 AND status='DONE' AND published_on::text=$3 AND published_note IS NOT DISTINCT FROM $4::text
+      AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(publication_history) h WHERE h->>'published_on'=$3)
+    RETURNING publication_history`,[checkId,JSON.stringify(entry),record.published_on,record.summary])).rows[0]||null;
+ }
+ const path=[String(index),'live_verification_history'];
+ return (await pool.query(`UPDATE growth_free_checks SET publication_history=jsonb_set(
+   publication_history,$2::text[],COALESCE(publication_history #> $2::text[],'[]'::jsonb)||jsonb_build_array($3::jsonb),true)
+   WHERE id=$1 AND status='DONE' AND published_on::text=$4
+     AND (publication_history -> $5::int)=$6::jsonb
+     AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(publication_history) WITH ORDINALITY h(item,n)
+                      WHERE h.n > $5::int+1 AND h.item->>'published_on'=$4)
+   RETURNING publication_history`,[checkId,path,JSON.stringify(proof),record.published_on,index,JSON.stringify(record)])).rows[0]||null;
+}
+
 async function dueReminders(pool,{now=new Date(),limit=50}={}){
  // A stopped worker may have dispatched successfully before it lost its response.
  await pool.query(`UPDATE growth_free_checks SET reminder_dispatch_state='unknown'
@@ -309,14 +345,14 @@ async function listGscUploads(pool,checkId){
  return rows.filter(row=>row.basis!=='GSC_AUDIT_EXACT_PAGE'||active.has(String(row.gsc_report_id)))
   .map(({gsc_report_id,...row})=>row);
 }
-async function saveAiAnswer(pool,{checkId,engine,rawText,parsed}){
- await pool.query(`INSERT INTO growth_free_ai_answers AS prior(check_id,engine,raw_text,parsed) VALUES ($1,$2,$3,$4::jsonb)
+async function saveAiAnswer(pool,{checkId,engine,rawText,parsed,recordedAt=null}){
+ await pool.query(`INSERT INTO growth_free_ai_answers AS prior(check_id,engine,raw_text,parsed,created_at) VALUES ($1,$2,$3,$4::jsonb,COALESCE($5::timestamptz,NOW()))
    ON CONFLICT (check_id,engine) DO UPDATE
      SET raw_text=EXCLUDED.raw_text,parsed=EXCLUDED.parsed,created_at=NOW(),
          observation_history=prior.observation_history||jsonb_build_array(jsonb_build_object(
            'raw_text',prior.raw_text,'parsed',prior.parsed,'created_at',
            to_char(prior.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')))
-   WHERE prior.raw_text IS DISTINCT FROM EXCLUDED.raw_text OR prior.parsed IS DISTINCT FROM EXCLUDED.parsed`,[checkId,engine,rawText,JSON.stringify(parsed)]);
+   WHERE prior.raw_text IS DISTINCT FROM EXCLUDED.raw_text OR prior.parsed IS DISTINCT FROM EXCLUDED.parsed`,[checkId,engine,rawText,JSON.stringify(parsed),recordedAt]);
 }
 // The same answer text already saved for a check with another customer question (owner 2026-11-20: answers from an earlier
 // check ended up in a check about something else). Returns that other question, or null.
@@ -334,6 +370,7 @@ async function answerUsedForOtherQuery(pool,{checkId,rawText,query,owner=false,i
 async function importAiAnswersFromCheck(pool,{targetCheckId,sourceCheckId}){
  const r=await pool.query(`INSERT INTO growth_free_ai_answers(check_id,engine,raw_text,parsed,created_at)
   SELECT $1,engine,raw_text,parsed,created_at FROM growth_free_ai_answers WHERE check_id=$2
+  AND COALESCE(parsed->>'prewrite_baseline','false')<>'true'
   ON CONFLICT(check_id,engine) DO NOTHING RETURNING engine`,[targetCheckId,sourceCheckId]);
  return {imported:r.rows.map(x=>x.engine),count:r.rows.length};
 }
@@ -341,12 +378,12 @@ async function listAiAnswers(pool,checkId){
  return (await pool.query('SELECT engine,raw_text,parsed,created_at FROM growth_free_ai_answers WHERE check_id=$1 ORDER BY engine',[checkId])).rows;
 }
 async function listAiAnswerObservations(pool,checkId){
- const {rows}=await pool.query(`SELECT engine,parsed,created_at,
+ const {rows}=await pool.query(`SELECT engine,parsed,raw_text,created_at,
    COALESCE(to_jsonb(a)->'observation_history','[]'::jsonb) AS history
    FROM growth_free_ai_answers a WHERE check_id=$1 ORDER BY engine`,[checkId]);
- return rows.flatMap(({engine,parsed,created_at,history})=>[
-  ...history.map(item=>({engine,parsed:item.parsed,created_at:item.created_at})),
-  {engine,parsed,created_at}
+ return rows.flatMap(({engine,parsed,raw_text,created_at,history})=>[
+  ...history.map(item=>({engine,parsed:item.parsed,raw_text:item.raw_text,created_at:item.created_at})),
+  {engine,parsed,raw_text,created_at}
  ]);
 }
 const hashToken=t=>crypto.createHash('sha256').update(String(t)).digest('hex');
@@ -404,4 +441,4 @@ async function appendContentScore(pool,{checkId,result}){
  const row=(await pool.query(`UPDATE growth_free_checks SET contentscore_history=COALESCE(contentscore_history,'[]'::jsonb)||jsonb_build_array($2::jsonb) WHERE id=$1 AND status='DONE' RETURNING contentscore_history`,[checkId,JSON.stringify(result)])).rows[0];
  return row?row.contentscore_history:null;
 }
-module.exports={appendContentScore,treatedQuestions,saveImplementation,latestDoneFor,answerUsedForOtherQuery,importAiAnswersFromCheck,writesToday,saveSelection,setPublication,dueReminders,claimReminder,markReminder,optOutReminder,saveGscUpload,listGscUploads,claimWriting,releaseWriting,recordWriting,saveAiAnswer,listAiAnswers,listAiAnswerObservations,createInvite,getInvite,consumeInvite,refundInvite,listInvites,revokeInvite,inviteStatus,ensureTables,usage,recentResult,createCheck,setStatus,getCheck,createHireRequest,listLeads,forgetEmail,hashIp,sameKey};
+module.exports={recordImplementationReport,recordPublicationVerification,appendContentScore,treatedQuestions,saveImplementation,latestDoneFor,answerUsedForOtherQuery,importAiAnswersFromCheck,writesToday,saveSelection,setPublication,dueReminders,claimReminder,markReminder,optOutReminder,saveGscUpload,listGscUploads,claimWriting,releaseWriting,recordWriting,saveAiAnswer,listAiAnswers,listAiAnswerObservations,createInvite,getInvite,consumeInvite,refundInvite,listInvites,revokeInvite,inviteStatus,ensureTables,usage,recentResult,createCheck,setStatus,getCheck,createHireRequest,listLeads,forgetEmail,hashIp,sameKey};

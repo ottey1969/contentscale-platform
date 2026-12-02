@@ -41,3 +41,16 @@ test('Result brief labels have EN/NL/ES translations',()=>{
  const keys=['ONE RESEARCH · ONE RESULT','Open the Growth brief','What, where, how and why','AI research'];
  for(const k of keys){const row=ROWS.find(r=>r[0]===k);assert.ok(row,k);assert.equal(row.length,3);assert.ok(row.slice(1).every(Boolean))}
 });
+
+test('an empty comparison reports missing evidence instead of Google disagreement',()=>{
+ const start=ui.indexOf('function rankingEvidenceProblem(s)');
+ const end=ui.indexOf('function prioritiesHtml',start);
+ const outcome=new Function(ui.slice(start,end)+';return outcomeOf')();
+ const check=(checked)=>outcome({decision:'DATA_BLOCKED',checked},{});
+ assert.match(check({ranking_pages_read:0}).title,/No ranking pages/);
+ assert.match(check({ranking_pages_read:0,google_lookup_status:'OPTIONAL_PROVIDER_UNAVAILABLE',google_lookup_error:'HTTP_429'}).line,/unavailable.*429/);
+ assert.match(check({ranking_pages_read:0,google_lookup_status:'OPTIONAL_PROVIDER_UNAVAILABLE',google_lookup_error:'HTTP_400',google_lookup_failure:'CREDITS_EXHAUSTED'}).line,/insufficient search credits.*400/);
+ assert.match(check({ranking_pages_read:0,ranking_results_considered:5}).line,/could be read/);
+ assert.match(check({ranking_pages_read:1}).title,/Only one/);
+ assert.match(check({ranking_pages_read:3}).title,/do not agree/);
+});

@@ -72,6 +72,25 @@ test('Free Growth applies the explicit New Jersey location to Google competitor 
  assert.equal(searched.country,'us');
 });
 
+test('the saved result can be opened explicitly in Spanish without changing its saved language', async t => {
+ const service=await server();
+ t.after(()=>service.srv.close());
+ const started=await service.post('/api/free-growth/checks',{...ok,lang:'en'});
+ assert.equal(started.status,202);
+ await service.service.idle();
+ const resultUrl=new URL(started.body.result_url,service.base);
+ resultUrl.searchParams.set('lang','es');
+ const html=await service.get(resultUrl.pathname+resultUrl.search);
+ assert.match(html.body,/id="growthResultLanguages"/);
+ assert.match(html.body,/<html lang="es"/);
+ assert.match(html.body,/Antes de publicar/);
+ assert.match(html.body,/Después de publicar/);
+ const api='/api/free-growth/checks/'+started.body.id+'?k='+started.body.key;
+ assert.equal((await service.get(api+'&lang=es')).body.ui_lang,'es');
+ assert.equal((await service.get(api)).body.ui_lang,'en');
+ assert.equal(service.storage.checks[0].ui_lang,'en');
+});
+
 test('every decision has an honest plain-language summary',()=>{
  const no=summarizeFreeGrowth({editorial_decision_gate:{decision:'NO_CHANGE'}});
  assert.equal(no.headline,'No change needed right now');assert.match(no.steps[0],/Leave the page/);
@@ -775,7 +794,8 @@ test('admin: market and language like the public form; fresh research ignores a 
  const stored=await run({market:'nl — Netherlands',language:'Dutch'});await s.service.idle();
  assert.equal(s.calls.length,n,'stored result reused');assert.equal(stored.body.status,'DONE');
  const view=await s.get('/api/free-growth/checks/'+stored.body.id+'?k='+stored.body.key);assert.equal(view.body.cached,true);
- assert.match((await s.get('/free-growth/r/'+stored.body.id+'?k='+stored.body.key)).body,/Result from earlier today\.<\/strong> This page was checked for the same question and market/);
+ // The notice is built in the page language (owner 2026-11-28), so the source holds it with a date placeholder.
+ assert.match((await s.get('/free-growth/r/'+stored.body.id+'?k='+stored.body.key)).body,/'Result from earlier today\.','This page was checked for the same question and market §WHEN, so that result is shown\./);
  await run({market:'nl — Netherlands',language:'Dutch',fresh:true});await s.service.idle();
  assert.equal(s.calls.length,n+1,'fresh research runs again');
  // Fresh is admin only: the public form ignores it.
@@ -878,7 +898,7 @@ test('ensureTables: an existing column is not altered again; a missing one is ad
   return {rows:[]}}};
  await store.ensureTables(pool);
  const alters=seen.filter(x=>/ALTER TABLE/.test(x));
- assert.deepEqual(alters,["SET LOCAL lock_timeout='5s'; ALTER TABLE growth_free_checks ADD COLUMN IF NOT EXISTS cache_eligible BOOLEAN NOT NULL DEFAULT FALSE","SET LOCAL lock_timeout='5s'; ALTER TABLE growth_free_checks ADD COLUMN IF NOT EXISTS publication_history JSONB NOT NULL DEFAULT '[]'::jsonb","SET LOCAL lock_timeout='5s'; ALTER TABLE growth_free_checks ADD COLUMN IF NOT EXISTS implementation JSONB NOT NULL DEFAULT '{}'::jsonb","SET LOCAL lock_timeout='5s'; ALTER TABLE growth_free_checks ADD COLUMN IF NOT EXISTS contentscore_history JSONB NOT NULL DEFAULT '[]'::jsonb","SET LOCAL lock_timeout='5s'; ALTER TABLE growth_free_checks ADD COLUMN IF NOT EXISTS reminder_dispatch_state TEXT","SET LOCAL lock_timeout='5s'; ALTER TABLE growth_free_checks ADD COLUMN IF NOT EXISTS reminder_dispatch_started_at TIMESTAMPTZ","SET LOCAL lock_timeout='5s'; ALTER TABLE growth_free_checks ADD COLUMN IF NOT EXISTS emails JSONB"],'only the missing columns');
+ assert.deepEqual(alters,["SET LOCAL lock_timeout='5s'; ALTER TABLE growth_free_checks ADD COLUMN IF NOT EXISTS cache_eligible BOOLEAN NOT NULL DEFAULT FALSE","SET LOCAL lock_timeout='5s'; ALTER TABLE growth_free_checks ADD COLUMN IF NOT EXISTS publication_history JSONB NOT NULL DEFAULT '[]'::jsonb","SET LOCAL lock_timeout='5s'; ALTER TABLE growth_free_checks ADD COLUMN IF NOT EXISTS implementation JSONB NOT NULL DEFAULT '{}'::jsonb","SET LOCAL lock_timeout='5s'; ALTER TABLE growth_free_checks ADD COLUMN IF NOT EXISTS prewrite_brief_id INTEGER", "SET LOCAL lock_timeout='5s'; ALTER TABLE growth_free_checks ADD COLUMN IF NOT EXISTS contentscore_history JSONB NOT NULL DEFAULT '[]'::jsonb","SET LOCAL lock_timeout='5s'; ALTER TABLE growth_free_checks ADD COLUMN IF NOT EXISTS reminder_dispatch_state TEXT","SET LOCAL lock_timeout='5s'; ALTER TABLE growth_free_checks ADD COLUMN IF NOT EXISTS reminder_dispatch_started_at TIMESTAMPTZ","SET LOCAL lock_timeout='5s'; ALTER TABLE growth_free_checks ADD COLUMN IF NOT EXISTS emails JSONB"],'only the missing columns');
  delete require.cache[require.resolve('../src/growth-free/store.cjs')];
 });
 
@@ -1112,4 +1132,83 @@ test('public Growth has a localized description and capability links stay out of
  assert.equal(privateForm.status,200);
  assert.equal(privateForm.headers.get('referrer-policy'),'no-referrer');
  assert.equal(pageAudit(privateForm.body,'https://app.contentscale.site/free-growth').noindex,true);
+});
+
+test('Free Growth checks above-the-fold tool access only after a clear Google tool majority', async t => {
+ const url='https://es.example.com/seo-checker-gratis/';
+ const destination='https://app.example.com/';
+ const searchLive=async({query})=>({source:'SERPER_GOOGLE_ORGANIC',status:'FRESH_GOOGLE_ORGANIC_LEADS',query,leads:[
+  {url:'https://one.example/seo-checker/',title:'Free SEO Checker',snippet:'Scan any website'},
+  {url:'https://two.example/seo-checker/',title:'SEO Checker',snippet:'Scan your website'},
+  {url:'https://three.example/seo-checker/',title:'SEO Checker Tool',snippet:'Scan your website'},
+  {url:'https://four.example/seo-checker/',title:'Best SEO checkers compared',snippet:'Compare free tools'}
+ ]});
+ const fetchLive=async link=>({status:200,html:link===destination
+  ?'<title>SEO Checker</title><h1>SEO checker</h1><form><input type="url" name="website"><button>Scan</button></form>'
+  :'<h1>SEO checker gratis</h1><p>'+('Analiza el SEO y el contenido de tu sitio web. ').repeat(35)+'</p>',
+  final_url:link,retrieved_at:'2026-10-24T10:00:00Z'});
+ let renders=0;
+ const renderToolAccess=async (target,options)=>{
+  renders++;
+  assert.equal(options.verifyDocument,true);
+  return {live:{status:200,final_url:target,tool_controls:{
+   desktop:{inline:'below_first_screen',links:[destination]},mobile:{inline:'below_first_screen',links:[]}
+  }}};
+ };
+ const opts={...engineDeps,searchLive,fetchLive,renderToolAccess};
+ const {report}=await runFreeGrowthResearch({url,query:'seo checker gratis'},opts);
+ assert.equal(renders,1);
+ assert.equal(report.tool_access.viewports.desktop.status,'DIRECT_LINK');
+ assert.equal(report.tool_access.viewports.desktop.url,destination);
+ assert.equal(report.tool_access.viewports.mobile.status,'BELOW_FIRST_SCREEN');
+ const roof=await runFreeGrowthResearch({url:URL_,query:'roof repair lodi nj'},{...engineDeps,renderToolAccess});
+ assert.equal(renders,1,'informational and service searches use no extra browser read');
+ assert.equal(roof.report.tool_access,undefined);
+ const blocked=await runFreeGrowthResearch({url,query:'seo checker gratis'},{...opts,renderToolAccess:async()=>({live:null})});
+ assert.equal(blocked.report.tool_access.viewports.desktop.status,'UNVERIFIED');
+ const unrelated=await runFreeGrowthResearch({url,query:'seo checker gratis'},{...opts,fetchLive:async link=>{
+  const page=await fetchLive(link);
+  if(link===destination)page.html='<title>Roof checker</title><form><input type="url"><button>Scan</button></form>';
+  return page;
+ }});
+ assert.equal(unrelated.report.tool_access.viewports.desktop.status,'UNVERIFIED');
+ const mixed=await runFreeGrowthResearch({url,query:'seo checker gratis'},{...opts,searchLive:async args=>{
+  const result=await searchLive(args);
+  result.leads[2].title='Best tools compared';
+  return result;
+ }});
+ assert.equal(mixed.report.tool_access,undefined);
+ const service=await server({engineDeps:opts});
+ t.after(()=>service.srv.close());
+ const accepted=await service.post('/api/free-growth/checks',{...ok,url,query:'seo checker gratis',language:'es'});
+ assert.equal(accepted.status,202);
+ await service.service.idle();
+ const saved=await service.get('/api/free-growth/checks/pub1?k=key1abcdefgh');
+ assert.equal(saved.body.tool_access.viewports.desktop.status,'DIRECT_LINK');
+ assert.equal(saved.body.tool_access.viewports.mobile.status,'BELOW_FIRST_SCREEN');
+ assert.equal((await service.get('/api/free-growth/checks/pub1?k=wrong')).status,404);
+
+});
+
+test('NL WordPress metadata test is available to the signed-in owner independently of written H2s',async t=>{
+ const old=process.env.WP_CONNECT_TEST_DRAFT_ID;
+ process.env.WP_CONNECT_TEST_DRAFT_ID='440';
+ t.after(()=>{
+  if(old===undefined)delete process.env.WP_CONNECT_TEST_DRAFT_ID;
+  else process.env.WP_CONNECT_TEST_DRAFT_ID=old;
+ });
+ const secret='test-owner-wordpress-0123456789';
+ const s=await server({config:{adminKey:secret}});t.after(()=>s.srv.close());
+ const path='/free-growth/r/testresult01?k=fixturekey';
+ const visitor=await s.get(path);
+ assert.match(visitor.body,/WP_PREVIEW_OWNER=false/);
+ assert.match(visitor.body,/WP_TEST_DRAFT_ID=null/);
+ const exp=String(Date.now()+60000);
+ const {sign}=require('../src/owner-session.cjs');
+ const owner=await s.get(path,{cookie:'gf_admin='+exp+'.'+sign(secret,exp)});
+ assert.match(owner.body,/WP_PREVIEW_OWNER=true/);
+ assert.match(owner.body,/WP_TEST_DRAFT_ID=440/);
+ assert.match(owner.body,/if\(showWpLinks\)window\.WordPressMetadataPreview\?\.mountLinks/);
+ assert.match(owner.body,/if\(showWpTest\)window\.WordPressMetadataPreview\?\.mount/);
+ assert.match(owner.body,/wp-connect-preview\.js\?v=nl-link-recheck/);
 });
