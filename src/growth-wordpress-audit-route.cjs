@@ -246,7 +246,7 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
   if (req.engineUser?.isAdmin !== true || !req.engineUser.adminId) return deny(403,'VERIFIED_ADMIN_REQUIRED');
   const token = /^Bearer ([A-Za-z0-9_-]{24})$/.exec(req.headers?.authorization || '')?.[1];
   if (!token || !/^[A-Za-z0-9_-]{12}$/.test(req.params.publicId)) return deny(400,'WORDPRESS_PROPOSAL_SOURCE_INVALID');
-  const {kind,page,source,anchor,review_sha256,profile_id:requestedProfile} = req.body || {};
+  const {kind,page,source,anchor,review_sha256,suggestion_limit,profile_id:requestedProfile} = req.body || {};
   let profile_id = requestedProfile;
   const preparing = profile_id !== undefined;
   const approving = review_sha256 !== undefined;
@@ -261,7 +261,7 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
    if (!check || check.status !== 'DONE') return deny(404,'WORDPRESS_PROPOSAL_SOURCE_NOT_FOUND');
    const {NL_ORIGIN,readNlWordPressLinks,prepareNlWordPressLink,fingerprintLinkReview} = require('./growth-wordpress-links.cjs');
    const links = await readNlWordPressLinks({
-    target:check.url,query:check.query,kind,page,source,anchor,fetchImpl,readPublication
+    target:check.url,query:check.query,kind,page,source,anchor,suggestionLimit:suggestion_limit,fetchImpl,readPublication
    });
    const history = Array.isArray(check.publication_history) ? check.publication_history : [];
    if (!approving) {
