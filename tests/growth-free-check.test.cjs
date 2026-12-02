@@ -1189,3 +1189,25 @@ test('Free Growth checks above-the-fold tool access only after a clear Google to
  assert.equal((await service.get('/api/free-growth/checks/pub1?k=wrong')).status,404);
 
 });
+
+test('NL WordPress metadata test is available to the signed-in owner independently of written H2s',async t=>{
+ const old=process.env.WP_CONNECT_TEST_DRAFT_ID;
+ process.env.WP_CONNECT_TEST_DRAFT_ID='440';
+ t.after(()=>{
+  if(old===undefined)delete process.env.WP_CONNECT_TEST_DRAFT_ID;
+  else process.env.WP_CONNECT_TEST_DRAFT_ID=old;
+ });
+ const secret='test-owner-wordpress-0123456789';
+ const s=await server({config:{adminKey:secret}});t.after(()=>s.srv.close());
+ const path='/free-growth/r/testresult01?k=fixturekey';
+ const visitor=await s.get(path);
+ assert.match(visitor.body,/WP_PREVIEW_OWNER=false/);
+ assert.match(visitor.body,/WP_TEST_DRAFT_ID=null/);
+ const exp=String(Date.now()+60000);
+ const {sign}=require('../src/owner-session.cjs');
+ const owner=await s.get(path,{cookie:'gf_admin='+exp+'.'+sign(secret,exp)});
+ assert.match(owner.body,/WP_PREVIEW_OWNER=true/);
+ assert.match(owner.body,/WP_TEST_DRAFT_ID=440/);
+ assert.match(owner.body,/if\(showWpTest\)window\.WordPressMetadataPreview\?\.mount/);
+ assert.match(owner.body,/wp-connect-preview\.js\?v=standalone-test/);
+});
