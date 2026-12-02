@@ -109,3 +109,5 @@ php tests/wordpress/nl-link-write.php /path/to/local/wordpress/wp-load.php wordp
 ```
 
 The owner can search several batches from the same report and select up to five distinct sources for one `publiceer` confirmation. Each selected placement is rechecked against what was shown, approved, backed up, written and verified separately. Keep the report open until it displays the outcome per source. Successful writes remain recoverable individually from the existing scan. When exactly one connected NL profile exists, WordPress preparation selects it automatically. An ambiguous connection requires an explicit profile ID.
+
+Owners can use **Controleer openbare link opnieuw** after a write or a repeat scan of the same report. It reads the ordinary public URL and checks the approved destination, anchor and paragraph. A successful recheck is recorded in Proof & History. The recheck does not write to WordPress or purge the page cache.
