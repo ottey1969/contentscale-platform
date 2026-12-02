@@ -223,4 +223,4 @@ async function dispatchNlWordPressLink({connection,proof,operation,modifiedGmt},
  return {status,post_id:id,raw_sha256,modified_gmt:result.modified_gmt};
 }
 
-module.exports = {NL_ORIGIN,readNlWordPressLinks,prepareNlWordPressLink,fingerprintLinkReview,dispatchNlWordPressLink};
+module.exports = {automaticSuggestions,NL_ORIGIN,readNlWordPressLinks,prepareNlWordPressLink,fingerprintLinkReview,dispatchNlWordPressLink};

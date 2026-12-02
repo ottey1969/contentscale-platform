@@ -394,6 +394,32 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
    return deny(502,'WORDPRESS_LINK_WRITE_UNVERIFIED');
   }
  });
+ app.get('/growth/wordpress/link-audit',(req,res)=>{
+  res.set('Cache-Control','private, no-store');
+  if (!require('./owner-session.cjs').ownerSessionValid(req)) return res.status(403).type('text').send('Open Free Growth als beheerder en probeer opnieuw.');
+  res.set('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+  return res.type('html').send(`<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+   <title>WP Connect · Linkaudit</title>
+   <style>body{margin:24px;background:#f7f9fb;color:#172337;font:16px system-ui}main{max-width:820px;margin:auto}label{display:block;margin:14px 0}input,select,textarea,button{font:inherit;padding:8px}input,textarea{display:block;width:100%;box-sizing:border-box}button{cursor:pointer;margin-right:8px}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
+   <script src="/wp-connect-preview.js?v=client-audit" defer></script></head><body><main id="wpClientLinkAudit"><h1>WP Connect · Linkaudit voor klanten</h1>
+   <p>Controleer een openbare WordPress-site en download het linkplan voor je klant.</p></main></body></html>`);
+ });
+ app.post('/api/growth/wordpress/client-link-audit',verifyGrowthAdmin,async (req,res)=>{
+  res.set('Cache-Control','private, no-store');
+  if (req.engineUser?.isAdmin !== true || !req.engineUser.adminId) {
+   return res.status(403).json({success:false,issues:['VERIFIED_ADMIN_REQUIRED']});
+  }
+  const {site,priority,tier} = req.body || {};
+  try {
+   const {auditCustomerLinks} = require('./growth-wordpress-client-link-audit.cjs');
+   const report = await auditCustomerLinks({site,priority,tier,
+    ...(fetchImpl ? {inventory:options=>readLiveWordPressInventory({...options,fetchImpl})} : {})});
+   return res.json({success:true,report});
+  } catch (error) {
+   const invalid = ['INVALID_URL','PUBLIC_HTTPS_URL_REQUIRED','WORDPRESS_CLIENT_AUDIT_SCOPE','WORDPRESS_CLIENT_AUDIT_INPUT'].includes(error.code || error.message);
+   return res.status(invalid?400:502).json({success:false,issues:[invalid?'WORDPRESS_CLIENT_AUDIT_INPUT':'WORDPRESS_CLIENT_AUDIT_UNAVAILABLE']});
+  }
+ });
  app.get('/api/growth/wordpress/audit/:clientId/:pageId',verifyGrowthAdmin,handleRead('audit'));
  app.get('/api/growth/wordpress/inventory/:clientId/:pageId',verifyGrowthAdmin,handleRead('inventory'));
  app.get('/api/growth/wordpress/live-inventory/:clientId/:pageId',verifyGrowthAdmin,handleRead('live-inventory'));
