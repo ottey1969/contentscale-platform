@@ -85,22 +85,6 @@ form.addEventListener('submit',async function(event){
   if(!Number.isSafeInteger(profileId)||profileId<=0||typeof username!=='string'||!username.trim()||username.length>160||
     typeof password!=='string'||!password.trim()||password.length>512)
    return fail(400,'WORDPRESS_APPLICATION_CREDENTIALS_REQUIRED');
-  // Admin cannot inject an arbitrary URL. Resolve it exclusively from canonical Tracker pages.
-  let rows;
-  try{
-   const found=await pool.query("SELECT url FROM tracker_pages WHERE profile_id=$1 AND url LIKE 'https://%' ORDER BY id LIMIT 500",[profileId]);
-   rows=found.rows||[];
-  }catch{return fail(503,'CANONICAL_DOMAIN_CHECK_FAILED');}
-  if(!rows.length||rows.length>=500)return fail(409,'EXACT_PROFILE_TRACKER_DOMAIN_REQUIRED');
-  const origins=new Set();
-  try{
-   for(const row of rows){
-    const url=new URL(row.url);
-    if(url.protocol!=='https:'||url.username||url.password||url.port||url.hostname==='localhost'||url.hostname.endsWith('.localhost')||
-      /^(?:127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(url.hostname))return fail(409,'INVALID_TRACKER_DOMAIN');
-    origins.add(url.origin);
-   }
-  }catch{return fail(409,'INVALID_TRACKER_DOMAIN');}
   const suppliedSite=req.body?.site_url;
   if(typeof suppliedSite!=='string'||!suppliedSite.trim())return fail(400,'WORDPRESS_SITE_SELECTION_REQUIRED');
   let origin;
@@ -110,9 +94,38 @@ form.addEventListener('submit',async function(event){
      selected.port)return fail(400,'INVALID_WORDPRESS_SITE_SELECTION');
    origin=selected.origin;
   }catch{return fail(400,'INVALID_WORDPRESS_SITE_SELECTION');}
-  // A single legacy profile can contain several WordPress sites. The selected
-  // origin must exist among this profile's canonical tracked URLs.
-  if(!origins.has(origin))return fail(409,'WORDPRESS_SITE_NOT_IN_TRACKER_PROFILE');
+  const staging = origin === process.env.WP_CONNECT_STAGING_ORIGIN;
+  const stagingProfileMatches = profile => {
+   if (!profile?.domain) return false;
+   try {
+    const domain = String(profile.domain).trim();
+    const canonical = new URL(domain.includes('://') ? domain : 'https://'+domain);
+    return canonical.href === origin+'/' && (!profile.wp_url || new URL(profile.wp_url).href === origin+'/');
+   }catch{return false;}
+  };
+  let rows;
+  if(staging){
+   try{
+    const found = await pool.query('SELECT id,domain,wp_url FROM content_profiles WHERE id=$1',[profileId]);
+    if(found.rows.length !== 1 || !stagingProfileMatches(found.rows[0])) return fail(409,'WORDPRESS_STAGING_PROFILE_REQUIRED');
+   }catch{return fail(503,'CANONICAL_DOMAIN_CHECK_FAILED');}
+  } else {
+   try{
+    const found=await pool.query("SELECT url FROM tracker_pages WHERE profile_id=$1 AND url LIKE 'https://%' ORDER BY id LIMIT 500",[profileId]);
+    rows=found.rows||[];
+   }catch{return fail(503,'CANONICAL_DOMAIN_CHECK_FAILED');}
+   if(!rows.length||rows.length>=500)return fail(409,'EXACT_PROFILE_TRACKER_DOMAIN_REQUIRED');
+   const origins=new Set();
+   try{
+    for(const row of rows){
+     const url=new URL(row.url);
+     if(url.protocol!=='https:'||url.username||url.password||url.port||url.hostname==='localhost'||url.hostname.endsWith('.localhost')||
+       /^(?:127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(url.hostname))return fail(409,'INVALID_TRACKER_DOMAIN');
+     origins.add(url.origin);
+    }
+   }catch{return fail(409,'INVALID_TRACKER_DOMAIN');}
+   if(!origins.has(origin))return fail(409,'WORDPRESS_SITE_NOT_IN_TRACKER_PROFILE');
+  }
   let encryptedPassword;
   try {
    encryptedPassword=wordpressCredentialStore().seal(password,{wp_url:origin+'/',wp_user:username.trim()});
@@ -134,18 +147,23 @@ form.addEventListener('submit',async function(event){
   try{
    db=await pool.connect();
    await db.query('BEGIN');started=true;
-   const found=await db.query('SELECT id FROM content_profiles WHERE id=$1 FOR UPDATE',[profileId]);
+   const found=await db.query('SELECT id,domain,wp_url FROM content_profiles WHERE id=$1 FOR UPDATE',[profileId]);
    if(found.rows?.length!==1)throw Error('PROFILE_NOT_FOUND');
-   const current=await db.query("SELECT url FROM tracker_pages WHERE profile_id=$1 AND url LIKE 'https://%' ORDER BY id LIMIT 500",[profileId]);
-   if(current.rows.length!==rows.length||current.rows.some((row,i)=>row.url!==rows[i].url))throw Error('TRACKER_PROFILE_CHANGED');
+   if(staging){
+    if(!stagingProfileMatches(found.rows[0]) || process.env.WP_CONNECT_STAGING_ORIGIN !== origin)
+     throw Error('WORDPRESS_STAGING_PROFILE_REQUIRED');
+   } else {
+    const current=await db.query("SELECT url FROM tracker_pages WHERE profile_id=$1 AND url LIKE 'https://%' ORDER BY id LIMIT 500",[profileId]);
+    if(current.rows.length!==rows.length||current.rows.some((row,i)=>row.url!==rows[i].url))throw Error('TRACKER_PROFILE_CHANGED');
+   }
    await db.query('UPDATE content_profiles SET wp_url=$2,wp_user=$3,wp_app_password=$4 WHERE id=$1',
     [profileId,origin+'/',username.trim(),encryptedPassword]);
    await db.query('COMMIT');started=false;
    return res.json({success:true,status:'WORDPRESS_PROFILE_CONNECTED',profile_id:profileId,
-    site_url:origin+'/',next_action:'REVIEW_VERIFIED_WORDPRESS_MAPPING',publication_allowed:false});
+    site_url:origin+'/',next_action:staging?'OPEN_WORDPRESS_METADATA_PREVIEW':'REVIEW_VERIFIED_WORDPRESS_MAPPING',publication_allowed:false});
   }catch(error){
    if(started)try{await db.query('ROLLBACK');}catch{}
-   return fail(409,['PROFILE_NOT_FOUND','TRACKER_PROFILE_CHANGED'].includes(error.message)?error.message:'WORDPRESS_PROFILE_SAVE_FAILED');
+   return fail(409,['PROFILE_NOT_FOUND','TRACKER_PROFILE_CHANGED','WORDPRESS_STAGING_PROFILE_REQUIRED'].includes(error.message)?error.message:'WORDPRESS_PROFILE_SAVE_FAILED');
   }finally{if(db)db.release();}
  });
 }

@@ -77,3 +77,11 @@ To run the fixture against a disposable loopback WordPress installation with the
 ```sh
 php tests/wordpress/staging-metadata.php /path/to/local/wordpress/wp-load.php
 ```
+
+### External staging pilot setup
+
+Download the `contentscale-connect-installation` artifact from the pull request's **test** workflow and extract its inner `contentscale-connect.zip`. Upload that ZIP through WordPress Plugins and activate it on the staging site. It contains the plugin code and no deployment secrets.
+
+Set the exact HTTPS staging origin and the signing secret in ContentScale. Set the matching secret, staging environment type and opt-in in the staging WordPress configuration. Create a dedicated ContentScale profile whose domain exactly matches that origin. Connect it through `/growth/wordpress/connect` using a dedicated WordPress Application Password. This staging connection checks the profile domain and authenticates against WordPress directly. A Tracker page or mapping is unnecessary.
+
+Use a Free Pre-Write or Free Growth result for an existing page on that exact staging origin. Record the original value, compare and approve the proposal, apply one existing Rank Math field, and verify that Proof & History shows the outcome. Test restore on the same page and verify the original value. A changed page or a changed Rank Math value must be refused.
