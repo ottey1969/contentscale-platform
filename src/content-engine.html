@@ -5810,7 +5810,7 @@ async function loadProfileIntoForm(profileId) {
     set('pf-author-bio', p.author_bio);
     set('pf-author-location', p.author_location);
     set('pf-wpuser', p.wp_user);
-    set('pf-wppass', p.wp_app_password ? '••••••••' : '');
+    set('pf-wppass', p.has_wp_app_password ? '••••••••' : '');
     set('pf-template', p.html_template || '');
     set('pf-review-score', p.review_score || (p.business_info&&p.business_info.review_score));
 

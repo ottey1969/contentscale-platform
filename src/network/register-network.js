@@ -8,6 +8,10 @@
 const dns = require('dns').promises;
 const net = require('net');
 const crypto = require('crypto');
+const { exactUrl } = require('../implementation-report.cjs');
+const { ensureObservationEventType, registerPostPublicationAi } = require('./post-publication-ai.cjs');
+const { ensureMonitoringSchedule, runNetworkPublicationMonitoring } = require('../network-publication-monitor.cjs');
+const { validateNetworkAi, KEYS: networkAiEngines } = require('../network-prewrite-contract.cjs');
 const multer = require('multer');
 const networkImageUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 * 1024 * 1024 } });
 
@@ -273,11 +277,13 @@ async function upsertCanonicalNetworkBusinessV540(db,input={}){
   let site=null;
   if(input.domain||input.website_url||input.canonical_url){try{site=normalizeSite(input.domain||input.website_url||input.canonical_url)}catch(_e){site=null}}
   const domain=site&&site.domain?site.domain:cleanText(input.domain,255).toLowerCase()||null;
-  if(domain)await db.query(`SELECT pg_advisory_xact_lock(hashtext(lower($1)))`,[domain]).catch(()=>{});
+  if(domain)await db.query(`SELECT pg_advisory_xact_lock(hashtext(lower($1)))`,[domain]);
   let found=null,resolvedViaLinkedSite=false;
   if(domain)found=(await db.query(`SELECT * FROM network_directory_businesses WHERE LOWER(domain)=LOWER($1) LIMIT 1`,[domain])).rows[0]||null;
-  if(!found&&domain){
-    found=(await db.query(`SELECT b.* FROM network_websites w LEFT JOIN LATERAL (SELECT a0.* FROM network_publisher_accounts a0 WHERE a0.website_id=w.id ORDER BY CASE a0.status WHEN 'active' THEN 0 ELSE 1 END,a0.updated_at DESC,a0.id DESC LIMIT 1) a ON TRUE LEFT JOIN network_publisher_applications pa ON pa.id=a.application_id JOIN network_directory_businesses b ON b.id=COALESCE(w.business_id,a.business_id,pa.business_id) WHERE LOWER(w.domain)=LOWER($1) LIMIT 1`,[domain]).catch(()=>({rows:[]}))).rows[0]||null;
+  const canResolveSite=!found&&domain&&(await db.query(`SELECT to_regclass('network_websites') IS NOT NULL
+    AND to_regclass('network_publisher_accounts') IS NOT NULL AND to_regclass('network_publisher_applications') IS NOT NULL AS ready`)).rows[0]?.ready;
+  if(canResolveSite){
+    found=(await db.query(`SELECT b.* FROM network_websites w LEFT JOIN LATERAL (SELECT a0.* FROM network_publisher_accounts a0 WHERE a0.website_id=w.id ORDER BY CASE a0.status WHEN 'active' THEN 0 ELSE 1 END,a0.updated_at DESC,a0.id DESC LIMIT 1) a ON TRUE LEFT JOIN network_publisher_applications pa ON pa.id=a.application_id JOIN network_directory_businesses b ON b.id=COALESCE(w.business_id,a.business_id,pa.business_id) WHERE LOWER(w.domain)=LOWER($1) LIMIT 1`,[domain])).rows[0]||null;
     resolvedViaLinkedSite=!!found;
   }
   if(!found&&input.contact_intelligence_id!=null)found=(await db.query(`SELECT * FROM network_directory_businesses WHERE contact_intelligence_id=$1 LIMIT 1`,[Number(input.contact_intelligence_id)||0])).rows[0]||null;
@@ -291,9 +297,15 @@ async function upsertCanonicalNetworkBusinessV540(db,input={}){
     const r=await db.query(`UPDATE network_directory_businesses SET
       business_name=$2,domain=COALESCE($3,domain),canonical_url=COALESCE($4,canonical_url),description=$5,
       primary_niche=$6,sub_niche=$7,topic_tags=$8::jsonb,market=$9,country=$10,language=$11,city=$12,
-      service_area=$13,business_scope=$14,public_visibility=$15,contact_intelligence_id=COALESCE($16,contact_intelligence_id),
-      lead_crawler_token=COALESCE($17,lead_crawler_token),source=COALESCE(source,$18),source_ref=COALESCE(source_ref,$19),metadata=$20::jsonb,updated_at=NOW()
-      WHERE id=$1 RETURNING *`,[found.id,m.business_name||found.business_name,(resolvedViaLinkedSite&&input.promote_primary_domain!==true)?null:domain,m.canonical_url||found.canonical_url||null,m.description||null,m.primary_niche||null,m.sub_niche||null,JSON.stringify(Array.isArray(m.topic_tags)?m.topic_tags:[]),m.market||null,m.country||null,m.language||null,m.city||null,m.service_area||null,m.business_scope||null,m.public_visibility||'listed',m.contact_intelligence_id||null,m.lead_crawler_token||null,m.source||null,m.source_ref||null,JSON.stringify(m.metadata||{})]);
+      service_area=$13,business_scope=$14,
+      public_visibility=CASE WHEN public_visibility='suppressed' AND NOT $21::boolean THEN public_visibility ELSE $15 END,
+      contact_intelligence_id=COALESCE($16,contact_intelligence_id),
+      lead_crawler_token=COALESCE($17,lead_crawler_token),source=COALESCE(source,$18),source_ref=COALESCE(source_ref,$19),
+      metadata=CASE WHEN public_visibility='suppressed' AND NOT $21::boolean AND metadata ? 'public_suppression'
+        THEN $20::jsonb||jsonb_build_object('public_suppression',metadata->'public_suppression') ELSE $20::jsonb END,
+      updated_at=NOW()
+      WHERE id=$1 RETURNING *`,[found.id,m.business_name||found.business_name,(resolvedViaLinkedSite&&input.promote_primary_domain!==true)?null:domain,m.canonical_url||found.canonical_url||null,m.description||null,m.primary_niche||null,m.sub_niche||null,JSON.stringify(Array.isArray(m.topic_tags)?m.topic_tags:[]),m.market||null,m.country||null,m.language||null,m.city||null,m.service_area||null,m.business_scope||null,m.public_visibility||'listed',m.contact_intelligence_id||null,m.lead_crawler_token||null,m.source||null,m.source_ref||null,JSON.stringify(m.metadata||{}),
+      input.allow_public_restore===true&&_networkBusinessSourceRankV540(input.source)>=NETWORK_BUSINESS_SOURCE_PRIORITY_V540.owner_verified]);
     return r.rows[0];
   }
   const businessName=cleanText(input.business_name||input.brand_name||domain||'Business',220);if(!businessName)throw new Error('Business name is required');
@@ -2112,22 +2124,19 @@ function buildApprovedBriefContract(briefJson){
 }
 
 
-function _networkAiEvidenceStateV500(b){
-  const ae=safeJsonObject(b&&b.ai_system_evidence),keys=['google_aio','chatgpt','perplexity','claude','copilot'],labels={google_aio:'Google AIO / Gemini',chatgpt:'ChatGPT Search',perplexity:'Perplexity',claude:'Claude',copilot:'Microsoft Copilot'};
-  const checked=keys.filter(k=>ae[k]&&ae[k].checked===true),missing=keys.filter(k=>!checked.includes(k));
-  return {checked_count:checked.length,checked,missing,missing_labels:missing.map(k=>labels[k]||k),complete:checked.length===5};
+function _networkAiEvidenceStateV500(brief, keyword) {
+  return validateNetworkAi(brief, keyword);
 }
-function _networkFiveAiResearchV500(b){
+function _networkFiveAiResearchV500(b,keyword){
   const keys=['google_aio','chatgpt','perplexity','claude','copilot'],labels={google_aio:'Google AIO / Gemini',chatgpt:'ChatGPT Search',perplexity:'Perplexity',claude:'Claude',copilot:'Microsoft Copilot'},ae=safeJsonObject(b&&b.ai_system_evidence),analysis=safeJsonObject(b&&b.ai_systems_analysis);
-  const systems={};
+  const systems={},state=_networkAiEvidenceStateV500(b||{},keyword);
   for(const k of keys){
     const ev=safeJsonObject(ae[k]),an=safeJsonObject(analysis[k]),raw=String(ev.text||'').trim();
     let summary=cleanText(an.answer_summary||'',1200);
     if((!summary||/^not checked$/i.test(summary))&&raw){let x=raw,at=x.toUpperCase().indexOf('RESOURCES:');if(at>=0)x=x.slice(0,at);summary=cleanText(x.replace(/^ANSWER:\s*/i,''),1200);}
     const urls=Array.from(new Set([].concat(Array.isArray(an.citation_sources)?an.citation_sources.map(x=>x&&x.exact_url||''):[],extractUrlsDeep(raw)).map(x=>cleanText(x,1600)).filter(x=>/^https:\/\//i.test(x)))).slice(0,10);
-    systems[k]={label:labels[k],checked:ev.checked===true,source:cleanText(ev.source||an.evidence_source||'',80),answer_summary:summary,citation_sources:urls};
+    systems[k]={label:labels[k],checked:state.details[k].checked,source:cleanText(ev.source||an.evidence_source||'',80),answer_summary:summary,citation_sources:urls};
   }
-  const state=_networkAiEvidenceStateV500(b||{});
   return {required:5,checked:state.checked_count,complete:state.complete,missing:state.missing_labels,systems,rule:'Use these five saved AI-system answers as research evidence to strengthen coverage and source awareness. Do not merge systems into fake consensus and do not call non-Google evidence a Google AI Overview finding.'};
 }
 function _networkReaderInternalUrlV500(raw,publisherDomain){
@@ -2188,7 +2197,7 @@ function _networkAutoSelectInternalDestinationV502(b,publisherDomain){
 function _networkBriefHash(briefJson){  return crypto.createHash('sha256').update(JSON.stringify(safeJsonObject(briefJson))).digest('hex');
 }
 function _networkBriefApprovalReadiness(briefJson,opts={}){
-  const b=safeJsonObject(briefJson),q=safeJsonObject(b.ai_quality_check),contract=buildApprovedBriefContract(b),missing=[],aiState=_networkAiEvidenceStateV500(b),internalState=_networkInternalDestinationStateV500(b,opts.publisher_domain||'');
+  const b=safeJsonObject(briefJson),q=safeJsonObject(b.ai_quality_check),contract=buildApprovedBriefContract(b),missing=[],aiState=_networkAiEvidenceStateV500(b,opts.keyword),internalState=_networkInternalDestinationStateV500(b,opts.publisher_domain||'');
   if(q.ready_for_generation!==true)missing.push('ai_quality_check.ready_for_generation');
   if(Number(q.readiness_score||0)<90)missing.push('readiness_score_below_90');
   if(!contract||!Array.isArray(contract.planned_h2s)||contract.planned_h2s.length<3)missing.push('canonical_outline');
@@ -2204,7 +2213,7 @@ async function _networkApproveBriefSnapshot(pool,briefId,adminId,opts={}){
   await ensureNetworkPrewriteApprovalTable(pool);
   const r=await pool.query(`SELECT id,keyword,working_title,language,region,brief_json,competitors_scraped,created_at FROM prewrite_briefs WHERE id=$1 LIMIT 1`,[Number(briefId)]),brief=r.rows[0];
   if(!brief){const e=new Error('Prewrite Brief not found');e.status=404;throw e;}
-  const readiness=_networkBriefApprovalReadiness(brief.brief_json||{},opts);
+  const readiness=_networkBriefApprovalReadiness(brief.brief_json||{},{...opts,keyword:brief.keyword});
   if(!readiness.passed){const e=new Error('Brief is not ready for approval. Complete the Brief first: '+readiness.missing.join(', '));e.status=409;e.details=readiness;throw e;}
   const hash=_networkBriefHash(brief.brief_json||{}),client=await pool.connect();
   try{
@@ -2372,6 +2381,8 @@ function _networkPublicationReadinessV527(ctx){
     }else{
       next={key:'refresh_all',control_id:'refreshAllContent',step:9,label:'Refresh all & verify',reason:!generationCurrent?'The current Brief snapshot changed; perform surgical repair/relock without rerunning research.':(!linkPolicyReady?'Apply the current verified 3 + 3 link set and recheck the package.':(!internalPreviewCurrent?'Rebuild the stable internal URL for the exact current HTML.':(!contentScoreReady?'Run the real ContentScore on the exact current HTML.':'Repair/recheck the remaining deterministic content requirement.')))};
     }
+  }else if(status==='verified'&&verification&&!verificationPassed){
+    next={key:'retry_live_precheck',control_id:'publishPrecheck',step:10,label:'Recheck live publication',reason:'The latest live check found a problem. The previous manual verification remains in history.'};
   }else if(status==='verified'){
     next={key:'done',control_id:null,step:10,label:'Verified live',reason:'The current HTML and live placement are verified.',done:true};
   }else if(liveState&&verification){
@@ -2702,6 +2713,7 @@ async function ensureNetworkTables(pool) {
     await client.query(`ALTER TABLE network_placements ADD COLUMN IF NOT EXISTS verification_decision TEXT`).catch(()=>{});
     await client.query(`ALTER TABLE network_placements ADD COLUMN IF NOT EXISTS reviewed_by_admin_id TEXT`).catch(()=>{});
     await client.query(`ALTER TABLE network_placements ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ`).catch(()=>{});
+    await ensureMonitoringSchedule(client);
 
     await client.query(`CREATE TABLE IF NOT EXISTS network_placement_review_events (
       id BIGSERIAL PRIMARY KEY,
@@ -2715,6 +2727,7 @@ async function ensureNetworkTables(pool) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_network_review_events_placement ON network_placement_review_events(placement_id,created_at DESC,id DESC)`);
+    await ensureObservationEventType(client);
 
 
     await client.query(`CREATE TABLE IF NOT EXISTS network_publication_versions (
@@ -3168,8 +3181,22 @@ function _networkDiscoveryJourneyV542(row={}){
   else if(row.domain){stage='unclaimed_business';next='claim_business';}
   return {stage,next,listed:visibility==='listed',status,roles};
 }
+const networkJourneySchemaByPool=new WeakMap();
+function ensureNetworkJourneySchema(pool){
+  if(!networkJourneySchemaByPool.has(pool)){
+    const ready=(async()=>{
+      if(envEnabled()&&!(await inspectNetworkSchema(pool)).schema_ready)await ensureNetworkTables(pool);
+      await ensureNetworkDirectorySchema(pool);
+    })().catch(error=>{
+      networkJourneySchemaByPool.delete(pool);
+      throw error;
+    });
+    networkJourneySchemaByPool.set(pool,ready);
+  }
+  return networkJourneySchemaByPool.get(pool);
+}
+
 async function resolveCanonicalBusinessJourneysV542(pool,inputs=[]){
-  await ensureNetworkDirectorySchema(pool);
   const list=Array.isArray(inputs)?inputs.slice(0,2000):[];
   const ciIds=Array.from(new Set(list.map(x=>Number(x&&x.contact_intelligence_id||x&&x.id)||0).filter(Boolean)));
   const tokens=Array.from(new Set(list.map(x=>cleanText(x&&x.lead_crawler_token||x&&x.token,128)).filter(Boolean)));
@@ -3177,6 +3204,7 @@ async function resolveCanonicalBusinessJourneysV542(pool,inputs=[]){
   for(const x of list){let d=cleanText(x&&x.domain||x&&x.website_url,255);if(!d)continue;try{d=normalizeSite(d).domain}catch(_e){d=d.toLowerCase().replace(/^https?:\/\//,'').replace(/^www\./,'').split('/')[0]}if(d)domains.push(d)}
   const domainList=Array.from(new Set(domains));
   if(!ciIds.length&&!tokens.length&&!domainList.length)return [];
+  await ensureNetworkJourneySchema(pool);
   const params=[],clauses=[];
   if(ciIds.length){params.push(ciIds);clauses.push(`b.contact_intelligence_id=ANY($${params.length}::bigint[])`)}
   if(tokens.length){params.push(tokens);clauses.push(`b.lead_crawler_token=ANY($${params.length}::text[])`)}
@@ -3205,24 +3233,47 @@ async function resolveCanonicalBusinessJourneysV542(pool,inputs=[]){
     profile_url:'/network/directory/'+encodeURIComponent(row.slug||''),marketplace_url:'/network/marketplace'+(row.primary_niche?('?niche='+encodeURIComponent(row.primary_niche)):'')
   }});
 }
+async function upsertLeadCrawlerBusiness(pool,input){
+  const niche=classifyNetworkNiche(input.niche||input.industry||'');
+  const contactId=input.contact_intelligence_id||input.id||null;
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    if(contactId!=null){
+      // Serialize with Contact Intelligence suppression before taking the directory identity lock.
+      const contact=(await client.query('SELECT status FROM contact_intelligence WHERE id=$1 FOR SHARE',[contactId])).rows[0];
+      if(!contact||contact.status==='suppressed'){
+        await client.query('COMMIT');
+        return null;
+      }
+    }
+    const result=await upsertCanonicalNetworkBusinessV540(client,{
+      business_name:input.business_name||input.company_name||input.username||input.domain,
+      domain:input.domain||input.website_url,
+      canonical_url:input.canonical_url||input.website_url||null,
+      description:_networkLeadCrawlerPublicDescriptionV542(input),
+      primary_niche:input.primary_niche||niche.main_niche,
+      sub_niche:input.sub_niche||niche.sub_niche,
+      topic_tags:Array.isArray(input.topic_tags)?input.topic_tags:niche.topics,
+      market:input.market||input.country||null,country:input.country||null,language:input.language||null,city:input.city||null,
+      service_area:input.service_area||input.location||null,business_scope:input.business_scope||null,
+      contact_intelligence_id:contactId,lead_crawler_token:input.lead_crawler_token||input.token||null,
+      public_visibility:input.public_visibility||'listed',source:'lead_crawler',source_ref:input.source_ref||input.source_url||input.linkedin_url||null,
+      private_lead:{contact_email:input.email||input.contact_email||null,phone:input.phone||null,contact_name:input.contact_name||null,employee_count:Number(input.employee_count||0)||null,source_consent:input.source_consent||null,source_bio:cleanText(input.bio,2400)||null},
+      extra_metadata:{contact_intelligence_source:input.source||null,industry:input.industry||null,lead_crawler_synced_at:new Date().toISOString()}
+    });
+    await client.query('COMMIT');
+    return result;
+  }catch(error){
+    await client.query('ROLLBACK').catch(()=>{});
+    throw error;
+  }finally{
+    client.release();
+  }
+}
 async function syncLeadCrawlerBusinessV540(pool,input={}){
   await ensureNetworkDirectorySchema(pool);
-  const niche=classifyNetworkNiche(input.niche||input.industry||'');
-  return upsertCanonicalNetworkBusinessV540(pool,{
-    business_name:input.business_name||input.company_name||input.username||input.domain,
-    domain:input.domain||input.website_url,
-    canonical_url:input.canonical_url||input.website_url||null,
-    description:_networkLeadCrawlerPublicDescriptionV542(input),
-    primary_niche:input.primary_niche||niche.main_niche,
-    sub_niche:input.sub_niche||niche.sub_niche,
-    topic_tags:Array.isArray(input.topic_tags)?input.topic_tags:niche.topics,
-    market:input.market||input.country||null,country:input.country||null,language:input.language||null,city:input.city||null,
-    service_area:input.service_area||input.location||null,business_scope:input.business_scope||null,
-    contact_intelligence_id:input.contact_intelligence_id||input.id||null,lead_crawler_token:input.lead_crawler_token||input.token||null,
-    public_visibility:input.public_visibility||'listed',source:'lead_crawler',source_ref:input.source_ref||input.source_url||input.linkedin_url||null,
-    private_lead:{contact_email:input.email||null,phone:input.phone||null,contact_name:input.contact_name||null,employee_count:Number(input.employee_count||0)||null,source_consent:input.source_consent||null,source_bio:cleanText(input.bio,2400)||null},
-    extra_metadata:{contact_intelligence_source:input.source||null,industry:input.industry||null,lead_crawler_synced_at:new Date().toISOString()}
-  });
+  return upsertLeadCrawlerBusiness(pool,input);
 }
 async function suppressLeadCrawlerBusinessV540(pool,input={}){
   await ensureNetworkDirectorySchema(pool);
@@ -3231,9 +3282,17 @@ async function suppressLeadCrawlerBusinessV540(pool,input={}){
 
 async function syncLeadCrawlerBusinessesV540(pool,items=[]){
   await ensureNetworkDirectorySchema(pool);
-  const out={synced:0,failed:0,items:[]};
+  const out={synced:0,failed:0,skipped:0,items:[]};
   for(const input of (Array.isArray(items)?items:[]).slice(0,2000)){
-    try{const niche=classifyNetworkNiche(input.niche||input.industry||'');const row=await upsertCanonicalNetworkBusinessV540(pool,{business_name:input.business_name||input.company_name||input.username||input.domain,domain:input.domain||input.website_url,canonical_url:input.canonical_url||input.website_url||null,description:_networkLeadCrawlerPublicDescriptionV542(input),primary_niche:input.primary_niche||niche.main_niche,sub_niche:input.sub_niche||niche.sub_niche,topic_tags:Array.isArray(input.topic_tags)?input.topic_tags:niche.topics,market:input.market||input.country||null,country:input.country||null,language:input.language||null,city:input.city||null,service_area:input.service_area||input.location||null,business_scope:input.business_scope||null,contact_intelligence_id:input.contact_intelligence_id||input.id||null,lead_crawler_token:input.lead_crawler_token||input.token||null,public_visibility:input.public_visibility||'listed',source:'lead_crawler',source_ref:input.source_ref||input.source_url||input.linkedin_url||null,private_lead:{contact_email:input.email||input.contact_email||null,phone:input.phone||null,contact_name:input.contact_name||null,employee_count:Number(input.employee_count||0)||null,source_consent:input.source_consent||null,source_bio:cleanText(input.bio,2400)||null},extra_metadata:{contact_intelligence_source:input.source||null,industry:input.industry||null,lead_crawler_synced_at:new Date().toISOString()}});out.synced++;out.items.push({id:row.id,slug:row.slug,domain:row.domain});}catch(e){out.failed++;if(out.items.length<30)out.items.push({error:cleanText(e&&e.message||e,240),domain:cleanText(input&&input.domain||input&&input.website_url,255)||null});}
+    try{
+      const row=await upsertLeadCrawlerBusiness(pool,input);
+      if(!row){out.skipped++;continue;}
+      out.synced++;
+      out.items.push({id:row.id,slug:row.slug,domain:row.domain});
+    }catch(error){
+      out.failed++;
+      if(out.items.length<30)out.items.push({error:cleanText(error.message||error,240),domain:cleanText(input&&input.domain||input&&input.website_url,255)||null});
+    }
   }
   return out;
 }
@@ -3543,6 +3602,7 @@ ${networkGuidedCssV535()}</style></head><body>
 <section class="card workflowCard" data-stage="1"><div class="top"><div><h2>1 · Prewrite Brief evidence</h2><div class="tiny">Proof of the exact research brief used at generation time. <strong>SEO Intelligence + AIO Spy.</strong></div></div><a class="btn secondary" id="viewPrewrite" target="_blank" style="display:none">View full brief</a></div><div id="prewriteEvidence" class="metaBox" style="margin-top:12px">Loading…</div></section>
 <section class="card workflowCard" data-stage="1" id="aiAnswerCheckCard"><div class="top"><div><h2 style="margin-bottom:4px">AIO Spy · AI answer check</h2><div class="tiny">Uses the exact linked Prewrite keyword automatically. Same query for every AI system. Captures the real answer + exact source URLs and syncs the evidence back to the Prewrite.</div></div><span class="status" id="aiCheckKeywordStatus">Waiting for Prewrite keyword…</span></div>
 <div class="grid" style="margin-top:12px"><div class="field"><label>Exact Prewrite keyword / question</label><input id="aiCheckKeyword" readonly placeholder="Linked Prewrite keyword appears automatically"></div><div class="field"><label>AI system</label><select id="aiCheckEngine"><option value="google_aio">Google AIO / Gemini</option><option value="chatgpt">ChatGPT Search</option><option value="perplexity">Perplexity</option><option value="claude">Claude</option><option value="copilot">Microsoft Copilot</option></select></div></div>
+<div class="field" id="aiCheckGoogleField" style="margin-top:12px"><label for="aiCheckGoogleSource">Google source</label><select id="aiCheckGoogleSource"><option value="">Choose a source</option><option value="ai_overview">Google AI Overview</option><option value="gemini">Gemini</option></select></div>
 <div class="field" style="margin-top:12px"><label>Prompt — keyword inserted automatically</label><textarea id="aiCheckPrompt" class="aiCheckPrompt" readonly></textarea></div>
 <div class="actions" style="margin-top:10px"><button class="btn" id="copyAiCheckPrompt" type="button">Copy prompt</button></div>
 <div class="field" style="margin-top:14px"><label>Paste the complete AI answer here</label><textarea id="aiCheckAnswer" class="aiCheckAnswer" placeholder="Paste the complete answer from the selected AI system, including all source URLs"></textarea></div>
@@ -3560,7 +3620,7 @@ ${networkGuidedCssV535()}</style></head><body>
 <section class="card workflowCard" data-stage="7"><div class="top"><div><h2>7 · Internal live URL</h2><div class="tiny">Render the exact finished delivery package on a real noindex URL before ContentScore is allowed.</div></div></div><div id="internalUrlBox" class="metaBox" style="margin-top:12px">No internal live URL yet.</div><div class="actions" style="margin-top:12px"><button class="btn" id="createInternalUrl">Create / refresh internal live URL</button><a class="btn secondary" id="openInternalUrl" target="_blank" style="display:none">Open live internal URL</a></div></section>
 <section class="card workflowCard" data-stage="8"><div class="top"><div><h2>8 · Real ContentScore</h2><div class="tiny">Scan the exact internal live URL with the canonical ContentScale scanner. A stale scan never counts as complete.</div></div><div class="officialScore" id="officialScore">—</div></div><div class="actions" style="margin-top:12px"><button class="btn" id="runOfficialScan" disabled>Run real ContentScore scan</button></div><div class="tiny" id="officialScanStatus" style="margin-top:10px">No ContentScore exists yet. First create the internal live URL; then run the canonical /api/scan scanner.</div><div id="officialRecommendations" class="metaBox" style="display:none;margin-top:10px"></div></section>
 <section class="card workflowCard" data-stage="9"><div class="top"><div><h2>9 · Ready</h2><div class="tiny">Final state only when the real ContentScore is current for the exact current HTML.</div></div><span class="status" id="readyStatus">Waiting</span></div><div id="readyDetail" class="metaBox" style="margin-top:12px">Complete the previous steps first.</div></section><section class="card" id="refreshAllCard"><div class="top"><div><h2>Refresh all · verify current content</h2><div class="tiny">One owner-controlled check: re-read the current Brief, verify 5/5 AI, revalidate the current 3 + 3 Link Intelligence set, repair only what changed, rebuild the same internal URL and rerun ContentScore. No SERP, competitor, PAA or evidence research is rerun. If an already-live placement must change, ContentScale first reopens it explicitly for editing so live verification history is never silently overwritten.</div></div><div class="actions"><button class="btn secondary" id="reopenForEditing" type="button">Reopen for editing</button><button class="btn" id="refreshAllContent" type="button">Refresh all & verify</button></div></div><div id="refreshAllStatus" class="metaBox" style="margin-top:12px">Ready when you want a full current-content verification.</div></section>
-<section class="card workflowCard" data-stage="10" id="publishVerifyCard"><div class="top"><div><h2>10 · Publish & verify live</h2><div class="tiny">After Ready: copy the exact SEO HTML into the publisher CMS, publish a normal indexable page, enter the exact live URL, run the automated pre-check, then make the final manual decision.</div></div><span class="status" id="publishVerifyStatus">Waiting</span></div><div id="publishVerifyBody" class="metaBox" style="margin-top:12px">Finish Step 9 first.</div></section>
+<section class="card workflowCard" data-stage="10" id="publishVerifyCard"><div class="top"><div><h2>10 · Publish & verify live</h2><div class="tiny">After Ready: copy the exact SEO HTML into the publisher CMS, publish a normal indexable page, enter the exact live URL, run the automated pre-check, then make the final manual decision.</div></div><span class="status" id="publishVerifyStatus">Waiting</span></div><div id="publishVerifyBody" class="metaBox" style="margin-top:12px">Finish Step 9 first.</div><p><a href="/network/publishing/${Number(placementId)||0}/post-publication-ai">Post-publication AI Evidence →</a></p></section>
 <script>(function(){const pid=${Number(placementId)||0},key=localStorage.getItem('admin_id')||'',auth=document.getElementById('auth');let headings=[],aiCheckKeyword='',aiCheckStoreKey='cs_network_ai_answer_check_'+pid,linkedPrewriteBriefId=0,currentPendingDraft=null,lastPackage=null,lastGuidedAction='';if(!key)auth.style.display='block';const esc=s=>String(s==null?'':s).replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));const api=async(path,opt)=>{opt=opt||{};opt.headers=Object.assign({'Content-Type':'application/json','x-admin-key':key},opt.headers||{});const r=await fetch(path,opt),t=await r.text();let d={};try{d=t?JSON.parse(t):{}}catch(e){}if(!r.ok){const er=Error(d.error||('Request failed '+r.status));er.payload=d;er.httpStatus=r.status;throw er}return d};function validHttpUrl(v){try{const u=new URL(String(v||'').trim());return (u.protocol==='http:'||u.protocol==='https:')?u.href:''}catch(_e){return ''}}function expectedArticleUrl(p){let host=String(p&&p.publisher_domain||'').trim();if(host.toLowerCase().startsWith('https://'))host=host.slice(8);else if(host.toLowerCase().startsWith('http://'))host=host.slice(7);while(host.endsWith('/'))host=host.slice(0,-1);let slug=String(p&&p.suggested_slug||'').trim();while(slug.startsWith('/'))slug=slug.slice(1);while(slug.endsWith('/'))slug=slug.slice(0,-1);return host&&slug?'https://'+host+'/'+slug:''}function scrollToFlowStep(n){n=Number(n||0);const el=n===10?document.getElementById('publishVerifyCard'):document.querySelector('.workflowCard[data-stage="'+n+'"]');if(el)el.scrollIntoView({behavior:'smooth',block:'start'})}document.querySelectorAll('.dummyStep[data-flow]').forEach(function(card){card.tabIndex=0;card.setAttribute('role','button');card.title='Go to Step '+card.dataset.flow;card.addEventListener('click',function(e){if(e.target&&e.target.closest('button,a,input,textarea,select'))return;scrollToFlowStep(card.dataset.flow)});card.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();scrollToFlowStep(card.dataset.flow)}})});function showPublisherGenerationError(e,label){const box=document.getElementById('publisherGenerationError');if(!box)return;if(!e){box.style.display='none';box.innerHTML='';return}const p=e&&e.payload&&typeof e.payload==='object'?e.payload:{},parts=['HTTP '+Number(e.httpStatus||0||500)];if(p.code)parts.push('code: '+p.code);if(p.placement_status)parts.push('state: '+p.placement_status);if(p.approval_id)parts.push('approval #'+p.approval_id);box.style.display='block';box.className='metaBox badText';box.innerHTML='<strong>✕ '+esc(label||'Publisher Edition generation failed')+'</strong><div class="tiny" style="margin-top:5px;color:#fca5a5">'+esc(e.message||'Unknown generation error')+'</div><div class="tiny" style="margin-top:5px;color:#cbd5e1">'+esc(parts.join(' · '))+'</div>'+(p.next_action?'<div class="tiny" style="margin-top:6px;color:#fde68a"><b>Next action:</b> '+esc(p.next_action)+'</div>':'')+(p.details?'<details style="margin-top:7px"><summary class="tiny" style="cursor:pointer">Exact server details</summary><pre style="white-space:pre-wrap;font-size:10px;color:#cbd5e1">'+esc(JSON.stringify(p.details,null,2))+'</pre></details>':'');box.scrollIntoView({behavior:'smooth',block:'center'})}function busy(b,on,label){if(on){b.dataset.old=b.textContent;b.disabled=true;b.classList.add('busy');b.textContent=label}else{b.disabled=false;b.classList.remove('busy');b.textContent=b.dataset.old||b.textContent}}async function copyText(v){const text=String(v==null?'':v);if(navigator.clipboard&&window.isSecureContext){try{await navigator.clipboard.writeText(text);return true}catch(_e){}}const ta=document.createElement('textarea');ta.value=text;ta.setAttribute('readonly','');ta.style.position='fixed';ta.style.opacity='0';ta.style.pointerEvents='none';document.body.appendChild(ta);ta.select();let ok=false;try{ok=document.execCommand('copy')}catch(_e){}ta.remove();if(!ok)throw Error('Browser blocked clipboard access');return true}function h2Options(current){return '<option value="">Choose H2</option>'+headings.map(h=>'<option value="'+h.number+'" '+(String(current||'')===String(h.number)?'selected':'')+'>#'+h.number+' · '+esc(h.text)+'</option>').join('')}function syncGeneratedImageSubject(){const box=document.getElementById('imageSubjectDisplay'),role=document.getElementById('imageRole'),sel=document.getElementById('imageH2Number');if(!box||!role||!sel)return;const n=Number(sel.value||0);if(n>0){const h=headings.find(x=>Number(x.number)===n);role.value='supporting';box.textContent=h&&h.text?h.text:'Choose a valid H2';return;}if(role.value==='featured'){box.textContent=((document.getElementById('title')||{}).textContent||'').trim()||'Article title';}else{box.textContent='Choose an H2 — the H2 title will become the image subject';}}function getCurrentImageSelection(){const role=document.getElementById('imageRole'),sel=document.getElementById('imageH2Number'),h2Number=Number(sel&&sel.value||0)||0,imageRole=h2Number>0?'supporting':String(role&&role.value||'featured');return {image_role:imageRole,h2_number:h2Number}}function draftMatchesCurrentSelection(draft){if(!draft)return true;const sel=getCurrentImageSelection(),draftRole=String(draft.image_role||'featured'),m=String(draft.placement_hint||'').match(/^before-h2-num:(\d+)$/),draftH2=draftRole==='supporting'&&m?Number(m[1]||0):0;return draftRole===String(sel.image_role||'featured')&&Number(draftH2||0)===Number(sel.h2_number||0)}function syncImageDraftView(){const box=document.getElementById('images'),status=document.getElementById('imageActionStatus');if(!box)return;box.querySelectorAll('[data-image-selection-mismatch]').forEach(el=>el.remove());if(!currentPendingDraft)return;const row=box.querySelector('.imgrow');if(row)row.style.display='';if(draftMatchesCurrentSelection(currentPendingDraft)){if(status&&/^Selection changed\./.test(String(status.textContent||''))){status.textContent='';status.style.color=''}return;}const sel=getCurrentImageSelection(),target=sel.image_role==='featured'?'the featured image':'H2 #'+sel.h2_number,note=document.createElement('div');note.dataset.imageSelectionMismatch='1';note.className='tiny';note.style.marginTop='10px';note.style.padding='10px';note.style.border='1px solid #7c5a12';note.style.borderRadius='10px';note.style.background='#2a1d08';note.style.color='#f8deb0';note.innerHTML='<strong>Selection changed — existing draft kept available.</strong><div style="margin-top:5px">This prompt belongs to its saved placement. You can still copy/upload/use it. Generate a new prompt only if you want to replace it for '+esc(target)+'. Images never block the workflow.</div>';box.prepend(note);if(status){status.textContent='Image draft remains usable; selection warning only.';status.style.color='#f8deb0'}}function placementOptions(x){const hint=String(x.placement_hint||''),cur=hint.startsWith('before-h2-num:')?('h2:'+hint.slice(14)):(x.image_role==='featured'?'featured':'');return '<option value="featured" '+(cur==='featured'?'selected':'')+'>Featured — before article</option>'+headings.map(h=>'<option value="h2:'+h.number+'" '+(cur==='h2:'+h.number?'selected':'')+'>Before H2 #'+h.number+' · '+esc(h.text)+'</option>').join('')}function imgRow(x){const uploaded=x.status==='uploaded'||x.status==='approved',size=x.byte_size?Math.round(Number(x.byte_size)/1024)+' KB':'',thumb=uploaded?'<div style="margin-top:12px"><img src="/network/media/'+x.id+'?v='+encodeURIComponent(x.updated_at||Date.now())+'" alt="'+esc(x.alt_text||x.image_name||'Uploaded image')+'" style="display:block;max-width:320px;width:100%;height:auto;border-radius:10px;border:1px solid #35507a"><div class="tiny" style="margin-top:6px;color:#86efac">✓ Uploaded successfully'+(x.original_filename?' · '+esc(x.original_filename):'')+(size?' · '+size:'')+' · included in protected preview</div></div>':'',refreshControl=uploaded?'<div class="tiny" style="align-self:end;padding:10px 0">Prompt locked after upload — regenerate a draft instead of rewriting metadata for different pixels.</div>':'<button type="button" class="btn secondary" data-meta="'+x.id+'">Regenerate H2 prompt</button>';return '<div class="imgrow"><div class="top"><div><strong>'+esc(x.image_role)+' · '+esc(x.image_name)+'</strong><div class="tiny">'+esc(x.status)+' · Placement: '+esc(x.placement_hint||'not set')+'</div></div><button type="button" class="btn bad" data-del="'+x.id+'">Delete</button></div><div class="grid3" style="margin-top:10px"><div class="field" style="grid-column:span 2"><label>Image subject — locked to placement</label><div class="metaBox" data-image-subject="'+x.id+'">'+esc(x.image_name||'')+'</div><div class="tiny" style="margin-top:5px">Generated-image subjects are server-derived from the selected H2 (or H1 for Featured). They cannot be manually renamed.</div></div><div style="display:flex;align-items:end">'+refreshControl+'</div></div><div class="grid3" style="margin-top:10px"><div class="field" style="grid-column:span 2"><label>Image placement</label><select data-move-placement="'+x.id+'">'+placementOptions(x)+'</select><div class="tiny" style="margin-top:5px">For an unused draft, moving to another H2 also rebuilds the prompt. For an uploaded image, placement moves but metadata stays tied to the actual image.</div></div><div style="display:flex;align-items:end"><button type="button" class="btn secondary" data-move="'+x.id+'">'+(uploaded?'Move image':'Update placement + prompt')+'</button></div></div><div class="grid" style="margin-top:10px"><div><div class="tiny">Prompt</div><div class="metaBox" data-prompt-text="'+x.id+'">'+esc(x.prompt||'')+'</div><button type="button" class="btn secondary" data-copy="'+x.id+'" style="margin-top:6px">Copy prompt</button></div><div><div class="tiny">Alt text</div><div class="metaBox">'+esc(x.alt_text||'')+'</div><div class="tiny" style="margin-top:8px">Caption</div><div class="metaBox">'+esc(x.caption||'')+'</div><div style="margin-top:10px;padding:10px;border:1px solid #35507a;border-radius:8px"><div class="tiny">Suggested filename</div><strong style="display:block;margin-top:3px">'+esc(x.suggested_filename||'—')+'</strong><button class="btn secondary" type="button" data-copy-filename="'+x.id+'" data-filename="'+esc(x.suggested_filename||'')+'" style="margin-top:6px">Copy filename</button></div></div></div>'+thumb+'<form data-upload="'+x.id+'" style="margin-top:10px"><input type="file" name="image" accept="image/jpeg,image/png,image/webp" required> <button class="btn">'+(uploaded?'Replace image':'Upload image')+'</button><span class="tiny upload-note" style="margin-left:8px"></span></form></div>'}function placedImgRow(x){const size=x.byte_size?Math.round(Number(x.byte_size)/1024)+' KB':'',src='/network/media/'+x.id+'?v='+encodeURIComponent(x.updated_at||Date.now());return '<div class="placed-image" data-drag-image="'+x.id+'" title="Use the Drag image handle to place this image in the article preview, or use the Placement selector below."><button type="button" class="image-x" data-delete-placed="'+x.id+'" title="Delete image from this article" aria-label="Delete image from article">×</button><img draggable="false" src="'+src+'" alt="'+esc(x.alt_text||x.image_name||'Placed image')+'"><div class="drag-handle" draggable="true" data-drag-handle="'+x.id+'" title="Drag this handle to a placement line in the article preview">↕ Drag image into article</div><div class="placed-meta"><strong>'+esc(x.image_name||x.original_filename||'Image')+'</strong><div class="tiny">'+esc(x.placement_hint||'not set')+(size?' · '+size:'')+'</div><div class="tiny" style="margin-top:5px"><b>Alt:</b> '+esc(x.alt_text||'—')+'</div><div class="tiny" style="margin-top:3px"><b>Caption:</b> '+esc(x.caption||'—')+'</div></div><div class="placed-actions"><div class="field"><label>Placement</label><select data-move-placement="'+x.id+'">'+placementOptions(x)+'</select></div><button type="button" class="btn secondary" data-move="'+x.id+'">Move</button></div></div>'}function setDummyStep(n,msg){document.querySelectorAll('[data-flow]').forEach(el=>{const x=Number(el.dataset.flow||0);el.classList.toggle('done',x<n);el.classList.toggle('active',x===n);el.classList.toggle('wait',x>n)});document.querySelectorAll('.workflowCard[data-stage]').forEach(el=>{const x=Number(el.dataset.stage||0);el.classList.toggle('flowDone',x<n);el.classList.toggle('flowActive',x===n);el.classList.toggle('flowWait',x>n)});document.getElementById('nextDummy').innerHTML='<b>NEXT ACTION · Step '+n+'</b> · '+esc(msg)}
 function guideToActualNextAction(info){
   if(!info)return;
@@ -3597,10 +3657,15 @@ function applySingleNextAction(d){
 function aiCheckPromptText(q){const nl=String.fromCharCode(10)+String.fromCharCode(10);return ['Answer this exact user query as a real user would receive the answer:','QUERY:',q||'[NO LINKED PREWRITE KEYWORD]','Instructions:','- Use the query EXACTLY as written. Do not rewrite, broaden or replace it.','- Actually answer the query. Do not explain these instructions and do not return a template.','- Use current live web/search capabilities when available.','- Research the current web before answering when web search is available.','- Use multiple independent relevant sources when genuinely available; do not invent extra sources just to reach a number.','- Do not invent facts, citations or URLs.','- Preserve every exact cited/source page URL as a complete https:// URL.','- Never replace an exact page URL with only a root domain when the exact page is available.','- Never invent, reconstruct, guess or repair URLs.','- If the interface renders a URL as a clickable Markdown link, that is acceptable, but the underlying exact https:// URL must remain visible and complete.','Return ONLY these two sections:','ANSWER:','[the actual complete answer to the exact query]','RESOURCES:','https://exact-source-page-1','https://exact-source-page-2','[continue with every real source actually used or shown; if none, write NO VERIFIED RESOURCES]','Do NOT add MENTIONED, RECOMMENDED, company lists, brand lists, summaries, classifications or any other section.','Final validation: answer the query, preserve exact https:// source URLs, include no invented URLs, and return only ANSWER and RESOURCES.'].join(nl)}
 function _aiCheckKey(q){return String(q||'').trim().toLowerCase().replace(/\s+/g,' ').slice(0,240)}
 function _aiCheckRead(){let d={answers:{},engine:'google_aio',drafts:{},active_keyword:''};try{d=JSON.parse(localStorage.getItem(aiCheckStoreKey)||'null')||d}catch(_e){}if(!d.answers)d.answers={};if(!d.drafts)d.drafts={};return d}
-function aiCheckLoadDraft(){const d=_aiCheckRead(),e=document.getElementById('aiCheckEngine'),a=document.getElementById('aiCheckAnswer'),k=_aiCheckKey(aiCheckKeyword);if(e&&d.engine&&Array.from(e.options).some(o=>o.value===d.engine))e.value=d.engine;const bucket=(k&&d.drafts[k])||null;if(a&&e){if(bucket&&bucket.answers)a.value=bucket.answers[e.value]||'';else a.value=d.answers[e.value]||''}}
+function aiCheckLoadDraft(){const d=_aiCheckRead(),e=document.getElementById('aiCheckEngine'),a=document.getElementById('aiCheckAnswer'),k=_aiCheckKey(aiCheckKeyword);if(e&&d.engine&&Array.from(e.options).some(o=>o.value===d.engine))e.value=d.engine;const bucket=(k&&d.drafts[k])||null;googleSelect.value=bucket?.google_source||'';showGoogleSource();if(a&&e){if(bucket&&bucket.answers)a.value=bucket.answers[e.value]||'';else a.value=d.answers[e.value]||''}}
 function aiCheckPersist(){const e=document.getElementById('aiCheckEngine'),a=document.getElementById('aiCheckAnswer'),d=_aiCheckRead(),k=_aiCheckKey(aiCheckKeyword);if(!e||!a)return;d.engine=e.value;if(k){if(!d.drafts[k])d.drafts[k]={answers:{},keyword:aiCheckKeyword,saved_at:''};if(!d.drafts[k].answers)d.drafts[k].answers={};d.drafts[k].keyword=aiCheckKeyword;d.drafts[k].answers[e.value]=a.value;d.drafts[k].saved_at=new Date().toISOString();d.active_keyword=k;const keys=Object.keys(d.drafts).sort((x,y)=>Date.parse(d.drafts[y].saved_at||0)-Date.parse(d.drafts[x].saved_at||0));keys.slice(20).forEach(x=>delete d.drafts[x])}else{d.answers[e.value]=a.value}localStorage.setItem(aiCheckStoreKey,JSON.stringify(d))}
 function renderAiCheck(prewrite){const q=String(prewrite&&prewrite.keyword||prewrite&&prewrite.working_title||'').trim(),kw=document.getElementById('aiCheckKeyword'),prompt=document.getElementById('aiCheckPrompt'),badge=document.getElementById('aiCheckKeywordStatus'),copy=document.getElementById('copyAiCheckPrompt'),analyse=document.getElementById('analyseAiCheck');const oldKey=_aiCheckKey(aiCheckKeyword),newKey=_aiCheckKey(q);if(oldKey&&oldKey!==newKey)aiCheckPersist();aiCheckKeyword=q;if(kw)kw.value=q;if(prompt)prompt.value=q?aiCheckPromptText(q):'';if(oldKey!==newKey)aiCheckLoadDraft();document.getElementById('aiCheckAnswer').addEventListener('input',aiCheckPersist);if(badge){badge.textContent=q?'Keyword synced from open Prewrite ✓':'Waiting for Prewrite keyword…';badge.style.borderColor=q?'#166534':'#92400e';badge.style.color=q?'#86efac':'#fde68a'}if(copy)copy.disabled=!q;if(analyse)analyse.disabled=!q}
-async function analyseAiCheck(){const raw=document.getElementById('aiCheckAnswer').value||'',status=document.getElementById('aiCheckStatus'),engine=document.getElementById('aiCheckEngine').value;const upper=raw.toUpperCase(),resourceAt=upper.indexOf('RESOURCES:'),answerPart=resourceAt>=0?raw.slice(0,resourceAt):raw;let answer=answerPart.trim();if(answer.toUpperCase().indexOf('ANSWER:')===0)answer=answer.slice(7).trim();const urls=[],seen=new Set();let pos=0;while(true){let h1=raw.indexOf('https://',pos),h2=raw.indexOf('http://',pos),at=h1<0?h2:(h2<0?h1:Math.min(h1,h2));if(at<0)break;let end=at;while(end<raw.length){const ch=raw.charAt(end),cc=raw.charCodeAt(end);if(ch===' '||cc===10||cc===13||cc===9||ch==='<'||ch==='>'||ch===']'||ch==='['||ch==='('||ch===')'||cc===34||cc===39)break;end++}let u=raw.slice(at,end);while(u&&'.,;:!?*_'.indexOf(u.slice(-1))>=0)u=u.slice(0,-1);try{const x=new URL(u);if((x.protocol==='http:'||x.protocol==='https:')&&!seen.has(x.href)){seen.add(x.href);urls.push(x.href)}}catch(_e){}pos=Math.max(end,at+7)}if(!answer){status.className='aiCheckStatus warn';status.textContent='✕ No ANSWER content recognized.';return}aiCheckPersist();try{if(prewriteFrame&&prewriteFrame.contentWindow)prewriteFrame.contentWindow.postMessage({type:'network-ai-evidence',placement_id:pid,engine:engine,evidence:raw},window.location.origin)}catch(_e){}if(!linkedPrewriteBriefId){status.className='aiCheckStatus ok';status.innerHTML='<strong>✓ Added to the open Prewrite form</strong><div class="tiny" style="margin-top:6px">No CURRENT Prewrite link exists for this Publisher Edition, so no server save was attempted. The left form can still receive the evidence live. Save/link the current Brief first, then persistent AI evidence can be stored.</div>'+(urls.length?'<div style="margin-top:8px;word-break:break-all">'+urls.map(u=>'<div><a target="_blank" rel="noopener noreferrer" href="'+esc(u)+'">'+esc(u)+'</a></div>').join('')+'</div>':'');return}status.className='aiCheckStatus';status.textContent='Answer added to the open Prewrite. Saving persistent evidence…';try{const d=await api('/api/network/admin/publications/'+pid+'/ai-evidence',{method:'POST',body:JSON.stringify({engine:engine,evidence:raw})});status.className=d.complete_5_of_5?'aiCheckStatus ok':'aiCheckStatus warn';status.innerHTML='<strong>'+(d.complete_5_of_5?'✓ Five-system research complete':'⚠ Research still incomplete')+' · saved to Brief #'+esc(d.brief_id)+'</strong><div class="tiny" style="margin-top:6px">'+urls.length+' exact source URL(s) captured for '+esc(document.getElementById('aiCheckEngine').options[document.getElementById('aiCheckEngine').selectedIndex].text)+' · '+esc(d.checked_count)+'/5 AI systems.</div>'+(!d.complete_5_of_5?'<div class="tiny" style="margin-top:6px;color:#fde68a">Missing: '+esc((d.missing_ai_systems||[]).join(', ')||'unknown')+'. Approval stays blocked; existing research is preserved.</div>':'')+(d.requires_regeneration?'<div class="tiny" style="margin-top:6px;color:#fde68a">The Brief changed after Publisher Edition generation. Regenerate before final delivery.</div>':'')+(urls.length?'<div style="margin-top:8px;word-break:break-all">'+urls.map(u=>'<div><a target="_blank" rel="noopener noreferrer" href="'+esc(u)+'">'+esc(u)+'</a></div>').join('')+'</div>':'')}catch(e){const unlinked=/Create or link the Prewrite Brief first/i.test(String(e&&e.message||''));if(unlinked){status.className='aiCheckStatus ok';status.innerHTML='<strong>✓ Added to the open Prewrite form</strong><div class="tiny" style="margin-top:6px">This Prewrite has not been saved/linked yet. Generate or save the Brief and this evidence will be included with it.</div>'+(urls.length?'<div style="margin-top:8px;word-break:break-all">'+urls.map(u=>'<div><a target="_blank" rel="noopener noreferrer" href="'+esc(u)+'">'+esc(u)+'</a></div>').join('')+'</div>':'')}else{status.className='aiCheckStatus warn';status.textContent='✕ Added to the open Prewrite form, but persistent save failed: '+e.message}}}
+const googleField=document.getElementById('aiCheckGoogleField'),googleSelect=document.getElementById('aiCheckGoogleSource'),checkEngine=document.getElementById('aiCheckEngine');
+const googleCopy=({nl:['Google-bron','Kies een bron','Kies Google AI Overview of Gemini.'],es:['Fuente de Google','Elige una fuente','Elige Google AI Overview o Gemini.']})[(navigator.language||'en').split('-')[0]]||['Google source','Choose a source','Choose Google AI Overview or Gemini.'];
+googleField.querySelector('label').textContent=googleCopy[0];googleSelect.options[0].textContent=googleCopy[1];
+function showGoogleSource(){googleField.hidden=checkEngine.value!=='google_aio';}
+checkEngine.addEventListener('change',showGoogleSource);googleSelect.addEventListener('change',aiCheckPersist);showGoogleSource();
+async function analyseAiCheck(){const raw=document.getElementById('aiCheckAnswer').value||'',status=document.getElementById('aiCheckStatus'),engine=document.getElementById('aiCheckEngine').value;const googleSource=engine==='google_aio'?googleSelect.value:'';if(engine==='google_aio'&&!googleSource){status.className='aiCheckStatus warn';status.textContent=googleCopy[2];return}const upper=raw.toUpperCase(),resourceAt=upper.indexOf('RESOURCES:'),answerPart=resourceAt>=0?raw.slice(0,resourceAt):raw;let answer=answerPart.trim();if(answer.toUpperCase().indexOf('ANSWER:')===0)answer=answer.slice(7).trim();const urls=[],seen=new Set();let pos=0;while(true){let h1=raw.indexOf('https://',pos),h2=raw.indexOf('http://',pos),at=h1<0?h2:(h2<0?h1:Math.min(h1,h2));if(at<0)break;let end=at;while(end<raw.length){const ch=raw.charAt(end),cc=raw.charCodeAt(end);if(ch===' '||cc===10||cc===13||cc===9||ch==='<'||ch==='>'||ch===']'||ch==='['||ch==='('||ch===')'||cc===34||cc===39)break;end++}let u=raw.slice(at,end);while(u&&'.,;:!?*_'.indexOf(u.slice(-1))>=0)u=u.slice(0,-1);try{const x=new URL(u);if((x.protocol==='http:'||x.protocol==='https:')&&!seen.has(x.href)){seen.add(x.href);urls.push(x.href)}}catch(_e){}pos=Math.max(end,at+7)}if(!answer){status.className='aiCheckStatus warn';status.textContent='✕ No ANSWER content recognized.';return}aiCheckPersist();try{if(prewriteFrame&&prewriteFrame.contentWindow)prewriteFrame.contentWindow.postMessage({type:'network-ai-evidence',placement_id:pid,engine:engine,evidence:raw,google_source:googleSource},window.location.origin)}catch(_e){}if(!linkedPrewriteBriefId){status.className='aiCheckStatus ok';status.innerHTML='<strong>✓ Added to the open Prewrite form</strong><div class="tiny" style="margin-top:6px">No CURRENT Prewrite link exists for this Publisher Edition, so no server save was attempted. The left form can still receive the evidence live. Save/link the current Brief first, then persistent AI evidence can be stored.</div>'+(urls.length?'<div style="margin-top:8px;word-break:break-all">'+urls.map(u=>'<div><a target="_blank" rel="noopener noreferrer" href="'+esc(u)+'">'+esc(u)+'</a></div>').join('')+'</div>':'');return}status.className='aiCheckStatus';status.textContent='Answer added to the open Prewrite. Saving persistent evidence…';try{const d=await api('/api/network/admin/publications/'+pid+'/ai-evidence',{method:'POST',body:JSON.stringify({engine:engine,evidence:raw,google_source:googleSource})});status.className=d.complete_5_of_5?'aiCheckStatus ok':'aiCheckStatus warn';status.innerHTML='<strong>'+(d.complete_5_of_5?'✓ Five-system research complete':'⚠ Research still incomplete')+' · saved to Brief #'+esc(d.brief_id)+'</strong><div class="tiny" style="margin-top:6px">'+urls.length+' exact source URL(s) captured for '+esc(document.getElementById('aiCheckEngine').options[document.getElementById('aiCheckEngine').selectedIndex].text)+' · '+esc(d.checked_count)+'/5 AI systems.</div>'+(!d.complete_5_of_5?'<div class="tiny" style="margin-top:6px;color:#fde68a">Missing: '+esc((d.missing_ai_systems||[]).join(', ')||'unknown')+'. Approval stays blocked; existing research is preserved.</div>':'')+(d.requires_regeneration?'<div class="tiny" style="margin-top:6px;color:#fde68a">The Brief changed after Publisher Edition generation. Regenerate before final delivery.</div>':'')+(urls.length?'<div style="margin-top:8px;word-break:break-all">'+urls.map(u=>'<div><a target="_blank" rel="noopener noreferrer" href="'+esc(u)+'">'+esc(u)+'</a></div>').join('')+'</div>':'')}catch(e){const unlinked=/Create or link the Prewrite Brief first/i.test(String(e&&e.message||''));if(unlinked){status.className='aiCheckStatus ok';status.innerHTML='<strong>✓ Added to the open Prewrite form</strong><div class="tiny" style="margin-top:6px">This Prewrite has not been saved/linked yet. Generate or save the Brief and this evidence will be included with it.</div>'+(urls.length?'<div style="margin-top:8px;word-break:break-all">'+urls.map(u=>'<div><a target="_blank" rel="noopener noreferrer" href="'+esc(u)+'">'+esc(u)+'</a></div>').join('')+'</div>':'')}else{status.className='aiCheckStatus warn';status.textContent='✕ Added to the open Prewrite form, but persistent save failed: '+e.message}}}
 function renderPrewriteAction(prewrite){
   const btn=document.getElementById('prewriteStepBtn'),hint=document.getElementById('prewriteStepHint'),top=document.getElementById('openPrewriteTop');
   if(!btn||!hint)return;
@@ -4153,15 +4218,21 @@ ${html.slice(0,52000)}`;
       JOIN network_content c ON c.id=p.content_id
       JOIN network_websites w ON w.id=p.publisher_website_id
       LEFT JOIN network_publication_versions pv ON pv.placement_id=p.id
-      LEFT JOIN LATERAL (SELECT result_status,http_status,details,checked_at FROM network_verification_runs WHERE placement_id=p.id ORDER BY run_no DESC LIMIT 1) vr ON TRUE
-      WHERE p.status NOT IN ('verified','cancelled','rejected')
+      LEFT JOIN LATERAL (SELECT result_status,http_status,details,checked_at FROM network_verification_runs
+        WHERE placement_id=p.id AND details->>'published_url'=p.published_url
+          AND details->>'edition_id'=pv.id::text AND details->>'edition_revision'=pv.updated_at::text
+        ORDER BY run_no DESC LIMIT 1) vr ON TRUE
+      WHERE p.status NOT IN ('cancelled','rejected')
+        AND (p.status<>'verified' OR vr.result_status<>'passed')
       ORDER BY p.updated_at DESC,p.id DESC LIMIT 100`);
     const items=r.rows.map(x=>{
       const snap=safeJsonObject(x.generation_input_snapshot),scan=safeJsonObject(snap.official_contentscore_scan),details=safeJsonObject(x.latest_details);
       const previewHash=cleanText(snap.internal_preview_hash||'',128),copiedHash=cleanText(snap.seo_publication_copied_hash||'',128),copiedCurrent=!!(previewHash&&copiedHash&&previewHash===copiedHash);
       const fetchFailed=!!(x.latest_result&&(details.fetch_error||!(Number(x.latest_http_status)>=200&&Number(x.latest_http_status)<400)));
+      const monitoringWarning=x.status==='verified'&&!!x.latest_result&&x.latest_result!=='passed';
       let next='Continue guided Publisher Edition';
-      if(!x.publication_version_id)next='Generate Publisher Edition';
+      if(monitoringWarning)next='Recheck live publication';
+      else if(!x.publication_version_id)next='Generate Publisher Edition';
       else if(!scan.score||!previewHash)next='Refresh all & verify';
       else if(x.latest_result==='passed')next='Verify live placement';
       else if(fetchFailed&&!copiedCurrent)next='Copy SEO publication HTML';
@@ -4169,7 +4240,7 @@ ${html.slice(0,52000)}`;
       else if(x.latest_result&&x.latest_result!=='passed')next='Review live changes';
       else if(!copiedCurrent)next='Copy SEO publication HTML';
       else next='Publish page and run live pre-check';
-      return {role:'admin',kind:'network_publishing',placement_id:Number(x.id),title:cleanText(x.title||'Publisher Edition',300),brand_name:cleanText(x.brand_name||'',220),publisher_domain:cleanText(x.publisher_domain||'',300),status:x.status,next_action:next,updated_at:x.updated_at,url:'/network/publishing/'+Number(x.id)+'?guided=1'};
+      return {role:'admin',kind:'network_publishing',placement_id:Number(x.id),title:cleanText(x.title||'Publisher Edition',300),brand_name:cleanText(x.brand_name||'',220),publisher_domain:cleanText(x.publisher_domain||'',300),status:x.status,monitoring_warning:monitoringWarning,next_action:next,updated_at:x.updated_at,url:'/network/publishing/'+Number(x.id)+'?guided=1'};
     });
     res.set('Cache-Control','no-store');res.json({success:true,count:items.length,items,rule:'Open the canonical workflow page. It will auto-scroll to the single blue next action.'});
   }));
@@ -4206,6 +4277,11 @@ ${html.slice(0,52000)}`;
       if(!p){await client.query('ROLLBACK');return res.status(404).json({success:false,error:'Publishing queue item not found'});}
       if(p.status==='verified'||p.verification_decision==='verified'||p.verified_at){
         await client.query('ROLLBACK');return res.status(409).json({success:false,error:'Verified placements cannot be deleted. They are permanent Network history.'});
+      }
+      const history=await client.query(`SELECT 1 FROM network_placement_review_events
+        WHERE placement_id=$1 AND event_type IN ('verified','ai_observation') LIMIT 1`,[id]);
+      if(history.rows.length){
+        await client.query('ROLLBACK');return res.status(409).json({success:false,error:'This placement has permanent publication history.'});
       }
       const credits=await client.query(`SELECT id FROM network_credit_transactions WHERE placement_id=$1 LIMIT 1`,[id]);
       if(credits.rows[0]){await client.query('ROLLBACK');return res.status(409).json({success:false,error:'This placement already has a credit/reward transaction and cannot be deleted.'});}
@@ -4331,7 +4407,7 @@ ${html.slice(0,52000)}`;
       const prewriteIntel=Object.assign({},approvalCtx.brief,{brief_json:approvalCtx.brief_snapshot});
       const seedKeyword=cleanText(prewriteIntel&&prewriteIntel.keyword||'',220);
       const prewriteText=JSON.stringify(approvalCtx.brief_snapshot||{}).slice(0,48000),prewriteHash=approvalCtx.brief_hash;
-      const fiveAiResearch=_networkFiveAiResearchV500(approvalCtx.brief_snapshot||{});
+      const fiveAiResearch=_networkFiveAiResearchV500(approvalCtx.brief_snapshot||{},seedKeyword);
       if(!fiveAiResearch.complete)throw new Error('Approved Brief lost five-system AI research integrity. Reopen the Brief and complete the missing AI evidence before generation.');
       const googleManual=safeJsonObject(snap.google_manual);
       const generationLinkIntel=linkIntelligenceFromSources({source_domain:x.owner_domain||'',publisher_domain:x.publisher_domain||''},prewriteIntel);
@@ -4658,8 +4734,8 @@ ${JSON.stringify({title,html,plain_text:plain,meta_title:metaTitle,meta_descript
       evidence_research_complete:!!(_briefJson.evidence_research&&_briefJson.evidence_research.completed===true),
       evidence_quality_complete:!!(_briefJson.evidence_research&&_briefJson.evidence_research.quality_ladder&&_briefJson.evidence_research.quality_ladder.completed===true),
       evidence_approved_items:Number(_briefJson.evidence_research&&_briefJson.evidence_research.quality_ladder&&_briefJson.evidence_research.quality_ladder.approved_items||0),
-      ai_systems_checked:_networkAiEvidenceStateV500(_briefJson).checked_count,
-      ai_systems_missing:_networkAiEvidenceStateV500(_briefJson).missing_labels,
+      ai_systems_checked:_networkAiEvidenceStateV500(_briefJson,prewriteBrief?.keyword).checked_count,
+      ai_systems_missing:_networkAiEvidenceStateV500(_briefJson,prewriteBrief?.keyword).missing_labels,
       internal_link_targets:_arrCount(_briefJson.internal_link_targets,_briefJson.link_intelligence&&_briefJson.link_intelligence.internal),
       internal_selected_url:String(_briefJson.link_research&&_briefJson.link_research.internal&&_briefJson.link_research.internal.selected_url||(_briefJson.internal_link_targets&&_briefJson.internal_link_targets[0]&&_briefJson.internal_link_targets[0].link_to)||''),
       internal_link_research_status:cleanText(_briefJson.link_research&&_briefJson.link_research.internal&&_briefJson.link_research.internal.status||'',80),
@@ -4668,7 +4744,7 @@ ${JSON.stringify({title,html,plain_text:plain,meta_title:metaTitle,meta_descript
     }:null;
     const _currentPrewriteHash=prewriteBrief?crypto.createHash('sha256').update(JSON.stringify(prewriteBrief.brief_json||{})).digest('hex'):'';
     const _generationPrewriteHash=cleanText(row.generation_input_snapshot&&row.generation_input_snapshot.prewrite_hash||'',128);
-    const _aiCov=_networkAiEvidenceStateV500(_briefJson),_intCov=_networkInternalDestinationStateV500(_briefJson,row.publisher_domain);
+    const _aiCov=_networkAiEvidenceStateV500(_briefJson,prewriteBrief?.keyword),_intCov=_networkInternalDestinationStateV500(_briefJson,row.publisher_domain);
     const prewriteEvidence=prewriteBrief?{id:prewriteBrief.id,keyword:prewriteBrief.keyword,working_title:prewriteBrief.working_title,language:prewriteBrief.language,region:prewriteBrief.region,competitors_scraped:prewriteBrief.competitors_scraped,created_at:prewriteBrief.created_at,link_source:row.current_prewrite_brief_id?'network_content':'generation_snapshot',hash:_currentPrewriteHash,generation_hash:_generationPrewriteHash,generation_match:_generationPrewriteHash===_currentPrewriteHash,requires_regeneration:(_generationPrewriteHash!==_currentPrewriteHash),ai_systems_checked:_aiCov.checked_count,ai_systems_missing:_aiCov.missing_labels,ai_complete:_aiCov.complete,internal_destination:_intCov.selected_url,internal_destination_ready:_intCov.complete,publisher_domain:normalizeHost(row.publisher_domain||''),internal_destination_auto_upgraded:!!(_internalAutoUpgrade&&_internalAutoUpgrade.changed),internal_destination_selection_source:_internalAutoUpgrade&&_internalAutoUpgrade.source||String(_briefJson.link_research&&_briefJson.link_research.internal&&_briefJson.link_research.internal.selection_source||'')}:null;
     const linkIntel=linkIntelligenceFromSources(row,prewriteBrief);
     const savedIntel=(row.generation_input_snapshot&&row.generation_input_snapshot.link_intelligence)||{};
@@ -4724,7 +4800,7 @@ ${JSON.stringify({title,html,plain_text:plain,meta_title:metaTitle,meta_descript
     const briefId=Number(row.prewrite_brief_id||0);if(!briefId)return res.status(409).json({success:false,error:'A linked Prewrite Brief is required before fidelity repair.'});
     const snap=safeJsonObject(row.generation_input_snapshot),requestedApprovalId=Number(req.body&&req.body.approval_id||0),approvalId=requestedApprovalId||Number(snap.approved_prewrite_approval_id||0);
     let approvalCtx;try{approvalCtx=await _networkGetValidApproval(pool,briefId,approvalId)}catch(e){return res.status(Number(e.status)||409).json({success:false,error:e.message,code:e.code||'approval_invalid',details:e.details||null})}
-    const brief=safeJsonObject(approvalCtx.brief_snapshot),aiState=_networkAiEvidenceStateV500(brief),intState=_networkInternalDestinationStateV500(brief,row.publisher_domain);
+    const brief=safeJsonObject(approvalCtx.brief_snapshot),aiState=_networkAiEvidenceStateV500(brief,row.seed_keyword),intState=_networkInternalDestinationStateV500(brief,row.publisher_domain);
     if(!aiState.complete)return res.status(409).json({success:false,error:'Research integrity is incomplete: '+aiState.checked_count+'/5 AI systems. Complete the missing AI evidence first; existing research is preserved.',missing_ai:aiState.missing_labels});
     if(!intState.complete)return res.status(409).json({success:false,error:'Choose the required publisher-domain internal destination before article repair. No research rerun is needed.'});
     const contract=(snap.approved_brief_contract&&Object.keys(safeJsonObject(snap.approved_brief_contract)).length)?safeJsonObject(snap.approved_brief_contract):buildApprovedBriefContract(brief);
@@ -4945,8 +5021,16 @@ ${JSON.stringify({title,html,plain_text:plain,meta_title:metaTitle,meta_descript
       }
     }
     if(!token){
-      const domain='network-placement-'+id+'.internal.contentscale.site',ex=await pool.query(`SELECT id,token FROM tracker_clients WHERE domain=$1 AND (status IS NULL OR status<>'deleted') ORDER BY id LIMIT 1`,[domain]);
-      if(ex.rows[0]){clientId=ex.rows[0].id;token=ex.rows[0].token}else{token=crypto.randomBytes(32).toString('hex');const ins=await pool.query(`INSERT INTO tracker_clients(token,domain,name,email,status,max_pages,created_at,updated_at) VALUES($1,$2,$3,NULL,'active',1,NOW(),NOW()) RETURNING id`,[token,domain,cleanText(x.brand_name||x.title||('Placement '+id),180)]);clientId=ins.rows[0].id}
+      const domain='network-placement-'+id+'.internal.contentscale.site';
+      const {reuseOrCreateRegistration}=require('../tracker-registration-identity.cjs');
+      const workspace=await reuseOrCreateRegistration(pool,domain,async db=>{
+        const token=crypto.randomBytes(32).toString('hex');
+        const {rows}=await db.query(`INSERT INTO tracker_clients(token,domain,name,email,status,max_pages,created_at,updated_at)
+          VALUES($1,$2,$3,NULL,'active',1,NOW(),NOW()) RETURNING id,token`,
+          [token,domain,cleanText(x.brand_name||x.title||('Placement '+id),180)]);
+        return rows[0];
+      });
+      clientId=workspace.id;token=workspace.token;
       await pool.query(`UPDATE tracker_clients SET
         name=$2,
         prewrite_briefs_paid=GREATEST(COALESCE(prewrite_briefs_paid,0),9999),
@@ -4958,36 +5042,52 @@ ${JSON.stringify({title,html,plain_text:plain,meta_title:metaTitle,meta_descript
     res.json({success:true,url:'/track/'+encodeURIComponent(token)+'?networkPlacement='+id+'&networkEmbed=1'+(linkedPrewriteId?'&networkBrief='+encodeURIComponent(linkedPrewriteId):''),linked_prewrite_id:linkedPrewriteId});
   }));
 
+  registerPostPublicationAi({ app, pool, verifyAdmin, wrap, ensureSchema: ensureNetworkTables });
   app.post('/api/network/admin/publications/:placementId/ai-evidence', verifyAdmin, wrap(async (req,res)=>{
     const placementId=Number(req.params.placementId),engine=cleanText(req.body&&req.body.engine||'',40).toLowerCase(),evidence=String(req.body&&req.body.evidence||'').trim();
-    const allowed=new Set(['google_aio','chatgpt','perplexity','claude','copilot']);
+    const googleSource=cleanText(req.body?.google_source||'',40).toLowerCase();
     if(!placementId)return res.status(400).json({success:false,error:'Invalid placement'});
-    if(!allowed.has(engine))return res.status(400).json({success:false,error:'Unknown AI system'});
+    if(!networkAiEngines.includes(engine))return res.status(400).json({success:false,error:'Unknown AI system'});
+    if(engine==='google_aio'&&!['ai_overview','gemini'].includes(googleSource))return res.status(422).json({success:false,error:'Choose the actual Google source: AI Overview or Gemini.'});
     if(!evidence)return res.status(400).json({success:false,error:'Paste the AI answer first'});
-    const pq=await pool.query(`SELECT p.id,c.id AS content_id,c.prewrite_brief_id,pv.id AS publication_version_id,pv.generation_input_snapshot
-      FROM network_placements p JOIN network_content c ON c.id=p.content_id
-      LEFT JOIN network_publication_versions pv ON pv.placement_id=p.id
-      WHERE p.id=$1 LIMIT 1`,[placementId]);
-    const placement=pq.rows[0];
-    if(!placement)return res.status(404).json({success:false,error:'Placement not found'});
-    const briefId=Number(placement.prewrite_brief_id||0);
-    if(!briefId)return res.status(409).json({success:false,error:'Create or link the Prewrite Brief first. The AI answer must belong to a specific Brief.'});
     const client=await pool.connect();
-    let checkedCount=0,newHash='',requiresRegeneration=!!placement.publication_version_id,updatedBrief=null;
+    let aiState,newHash='',briefId,requiresRegeneration;
     try{
       await client.query('BEGIN');
-      const br=await client.query(`SELECT id,brief_json FROM prewrite_briefs WHERE id=$1 FOR UPDATE`,[briefId]);
+      const pq=await client.query(`SELECT p.id,p.status,c.prewrite_brief_id,pv.id AS publication_version_id,pv.generation_input_snapshot
+        FROM network_placements p JOIN network_content c ON c.id=p.content_id
+        LEFT JOIN network_publication_versions pv ON pv.placement_id=p.id
+        WHERE p.id=$1 LIMIT 1 FOR UPDATE OF p,c`,[placementId]);
+      const placement=pq.rows[0];
+      if(!placement){await client.query('ROLLBACK');return res.status(404).json({success:false,error:'Placement not found'});}
+      if(['submitted','verifying','verified'].includes(placement.status)){
+        await client.query('ROLLBACK');
+        return res.status(409).json({success:false,code:'live_publication_research_locked',
+          error:'Reopen the Publisher Edition for editing before changing its Pre-Write research.'});
+      }
+      briefId=Number(placement.prewrite_brief_id||0);
+      if(!briefId){await client.query('ROLLBACK');return res.status(409).json({success:false,error:'Create or link the Prewrite Brief first. The AI answer must belong to a specific Brief.'});}
+      requiresRegeneration=!!placement.publication_version_id;
+      const br=await client.query(`SELECT id,keyword,brief_json FROM prewrite_briefs WHERE id=$1 FOR UPDATE`,[briefId]);
       if(!br.rows[0]){await client.query('ROLLBACK');return res.status(404).json({success:false,error:'Linked Prewrite Brief not found'})}
-      const brief=safeJsonObject(br.rows[0].brief_json),ae=safeJsonObject(brief.ai_system_evidence),existing=safeJsonObject(ae[engine]),now=new Date().toISOString();updatedBrief=brief;
-      ae[engine]=Object.assign({},existing,{checked:true,source:'manual',manual:true,text:evidence});
+      const brief=safeJsonObject(br.rows[0].brief_json),ae=safeJsonObject(brief.ai_system_evidence),now=new Date().toISOString();
+      const candidate={...safeJsonObject(ae[engine]),checked:true,source:'manual',manual:true,text:evidence};
+      if(engine==='google_aio')candidate.google_source=googleSource;
+      aiState=_networkAiEvidenceStateV500({...brief,ai_system_evidence:{...ae,[engine]:candidate}},br.rows[0].keyword);
+      if(!aiState.details[engine].checked){
+        await client.query('ROLLBACK');
+        return res.status(422).json({success:false,error:'This is not a valid answer to the exact Pre-Write query.',reason:aiState.details[engine].reason,engine});
+      }
+      ae[engine]=candidate;
       ae.checked_at=now;
-      const _five=['google_aio','chatgpt','perplexity','claude','copilot'];
-      checkedCount=_five.filter(k=>ae[k]&&ae[k].checked).length;
-      ae.checked_count=checkedCount;
+      ae.checked_count=aiState.checked_count;
       brief.ai_system_evidence=ae;
       brief.research_contract=safeJsonObject(brief.research_contract);brief.research_contract.ai_systems_required=5;brief.research_contract.internal_destination_required=true;
       const wc=safeJsonObject(brief.what_we_checked);
-      wc.ai_systems_checked=checkedCount;wc.ai_systems_manual_checked=_five.filter(k=>ae[k]&&ae[k].manual===true).length;wc.ai_systems_status=Object.fromEntries(_five.map(k=>[k,!!(ae[k]&&ae[k].checked)]));wc.ai_systems_missing=_five.filter(k=>!(ae[k]&&ae[k].checked));
+      wc.ai_systems_checked=aiState.checked_count;
+      wc.ai_systems_manual_checked=aiState.checked.filter(key=>ae[key].manual===true).length;
+      wc.ai_systems_status=Object.fromEntries(networkAiEngines.map(key=>[key,aiState.details[key].checked]));
+      wc.ai_systems_missing=aiState.missing;
       if(engine==='google_aio'){wc.google_direct_answer='manually captured by user ('+evidence.length+' chars)';wc.google_direct_answer_manual_text=evidence;}
       brief.what_we_checked=wc;
       const rawUrls=Array.from(new Set((evidence.match(/https:\/\/[^\s<>\]\[()"'`]+/gi)||[]).map(u=>String(u).replace(/[)\]>,.;]+$/,''))));
@@ -5002,8 +5102,9 @@ ${JSON.stringify({title,html,plain_text:plain,meta_title:metaTitle,meta_descript
       }
       await client.query('COMMIT');
     }catch(e){try{await client.query('ROLLBACK')}catch(_e){}throw e}finally{client.release()}
-    const _aiState=_networkAiEvidenceStateV500(updatedBrief||{}),missing=_aiState.missing_labels;
-    res.json({success:true,brief_id:briefId,engine,checked_count:checkedCount,missing_ai_systems:missing,missing_ai_system_keys:_aiState.missing,complete_5_of_5:checkedCount===5,hash:newHash,requires_regeneration:requiresRegeneration,message:checkedCount===5?'AI answer saved. Five-system evidence is now complete (5/5).':'AI answer saved, but research is not complete yet: '+checkedCount+'/5 AI systems captured. Missing: '+missing.join(', ')});
+    res.json({success:true,brief_id:briefId,engine,checked_count:aiState.checked_count,missing_ai_systems:aiState.missing_labels,
+      missing_ai_system_keys:aiState.missing,complete_5_of_5:aiState.complete,hash:newHash,requires_regeneration:requiresRegeneration,
+      message:aiState.complete?'AI answer saved. Five-system evidence is now complete (5/5).':'AI answer saved, but research is not complete yet: '+aiState.checked_count+'/5 AI systems captured. Missing: '+aiState.missing_labels.join(', ')});
   }));
 
   app.post('/api/network/admin/publications/:placementId/link-prewrite', verifyAdmin, wrap(async (req,res)=>{
@@ -5381,18 +5482,30 @@ ${JSON.stringify({title,html,plain_text:plain,meta_title:metaTitle,meta_descript
     res.json({success:true,placement:r.rows[0],event:eventType,url_change:verifiedUrlChange,previous_url:previousUrl||null,rule:verifiedUrlChange?'Verified live URL changed safely. Previous verification remains in history; the new URL requires a fresh pre-check and manual verification.':'Exact live URL saved as a new review round. Manual verification is still required before credits are earned.'});
   }));
 
-  app.post('/api/network/admin/placements/:id/verify-live', verifyAdmin, wrap(async (req,res)=>{
-    const id=Number(req.params.id);if(!id)return res.status(400).json({success:false,error:'Invalid placement'});
+  async function lockPublicationEvidence(client,id){
+    const result=await client.query(`SELECT p.status,p.verification_decision,p.published_url,pv.id AS edition_id,pv.updated_at::text AS edition_revision
+      FROM network_placements p JOIN network_publication_versions pv ON pv.placement_id=p.id
+      WHERE p.id=$1 FOR UPDATE OF p,pv`,[id]);
+    return result.rows[0];
+  }
+  function samePublicationEvidence(current,previous){
+    return current && current.published_url===previous.published_url &&
+      current.edition_id===previous.edition_id && current.edition_revision===previous.edition_revision;
+  }
+  const liveEvidenceStates=new Set(['submitted','verifying','needs_review','verified']);
+
+  async function checkLivePublication(id, { adminId = 'admin', lease = null } = {}) {
+    const reply = (status, body) => ({status,body});
+    const actor = lease ? 'system' : 'admin';
     const q=await pool.query(`SELECT p.*,c.brand_name,c.owner_website_id,w.domain AS publisher_domain,w.status AS publisher_status,
-      pv.html AS edition_html,pv.generation_input_snapshot,ow.domain AS owner_domain
+      pv.html AS edition_html,pv.generation_input_snapshot,pv.id AS edition_id,pv.updated_at::text AS edition_revision,ow.domain AS owner_domain
       FROM network_placements p JOIN network_content c ON c.id=p.content_id JOIN network_websites w ON w.id=p.publisher_website_id
       JOIN network_publication_versions pv ON pv.placement_id=p.id LEFT JOIN network_websites ow ON ow.id=c.owner_website_id WHERE p.id=$1 LIMIT 1`,[id]);
-    const x=q.rows[0];if(!x)return res.status(404).json({success:false,error:'Generated placement not found'});
-    if(!x.published_url)return res.status(409).json({success:false,error:'Save the exact live URL before verification'});
-    if(!['submitted','needs_review','verified'].includes(x.status))return res.status(409).json({success:false,error:'Placement is not ready for live verification'});
-    await pool.query(`UPDATE network_placements SET status='verifying',updated_at=NOW() WHERE id=$1 AND status!='verified'`,[id]);
-    let fetched,analysis,fetchError='';
-    try{fetched=await safeFetchHtml(x.published_url);analysis=analyzeWebsiteHtml({status:fetched.response.status,html:fetched.html,finalUrl:fetched.finalUrl,contentType:fetched.contentType})}catch(e){fetchError=e.message;analysis={http_status:null,indexable:false,canonical:'',technical_pass:false,password_protected:false}}
+    const x=q.rows[0];if(!x)return reply(404,{success:false,error:'Generated placement not found'});
+    if(!x.published_url)return reply(409,{success:false,error:'Save the exact live URL before verification'});
+    if(!liveEvidenceStates.has(x.status))return reply(409,{success:false,error:'Placement is not ready for live verification'});
+    let fetched,fetchError='';
+    try{fetched=await safeFetchHtml(x.published_url)}catch(e){fetchError=e.message}
     const html=String(fetched&&fetched.html||'');
     const snap=x.generation_input_snapshot||{};const token=cleanText(snap.delivery_token,128);
     const legacyJsEmbed=!!token && (html.includes(token)||html.includes('/network/embed/'+token+'.js'));
@@ -5405,44 +5518,76 @@ ${JSON.stringify({title,html,plain_text:plain,meta_title:metaTitle,meta_descript
     const staticMarker=html.includes(`data-contentscale-placement="${id}"`)||html.includes(`data-contentscale-placement='${id}'`)||html.includes(`ContentScale Network indexable placement ${id}`);
     const contentMatch=publicationTextMatch(editionHtml,html);
     const statusCode=fetched&&fetched.response?fetched.response.status:null;
-    const httpOk=Number(statusCode)>=200&&Number(statusCode)<400;
-    const noindex=/<meta\b[^>]*name=["']robots["'][^>]*content=["'][^"']*noindex/i.test(html)||/<meta\b[^>]*content=["'][^"']*noindex[^"']*["'][^>]*name=["']robots["']/i.test(html);
+    const httpOk=Number(statusCode)>=200&&Number(statusCode)<300;
+    const robotsHeader=fetched?.response?.headers?.get('x-robots-tag')||'';
+    const noindex=/(?:^|[\s,:])(?:noindex|none)(?=$|[\s,;])/i.test(robotsHeader)
+      ||/<meta\b[^>]*name=["']robots["'][^>]*content=["'][^"']*noindex/i.test(html)||/<meta\b[^>]*content=["'][^"']*noindex[^"']*["'][^>]*name=["']robots["']/i.test(html);
     const passwordProtected=Number(statusCode)===401||Number(statusCode)===403||/password protected|enter password|member login/i.test(htmlText(html).slice(0,3000));
     const canonicalTag=(html.match(/<link\b[^>]*rel=["'][^"']*canonical[^"']*["'][^>]*>/i)||[])[0]||'';
     const canonical=extractAttr(canonicalTag,'href');
-    let canonicalOk=true;if(canonical){try{const cu=new URL(canonical,x.published_url),lu=new URL(x.published_url);canonicalOk=cu.hostname.replace(/^www\./,'').toLowerCase()===lu.hostname.replace(/^www\./,'').toLowerCase()}catch(e){canonicalOk=false}}
+    function matchesPublishedUrl(value) {
+      try { return exactUrl(new URL(value,x.published_url).href)===exactUrl(x.published_url); } catch { return false; }
+    }
+    const exactDocument=Boolean(fetched?.finalUrl)&&matchesPublishedUrl(fetched.finalUrl);
+    const canonicalOk=!canonical||matchesPublishedUrl(canonical);
     const indexable=httpOk&&!noindex&&!passwordProtected;
     const staticHtmlPresent=staticMarker&&contentMatch.matched;
     const jsOnlyDelivery=legacyJsEmbed&&!staticHtmlPresent;
-    const passed=httpOk&&indexable&&canonicalOk&&staticHtmlPresent&&brandOk&&sourceOk&&!jsOnlyDelivery;
+    const passed=httpOk&&exactDocument&&indexable&&canonicalOk&&staticHtmlPresent&&brandOk&&sourceOk&&!jsOnlyDelivery;
     const result=passed?'passed':'needs_review';
-    const rn=await pool.query('SELECT COALESCE(MAX(run_no),0)+1 AS n FROM network_verification_runs WHERE placement_id=$1',[id]);
-    const runNo=Number(rn.rows[0].n)||1;
-    const details={seo_static_html_present:staticHtmlPresent,content_text_match:contentMatch,legacy_js_embed_present:legacyJsEmbed,js_only_delivery:jsOnlyDelivery,final_url:fetched&&fetched.finalUrl||x.published_url,canonical:canonical||null,noindex,password_protected:passwordProtected,fetch_error:fetchError||null,required_brand:brand||null,required_source_domain:owner||null};
-    await pool.query(`INSERT INTO network_verification_runs (placement_id,run_no,http_status,indexable,canonical_ok,brand_mention_ok,source_link_ok,content_match_ok,password_protected,result_status,details,checked_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,NOW())`,[id,runNo,statusCode,indexable,canonicalOk,brandOk,sourceOk,staticHtmlPresent,passwordProtected,result,JSON.stringify(details)]);
-    await pool.query(`UPDATE network_placements SET status=CASE WHEN status='verified' THEN 'verified' ELSE 'needs_review' END,updated_at=NOW() WHERE id=$1`,[id]);
-    await pool.query(`INSERT INTO network_placement_review_events (placement_id,event_type,actor_type,actor_ref,published_url,note,metadata,created_at)
-      VALUES ($1,$2,'admin',$3,$4,NULL,$5::jsonb,NOW())`,[
-        id,passed?'precheck_passed':'precheck_needs_review',
-        cleanText(req.admin?.id||req.headers['x-admin-key']||'admin',200),
-        x.published_url,
-        JSON.stringify({run_no:runNo,result_status:result,checks:{http_ok:httpOk,indexable,canonical_ok:canonicalOk,seo_static_html_present:staticHtmlPresent,brand_mention_ok:brandOk,source_link_ok:sourceOk}})
-      ]);
-    res.json({
+    const details={published_url:x.published_url,edition_id:String(x.edition_id),edition_revision:x.edition_revision,seo_static_html_present:staticHtmlPresent,content_text_match:contentMatch,legacy_js_embed_present:legacyJsEmbed,js_only_delivery:jsOnlyDelivery,final_url:fetched?.finalUrl||null,exact_document:exactDocument,canonical:canonical||null,noindex,password_protected:passwordProtected,fetch_error:fetchError||null,required_brand:brand||null,required_source_domain:owner||null};
+    const client=await pool.connect();
+    let committed=false;
+    try{
+      await client.query('BEGIN');
+      const current=await lockPublicationEvidence(client,id);
+      if(!samePublicationEvidence(current,x)||!liveEvidenceStates.has(current.status)){
+        return reply(409,{success:false,error:'The publication changed during verification. Run the live pre-check again.'});
+      }
+      if(lease){
+        const {rows:[claim]}=await client.query(`UPDATE network_placements SET monitoring_due_at=NOW()+INTERVAL '24 hours'
+          WHERE id=$1 AND status='verified' AND monitoring_due_at=$2::timestamptz AND monitoring_due_at>NOW() RETURNING id`,[id,lease]);
+        if(!claim)return reply(409,{success:false,error:'The monitoring reservation expired or the placement changed.'});
+      }
+      const rn=await client.query('SELECT COALESCE(MAX(run_no),0)+1 AS n FROM network_verification_runs WHERE placement_id=$1',[id]);
+      const runNo=Number(rn.rows[0].n)||1;
+      await client.query(`INSERT INTO network_verification_runs (placement_id,run_no,http_status,indexable,canonical_ok,brand_mention_ok,source_link_ok,content_match_ok,password_protected,result_status,details,checked_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,NOW())`,[id,runNo,statusCode,indexable,canonicalOk,brandOk,sourceOk,staticHtmlPresent,passwordProtected,result,JSON.stringify(details)]);
+      if(!lease)await client.query(`UPDATE network_placements SET status=CASE WHEN status='verified' THEN 'verified' ELSE 'needs_review' END,updated_at=NOW() WHERE id=$1`,[id]);
+      await client.query(`INSERT INTO network_placement_review_events (placement_id,event_type,actor_type,actor_ref,published_url,note,metadata,created_at)
+        VALUES ($1,$2,$3,$4,$5,NULL,$6::jsonb,NOW())`,[
+          id,passed?'precheck_passed':'precheck_needs_review',
+          actor, lease ? 'publication-monitor' : cleanText(adminId,200),
+          x.published_url,
+          JSON.stringify({run_no:runNo,result_status:result,checks:{http_ok:httpOk,exact_document:exactDocument,indexable,canonical_ok:canonicalOk,seo_static_html_present:staticHtmlPresent,brand_mention_ok:brandOk,source_link_ok:sourceOk}})
+        ]);
+      await client.query('COMMIT');
+      committed=true;
+    }finally{
+      let rollbackError;
+      if(!committed){try{await client.query('ROLLBACK');}catch(error){rollbackError=error;}}
+      client.release(rollbackError);
+    }
+    return reply(200,{
       success:true,
       precheck_passed:passed,
       result_status:result,
       credit_awarded:false,
       credits:x.reward_credits,
-      checks:{http_ok:httpOk,indexable,canonical_ok:canonicalOk,seo_static_html_present:staticHtmlPresent,content_match_ok:contentMatch.matched,legacy_js_embed_present:legacyJsEmbed,js_only_delivery:jsOnlyDelivery,brand_mention_ok:brandOk,source_link_ok:sourceOk,password_protected:passwordProtected},
+      checks:{http_ok:httpOk,exact_document:exactDocument,indexable,canonical_ok:canonicalOk,seo_static_html_present:staticHtmlPresent,content_match_ok:contentMatch.matched,legacy_js_embed_present:legacyJsEmbed,js_only_delivery:jsOnlyDelivery,brand_mention_ok:brandOk,source_link_ok:sourceOk,password_protected:passwordProtected},
       details,
       rule:passed
         ? 'Pre-check passed. This does NOT verify the placement and does NOT award credits. Open the live page and make the final manual decision.'
         : 'Pre-check found issues. No credits released. Review the live page manually and request changes or reject it.'
     });
-  }));
+  }
 
+  app.post('/api/network/admin/placements/:id/verify-live', verifyAdmin, wrap(async (req,res)=>{
+    const id=Number(req.params.id);
+    if(!id)return res.status(400).json({success:false,error:'Invalid placement'});
+    const result=await checkLivePublication(id,{adminId:req.admin?.id});
+    res.status(result.status).json(result.body);
+  }));
 
   app.post('/api/network/admin/placements/:id/manual-review', verifyAdmin, wrap(async (req,res)=>{
     const id=Number(req.params.id),decision=cleanText(req.body?.decision,40).toLowerCase(),note=cleanText(req.body?.note,2000);
@@ -5452,36 +5597,47 @@ ${JSON.stringify({title,html,plain_text:plain,meta_title:metaTitle,meta_descript
       w.domain AS publisher_domain,w.brand_name AS publisher_brand,
       ow.domain AS source_domain,ow.brand_name AS source_brand,pv.*,pv.title AS edition_title,
       pa.email AS publisher_email,pa.contact_name AS publisher_contact_name,pa.access_token AS publisher_dashboard_token,
-      vr.result_status AS latest_result,vr.run_no AS latest_run_no
+      pv.id AS edition_id,pv.updated_at::text AS edition_revision,
+      vr.result_status AS latest_result,vr.run_no AS latest_run_no,vr.details->>'exact_document' AS latest_exact_document
       FROM network_placements p
       JOIN network_content c ON c.id=p.content_id
       JOIN network_websites w ON w.id=p.publisher_website_id
       LEFT JOIN network_websites ow ON ow.id=c.owner_website_id
       LEFT JOIN network_publication_versions pv ON pv.placement_id=p.id
       LEFT JOIN network_publisher_accounts pa ON pa.website_id=p.publisher_website_id AND pa.status='active'
-      LEFT JOIN LATERAL (SELECT * FROM network_verification_runs z WHERE z.placement_id=p.id ORDER BY z.run_no DESC LIMIT 1) vr ON TRUE
+      LEFT JOIN LATERAL (SELECT * FROM network_verification_runs z WHERE z.placement_id=p.id
+        AND z.details->>'published_url'=p.published_url AND z.details->>'edition_id'=pv.id::text
+        AND z.details->>'edition_revision'=pv.updated_at::text ORDER BY z.run_no DESC LIMIT 1) vr ON TRUE
       WHERE p.id=$1
       ORDER BY pa.updated_at DESC NULLS LAST
       LIMIT 1`,[id]);
     const x=qr.rows[0];if(!x)return res.status(404).json({success:false,error:'Placement not found'});
     if(!x.published_url)return res.status(409).json({success:false,error:'No live article URL has been submitted'});
-    const adminId=cleanText(req.admin?.id||req.headers['x-admin-key']||'admin',200);
+    const adminId=cleanText(req.admin?.id||'admin',200);
 
-    if(decision==='needs_changes'){
-      const reviewNote=note||'Changes requested after manual review';
-      await pool.query(`UPDATE network_placements SET status='needs_review',verification_decision='needs_changes',verification_note=$2,reviewed_by_admin_id=$3,reviewed_at=NOW(),updated_at=NOW() WHERE id=$1`,[id,reviewNote,adminId]);
-      await pool.query(`INSERT INTO network_placement_review_events (placement_id,event_type,actor_type,actor_ref,published_url,note,metadata,created_at)
-        VALUES ($1,'needs_changes','admin',$2,$3,$4,$5::jsonb,NOW())`,[id,adminId,x.published_url,reviewNote,JSON.stringify({precheck_result:x.latest_result||null,verification_run:x.latest_run_no||null})]);
-      const publisherNotification=await networkNotifyPublisherReviewDecision(pool,x,'needs_changes',reviewNote);
-      return res.json({success:true,status:'needs_review',credits_awarded:false,publisher_email:publisherNotification.state});
-    }
-    if(decision==='rejected'){
-      const reviewNote=note||'Rejected after manual review';
-      await pool.query(`UPDATE network_placements SET status='rejected',verification_decision='rejected',verification_note=$2,reviewed_by_admin_id=$3,reviewed_at=NOW(),updated_at=NOW() WHERE id=$1`,[id,reviewNote,adminId]);
-      await pool.query(`INSERT INTO network_placement_review_events (placement_id,event_type,actor_type,actor_ref,published_url,note,metadata,created_at)
-        VALUES ($1,'rejected','admin',$2,$3,$4,$5::jsonb,NOW())`,[id,adminId,x.published_url,reviewNote,JSON.stringify({precheck_result:x.latest_result||null,verification_run:x.latest_run_no||null})]);
-      const publisherNotification=await networkNotifyPublisherReviewDecision(pool,x,'rejected',reviewNote);
-      return res.json({success:true,status:'rejected',credits_awarded:false,publisher_email:publisherNotification.state});
+    if(decision!=='verified'){
+      const status=decision==='needs_changes'?'needs_review':'rejected';
+      const reviewNote=note||(decision==='needs_changes'?'Changes requested after manual review':'Rejected after manual review');
+      const client=await pool.connect();
+      try{
+        await client.query('BEGIN');
+        const current=await lockPublicationEvidence(client,id);
+        if(!samePublicationEvidence(current,x)||current.status!==x.status){
+          await client.query('ROLLBACK');
+          return res.status(409).json({success:false,error:'The publication changed during review. Reload the current edition.'});
+        }
+        await client.query(`UPDATE network_placements SET status=$2,verification_decision=$3,verification_note=$4,
+          reviewed_by_admin_id=$5,reviewed_at=NOW(),updated_at=NOW() WHERE id=$1`,[id,status,decision,reviewNote,adminId]);
+        await client.query(`INSERT INTO network_placement_review_events (placement_id,event_type,actor_type,actor_ref,published_url,note,metadata,created_at)
+          VALUES ($1,$2,'admin',$3,$4,$5,$6::jsonb,NOW())`,[id,decision,adminId,x.published_url,reviewNote,
+          JSON.stringify({precheck_result:x.latest_result||null,verification_run:x.latest_run_no||null})]);
+        await client.query('COMMIT');
+      }catch(error){
+        await client.query('ROLLBACK').catch(()=>{});
+        throw error;
+      }finally{client.release();}
+      const publisherNotification=await networkNotifyPublisherReviewDecision(pool,x,decision,reviewNote);
+      return res.json({success:true,status,credits_awarded:false,publisher_email:publisherNotification.state});
     }
 
     const _reviewImages=await pool.query(`SELECT id,image_role,image_name,prompt,alt_text,caption,suggested_filename,placement_hint,mime_type,original_filename,byte_size,status,sort_order,created_at,updated_at FROM network_publication_images WHERE publication_version_id=$1 ORDER BY sort_order,id`,[x.id]);
@@ -5490,7 +5646,8 @@ ${JSON.stringify({title,html,plain_text:plain,meta_title:metaTitle,meta_descript
 
     // Human is the final authority for live-page judgement. It may override a live pre-check with a note,
     // but it may not override a stale/non-Ready publication package.
-    if(x.latest_result!=='passed' && !note){
+    const alreadyVerified=x.status==='verified'&&x.verification_decision==='verified';
+    if(!alreadyVerified&&(x.latest_result!=='passed'||x.latest_exact_document!=='true')&&!note){
       return res.status(409).json({success:false,error:'The automated pre-check has not passed. You can still verify manually, but enter a review note explaining the override.'});
     }
 
@@ -5498,6 +5655,25 @@ ${JSON.stringify({title,html,plain_text:plain,meta_title:metaTitle,meta_descript
     const client=await pool.connect();
     try{
       await client.query('BEGIN');
+      const current=await lockPublicationEvidence(client,id);
+      if(samePublicationEvidence(current,x)&&current.status==='verified'&&current.verification_decision==='verified'){
+        await client.query('COMMIT');
+        return res.json({success:true,status:'verified',credits_awarded:false,credits:x.reward_credits,already_verified:true});
+      }
+      if(!samePublicationEvidence(current,x)||current.status!==x.status){
+        await client.query('ROLLBACK');
+        return res.status(409).json({success:false,error:'The publication changed during review. Reload the current edition.'});
+      }
+      if(!note){
+        const {rows:[latest]}=await client.query(`SELECT result_status,details->>'exact_document' AS exact_document FROM network_verification_runs
+          WHERE placement_id=$1 AND details->>'published_url'=$2 AND details->>'edition_id'=$3
+            AND details->>'edition_revision'=$4 ORDER BY run_no DESC LIMIT 1`,
+          [id,x.published_url,String(x.edition_id),x.edition_revision]);
+        if(latest?.result_status!=='passed'||latest.exact_document!=='true'){
+          await client.query('ROLLBACK');
+          return res.status(409).json({success:false,error:'The live pre-check changed during review. Reload the latest result.'});
+        }
+      }
       let wr=await client.query('SELECT * FROM network_credit_wallets WHERE website_id=$1 FOR UPDATE',[x.publisher_website_id]);
       if(!wr.rows[0])wr=await client.query(`INSERT INTO network_credit_wallets (website_id,balance,reserved,created_at,updated_at) VALUES ($1,0,0,NOW(),NOW()) ON CONFLICT (website_id) DO UPDATE SET updated_at=NOW() RETURNING *`,[x.publisher_website_id]);
       const wallet=wr.rows[0],key='placement:'+id+':reward:v1';
@@ -5515,10 +5691,10 @@ ${JSON.stringify({title,html,plain_text:plain,meta_title:metaTitle,meta_descript
         SET status='verified',verified_at=COALESCE(verified_at,NOW()),verification_decision='verified',verification_note=$2,reviewed_by_admin_id=$3,reviewed_at=NOW(),updated_at=NOW()
         WHERE id=$1`,[id,note||null,adminId]);
       await client.query(`UPDATE network_content SET verified_placements=(SELECT COUNT(*)::int FROM network_placements WHERE content_id=$1 AND status='verified'),distribution_status='verified',updated_at=NOW() WHERE id=$1`,[x.content_id]);
+      await client.query(`INSERT INTO network_placement_review_events (placement_id,event_type,actor_type,actor_ref,published_url,note,metadata,created_at)
+      VALUES ($1,'verified','admin',$2,$3,$4,$5::jsonb,NOW())`,[id,adminId,x.published_url,note||null,JSON.stringify({credits_awarded:creditAwarded,credits:x.reward_credits,precheck_result:x.latest_result||null,verification_run:x.latest_run_no||null})]);
       await client.query('COMMIT');
     }catch(e){try{await client.query('ROLLBACK')}catch(_){}throw e}finally{client.release()}
-    await pool.query(`INSERT INTO network_placement_review_events (placement_id,event_type,actor_type,actor_ref,published_url,note,metadata,created_at)
-      VALUES ($1,'verified','admin',$2,$3,$4,$5::jsonb,NOW())`,[id,adminId,x.published_url,note||null,JSON.stringify({credits_awarded:creditAwarded,credits:x.reward_credits,precheck_result:x.latest_result||null,verification_run:x.latest_run_no||null})]);
     const publisherNotification=await networkNotifyPublisherReviewDecision(pool,x,'verified',note||'');
     res.json({success:true,status:'verified',credits_awarded:creditAwarded,credits:x.reward_credits,publisher_email:publisherNotification.state,rule:'Verified by manual admin decision. Reward is idempotent and can be awarded only once.'});
   }));
@@ -7081,7 +7257,7 @@ ${networkGuidedCssV535()}</style></head><body><main><div class="tiny">CONTENTSCA
   async function _networkResolvePublisherReadinessV527(row,images){
     const snap=safeJsonObject(row.generation_input_snapshot),prewriteId=Number(row.current_prewrite_brief_id||snap.prewrite_brief_id||0);
     let brief=null;if(prewriteId){const br=await pool.query('SELECT id,keyword,working_title,brief_json FROM prewrite_briefs WHERE id=$1 LIMIT 1',[prewriteId]);brief=br.rows[0]||null;}
-    const briefJson=safeJsonObject(brief&&brief.brief_json),ai=_networkAiEvidenceStateV500(briefJson),intState=_networkInternalDestinationStateV500(briefJson,row.publisher_domain);
+    const briefJson=safeJsonObject(brief&&brief.brief_json),ai=_networkAiEvidenceStateV500(briefJson,brief?.keyword),intState=_networkInternalDestinationStateV500(briefJson,row.publisher_domain);
     const currentHash=brief?crypto.createHash('sha256').update(JSON.stringify(brief.brief_json||{})).digest('hex'):'';
     const generationHash=cleanText(snap.prewrite_hash||'',128),generationCurrent=!!(brief&&generationHash&&generationHash===currentHash&&!snap.prewrite_requires_regeneration);
     const standard=publicationStandardChecks(row.html||''),metaTitleLen=String(row.meta_title||'').trim().length,metaDescLen=String(row.meta_description||'').trim().length,metaReady=metaTitleLen>0&&metaTitleLen<=60&&metaDescLen>=140&&metaDescLen<=160;
@@ -7135,7 +7311,7 @@ ${networkGuidedCssV535()}</style></head><body><main><div class="tiny">CONTENTSCA
     const images=ir.rows,quality=scorePublication(row,images),resolved=await _networkResolvePublisherReadinessV527(row,images),standard=resolved.standard,seedKeywordPolicy=resolved.seed,deliveryReady=!!resolved.readiness.final_ready;
     let seoHtml=null,schema=null;
     if(deliveryReady){seoHtml=buildSeoPublicationHtml(row,images);schema=renderEditionHtml(row,images).schema;}
-    const hr=await pool.query(`SELECT id,event_type,actor_type,published_url,note,metadata,created_at FROM network_placement_review_events WHERE placement_id=$1 ORDER BY created_at DESC,id DESC LIMIT 100`,[id]);
+    const hr=await pool.query(`SELECT id,event_type,actor_type,published_url,note,metadata,created_at FROM network_placement_review_events WHERE placement_id=$1 AND event_type<>'ai_observation' ORDER BY created_at DESC,id DESC LIMIT 100`,[id]);
     res.set('Cache-Control','no-store');
     res.json({
       success:true,
@@ -7770,6 +7946,7 @@ function _networkMarketplaceLogicSuiteV541(){
       ['submitted_fetch_failed_after_copy',at({placement_status:'submitted',seo_copied_current:true,seo_copied_at:'2026-10-06T10:05:00.000Z',live_verification:live({http_status:0,result_status:'failed',details:{fetch_error:'timeout'}})}),'retry_live_precheck'],
       ['submitted_reachable_failed',at({placement_status:'submitted',seo_copied_current:true,live_verification:live({result_status:'failed',canonical_ok:false,details:{}})}),'needs_changes'],
       ['verified_current',at({placement_status:'verified',seo_copied_current:true,live_verification:live()}),'done'],
+      ['verified_live_warning',at({placement_status:'verified',seo_copied_current:true,live_verification:live({result_status:'needs_review'})}),'retry_live_precheck'],
       ['verified_became_stale',at({placement_status:'verified',internal_preview_current:false,seo_copied_current:true,live_verification:live()}),'reopen_editing']
     ];
     const publication=pubCases.map(([key,ctx,expected])=>{const result=_networkPublicationReadinessV527(ctx),actual=String(result.next_action&&result.next_action.key||'');return{domain:'publication',key,expected,actual,pass:actual===expected,final_ready:!!result.final_ready,blocking_missing:result.blocking_missing||[],next_action:result.next_action||null}});
@@ -8603,6 +8780,21 @@ if(!key){gt.textContent='Enter your ContentScale admin username and password fir
 api('/api/network/admin/status').then(()=>{gate.remove();main.style.display='block';load()}).catch(e=>{gt.textContent=e.message==='AUTH'?'Your admin session is not valid. Log in with ContentScale Admin.':'Could not verify the Network admin session.';login.style.display='inline-flex'});
 })();</script></body></html>`);
   });
+
+  if(envEnabled()&&process.env.NODE_ENV==='production'){
+    let ready=false,running=false;
+    const monitor=async()=>{
+      if(running||!envEnabled())return;
+      running=true;
+      try{
+        if(!ready){await ensureNetworkTables(pool);ready=true;}
+        await runNetworkPublicationMonitoring({pool,check:checkLivePublication});
+      }catch(error){console.warn('[network-monitoring] schedule unavailable',error.code||error.name);}
+      finally{running=false;}
+    };
+    setTimeout(monitor,120000).unref();
+    setInterval(monitor,30*60*1000).unref();
+  }
 
   return { registered: true, enabled: envEnabled(), module_version: NETWORK_MODULE_VERSION, schema_version: NETWORK_SCHEMA_VERSION };
 }

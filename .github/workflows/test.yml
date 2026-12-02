@@ -29,5 +29,30 @@ jobs:
         run: node --test tests/consent-widget-language.test.cjs
       - name: Tracker sign-up works from nl. and es. (CORS)
         run: node --test tests/cors-language-subdomains.test.cjs
+      - name: A tracker only takes in URLs of its own domain
+        run: node --test tests/tracker-domain-guard.test.cjs
+      - name: Install dependencies for API regressions
+        run: npm ci --ignore-scripts
+      - name: WP Connect audit and PHP syntax
+        run: |
+          node --test tests/wp-connect-audit.test.cjs
+          php -l wordpress/contentscale-connect/contentscale-connect.php
+          php -l wordpress/contentscale-connect/nl-link-write.php
+      - name: Gemini Live credentials and provider failure regression
+        run: node --test tests/gemini-live-token.test.cjs
+      - name: GSC and Brief quality regressions
+        run: npm run test:quality
+      - name: Lint browser and server source
+        run: npm run lint
+      - name: Build installable WP Connect plugin
+        run: |
+          cd wordpress
+          zip -X -r "${RUNNER_TEMP}/contentscale-connect.zip" contentscale-connect
+          unzip -t "${RUNNER_TEMP}/contentscale-connect.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contentscale-connect-installation
+          path: ${{ runner.temp }}/contentscale-connect.zip
+          if-no-files-found: error
       - name: Done
         run: echo "OK — CEO domain boundary and startup syntax verified"
