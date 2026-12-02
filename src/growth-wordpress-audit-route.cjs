@@ -246,14 +246,28 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
   if (req.engineUser?.isAdmin !== true || !req.engineUser.adminId) return deny(403,'VERIFIED_ADMIN_REQUIRED');
   const token = /^Bearer ([A-Za-z0-9_-]{24})$/.exec(req.headers?.authorization || '')?.[1];
   if (!token || !/^[A-Za-z0-9_-]{12}$/.test(req.params.publicId)) return deny(400,'WORDPRESS_PROPOSAL_SOURCE_INVALID');
-  const {kind,page,source,anchor} = req.body || {};
+  const {kind,page,source,anchor,review_sha256} = req.body || {};
+  const approving = review_sha256 !== undefined;
+  if (approving && (typeof review_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(review_sha256) ||
+      typeof source !== 'string' || typeof anchor !== 'string')) return deny(400,'WORDPRESS_LINK_REVIEW_REQUIRED');
+  const store = require('./growth-free/store.cjs');
   try {
-   const check = await require('./growth-free/store.cjs').getCheck(pool,req.params.publicId,token);
+   const check = await store.getCheck(pool,req.params.publicId,token);
    if (!check || check.status !== 'DONE') return deny(404,'WORDPRESS_PROPOSAL_SOURCE_NOT_FOUND');
    const links = await require('./growth-wordpress-links.cjs').readNlWordPressLinks({
     target:check.url,query:check.query,kind,page,source,anchor,fetchImpl,readPublication
    });
-   return res.json({success:true,links});
+   if (!approving) return res.json({success:true,links});
+   if (!links.proposal || links.review_sha256 !== review_sha256) return deny(409,'WORDPRESS_LINK_REVIEW_CHANGED');
+   const report = {
+    schema:require('./implementation-report.cjs').VERSION,url:check.url,status:'not_published',
+    published_at:null,published_on:null,verified:false,change_types:['technical_seo'],
+    summary:'Intern linkvoorstel goedgekeurd. WordPress is ongewijzigd.',
+    wp_connect:{status:'LINK_APPROVED',approved_by:req.engineUser.adminId,review_sha256,proposal:links.proposal}
+   };
+   const saved = await store.recordImplementationReport(pool,check.id,report,{url:check.url,key:token});
+   if (!saved) return deny(409,'WORDPRESS_PROPOSAL_SOURCE_CHANGED');
+   return res.json({success:true,approval:{status:'LINK_APPROVED'}});
   } catch (error) {
    const issue = error.message;
    if (/^WORDPRESS_LINK_[A-Z_]+$/.test(issue)) return deny(409,issue);

@@ -491,6 +491,17 @@ test('NL link batches show inbound links and verify a unique, unlinked anchor be
  assert.deepEqual(result.outgoing,[source]);
  assert.deepEqual(result.incoming,[target+'bron/']);
  assert.deepEqual(result.proposal,{source,target,anchor:'concrete aanpak',heading:'Werkwijze',paragraph:'Gebruik een concrete aanpak voor groei.'});
+ assert.match(result.review_sha256,/^[a-f0-9]{64}$/);
+ const changed = await readNlWordPressLinks({...options,source,anchor:'concrete aanpak',
+  fetchImpl:async()=>{
+   const original = await options.fetchImpl();
+   const rows = await original.json();
+   rows[0].content.rendered += '<p>Nieuwe inhoud elders op de bronpagina.</p>';
+   return {ok:true,json:async()=>rows};
+  }
+ });
+ assert.deepEqual(changed.proposal,result.proposal);
+ assert.notEqual(changed.review_sha256,result.review_sha256);
  await assert.rejects(readNlWordPressLinks({...options,source:target+'bron/',anchor:'Lees meer'}),/ALREADY_LINKED/);
  await assert.rejects(readNlWordPressLinks({...options,source,anchor:'niet aanwezig'}),/ANCHOR_NOT_UNIQUE/);
  await assert.rejects(readNlWordPressLinks({...options,target:'https://es.contentscale.site/doel/'}),/LINK_SCOPE/);
@@ -532,4 +543,44 @@ test('automatic NL proposals rank actual anchor phrases and exclude existing lin
  });
  assert.deepEqual(links.suggestions,[{source:origin+'/relevant/',target,anchor:'technische SEO check',
   heading:'Onderhoud',paragraph:'Doe regelmatig een technische SEO check voor je website.'}]);
+});
+
+test('NL link approval records the reviewed placement and rejects source changes without storing them', async () => {
+ const {registerGrowthWordPressAuditRoute} = require('../src/growth-wordpress-audit-route.cjs');
+ const url = 'https://nl.contentscale.site/doel/';
+ const source = 'https://nl.contentscale.site/bron/';
+ const token = 'y'.repeat(24);
+ const saves = [];
+ let rendered = '<p>Een concrete aanpak werkt.</p>';
+ let handler;
+ registerGrowthWordPressAuditRoute({
+  app:{get(){},post(path,middleware,fn){if(path.includes('/internal-links/')) handler=fn;}},
+  pool:{async query(sql,params){
+   if (sql.includes('UPDATE growth_free_checks')) {
+    saves.push(params);
+    return {rows:[{}]};
+   }
+   return {rows:[{id:12,url,access_key:token,status:'DONE'}]};
+  }},
+  verifyGrowthAdmin(){},
+  readPublication:async()=>({status:'observed',outgoing_internal_links:[]}),
+  fetchImpl:async()=>({ok:true,json:async()=>[{id:2,link:source,type:'page',status:'publish',content:{rendered}}]})
+ });
+ const req = {params:{publicId:'x'.repeat(12)},headers:{authorization:'Bearer '+token},
+  engineUser:{isAdmin:true,adminId:3},body:{kind:'pages',page:1,source,anchor:'concrete aanpak'}};
+ let result,status;
+ const res = {set(){},status(code){status=code;return this;},json(data){result=data;}};
+ await handler(req,res);
+ req.body.review_sha256 = result.links.review_sha256;
+ await handler(req,res);
+ assert.equal(result.approval.status,'LINK_APPROVED');
+ assert.equal(saves.length,1);
+ const report = JSON.parse(saves[0][1]);
+ assert.equal(report.wp_connect.proposal.paragraph,'Een concrete aanpak werkt.');
+ assert.deepEqual(saves[0].slice(2),[url,token]);
+ rendered += '<p>Andere inhoud.</p>';
+ await handler(req,res);
+ assert.equal(status,409);
+ assert.deepEqual(result.issues,['WORDPRESS_LINK_REVIEW_CHANGED']);
+ assert.equal(saves.length,1);
 });

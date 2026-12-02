@@ -227,9 +227,12 @@
     anchor.maxLength = 160;
     const preview = document.createElement('button');
     preview.textContent = 'Bekijk linkvoorstel';
-    form.append(preview);
-    const suggestionsOutput = document.createElement('pre');
-    suggestionsOutput.style.whiteSpace = 'pre-wrap';
+    const approveLink = document.createElement('button');
+    approveLink.textContent = 'Keur het linkvoorstel goed';
+    approveLink.hidden = true;
+    form.append(preview,approveLink);
+    let reviewedLink;
+    const suggestionsOutput = document.createElement('div');
     const proposalOutput = document.createElement('pre');
     proposalOutput.setAttribute('role','status');
     proposalOutput.style.whiteSpace = 'pre-wrap';
@@ -237,20 +240,25 @@
     const describe = ({source,target,anchor,heading,paragraph}) =>
       ['Bron: '+source,'Doel: '+target,'Ankertekst: '+anchor,
         ...(heading ? ['Onder kop: '+heading] : []),'Alinea: '+paragraph].join('\n');
+    function clearReview() {
+      reviewedLink = undefined;
+      approveLink.hidden = true;
+      proposalOutput.textContent = '';
+    }
     function reset() {
+      clearReview();
       for (const element of fields) element.hidden = true;
       source.replaceChildren();
       anchor.value = '';
       output.textContent = '';
       suggestionsOutput.textContent = '';
-      proposalOutput.textContent = '';
     }
     reset();
     kind.addEventListener('change',reset);
     page.addEventListener('input',reset);
-    source.addEventListener('change',()=>{proposalOutput.textContent = '';});
-    anchor.addEventListener('input',()=>{proposalOutput.textContent = '';});
-    scan.type = preview.type = 'submit';
+    source.addEventListener('change',clearReview);
+    anchor.addEventListener('input',clearReview);
+    scan.type = preview.type = approveLink.type = 'submit';
     form.append(proposalOutput);
     form.insertBefore(output,source.parentNode);
     form.insertBefore(suggestionsOutput,source.parentNode);
@@ -259,10 +267,13 @@
 
     form.addEventListener('submit',async event=>{
       event.preventDefault();
+      const approving = event.submitter === approveLink;
       const propose = event.submitter === preview;
-      const status = propose ? proposalOutput : output;
-      if (!propose) reset();
-      const request = {kind:kind.value,page:Number(page.value)};
+      if (approving && !reviewedLink) return;
+      const status = propose || approving ? proposalOutput : output;
+      if (propose) clearReview();
+      if (!propose && !approving) reset();
+      const request = approving ? reviewedLink : {kind:kind.value,page:Number(page.value)};
       if (propose) {
         if (!anchor.value.trim()) {
           status.textContent = 'Vul de exacte ankertekst in.';
@@ -285,25 +296,47 @@
           const messages = {
             ADMIN_SESSION_INVALID:'Log opnieuw in bij het ContentScale-beheerdersdashboard.',
             WORDPRESS_LINK_ANCHOR_NOT_UNIQUE:'Kies tekst die precies één keer voorkomt in een alinea zonder inline opmaak.',
+            WORDPRESS_LINK_REVIEW_CHANGED:'De bron is gewijzigd. Bekijk het linkvoorstel opnieuw.',
             WORDPRESS_LINK_ALREADY_LINKED:'Deze bron linkt al naar de doelpagina.',
             WORDPRESS_LINK_TARGET_UNVERIFIED:'De openbare doelpagina kon niet worden gecontroleerd.'
           };
           throw Error(messages[result.issues?.[0]] || 'De links konden niet worden gecontroleerd.');
         }
+        if (approving) {
+          clearReview();
+          status.textContent = 'Linkvoorstel opgeslagen in Bewijs en historie. WordPress is ongewijzigd.';
+          return;
+        }
         const links = result.links;
         if (propose) {
+          reviewedLink = {...request,review_sha256:links.review_sha256};
+          approveLink.hidden = false;
           status.textContent = describe(links.proposal);
         } else {
           status.textContent = ['Uitgaand op de openbare pagina',...links.outgoing,
             '', 'Inkomend in de WordPress-inhoud van deze batch',...links.incoming,
             '', links.checked+' items gecontroleerd.'+(links.may_have_next_page ? ' Controleer ook de volgende batch.' : '')].join('\n');
-          suggestionsOutput.textContent = links.suggestions?.length ?
-            'Automatische linkvoorstellen voor deze batch\n\n'+links.suggestions.map(describe).join('\n\n') :
-            'Geen passende automatische linkvoorstellen in deze batch.';
           for (const url of links.sources.filter(url=>!links.incoming.includes(url))) source.add(new Option(url,url));
+          suggestionsOutput.textContent = links.suggestions?.length ?
+            'Automatische linkvoorstellen voor deze batch' : 'Geen passende automatische linkvoorstellen in deze batch.';
+          for (const suggestion of links.suggestions || []) {
+            const detail = document.createElement('pre');
+            detail.style.whiteSpace = 'pre-wrap';
+            detail.textContent = describe(suggestion);
+            const choose = document.createElement('button');
+            choose.type = 'button';
+            choose.textContent = 'Controleer dit voorstel: '+suggestion.anchor;
+            choose.addEventListener('click',()=>{
+              source.value = suggestion.source;
+              anchor.value = suggestion.anchor;
+              form.requestSubmit(preview);
+            });
+            suggestionsOutput.append(detail,choose);
+          }
           for (const element of fields) element.hidden = !source.options.length;
         }
       } catch (error) {
+        if (approving) clearReview();
         status.textContent = error.message;
       } finally {
         for (const control of form.elements) control.disabled = false;

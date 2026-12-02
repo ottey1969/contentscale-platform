@@ -1,5 +1,6 @@
 'use strict';
 
+const {createHash} = require('node:crypto');
 const {parseFragment} = require('parse5');
 const {readLiveWordPressInventory} = require('./growth-wordpress-inventory.cjs');
 const {inspectWordPressPublication} = require('./growth-wordpress-publication.cjs');
@@ -86,14 +87,16 @@ async function readNlWordPressLinks({target,query,kind,page,source,anchor,fetchI
  const incoming = sources.filter(item=>inspectWordPressPublication(item.rendered,item.url).outgoing_internal_links.includes(target))
   .map(item=>item.url);
  let proposal;
+ let review_sha256;
  if (wantsProposal) {
   const item = sources.find(item=>item.url === source);
   if (!item) throw Error('WORDPRESS_LINK_SOURCE_NOT_IN_BATCH');
   if (incoming.includes(source)) throw Error('WORDPRESS_LINK_ALREADY_LINKED');
   proposal = {source,target,anchor:anchor.trim(),...placement(paragraphs(item.rendered),anchor.trim())};
+  review_sha256 = createHash('sha256').update(JSON.stringify([kind,item.id,proposal,item.rendered])).digest('hex');
  }
  return {outgoing:publication.outgoing_internal_links,incoming,sources:sources.map(item=>item.url),
-  checked:inventory.items.length,may_have_next_page:inventory.may_have_next_page,...(proposal ? {proposal} : {suggestions:automaticSuggestions(sources.filter(item=>!incoming.includes(item.url)),target,query)})};
+  checked:inventory.items.length,may_have_next_page:inventory.may_have_next_page,...(proposal ? {proposal,review_sha256} : {suggestions:automaticSuggestions(sources.filter(item=>!incoming.includes(item.url)),target,query)})};
 }
 
 module.exports = {NL_ORIGIN,readNlWordPressLinks};
