@@ -736,11 +736,11 @@ test('NL AI Overview proposals accept the Dutch anchor AI-overzicht without exte
  const options = {
   kind:'pages',page:1,readPublication:async()=>({status:'observed',outgoing_internal_links:[]}),
   fetchImpl:async()=>({ok:true,json:async()=>[{
-   id:1,link:source,type:'page',status:'publish',content:{rendered:'<p>Een AI-overzicht vat de antwoorden samen.</p>'}
+   id:1,link:source,type:'page',status:'publish',content:{rendered:'<p>AI-overzichten vatten de antwoorden samen.</p>'}
   }]})
  };
  const result = await readNlWordPressLinks({...options,target:origin+'/wat-is-een-ai-overview/',query:'wat is een AI Overview'});
- assert.equal(result.suggestions[0]?.anchor,'AI-overzicht');
+ assert.equal(result.suggestions[0]?.anchor,'AI-overzichten');
  const unrelated = await readNlWordPressLinks({...options,target:origin+'/diensten/',query:'technische SEO diensten'});
  assert.deepEqual(unrelated.suggestions,[]);
 });

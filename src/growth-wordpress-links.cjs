@@ -44,10 +44,12 @@ function automaticSuggestions(sources, target, query) {
   topic.add('ai');
   topic.add('overview');
   topic.delete('overzicht');
+  topic.delete('overzichten');
+  topic.delete('overviews');
  }
  const topicWord = value => {
   const word = value.toLowerCase();
-  return aiOverview && word === 'overzicht' ? 'overview' : word;
+  return aiOverview && ['overzicht','overzichten','overviews'].includes(word) ? 'overview' : word;
  };
  if (topic.size < 2) return [];
  const ranked = [];
