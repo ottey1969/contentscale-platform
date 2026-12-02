@@ -53,4 +53,9 @@ function ownerReport(report,lang='en'){
  const l=labels[lang],keys=['content','technical_seo','schema','geo','ux','general'];
  return [l.title,'',l.url+': '+report.url,...(report.original_target_url?[originalTarget[lang]+': '+report.original_target_url]:[]),l.date+': '+(report.published_at||l.pending),l.status+': '+l[report.status],'',l.changes+':',report.summary,'',l.types+': '+report.change_types.map(t=>categories[lang][keys.indexOf(t)]).join(', '),l.proof+': '+(report.evidence||l.none),'',l.next].join('\n');
 }
-module.exports={VERSION,exactUrl,parseImplementationReport,ownerReport};
+function publicProofEntry(entry) {
+ if (!entry?.report || !Object.hasOwn(entry.report,'wp_connect')) return entry;
+ const {wp_connect,...report} = entry.report;
+ return {...entry,report};
+}
+module.exports={VERSION,exactUrl,parseImplementationReport,ownerReport,publicProofEntry};

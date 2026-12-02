@@ -44,7 +44,43 @@ async function run({admin=true,authentication=true,capability=true,domain=url,ch
  await handler(req,res);
  return {res,updated,committed,rolledBack,fetchCalls};
 }
+async function checkStagingConnection() {
+ const staging = 'https://staging.fixture.test';
+ const previous = process.env.WP_CONNECT_STAGING_ORIGIN;
+ process.env.WP_CONNECT_STAGING_ORIGIN = staging;
+ let handler, writes = 0, reads = 0;
+ const profile = {id:4,domain:'staging.fixture.test',wp_url:null};
+ const query = async (sql) => {
+  assert.doesNotMatch(sql,/tracker_pages/);
+  if (sql.startsWith('SELECT')) return {rows:[profile]};
+  if (sql.startsWith('UPDATE')) writes++;
+  return {rows:[]};
+ };
+ try {
+  registerGrowthWordPressConnectionRoute({
+   app:{get(){},post(path,_auth,fn){if(path.endsWith('/connect'))handler=fn;}},
+   pool:{query,connect:async()=>({query,release(){}})},verifyGrowthAdmin(){},
+   fetchImpl:async url=>{reads++;assert.match(url,/^https:\/\/staging\.fixture\.test\//);
+    return {ok:true,json:async()=>({id:1,capabilities:{edit_pages:true}})};}
+  });
+  const req = {params:{profileId:'4'},engineUser:{isAdmin:true,adminId:'owner'},
+   body:{site_url:staging,username:'editor',application_password:'fixture'}};
+  const res = {status(code){this.statusCode=code;return this;},json(body){this.body=body;}};
+  await handler(req,res);
+  assert.equal(res.body.success,true);
+  assert.equal(writes,1);
+  profile.domain='contentscale.site';
+  await handler(req,res);
+  assert.equal(res.body.success,false);
+  assert.equal(reads,1);
+  assert.equal(writes,1);
+ } finally {
+  if (previous === undefined) delete process.env.WP_CONNECT_STAGING_ORIGIN;
+  else process.env.WP_CONNECT_STAGING_ORIGIN = previous;
+ }
+}
 (async()=>{
+ await checkStagingConnection();
  let x=await run({mixed:true});assert.equal(x.res.body.status,'WORDPRESS_PROFILE_CONNECTED');
  assert.equal(x.updated,1);assert(x.committed);
  assert(!JSON.stringify(x.res.body).includes('app-password'));

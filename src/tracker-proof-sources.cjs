@@ -133,7 +133,7 @@ async function loadProofSources(pool, { clientId, pageId, url, events }) {
       engine, recorded_at: created_at, source_status: parsed?.resources_status ?? null,
       exact_url_listed: parsed?.sources_verifiable === true ? (parsed.sources || []).some(source => exact(source, url)) : null
     }));
-    out.free_growth.push({ ...proof, summary: canReadResearch ? proof.summary : null, gsc, ai });
+    out.free_growth.push({ ...proof, publication_history:proof.publication_history?.map(require('./implementation-report.cjs').publicProofEntry), summary: canReadResearch ? proof.summary : null, gsc, ai });
   }
   return { tracker_client_id: clientId, tracker_page_id: pageId, url, ...out };
 }
