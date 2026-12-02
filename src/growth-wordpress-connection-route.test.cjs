@@ -79,8 +79,41 @@ async function checkStagingConnection() {
   else process.env.WP_CONNECT_STAGING_ORIGIN = previous;
  }
 }
+async function checkAutomaticNlProfile() {
+ process.env.WP_CONNECT_TEST_DRAFT_ID='440';
+ let handler, profile, dispatched=0, inserted=0;
+ const pool = {async query(){assert.fail('automatic connection must not query Tracker');},async connect(){
+  return {release(){},async query(sql){
+   if(sql.includes('WHERE lower(trim(domain))'))return {rows:profile?[profile]:[]};
+   if(sql.startsWith('INSERT INTO content_profiles')){
+    inserted++;
+    profile={id:55,domain:'nl.contentscale.site'};
+    return {rows:[profile]};
+   }
+   return {rows:[]};
+  }};
+ }};
+ try {
+  registerGrowthWordPressConnectionRoute({
+   app:{get(){},post(path,_auth,fn){if(path.endsWith('/connect'))handler=fn;}},pool,verifyGrowthAdmin(){},
+   fetchImpl:async()=>{dispatched++;return {ok:true,json:async()=>({id:1,capabilities:{edit_pages:true}})};}
+  });
+  const req={params:{profileId:'auto'},engineUser:{isAdmin:true,adminId:'owner'},
+   body:{site_url:'https://nl.contentscale.site/',username:'editor',application_password:'fixture'}};
+  const res={status(code){this.statusCode=code;return this;},json(body){this.body=body;}};
+  await handler({...req,body:{...req.body,site_url:'https://example.test/'}},res);
+  assert.equal(res.body.success,false);
+  assert.equal(dispatched,0);
+  await handler(req,res);
+  assert.equal(res.body.profile_id,55);
+  await handler(req,res);
+  assert.equal(res.body.profile_id,55);
+  assert.equal(inserted,1);
+ } finally {delete process.env.WP_CONNECT_TEST_DRAFT_ID;}
+}
 (async()=>{
  await checkStagingConnection();
+ await checkAutomaticNlProfile();
  let x=await run({mixed:true});assert.equal(x.res.body.status,'WORDPRESS_PROFILE_CONNECTED');
  assert.equal(x.updated,1);assert(x.committed);
  assert(!JSON.stringify(x.res.body).includes('app-password'));
