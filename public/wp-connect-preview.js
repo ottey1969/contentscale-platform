@@ -611,5 +611,124 @@
     });
   }
 
+  function mountClientLinkAudit(container) {
+    const form = document.createElement('form');
+    const field = (name, tag) => {
+      const label = document.createElement('label');
+      const input = document.createElement(tag);
+      input.required = true;
+      label.append(name,input);
+      form.append(label);
+      return input;
+    };
+    const site = field('Website van de klant', 'input');
+    site.type = 'url';
+    site.placeholder = 'https://voorbeeld.nl/';
+    const priority = field('Prioriteitspagina’s, één volledige URL per regel', 'textarea');
+    priority.rows = 4;
+    const tier = field('Fiverr-pakket', 'select');
+    tier.add(new Option('Basic · 5 pagina’s, maximaal 5 voorstellen','basic'));
+    tier.add(new Option('Standard · 15 pagina’s, maximaal 12 voorstellen','standard'));
+    tier.add(new Option('Premium · 30 pagina’s, maximaal 25 voorstellen','premium'));
+    const run = document.createElement('button');
+    run.textContent = 'Voer linkaudit uit';
+    const download = document.createElement('button');
+    download.type = 'button';
+    download.hidden = true;
+    download.textContent = 'Download linkplan (CSV)';
+    form.append(run,download);
+    const status = document.createElement('p');
+    status.setAttribute('role','status');
+    const results = document.createElement('div');
+    container.append(form,status,results);
+    let report;
+    let selected = [];
+
+    const cell = value => {
+      const text = String(value || '');
+      const safe = /^[\s]*[=+@-]|^[\t\r\n]/.test(text) ? "'"+text : text;
+      return '"'+safe.replaceAll('"','""')+'"';
+    };
+    download.addEventListener('click',()=>{
+      if (!report) return;
+      const rows = [['Source URL','Destination URL','Anchor text','Heading','Exact placement'],
+        ...selected.filter(({checkbox})=>checkbox.checked).map(({item:{source,target,anchor,heading,paragraph}})=>
+          [source,target,anchor,heading,paragraph])];
+      const csv = rows.map(row=>row.map(cell).join(',')).join('\r\n');
+      const url = URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'wp-connect-linkplan.csv';
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    });
+
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();
+      if (run.disabled) return;
+      run.disabled = true;
+      download.hidden = true;
+      report = null;
+      selected = [];
+      results.replaceChildren();
+      status.textContent = 'Openbare WordPress-pagina’s worden gecontroleerd…';
+      try {
+        const key = sessionKey();
+        if (!key) throw Error('Open het ContentScale-beheerdersdashboard en log opnieuw in.');
+        const response = await fetch('/api/growth/wordpress/client-link-audit',{
+          method:'POST',cache:'no-store',redirect:'error',
+          headers:{'Content-Type':'application/json','X-Admin-Key':key},
+          body:JSON.stringify({site:site.value,tier:tier.value,priority:priority.value.split(/\r?\n/).map(line=>line.trim()).filter(Boolean)})
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+          if (result.issues?.includes('WORDPRESS_CLIENT_AUDIT_INPUT')) {
+            throw Error('Gebruik openbare HTTPS-URL’s op hetzelfde domein. Geef één tot vijf prioriteitspagina’s op, maximaal vier bij Basic.');
+          }
+          throw Error('De linkaudit kon niet worden uitgevoerd. Controleer de WordPress-verbinding en je beheerderssessie.');
+        }
+        report = result.report;
+        const checked = report.pages.filter(page=>page.status==='checked').length;
+        status.textContent = checked+' van '+report.pages.length+' geselecteerde pagina’s gecontroleerd. '+report.proposals.length+' linkvoorstellen.' +
+          (report.discovery_incomplete ? ' Een deel van de WordPress-inventaris was niet beschikbaar.' : '');
+        download.hidden = report.proposals.length === 0;
+        download.disabled = false;
+        for (const item of report.proposals) {
+          const placement = document.createElement('pre');
+          placement.textContent = [item.source,item.target,'Ankertekst: '+item.anchor,
+            ...(item.heading ? ['Onder kop: '+item.heading] : []),item.paragraph].join('\n');
+          const checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          checkbox.checked = true;
+          checkbox.style.display = 'inline-block';
+          checkbox.style.width = 'auto';
+          const label = document.createElement('label');
+          label.append(checkbox,' Opnemen in het linkplan',placement);
+          selected.push({item,checkbox});
+          checkbox.addEventListener('change',()=>{download.disabled = !selected.some(choice=>choice.checkbox.checked);});
+          results.append(label);
+        }
+        const inventory = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.textContent = 'Gecontroleerde pagina’s en linkoverzicht';
+        inventory.append(summary);
+        for (const item of report.pages) {
+          const row = document.createElement('pre');
+          row.textContent = item.url + (item.status === 'checked' ?
+            '\nInkomend binnen deze audit: '+(item.incoming_from_audited_pages.join(', ') || 'geen')+
+            '\nUitgaand: '+(item.outgoing.join(', ') || 'geen') : '\nPagina kon niet worden gecontroleerd.');
+          inventory.append(row);
+        }
+        results.append(inventory);
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        run.disabled = false;
+      }
+    });
+  }
+
+  const clientAudit = document.getElementById('wpClientLinkAudit');
+  if (clientAudit) mountClientLinkAudit(clientAudit);
   window.WordPressMetadataPreview = {mount,mountLinks,sessionKey};
 })();

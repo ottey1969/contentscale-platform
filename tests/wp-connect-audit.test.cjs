@@ -65,7 +65,7 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
  const events = [];
  const verifyGrowthAdmin = () => {};
  registerGrowthWordPressAuditRoute({
-  app:{get(path, middleware, handler) { assert.equal(middleware,verifyGrowthAdmin); if (path.includes('/audit/')) route=handler; else if (path.includes('/inventory/')) inventoryRoute=handler; else if (path.includes('/content/')) contentRoute=handler; }, post(path,middleware,handler) {
+  app:{get(path, middleware, handler) { if (path === '/growth/wordpress/link-audit') return; assert.equal(middleware,verifyGrowthAdmin); if (path.includes('/audit/')) route=handler; else if (path.includes('/inventory/')) inventoryRoute=handler; else if (path.includes('/content/')) contentRoute=handler; }, post(path,middleware,handler) {
    assert.equal(middleware,verifyGrowthAdmin);
    if(path.includes('/metadata-preview/')) previewRoute=handler;
    if(path.includes('/metadata-approve/')) approveRoute=handler;
@@ -776,4 +776,51 @@ test('NL link preparation preserves the raw apostrophe when WordPress renders sm
  assert.equal(plan.updated_raw,raw.replace('AI-overzichten','<a href="'+target+'">AI-overzichten</a>'));
  assert.equal(plan.backup.raw,raw);
  assert.throws(()=>prepareNlWordPressLink(post,{...proposal,paragraph:proposal.paragraph.replace('video’s','foto’s')}),/LINK_RAW_PLACEMENT/);
+});
+
+test('customer link audit honors package caps and keeps public link sources on the client site', async()=>{
+ const {auditCustomerLinks} = require('../src/growth-wordpress-client-link-audit.cjs');
+ const origin = 'https://customer.example.org';
+ const target = origin+'/solar-panel-installation/';
+ const body = '<!doctype html><main><p>Read about solar panel installation before you choose an installer.</p></main>';
+ const reads = [];
+ const audit = await auditCustomerLinks({site:origin,priority:[target],tier:'basic',
+  inventory:async()=>({items:Array.from({length:12},(_,i)=>({url:origin+'/article-'+i+'/'})),may_have_next_page:false}),
+  readHtml:async url=>{
+   reads.push(url);
+   return {status:200,final_url:url,html:body,truncated:false};
+  }});
+ assert.equal(reads.length,5);
+ assert.equal(audit.pages.length,5);
+ assert.equal(audit.proposals.length,4);
+ assert.equal(audit.proposals[0].anchor,'solar panel installation');
+ assert.equal(audit.proposals[0].target,target);
+ await assert.rejects(auditCustomerLinks({site:origin,priority:['https://other.example.org/'],tier:'basic'}),/AUDIT_SCOPE/);
+});
+
+test('the customer WordPress link audit requires a verified administrator before reading a site', async()=>{
+ const {registerGrowthWordPressAuditRoute} = require('../src/growth-wordpress-audit-route.cjs');
+ let handler;
+ registerGrowthWordPressAuditRoute({
+  app:{get(){},post(path,middleware,callback){if(path.endsWith('/client-link-audit')) handler=callback;}},
+  pool:{query:async()=>assert.fail('unexpected database access')},verifyGrowthAdmin(){},
+  fetchImpl:async()=>assert.fail('unexpected WordPress request')
+ });
+ let status,body;
+ const res={set(){},status(code){status=code;return this;},json(data){body=data;}};
+ await handler({body:{site:'https://example.org/',tier:'basic'}},res);
+ assert.equal(status,403);
+ assert.deepEqual(body.issues,['VERIFIED_ADMIN_REQUIRED']);
+});
+
+test('customer audit reports the Standard and Premium page and proposal ceilings', async()=>{
+ const {auditCustomerLinks} = require('../src/growth-wordpress-client-link-audit.cjs');
+ const site = 'https://customer.example.org';
+ for (const [tier,pageLimit,linkLimit] of [['standard',15,12],['premium',30,25]]) {
+  const result = await auditCustomerLinks({site,priority:[site+'/solar-panel-installation/'],tier,
+   inventory:async({kind})=>({items:Array.from({length:25},(_,i)=>({url:site+'/'+kind+'-'+i+'/'})),may_have_next_page:false}),
+   readHtml:async url=>({status:200,final_url:url,truncated:false,html:'<main><p>Read about solar panel installation first.</p></main>'})});
+  assert.equal(result.pages.length,pageLimit);
+  assert.equal(result.proposals.length,linkLimit);
+ }
 });

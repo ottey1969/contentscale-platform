@@ -1384,6 +1384,7 @@ function render(d){if(langRedirect(d))return;IMPLEMENTATION=d.implementation||{}
  var showWpLinks=false;
  try{showWpLinks=WP_PREVIEW_OWNER&&d.status==='DONE'&&new URL(s.url).origin==='https://nl.contentscale.site'}catch(_e){}
  var showWpTest=showWpLinks&&WP_TEST_DRAFT_ID;
+ if(WP_PREVIEW_OWNER)h+='<p><a href="/growth/wordpress/link-audit">WP Connect · Linkaudit voor klanten</a></p>';
  if(showWpLinks)h+='<div id="wpInternalLinks"></div>';
  if(showWpTest)h+='<div id="wpMetadataTest"></div>';
  h+=researchNavHtml();
