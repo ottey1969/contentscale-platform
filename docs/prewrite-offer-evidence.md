@@ -1,0 +1,7 @@
+# First-party offers in Pre-Write
+
+Pre-Write uses the existing site and sitemap candidates, pages already associated with the Tracker customer, and public links to related subdomains. It preserves an explicit EN, NL or ES language selector on public product links. The extra discovery pass stays within the existing sixteen-page attempt limit. A strict path is still required for implementation and tracking.
+
+A readable page can establish that a tool page exists and shows interactive controls. It does not prove what a scan returns, what it costs, or which conditions apply. The brief identifies checked offers and explains failure, incomplete coverage, or a lack of relevant offers on the reviewed pages. The Spanish SEO checker is covered with fixtures, and the same reader has a generic regression for application pages larger than the previous 300 KB raw response limit.
+
+When the approved intent is transactional and the observed results favor tools, the brief prioritizes tool access. Complementary material is optional. The one-quarter guideline is applied as design guidance for new content with relevant material. It is never an observed SERP statistic or a reason to restructure existing content. An existing software schema is preserved. WebApplication advice requires evidence of tool functionality on that exact page. A separate marketing page may link to the tool without presenting itself as the application.

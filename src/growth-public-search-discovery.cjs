@@ -16,6 +16,20 @@ const clean=x=>decode(x).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
 const wrongProductIntent=(title,snippet,query)=>navDiffersFromQuery(title,query).length>0||
  (/\b(reviews?|alternatives?|vs\.?|versus)\b/i.test(title)&&!/\b(reviews?|alternatives?|vs\.?|versus)\b/i.test(query));
 const infrastructure=/^(?:www\.)?(?:bing\.com|microsoft\.com|google\.com|youtube\.com|facebook\.com|instagram\.com|pinterest\.com|linkedin\.com)$/i;
+// A search term as a person types it, also a full customer question ("How do I …?"): letters, digits, spaces and the
+// punctuation of a normal question. Anything else (markup, quotes, search operators such as site:) is not searched.
+// Spanish questions start with ¿ or ¡ (owner 2026-11-12: "¿Cuánto cobra un consultor GEO?" was refused as unsafe).
+const SAFE_QUERY=/^[¿¡]?[\p{L}\p{N}][\p{L}\p{N}\s&'’.,/?!¿¡()"“”«»-]*$/u;
+// The search term Google gets: the working query when it is a searchable length, else its first searchable question
+// ("¿Cuánto cobra un consultor GEO? y ¿Cómo vas a medir…?" → "¿Cuánto cobra un consultor GEO?"). The full question stays
+// the working query for everything else; the report says which term was searched.
+function searchableTerm(query){
+ const term=String(query||'').replace(/\s+/g,' ').trim();
+ if(term&&term.length<=150&&SAFE_QUERY.test(term))return {term};
+ const parts=term.split(/(?<=\?)\s*(?:(?:y|and|en|und|et)\s+)?/i).map(x=>x.replace(/^[\s,;]+|[\s,;]+$/g,'')).filter(Boolean);
+ const pick=parts.find(x=>x.length<=150&&SAFE_QUERY.test(x));
+ return pick?{term:pick,shortened_from:term.slice(0,300)}:{term};
+}
 function parseBingRss(xml,{query='',ownUrl='',limit=7,market=null}={}){
  const marketStates=market?.states||[];
  const raw=String(xml||'');
@@ -43,8 +57,8 @@ function parseBingRss(xml,{query='',ownUrl='',limit=7,market=null}={}){
  return rows;
 }
 async function discoverGrowthCompetitors({query,ownUrl,market=null,locale=null,fetchFeed=fetchPublicGrowthHtml,now=new Date()}={}){
- const term=String(query||'').trim();
- if(!term||term.length>100||!/^[\p{L}\p{N}][\p{L}\p{N}\s&'’.,/-]*$/u.test(term))
+ const term=searchableTerm(query).term;
+ if(!term||term.length>150||!SAFE_QUERY.test(term))
   return {status:'QUERY_NOT_SAFE_FOR_PUBLIC_SEARCH',query:term,leads:[],checked_at:null,source:'BING_PUBLIC_RSS'};
  let feed;
  try{
@@ -69,7 +83,7 @@ async function discoverGrowthCompetitors({query,ownUrl,market=null,locale=null,f
   warning:'Bing RSS is an optional public discovery source; results and order do NOT establish current Google rankings. Page comparison is based on separately retrieved HTML.'};
 }
 
-const lookupLabel=(primary,market,locale)=>market?.location?'US English lookup localised to '+market.location:
+const lookupLabel=(primary,market,locale)=>market?.location?(market.gl&&market.gl!=='us'?countryName(market.gl.toUpperCase())+' lookup (language '+(market.hl||'en')+')':'US English lookup')+' localised to '+market.location:
  locale?.country?countryName(locale.country)+' lookup (language '+primary.hl+', from '+String(locale.source||'').toLowerCase().replace(/_/g,' ')+')':
  'US English lookup (default: the page states no market)';
 // Google sometimes returns organic results as its own redirect links (google.com/goto?url=… or /url?q=…), seen for
@@ -150,18 +164,29 @@ function parseSerperGoogleOrganic(payload,{query='',ownUrl='',limit=7,rejectedLo
  }
  return leads;
 }
+// Keep the provider's raw response out of stored reports and logs.
+async function classifySerperRejection(response){
+ if(response.status!==400&&response.status!==401&&response.status!==403&&response.status!==402)return null;
+ const payload=await Promise.resolve().then(()=>response.json()).catch(()=>null);
+ const message=[payload?.message,payload?.error,payload?.error?.message].filter(x=>typeof x==='string').join(' ').slice(0,1000);
+ if(response.status===402||/not enough credits|insufficient credits|out of credits|(?:credits?|quota) (?:exhausted|exceeded)/i.test(message))return 'CREDITS_EXHAUSTED';
+ if(response.status===401||/unauthorized|forbidden|invalid api key|missing api key/i.test(message))return 'ACCESS_REJECTED';
+ if(/invalid|unsupported|must be|is required|not supported/i.test(message))return 'INVALID_SEARCH_INPUT';
+ return null;
+}
 // Serper.dev is the only paid Google-organic provider for Growth (product rule). Growth reads ONLY SERPER_API_KEY;
 // SERPAPI_KEY is never used as a fallback, even though other tracker code paths still accept it.
 // Paid calls per run: one, plus at most one retry when fewer than three usable results remain (market query or page 2).
 async function optionalGoogleOrganicDiscovery({query,ownUrl,market=null,locale=null,fetchImpl=global.fetch,key=process.env.SERPER_API_KEY,now=new Date()}={}){
- const term=String(query||'').trim(),available=String(key||'').trim();
- if(!term||term.length>100||!/^[\p{L}\p{N}][\p{L}\p{N}\s&'’.,/-]*$/u.test(term))
+ const term=searchableTerm(query).term,available=String(key||'').trim();
+ if(!term||term.length>150||!SAFE_QUERY.test(term))
   return {status:'QUERY_NOT_SAFE_FOR_PUBLIC_SEARCH',source:'SERPER_GOOGLE_ORGANIC',leads:[],query:term};
  if(!available)return {status:'OPTIONAL_PROVIDER_NOT_CONFIGURED',source:'SERPER_GOOGLE_ORGANIC',leads:[],query:term};
  if(typeof fetchImpl!=='function')return {status:'OPTIONAL_PROVIDER_UNAVAILABLE',source:'SERPER_GOOGLE_ORGANIC',leads:[],query:term};
  // Serper.dev accepts POST JSON; never put API credentials into URL or logs.
  // The market the page states (growth-search-locale); a US-state market keeps the US lookup with its location.
- const primary=market?{gl:'us',hl:'en'}:{gl:locale?.gl||'us',hl:locale?.hl||'en'};
+ // A place outside the US carries its own country and language (Free Growth search location, owner 2026-11-21).
+ const primary=market?.gl?{gl:market.gl,hl:market.hl||'en'}:market?{gl:'us',hl:'en'}:{gl:locale?.gl||'us',hl:locale?.hl||'en'};
  const wrapped={received:0,resolved:0,unresolved:0};const wrappedWhy={};let wrappedSample=null;
  // Every organic title Google returned (own site excluded), also of results that could not be opened: what Google shows.
  const titles=[],ownHost=(()=>{try{return new URL(ownUrl).hostname.replace(/^www\./,'').toLowerCase()}catch{return ''}})();
@@ -172,7 +197,7 @@ async function optionalGoogleOrganicDiscovery({query,ownUrl,market=null,locale=n
    body:JSON.stringify({q,gl:where.gl,hl:where.hl,num:10,...(page>1?{page}:{}),...(market?.location?{location:market.location}:{})}),
    signal:AbortSignal.timeout(10000)
   });
-  if(!response.ok)return {failure:'HTTP_'+response.status};
+  if(!response.ok)return {failure:'HTTP_'+response.status,category:await classifySerperRejection(response)};
   const payload=await response.json();
   if(payload?.error||!Array.isArray(payload?.organic))return {failure:'ORGANIC_RESULTS_MISSING_OR_PROVIDER_ERROR'};
   const w=await unwrapGoogleLinks(payload,{fetchImpl});
@@ -185,7 +210,7 @@ async function optionalGoogleOrganicDiscovery({query,ownUrl,market=null,locale=n
  };
  try{
   const first=await ask(term);
-  if(first.failure)return {status:'OPTIONAL_PROVIDER_UNAVAILABLE',reason:first.failure,source:'SERPER_GOOGLE_ORGANIC',leads:[],query:term};
+  if(first.failure)return {status:'OPTIONAL_PROVIDER_UNAVAILABLE',reason:first.failure,failure_category:first.category||null,source:'SERPER_GOOGLE_ORGANIC',leads:[],query:term};
   const rejected_leads=[];
   let leads=parseSerperGoogleOrganic(first.payload,{query:term,ownUrl,limit:10,rejectedLog:rejected_leads,market,searched:primary});
   // A localised lookup can still be dominated by other-state providers; when fewer than three comparable results survive the
@@ -271,7 +296,12 @@ function marketCoverage({market,locale,result}){
   note:(lost?lost+' result(s) came as Google redirect links that could not be opened; they are missing from this research. ':'')+(done<markets.length?'Researched: '+markets.filter(m=>m.researched).map(m=>m.name).join(', ')+'. Not researched: '+markets.filter(m=>!m.researched).map(m=>m.name).join(', ')+'. This is partial market research.':
    'Every target market was researched once; this is an observation of search results, not a ranking.')};
 }
-async function discoverGrowthCompetitorsWithFallback(args={}){
+// The report says which term Google was searched with when the working query was too long for a search.
+async function discoverGrowthCompetitorsWithFallback(o={}){
+ const st=searchableTerm(o&&o.query),r=await discoverWithCoverage(o);
+ return st.shortened_from&&r&&typeof r==='object'?{...r,search_term_used:st.term,query_shortened_from:st.shortened_from}:r;
+}
+async function discoverWithCoverage(args={}){
  const out=await discoverWithFallback(args);
  return {...out,market_coverage:marketCoverage({market:args.market,locale:args.locale,result:out})};
 }
@@ -305,10 +335,10 @@ async function discoverWithFallback({query,ownUrl,market=null,locale=null,
    fallback_used:true,free_discovery_status:publicResult.status};
  return {...publicResult,provider_attempts:google.status==='OPTIONAL_PROVIDER_NOT_CONFIGURED'?['BING_PUBLIC_RSS']:
   ['BING_PUBLIC_RSS',google.source||'SERPER_GOOGLE_ORGANIC'],fallback_used:false,
-  optional_google_status:google.status,optional_google_failure_reason:google.reason||null,free_discovery_status:publicResult.status,
+  optional_google_status:google.status,optional_google_failure_reason:google.reason||null,optional_google_failure_category:google.failure_category||null,free_discovery_status:publicResult.status,
   warning:(publicResult.warning||'Free public search may be unavailable.')+
    ' Optional Google organic lookup: '+google.status+'. No competitor ranking or content gap is inferred from a missing response.'};
 }
-module.exports={discoverGrowthCompetitors,discoverGrowthCompetitorsWithFallback,marketCoverage,unwrapGoogleLinks,
+module.exports={searchableTerm,discoverGrowthCompetitors,discoverGrowthCompetitorsWithFallback,marketCoverage,unwrapGoogleLinks,
  optionalGoogleOrganicDiscovery,parseSerperGoogleOrganic,parseBingRss,clean};
 

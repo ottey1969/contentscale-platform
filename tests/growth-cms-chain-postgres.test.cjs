@@ -67,7 +67,7 @@ CREATE TABLE prewrite_briefs(id SERIAL PRIMARY KEY,client_id INTEGER,keyword TEX
 CREATE TABLE tracker_ai_evidence(id BIGSERIAL PRIMARY KEY,page_id BIGINT,tracker_client_id BIGINT,engine TEXT,evidence_method TEXT,brand_recommended BOOLEAN,
  domain_cited BOOLEAN,exact_page_cited BOOLEAN,citation_urls JSONB,verified_at TIMESTAMPTZ,revision_cycle INTEGER,is_cleared BOOLEAN);`;
 const TABLES=['tracker_growth_new_page_concepts','prewrite_briefs','tracker_clients','tracker_pages','tracker_case_studies','tracker_gsc_queries','tracker_snapshots','tracker_ai_evidence',
- 'tracker_growth_proposals','tracker_growth_publications','tracker_growth_gsc_windows','tracker_growth_recommendations','tracker_growth_gap_lists','tracker_growth_page_markets','tracker_growth_writing_runs','tracker_growth_site_markets','tracker_growth_ai_answers','tracker_growth_gsc_country','tracker_growth_customer_countries','tracker_growth_gsc_country_imports','tracker_growth_claim_reviews'];
+ 'tracker_growth_proposals','tracker_growth_publications','tracker_growth_gsc_windows','tracker_growth_recommendations','tracker_growth_gap_lists','tracker_growth_page_markets','tracker_growth_writing_runs','tracker_growth_site_markets','tracker_growth_ai_answers','tracker_growth_gsc_country','tracker_growth_customer_countries','tracker_growth_gsc_country_imports','tracker_growth_claim_reviews','tracker_growth_lead_windows','tracker_growth_sentence_removals','tracker_growth_reminders'];
 
 test.before(async()=>{
  pool=new Pool({connectionString:DB});
@@ -102,7 +102,8 @@ test('1. owner research produces a checked edit and stores it as the proposal fo
  assert.equal(d.publish_allowed,false);
  assert.equal(searches.length<=2,true,'at most two paid search calls per run');
  assert.equal(r.body.cms_handoff.target_page_id,ids.page);
- assert.equal(r.body.cms_handoff.url,'/track/owner-tok/growth/cms-export?page_id='+ids.page);
+ // Since 1a2f29f every CMS link carries the exact question and the stored proposal id (no stale question is reused).
+ assert.equal(r.body.cms_handoff.url,'/track/owner-tok/growth/cms-export?page_id='+ids.page+'&query='+encodeURIComponent(r.body.editorial_decision_gate.focus_query)+'&proposal_id='+r.body.cms_handoff.proposal_id);
  const rows=(await pool.query('SELECT * FROM tracker_growth_proposals')).rows;
  assert.equal(rows.length,1);assert.equal(Number(rows[0].id),r.body.cms_handoff.proposal_id);
  assert.equal(rows[0].target_url,URL_);assert.equal(rows[0].decision,'IMPROVE_EXISTING');
@@ -124,12 +125,14 @@ test('2. a protected Case Study page gets research but never a stored proposal',
 
 test('3. the CMS page loads exactly that proposal (owner link only)',async()=>{
  assert.equal((await api('GET','/api/tracker-client/share-tok/growth/cms-export/proposal?page_id='+ids.page)).status,403);
- const page=await api('GET','/track/owner-tok/growth/cms-export?page_id='+ids.page);
+ const page=await api('GET',research.cms_handoff.url);
  assert.equal(page.status,200);assert.match(page.body,/id="growthProposal"/);assert.match(page.body,/id="publicationForm"/);
- const r=await api('GET','/api/tracker-client/owner-tok/growth/cms-export/proposal?page_id='+ids.page);
- assert.equal(r.status,200);proposal=r.body.proposal;
- const newest=(await pool.query('SELECT max(id)::int id FROM tracker_growth_proposals WHERE target_page_id=$1',[ids.page])).rows[0].id;
- assert.equal(proposal.id,newest,'the newest checked proposal for this page and URL');
+ const r=await api('GET','/api/tracker-client/owner-tok/growth/cms-export/proposal'+research.cms_handoff.url.slice(research.cms_handoff.url.indexOf('?')));
+ assert.equal(r.status,200);proposal=r.body.proposal;assert.equal(r.body.proposal_id_matched,true);
+ // A link without the question or proposal id never preselects a concept (1a2f29f).
+ assert.equal((await api('GET','/api/tracker-client/owner-tok/growth/cms-export/proposal?page_id='+ids.page)).body.proposal,null);
+ // Exactly the proposal in the link, even when research on another page stored a newer one for this page (1a2f29f).
+ assert.equal(proposal.id,research.cms_handoff.proposal_id,'exactly the proposal of this research');
  assert.equal(proposal.sections[0].text,research.editorial_decision_gate.proposed_text);
  assert.equal(proposal.focus_query,research.editorial_decision_gate.focus_query);
 });
@@ -141,6 +144,13 @@ function exportBody(extra={}){
   approved_changes:proposal.sections.map(s=>({approved:true,evidence_ref:'growth_proposal:'+proposal.id,html:sectionHtml(s),placement:s.placement})),...extra};
 }
 
+test('3b. the SEO proposal route answers for the owner only; without a model it proposes nothing and returns the current title',async()=>{
+ assert.equal((await api('GET','/api/tracker-client/share-tok/growth/cms-export/seo-proposal?page_id='+ids.page)).status,403);
+ const r=await api('GET','/api/tracker-client/owner-tok/growth/cms-export/seo-proposal?page_id='+ids.page+'&link='+encodeURIComponent('https://evil.example/x'));
+ assert.equal(r.status,200);assert.equal(r.body.success,true);assert.equal(r.body.published,false);
+ assert.equal(r.body.link_url,null,'a link to another site is never passed on');
+ assert(['NO_MODEL','MODEL_UNAVAILABLE','NOT_PROPOSED','AI_PROPOSAL_FOR_REVIEW'].includes(r.body.status));assert.equal(typeof r.body.current.title,'string');
+});
 test('4. the reviewed package carries the proposal text and placement; nothing is published',async()=>{
  const before=outbound.length;
  const j=await api('POST','/api/tracker-client/owner-tok/growth/cms-export',{...exportBody(),format:'json'});
@@ -185,6 +195,30 @@ test('6. the actual publication is recorded without Search Console (GSC optional
  assert.equal(await pageHtml(ids.page),OWN,'recording a publication never edits the stored page or baseline');
 });
 
+test('6b. the publication can be corrected and sends one reminder e-mail around day 32, after reading Search Console itself (owner 2026-11-02)',async()=>{
+ const reminders=require('../src/growth-measurement-reminders.cjs');
+ await pool.query("ALTER TABLE tracker_clients ADD COLUMN IF NOT EXISTS email TEXT");
+ await pool.query("UPDATE tracker_clients SET email='owner@acme-roofing.example' WHERE id=$1",[ids.client]);
+ const edit=body=>api('POST','/api/tracker-client/owner-tok/growth/publication/'+publication.id,body);
+ assert.equal((await edit({reminder_emails:'owner@acme-roofing.example, not-an-address'})).status,400,'a wrong address is named, nothing saved');
+ assert.equal((await api('POST','/api/tracker-client/share-tok/growth/publication/'+publication.id,{notes:'x'})).status,404,'the shared link cannot edit');
+ const r=await edit({notes:'Added the estimate section and edited one paragraph after the download.',reminder_emails:'owner@acme-roofing.example, editor@agency.example'});
+ assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(r.body.live_page_changed,false);
+ assert.match(r.body.publication.notes,/edited one paragraph after the download/);
+ assert.deepEqual(r.body.reminder.emails,['owner@acme-roofing.example','editor@agency.example']);
+ const due=new Date(r.body.reminder.due_at);
+ assert.equal(due.toISOString().slice(0,10),new Date(Date.parse(publishedAt.toISOString().slice(0,10)+'T00:00:00Z')+32*86400000).toISOString().slice(0,10));
+ const sent=[];const send=async m=>{sent.push(m);return true};
+ assert.equal((await reminders.sendDueReminders(pool,{send,now:new Date(due.getTime()-3600000)})).sent,0,'not before it is due');
+ assert.equal((await reminders.sendDueReminders(pool,{send,now:new Date(due.getTime()+3600000),baseUrl:'https://app.example'})).sent,1);
+ assert.equal((await reminders.sendDueReminders(pool,{send,now:new Date(due.getTime()+7200000)})).sent,0,'sent once');
+ const own=sent.find(m=>m.to.includes('owner@acme-roofing.example')),other=sent.find(m=>m.to.includes('editor@agency.example'));
+ assert.match(own.html,/https:\/\/app\.example\/track\/owner-tok\/growth\/measurement/,'the owner gets the measurement link');
+ assert(new RegExp('/growth/measurement#publication-'+publication.id+'"[^>]*>Enter your enquiries for this change').test(own.html),'the link opens the enquiry form of this publication');
+ assert(!other.html.includes('owner-tok'),'another address never gets the owner link');
+ assert.match(own.subject,/4 weeks after the update of/);assert.match(own.html,/Growth has no access to Google Search Console for this website yet|Times your page was shown/);assert.match(own.html,/Only you know how many people contacted you/);
+ // Corrected after sending to another date: a new reminder for the new date.
+});
 test('7. the Cockpit marks the page as just changed and stops recommending it',async()=>{
  const g=await api('GET','/api/tracker-client/owner-tok/growth');
  assert.equal(g.status,200);
@@ -223,6 +257,10 @@ test('8. measurement: no number until both 28-day Search Console windows exist, 
  assert.match(rec.reason,/not proven/);
  const g=await api('GET','/api/tracker-client/owner-tok/growth');
  assert.equal(g.body.measurement_summary.measured,1);assert.equal(g.body.measurement_summary.measured_click_change,7);
+ // Numbers were entered for the periods of this date: the date cannot move any more (the text still can).
+ const moved=await api('POST','/api/tracker-client/owner-tok/growth/publication/'+publication.id,{published_at:new Date(publishedAt.getTime()-86400000).toISOString()});
+ assert.equal(moved.status,409);assert.match(moved.body.error,/The date cannot move/);
+ assert.equal((await api('POST','/api/tracker-client/owner-tok/growth/publication/'+publication.id,{notes:'Text corrected after the measurement started.'})).status,200);
 });
 
 test('10. hybrid: research without writing gives the full gap list; text only for the owner selection, flagged, to the CMS',async()=>{
@@ -247,8 +285,16 @@ test('10. hybrid: research without writing gives the full gap list; text only fo
  assert(flags.some(f=>f.code==='UNSOURCED_NUMBER'&&/68%/.test(f.sentence)),JSON.stringify(flags));
  assert.equal(w.body.sections[0].status,'FLAGGED_FOR_EDITOR');
  assert.deepEqual((await pool.query('SELECT selected FROM tracker_growth_gap_lists WHERE id=$1',[gl.id])).rows[0].selected,pick);
- // The concept is the newest proposal for the CMS page, with the flagged sentence as a must-rewrite item.
- const prop=(await api('GET','/api/tracker-client/owner-tok/growth/cms-export/proposal?page_id='+ids.page)).body.proposal;
+ // Owner report 2026-11-01: after a reload the page must show what was selected and written, with the CMS package
+ // (the saved report is the research as it was; the selection state comes from the store).
+ const saved=await api('GET','/api/tracker-client/owner-tok/growth/auto-research/saved?page_id='+ids.page);
+ assert.equal(saved.status,200);assert.equal(saved.body.found,true,JSON.stringify(saved.body).slice(0,200));
+ assert.equal(saved.body.report.gap_list.id,gl.id);
+ assert.deepEqual(saved.body.report.gap_list.selected,pick.map(String));assert.deepEqual(saved.body.report.gap_list.written_ids,pick.map(String));
+ const cmsUrl=saved.body.report.gap_list.cms_url;
+ assert.equal(cmsUrl,'/track/owner-tok/growth/cms-export?page_id='+ids.page+'&query='+encodeURIComponent('roof repair lodi nj')+'&proposal_id='+w.body.cms_handoff.proposal_id);
+ // The concept in the CMS link is the written selection, with the flagged sentence as a must-rewrite item.
+ const prop=(await api('GET','/api/tracker-client/owner-tok/growth/cms-export/proposal'+cmsUrl.slice(cmsUrl.indexOf('?')))).body.proposal;
  assert.equal(prop.id,w.body.cms_handoff.proposal_id);assert.equal(prop.evidence_label,'SELECTION_CONCEPT_WITH_FLAGGED_SENTENCES');
  assert(prop.review.flagged.some(f=>/68%/.test(f.sentence)));
  const exportWith=sections=>api('POST','/api/tracker-client/owner-tok/growth/cms-export',{page_id:ids.page,source_sha256:sha(OWN),editor_approved:true,cms:'wordpress',evidence_scope:'needs_access',
@@ -269,23 +315,15 @@ test('10. hybrid: research without writing gives the full gap list; text only fo
  const facts=pack.body.files.find(f=>f.name==='06-fact-check-before-publishing.md').content;
  assert.match(facts,/Flagged by Growth — resolved in this text \(checked\)[\s\S]*68%/);
  assert.equal(pack.body.manifest.review_items.flagged,1);
- // Nothing is lost by writing a concept: the main research proposal for the page stays listed as an earlier concept,
- // and the editor can add its sections to the same package (recorded per section and in the manifest).
- const listed=(await api('GET','/api/tracker-client/owner-tok/growth/cms-export/proposal?page_id='+ids.page)).body;
- const main=listed.earlier.find(x=>x.id===proposal.id);
- assert(main,'the earlier main proposal is offered: '+JSON.stringify(listed.earlier.map(x=>x.id)));
- assert(main.sections.length>0&&main.sections.every(x=>!prop.sections.some(y=>y.h2.toLowerCase()===x.h2.toLowerCase())),'only sections not already in the newer concept');
- const combinedBody=extra=>({page_id:ids.page,source_sha256:sha(OWN),editor_approved:true,cms:'wordpress',evidence_scope:'needs_access',
-  focus_query:prop.focus_query||'roof repair lodi nj',seo_title:'Roof Repair in Lodi, NJ',meta_description:'Roof repair in Lodi, NJ: how to read the estimate.',growth_proposal_id:prop.id,
-  review_notes:{...prop.review,needs_fact_check:[...(prop.review.needs_fact_check||[]),...(main.review.needs_fact_check||[])]},
-  approved_changes:[...resolved.map(x=>({approved:true,evidence_ref:'growth_proposal:'+prop.id,html:sectionHtml(x),placement:x.placement})),
-   ...main.sections.map(x=>({approved:true,evidence_ref:'growth_proposal:'+main.id,html:sectionHtml(x),placement:x.placement}))],format:'json',...extra});
- assert.equal((await api('POST','/api/tracker-client/owner-tok/growth/cms-export',combinedBody({added_growth_proposal_ids:[main.id+999]}))).status,409,'another page’s or an invented concept is refused');
- const both=await api('POST','/api/tracker-client/owner-tok/growth/cms-export',combinedBody({added_growth_proposal_ids:[main.id]}));
- assert.equal(both.status,200,JSON.stringify(both.body).slice(0,300));
- assert.deepEqual(both.body.manifest.growth_proposals_added,[main.id]);
- assert(both.body.manifest.change_evidence.includes('growth_proposal:'+main.id));
- assert.equal(both.body.manifest.change_evidence.length,resolved.length+main.sections.length);
+ // Since #468 there are no "other concepts" any more: the CMS link loads exactly the written selection, the page lists the
+ // saved proposals only to choose from, and a package never combines concepts (owner 2026-11-01 / #468).
+ const listed=(await api('GET','/api/tracker-client/owner-tok/growth/cms-export/proposal'+cmsUrl.slice(cmsUrl.indexOf('?')))).body;
+ assert.equal(listed.proposal.id,prop.id);assert.equal(listed.proposal_id_matched,true);
+ assert(listed.available_proposals.some(x=>x.id===prop.id),'the written selection is listed for choosing');
+ const combined=await exportWith(resolved).then(()=>api('POST','/api/tracker-client/owner-tok/growth/cms-export',{page_id:ids.page,source_sha256:sha(OWN),editor_approved:true,cms:'wordpress',evidence_scope:'needs_access',
+  focus_query:prop.focus_query||'roof repair lodi nj',seo_title:'Roof Repair in Lodi, NJ',meta_description:'Roof repair in Lodi, NJ: how to read the estimate.',growth_proposal_id:prop.id,review_notes:prop.review,
+  approved_changes:resolved.map(x=>({approved:true,evidence_ref:'growth_proposal:'+prop.id,html:sectionHtml(x),placement:x.placement})),format:'json',added_growth_proposal_ids:[proposal.id]}));
+ assert.equal(combined.status,409);assert.equal(combined.body.code,'LEGACY_PROPOSAL_ADDITIONS_NOT_SUPPORTED','a package never combines concepts');
  // The protected Case Study page never gets a gap list to write from.
  const locked=await api('POST','/api/tracker-client/owner-tok/growth/auto-research/complete?page_id='+ids.locked,{page_id:ids.locked,write:false});
  assert(locked.body.gap_list.id===null||locked.body.gap_list.target_page_id!==ids.locked);
@@ -406,7 +444,8 @@ test('13. new page from a Pre-Write brief: same research, overlap check, selecti
  const listPage=(await api('GET','/track/owner-tok/growth/new-page')).body;
  assert.match(listPage,/roof inspection lodi nj/);assert.match(listPage,new RegExp('new-page\\?brief_id='+nb));
  assert.doesNotMatch((await api('GET','/track/share-tok/growth/new-page')).body,/Research as a new page/,'owner only');
- assert.match((await api('GET','/track/owner-tok/growth')).body,/New page from a Pre-Write brief/,'reachable from the Growth Cockpit');
+ // The page-first Cockpit (775ac9f) links to it as "Need a new page? Use an existing Pre-Write brief".
+ assert.match((await api('GET','/track/owner-tok/growth')).body,/<a href="\/track\/owner-tok\/growth\/new-page">Use an existing Pre-Write brief<\/a>/,'reachable from the Growth Cockpit');
  assert.match((await api('GET','/track/owner-tok/growth/new-page?brief_id='+nb)).body,/id="newPageStatus"/);
  const before=searches.length,aiBefore=aiCalls.length,proposalsBefore=(await pool.query('SELECT count(*)::int n FROM tracker_growth_proposals')).rows[0].n;
  assert.equal((await api('POST','/api/tracker-client/share-tok/growth/new-page/research',{brief_id:nb})).status,403);
