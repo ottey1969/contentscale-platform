@@ -22,7 +22,9 @@ function registerGscReport(app,pool,{config=require('../growth-free/routes.cjs')
  serperKey=process.env.SERPER_API_KEY||'',pagespeedKey=process.env.PAGESPEED_API_KEY||'',firecrawlKey=process.env.FIRECRAWL_API_KEY||'',
  makeRenderer=null}={}){
  // Firecrawl (paid per page, runs JavaScript): only when the owner ticks it, through the same guarded reader Free Growth uses.
- const renderer=makeRenderer||(({max})=>createFreeGrowthFirecrawlReader({module:'GSC_AUDIT',env:{FREE_GROWTH_FIRECRAWL_ENABLED:'true',FIRECRAWL_API_KEY:firecrawlKey},original:siteReader,maxPages:max,hardCap:50}).reader);
+ const renderer=makeRenderer||(({max})=>createFreeGrowthFirecrawlReader({module:'GSC_AUDIT',env:{...process.env,FREE_GROWTH_FIRECRAWL_ENABLED:'true',FIRECRAWL_API_KEY:firecrawlKey},original:siteReader,maxPages:max,hardCap:50,
+  // The site audit already chose only pages that look empty without JavaScript.
+  insufficient:()=>true}).reader);
  // The Free Growth invitation for a recipient lives in the Free Growth tables; they are made on first use.
  const st=storage||{...reportStore,createInvite:async(p,o)=>{await growthStore.ensureTables(p);return growthStore.createInvite(p,o)},
   revokeInviteToken:async(p,t)=>{const i=await growthStore.getInvite(p,t);return i?growthStore.revokeInvite(p,i.id):null}};
@@ -103,7 +105,7 @@ function registerGscReport(app,pool,{config=require('../growth-free/routes.cjs')
  app.get(apiPath+'/reports',async(req,res)=>{
   if(!isOwner(req))return res.status(404).json({success:false,error:'Not found'});
   try{await ensure();const rows=await st.listReports(pool,{limit:200});
-   res.set('Cache-Control','no-store').json({success:true,reports:rows.map(r=>({id:r.id,title:r.title,site:r.site,lang:r.lang,url:basePath+'/r/'+r.token,search_console:(r.scope||(r.report&&r.report.scope))!=='CRAWL',created_at:r.created_at,expires_at:r.expires_at,
+   res.set('Cache-Control','no-store').json({success:true,reports:rows.map(r=>({id:r.id,title:r.title,site:r.site,lang:r.lang,url:basePath+'/r/'+r.token,search_console:(r.scope||(r.report&&r.report.scope))!=='CRAWL',latest_period_end:r.latest_period_end||null,created_at:r.created_at,expires_at:r.expires_at,
     revoked:!!r.revoked_at,expired:new Date(r.expires_at)<=new Date(),views:r.views,last_viewed_at:r.last_viewed_at,growth:!!r.growth}))})}
   catch(e){console.error('[gsc-report] list failed',e.message);res.status(500).json({success:false,error:'The reports could not be loaded.'})}
  });
@@ -444,7 +446,7 @@ document.getElementById('suggestTerms').onclick=async function(){var st=document
 function rowsHtml(list){if(!list.length)return '<p class="muted">No reports.</p>';
  return '<div class="scroll"><table class="tbl"><thead><tr><th><input type="checkbox" data-all aria-label="Select all"></th><th>Title</th><th>Site</th><th>Made</th><th>Valid until</th><th class="num">Views</th><th>Status</th><th></th></tr></thead><tbody>'+list.map(function(x){
   var live=!x.revoked&&!x.expired,full=location.origin+x.url;
-  return '<tr><td><input type="checkbox" data-id="'+h(x.id)+'" aria-label="Select"></td><td>'+h(x.title)+(x.growth?' <span class="badge QUICK_WIN">Free Growth</span>':'')+'</td><td>'+h(x.site)+'</td><td>'+h(String(x.created_at).slice(0,10))+'</td><td>'+h(String(x.expires_at).slice(0,10))+'</td><td class="num">'+h(x.views)+'</td><td>'+(x.revoked?'Withdrawn':x.expired?'Expired':'Active')+'</td><td>'+
+  return '<tr><td><input type="checkbox" data-id="'+h(x.id)+'" aria-label="Select"></td><td>'+h(x.title)+(x.growth?' <span class="badge QUICK_WIN">Free Growth</span>':'')+(x.latest_period_end?'<br><small>Latest added period ends '+h(x.latest_period_end)+'</small>':'')+'</td><td>'+h(x.site)+'</td><td>'+h(String(x.created_at).slice(0,10))+'</td><td>'+h(String(x.expires_at).slice(0,10))+'</td><td class="num">'+h(x.views)+'</td><td>'+(x.revoked?'Withdrawn':x.expired?'Expired':'Active')+'</td><td>'+
    (live?'<a class="btn" href="'+h(x.url)+'" target="_blank" rel="noopener">Open</a> <button class="btn" data-copy="'+h(full)+'">Copy link</button> <button class="btn" style="background:#b45309" data-revoke="'+h(x.id)+'">Withdraw</button> ':'')+
    (live&&x.search_console?'<label class="btn" style="background:#0f766e;cursor:pointer">Add a newer period<input type="file" multiple accept=".csv,.zip,.xlsx" data-period="'+h(x.id)+'" hidden></label> ':'')+
    '<button class="btn" style="background:#b91c1c" data-delete="'+h(x.id)+'">Delete</button></td></tr>'}).join('')+'</tbody></table></div>'}

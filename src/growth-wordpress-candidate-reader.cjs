@@ -1,8 +1,9 @@
 'use strict';
+const {fetchGrowthWordPressJson}=require('./growth-wordpress-https.cjs');
 const {fingerprintWordPressRevision}=require('./growth-wordpress-revision.cjs');
 // Discover a unique WP post or page by slug, then independently require exact permalink
 // identity and authenticated editor raw content. Never resolve from search results alone.
-function createGrowthWordPressCandidateReader({siteUrl,username,applicationPassword,fetchImpl=globalThis.fetch}={}){
+function createGrowthWordPressCandidateReader({siteUrl,username,applicationPassword,fetchImpl=fetchGrowthWordPressJson}={}){
  let site;
  try{site=new URL(siteUrl)}catch{throw Error('WORDPRESS_DISCOVERY_CONFIGURATION_REQUIRED')}
  if(site.protocol!=='https:'||site.username||site.password||site.search||site.hash||
@@ -21,7 +22,7 @@ function createGrowthWordPressCandidateReader({siteUrl,username,applicationPassw
   const matches=[];
   for(const kind of ['posts','pages']){
    const endpoint=base+'/wp-json/wp/v2/'+kind+'?slug='+encodeURIComponent(slug)+'&context=edit&per_page=2';
-   const response=await fetchImpl(endpoint,{method:'GET',redirect:'error',headers:{Authorization:auth,Accept:'application/json'}});
+   const response=await fetchImpl(endpoint,{method:'GET',redirect:'error',limit:4*1024*1024,headers:{Authorization:auth,Accept:'application/json'}});
    if(!response.ok)throw Error('WORDPRESS_CANDIDATE_READ_FAILED');
    const rows=await response.json();
    if(!Array.isArray(rows))throw Error('WORDPRESS_CANDIDATE_RESPONSE_INVALID');

@@ -10,12 +10,14 @@ const {runFreeGrowthResearch,validatePublicUrl,engineVersion}=require('./engine.
 const {groundedGeminiAnswer}=require('./auto-ai-answers.cjs');
 const {validCountries,validLanguage,PREWRITE_REGIONS,PREWRITE_LANGUAGES}=require('../growth-search-locale.cjs');
 const {statesIn,US:US_STATES}=require('../growth-serp-quality.cjs');
-const {summarizeFreeGrowth,BLOCKER_TEXT}=require('./summary.cjs');
+const {summarizeFreeGrowth,BLOCKER_TEXT,searchDiagnostics}=require('./summary.cjs');
 const ai=require('./ai-answers.cjs');
 const aiGap=require('./ai-gap.cjs');
 const contacts=require('./contacts.cjs');
 const {FORM_TEXTS,FORM_LANGS,formLang}=require('./form-texts.cjs');
 const {translateError}=require('./error-texts.cjs');
+const weeklyLimit=require('../free-weekly-limit.cjs');
+const {ownerSessionValid}=require('../owner-session.cjs');
 const {readSearchLocation,locationError}=require('./search-location.cjs');
 const uiTexts=require('./ui-texts.cjs');
 const {buildContentPriorities}=require('./content-priorities.cjs');
@@ -85,6 +87,8 @@ function freeGrowthDefaults(env){
   authorImage:/^https:\/\//.test(env.GROWTH_FREE_AUTHOR_IMAGE||'')?env.GROWTH_FREE_AUTHOR_IMAGE:DEFAULT_AUTHOR_IMAGE,
   perEmail:int(env.GROWTH_FREE_PER_EMAIL_PER_DAY,3),
   perIp:int(env.GROWTH_FREE_PER_IP_PER_DAY,3),
+  // Owner 2026-11-28: free checks per person per week (same e-mail, browser or IP); 0 = off. The owner is not limited.
+  perWeek:weeklyLimit.perWeek('FREE_GROWTH',env),
   daily:int(env.GROWTH_FREE_DAILY_LIMIT,50),
   concurrency:Math.max(1,int(env.GROWTH_FREE_CONCURRENCY,2)),
   // Admin needs a long secret; a short one keeps the admin switched off.
@@ -124,7 +128,8 @@ function page(title,body,cfg){
 .growth-brief{border:1px solid var(--line);border-left:4px solid #2563eb;background:var(--card);border-radius:16px;padding:22px;margin:16px 0;box-shadow:0 12px 35px rgba(15,23,42,.07)}.growth-brief-head{display:grid;gap:8px}.growth-brief-head>p{max-width:75ch}.growth-brief-head button{min-height:42px}.growth-brief-item{border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:16px;margin:12px 0}.growth-brief-item h3{margin:0 0 10px}.growth-brief-body>h3{font-size:17px;margin-top:18px}.growth-brief-body details.research-details{border-radius:10px;padding:10px;margin-top:10px}@media(max-width:620px){.growth-brief{padding:14px}.growth-brief-head h2{font-size:20px}.growth-brief-head button{width:100%;margin:4px 0}}
 .growth-brief-head>small{font-weight:700;letter-spacing:.06em;color:var(--muted)}.growth-brief-head h2{margin:.45em 0;font-size:22px}.growth-brief-head p{margin:.45em 0}.growth-brief-meta{font-size:13px;color:var(--muted)}.growth-brief details>summary{cursor:pointer}.growth-brief #growthBriefDetails{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}.growth-brief-body{padding:12px 2px}.growth-brief-item{border-top:1px solid var(--line);padding:8px 0}.growth-brief-item p{margin:6px 0}.growth-brief-body h3{margin:12px 0 3px}.growth-ai-prominent>summary{font-weight:700;color:#1e40af;cursor:pointer}.growth-ai-prominent:not([open]){padding:14px 20px}.growth-ai-prominent:not([open])>summary small{font-weight:400}\n*{box-sizing:border-box}body{font:16px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--ink);margin:0}
 main{max-width:860px;margin:0 auto;padding:24px 16px 60px}h1{font-size:30px;line-height:1.2;margin:.4em 0}h2{font-size:21px;margin:1.6em 0 .5em}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin:16px 0}.lead{font-size:18px;color:var(--muted)}
+#out{overflow-wrap:anywhere}.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin:16px 0}.lead{font-size:18px;color:var(--muted)}
+#wpInternalLinks [hidden]{display:none}#wpInternalLinks select{display:block;max-width:100%;font:inherit}
 label{display:block;margin:12px 0 4px;font-weight:600}input,textarea{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;font:inherit;background:var(--bg);color:var(--ink)}
 .free-simple-start{border:2px solid #2563eb}.free-simple-start #freePrimaryRun:disabled{background:#cbd5e1;color:#475569;opacity:1;cursor:not-allowed}.free-simple-locale{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:0 16px}.free-simple-optional{margin:18px 0;padding:12px 14px;border:1px solid var(--line);border-radius:10px}.free-simple-optional summary{cursor:pointer}.free-simple-optional summary small{display:inline-block;margin-left:6px}.free-sitemap-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0}.free-sitemap-actions button{width:auto}.check{display:flex;gap:8px;align-items:flex-start;font-weight:400}.check input{width:auto;margin-top:5px}
 button,.btn{display:inline-block;background:var(--accent);color:var(--accent-ink);border:0;border-radius:9px;padding:12px 18px;font:inherit;font-weight:700;cursor:pointer;text-decoration:none}
@@ -132,16 +137,16 @@ button:disabled{opacity:.65;cursor:not-allowed}.cms-action-unavailable,.cms-acti
 small,.muted{color:var(--muted)}a{color:var(--accent);overflow-wrap:anywhere}.note{background:var(--warn);border:1px solid var(--warn-line);border-radius:10px;padding:12px 14px}
 .kicker{text-transform:uppercase;font-size:13px;font-weight:700;color:var(--accent);letter-spacing:.03em;margin:0}
 blockquote{margin:8px 0;padding:8px 12px;border-left:3px solid var(--line);color:var(--muted)}ol li,ul li{margin:6px 0}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}.grid div{border:1px solid var(--line);border-radius:10px;padding:10px}
-.grid strong{display:block;font-size:18px}.grid.two{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}.grid.two a{font-size:14px}
-.grid.five{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}.eng{text-align:center}.eng small{display:block}.eng strong{font-size:26px}.eng.yes{border-color:var(--accent)}.eng.no{border-color:#c2410c}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px}.grid div{border:1px solid var(--line);border-radius:10px;padding:10px}
+.grid strong{display:block;font-size:18px}.grid.two{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}.grid.two a{font-size:14px}
+.grid.five{grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr))}.eng{text-align:center}.eng small{display:block}.eng strong{font-size:26px}.eng.yes{border-color:var(--accent)}.eng.no{border-color:#c2410c}
 select{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;font:inherit;background:var(--bg);color:var(--ink)}h3{font-size:17px;margin:1.2em 0 .4em}.error{color:#c2410c}
 .now-bar{position:fixed;left:0;right:0;bottom:0;z-index:50;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;padding:12px 16px;background:#0f3d3e;color:#fff;box-shadow:0 -6px 20px rgba(0,0,0,.18)}.now-bar[hidden]{display:none}.now-bar small{display:block;color:#cde7e4;font-size:12px}.now-bar strong{font-size:15px}.now-bar .btn{background:#fff;color:#0b2252;padding:9px 14px}.now-bar .now-top{color:#cde7e4;font-size:13px}
 .rtabs{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px}.rtabs button{background:var(--bg);color:var(--ink);border:1px solid var(--line);padding:8px 14px;font-weight:600}.rtabs button[aria-selected="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .chip{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:2px 8px;margin:0 4px 0 0;border:1px solid var(--line);color:var(--muted);vertical-align:middle}.chip.rec{background:#fef08a;border-color:#facc15;color:#713f12}.chip.ai{border-color:#7c3aed;color:#6d28d9}.chip.g{border-color:#2563eb;color:#1d4ed8}
 .gap .why{margin-top:4px}.gap .why summary{font-size:13px;color:var(--accent);cursor:pointer}.self li{list-style:none;margin:8px 0}.self label{font-weight:400;margin:0}.found li{margin:4px 0}.step-done{color:#15803d;font-weight:700}
 #stepResearch>summary{font-weight:700;cursor:pointer;padding:6px 0}
-.growth-cockpit{position:relative;overflow:hidden;background:linear-gradient(135deg,#0b2252 0%,#153d7d 55%,#2054ac 100%);color:white;border-radius:18px;padding:24px;margin:18px 0 22px;box-shadow:0 12px 32px rgba(14,44,100,.18);animation:cockpitEnter .5s ease-out}.growth-cockpit::before{content:'';position:absolute;width:260px;height:260px;border:1px solid rgba(255,255,255,.16);border-radius:50%;right:-100px;top:-140px;pointer-events:none}.growth-cockpit .kicker{color:#bfdbfe}.growth-cockpit h2{font-size:24px;line-height:1.22;color:#fff;margin:8px 0}.growth-cockpit p{color:#e0edff}.growth-cockpit .growth-eyebrow{display:inline-block;color:#dbeafe;background:rgba(255,255,255,.13);padding:5px 11px;border-radius:999px;font-size:12px;font-weight:750}.growth-cockpit .growth-next-btn{display:inline-flex;align-items:center;gap:10px;justify-content:center;min-height:46px;background:white;color:#153d7d;text-decoration:none;border-radius:10px;font-weight:800;padding:12px 18px;margin-top:6px;transition:transform .18s ease,box-shadow .18s ease;box-shadow:0 3px 8px rgba(0,0,0,.1)}.growth-next-btn:hover{transform:translateY(-2px);box-shadow:0 8px 18px rgba(0,0,0,.2)}.growth-next-btn:active{transform:scale(.97)}.growth-cockpit .growth-next-btn:focus-visible{outline:3px solid #fbbf24;outline-offset:3px}.growth-cockpit .growth-subline{font-size:13px;color:#c7d8f6;margin-top:12px}.growth-flow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:15px 0 4px}.growth-flow a{color:inherit;text-decoration:none;display:block}.growth-flow span{border:1px solid rgba(255,255,255,.26);padding:8px 5px;text-align:center;border-radius:8px;color:#dbeafe;font-size:12px;font-weight:650}.growth-flow span.complete{background:rgba(74,222,128,.2);border-color:#86efac;color:#e6ffef}.growth-flow span.active{background:rgba(255,255,255,.22);border-color:white;color:white;animation:flowPulse 1.8s ease-in-out infinite}.growth-decision-tag{display:inline-block;background:rgba(255,255,255,.17);font-size:13px;color:white;padding:4px 10px;border-radius:6px}.growth-cockpit.needs-evidence{background:linear-gradient(135deg,#26334b,#475569)}.growth-cockpit.no-change{background:linear-gradient(135deg,#134e4a,#115e59)}@keyframes cockpitEnter{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}@keyframes flowPulse{50%{box-shadow:inset 0 0 0 1px rgba(255,255,255,.6)}}@media(max-width:540px){.growth-flow{grid-template-columns:repeat(2,minmax(0,1fr))}.growth-cockpit{padding:18px}.growth-cockpit h2{font-size:21px}}@media(prefers-reduced-motion:reduce){.growth-cockpit,.growth-flow span.active{animation:none!important}.growth-cockpit .growth-next-btn{transition:none!important}} .journey-section{border:1px solid var(--line);border-radius:14px;margin:12px 0;background:var(--card);overflow:hidden}.journey-section>summary{display:flex;align-items:center;gap:12px;cursor:pointer;padding:18px 16px;list-style:none;user-select:none}.journey-section>summary::-webkit-details-marker{display:none}.journey-section>summary:focus-visible,.research-details>summary:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}.journey-section>summary strong{display:block;font-size:17px}.journey-section>summary small{display:block;color:var(--muted);font-weight:400}.journey-num{display:grid;place-items:center;flex:0 0 36px;height:36px;background:#2563eb;color:#fff;border-radius:9px;font-weight:800}.journey-arrow{margin-left:auto;color:var(--accent);font-size:20px;transition:transform .18s}.journey-section[open]>.journey-arrow,.journey-section[open]>summary .journey-arrow{transform:rotate(180deg)}.journey-section[open]>summary{border-bottom:1px solid var(--line);background:var(--bg)}.journey-body{padding:18px;animation:journeyEnter .24s ease-out}.journey-body>h2:first-child{margin-top:0}.research-details{border:1px solid var(--line);border-radius:10px;margin:12px 0;padding:10px 14px}.research-details>summary{cursor:pointer;font-weight:650}.research-details[open]>summary{margin-bottom:12px}.journey-status{font-size:12px;font-weight:650;color:var(--done)}.journey-warning{color:var(--blocked)}@keyframes journeyEnter{from{opacity:.7;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}@media(prefers-reduced-motion:reduce){.journey-body{animation:none!important}.journey-arrow{transition:none!important}}.growth-result-intro{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;padding:12px 16px;border:1px solid var(--line);border-radius:12px;background:var(--card);font-size:14px}.growth-result-intro strong{color:var(--accent)}.growth-result-intro span{color:var(--muted);font-size:12px}.free-ai-input{margin:14px 0;padding:18px;border:1px solid var(--line);background:var(--card);border-radius:12px}.free-ai-input h3{margin:0 0 6px;color:var(--ink)}.free-ai-answer-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.free-ai-answer-fields label{margin:0}.free-ai-answer-fields textarea{min-height:110px;resize:vertical}.free-extra-accordion{background:var(--card)}.free-extra-accordion>summary{font-weight:700}@media(max-width:650px){.free-ai-answer-fields{grid-template-columns:1fr}.free-ai-input{padding:12px}}</style></head><body><main>${body}<p class="muted" style="margin-top:40px">${esc(cfg.brand)} · Free Growth check${cfg.privacyUrl?` · <a href="${esc(cfg.privacyUrl)}">Privacy</a>`:''}</p></main></body></html>`;
+.growth-cockpit{position:relative;overflow:hidden;background:linear-gradient(135deg,#0b2252 0%,#153d7d 55%,#2054ac 100%);color:white;border-radius:18px;padding:24px;margin:18px 0 22px;box-shadow:0 12px 32px rgba(14,44,100,.18);animation:cockpitEnter .5s ease-out}.growth-cockpit::before{content:'';position:absolute;width:260px;height:260px;border:1px solid rgba(255,255,255,.16);border-radius:50%;right:-100px;top:-140px;pointer-events:none}.growth-cockpit .kicker{color:#bfdbfe}.growth-cockpit h2{font-size:24px;line-height:1.22;color:#fff;margin:8px 0}.growth-cockpit p{color:#e0edff}.growth-cockpit .growth-eyebrow{display:inline-block;color:#dbeafe;background:rgba(255,255,255,.13);padding:5px 11px;border-radius:999px;font-size:12px;font-weight:750}.growth-cockpit .growth-next-btn{display:inline-flex;align-items:center;gap:10px;justify-content:center;min-height:46px;background:white;color:#153d7d;text-decoration:none;border-radius:10px;font-weight:800;padding:12px 18px;margin-top:6px;transition:transform .18s ease,box-shadow .18s ease;box-shadow:0 3px 8px rgba(0,0,0,.1)}.growth-next-btn:hover{transform:translateY(-2px);box-shadow:0 8px 18px rgba(0,0,0,.2)}.growth-next-btn:active{transform:scale(.97)}.growth-cockpit .growth-next-btn:focus-visible{outline:3px solid #fbbf24;outline-offset:3px}.growth-cockpit .growth-subline{font-size:13px;color:#c7d8f6;margin-top:12px}.growth-flow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:15px 0 4px}.growth-flow a{color:inherit;text-decoration:none;display:block}.growth-flow span{border:1px solid rgba(255,255,255,.26);padding:8px 5px;text-align:center;border-radius:8px;color:#dbeafe;font-size:12px;font-weight:650}.growth-flow span.complete{background:rgba(74,222,128,.2);border-color:#86efac;color:#e6ffef}.growth-flow span.active{background:rgba(255,255,255,.22);border-color:white;color:white;animation:flowPulse 1.8s ease-in-out infinite}.growth-decision-tag{display:inline-block;background:rgba(255,255,255,.17);font-size:13px;color:white;padding:4px 10px;border-radius:6px}.growth-cockpit.needs-evidence{background:linear-gradient(135deg,#26334b,#475569)}.growth-cockpit.no-change{background:linear-gradient(135deg,#134e4a,#115e59)}@keyframes cockpitEnter{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}@keyframes flowPulse{50%{box-shadow:inset 0 0 0 1px rgba(255,255,255,.6)}}@media(max-width:540px){.growth-flow{grid-template-columns:repeat(2,minmax(0,1fr))}.growth-cockpit{padding:18px}.growth-cockpit h2{font-size:21px}}@media(prefers-reduced-motion:reduce){.growth-cockpit,.growth-flow span.active{animation:none!important}.growth-cockpit .growth-next-btn{transition:none!important}} .journey-section{border:1px solid var(--line);border-radius:14px;margin:12px 0;background:var(--card);overflow:hidden}.journey-section>summary{display:flex;align-items:center;gap:12px;cursor:pointer;padding:18px 16px;list-style:none;user-select:none}.journey-section>summary::-webkit-details-marker{display:none}.journey-section>summary:focus-visible,.research-details>summary:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}.journey-section>summary strong{display:block;font-size:17px}.journey-section>summary small{display:block;color:var(--muted);font-weight:400}.journey-num{display:grid;place-items:center;flex:0 0 36px;height:36px;background:#2563eb;color:#fff;border-radius:9px;font-weight:800}.journey-arrow{margin-left:auto;color:var(--accent);font-size:20px;transition:transform .18s}.journey-section[open]>.journey-arrow,.journey-section[open]>summary .journey-arrow{transform:rotate(180deg)}.journey-section[open]>summary{border-bottom:1px solid var(--line);background:var(--bg)}.journey-body{padding:18px;animation:journeyEnter .24s ease-out}.journey-body>h2:first-child{margin-top:0}.research-details{border:1px solid var(--line);border-radius:10px;margin:12px 0;padding:10px 14px}.research-details>summary{cursor:pointer;font-weight:650}.research-details[open]>summary{margin-bottom:12px}.journey-status{font-size:12px;font-weight:650;color:var(--done)}.journey-warning{color:var(--blocked)}@keyframes journeyEnter{from{opacity:.7;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}@media(prefers-reduced-motion:reduce){.journey-body{animation:none!important}.journey-arrow{transition:none!important}}.growth-result-intro{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;padding:12px 16px;border:1px solid var(--line);border-radius:12px;background:var(--card);font-size:14px}.growth-result-intro strong{color:var(--accent)}.growth-result-intro span{color:var(--muted);font-size:12px}.free-ai-input{margin:14px 0;padding:18px;border:1px solid var(--line);background:var(--card);border-radius:12px}.free-ai-input h3{margin:0 0 6px;color:var(--ink)}.free-ai-answer-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.free-ai-answer-fields label{margin:0}.free-ai-answer-fields textarea{min-height:110px;resize:vertical}.free-extra-accordion{background:var(--card)}.free-extra-accordion>summary{font-weight:700}@media(max-width:650px){.free-ai-answer-fields{grid-template-columns:1fr}.free-ai-input{padding:12px}}</style></head><body><main>${body}<p class="muted" style="margin-top:40px">${esc(cfg.brand)} · ${esc(({nl:'Gratis Growth-check',es:'Análisis Growth gratuito'})[cfg&&cfg.htmlLang]||'Free Growth check')}${cfg.privacyUrl?` · <a href="${esc(cfg.privacyUrl)}">Privacy</a>`:''}</p></main></body></html>`;
 }
 
 // Manual answer collection remains an optional fallback. Approved users get Gemini grounding automatically.
@@ -171,6 +176,10 @@ function regionLabel(entry,lang){const code=String(entry).slice(0,2);if(lang==='
 function languageLabel(name,lang){if(lang==='en')return name;const code=validLanguage(name);if(!code||/[(—]/.test(name))return name;try{const n=new Intl.DisplayNames([lang],{type:'language'}).of(code);return n&&n!==code?n:name}catch(e){return name}}
 function formPage(cfg,api,base,accessKey,invite=null,owner={available:false,signedIn:false},lang='en',existing=null,audit=null){
  const t=FORM_TEXTS[lang]||FORM_TEXTS.en;
+ // The owner sign-in in the form language (owner 2026-11-28: it was English on the Dutch and Spanish form).
+ const o=({nl:{mode:'Eigenaarsmodus',signed:'Ingelogd met je beheerderssleutel: geen daglimiet, en AI schrijft de gekozen H2’s in je checks',off:' (schrijven met AI staat uit op de server: GROWTH_FREE_WRITING=off)',visitors:'Bezoekers houden hun normale limieten.',out:'Uitloggen',ask:'🔑 Eigenaar? Log in',perks:'geen daglimiet, schrijven met AI aan',key:'Beheerderssleutel (GROWTH_FREE_ADMIN_KEY in Railway)',in:'Inloggen als eigenaar'},
+  es:{mode:'Modo propietario',signed:'Sesión iniciada con tu clave de administrador: sin límite diario, y la IA escribe los H2 elegidos en tus análisis',off:' (la escritura con IA está desactivada en el servidor: GROWTH_FREE_WRITING=off)',visitors:'Los visitantes mantienen sus límites normales.',out:'Cerrar sesión',ask:'🔑 ¿Propietario? Inicia sesión',perks:'sin límite diario, escritura con IA activada',key:'Clave de administrador (GROWTH_FREE_ADMIN_KEY en Railway)',in:'Iniciar sesión como propietario'}})[lang]||
+  {mode:'Owner mode',signed:'Signed in with your admin key: no daily limit, and AI writes the chosen H2s in your checks',off:' (AI writing is switched off on the server: GROWTH_FREE_WRITING=off)',visitors:'Visitors keep their normal limits.',out:'Sign out',ask:'🔑 Owner? Sign in',perks:'no daily limit, AI writing on',key:'Admin key (GROWTH_FREE_ADMIN_KEY in Railway)',in:'Sign in as owner'};
  return page(t.title,`
 <p class="kicker">${esc(t.kicker)}</p>
 <h1>${esc(t.h1)}</h1>
@@ -207,13 +216,13 @@ ${invite?`<p class="note"><strong>${esc(t.invite)}${invite.label?' — '+esc(inv
  ${audit?`<p class="note" id="auditGscAvailable"><strong>${esc({nl:"GSC-data uit Audit beschikbaar",es:"Datos GSC disponibles del informe",en:"GSC data available from Audit"}[lang])}</strong> · ${esc(audit.fileName)}${audit.upload.period?` · ${esc(audit.upload.period.start)} – ${esc(audit.upload.period.end)}`:""}<br>${esc({nl:"Opnieuw uploaden is niet nodig. De cijfers gelden voor deze pagina.",es:"No es necesario volver a subir los datos de esta página.",en:"No need to upload the data for this page again."}[lang])}</p>`:""}
  <label class="check" for="noGsc"><input type="checkbox" id="noGsc" name="no_gsc"> <span>${esc(t.noGsc)}</span></label>
  <label for="email">${esc(t.email)}</label><input id="email" name="email" type="email" multiple required maxlength="1100" placeholder="${esc(t.emailPh)}"><small>${esc(t.emailHelp)}</small>
- <label class="check"><input type="checkbox" id="consent" name="consent" required> <span>${esc(t.consent)}${invite?'':` ${owner.signedIn?' Owner mode: no daily limit.':' '+esc(t.perDay.replace('§',cfg.perEmail))}`}</span></label>
+ <label class="check"><input type="checkbox" id="consent" name="consent" required> <span>${esc(t.consent)}${invite?'':` ${owner.signedIn?' Owner mode: no daily limit.':' '+esc(cfg.perWeek===1&&t.perWeek?t.perWeek:t.perDay.replace('§',cfg.perEmail))}`}</span></label>
  <div id="tipsBox"><p class="muted" style="font-size:14px;margin:10px 0 2px">${esc(t.tips)}</p>
  <label class="check"><input type="checkbox" name="notips"> <span>${esc(t.noTips)}</span></label></div>
  ${owner.signedIn?'<label class="check"><input type="checkbox" name="fresh"> <span><strong>Research again</strong>: ignore a stored result of today for the same page and question (uses 1–2 Serper searches)</span></label>':''}
  <input type="hidden" name="lang" value="${esc(lang)}"><p class="muted" id="freeStartMissing" role="status" aria-live="polite"></p><p><button type="submit" id="freePrimaryRun" disabled>${esc(t.simpleChooseUrl)}</button> <small id="s" role="status"></small></p>
 </form>
-${owner.signedIn?`<div class="card" id="ownerBox"><strong>Owner mode</strong><p class="muted">Signed in with your admin key: no daily limit, and AI writes the chosen H2s in your checks${cfg.writing==='off'?' (AI writing is switched off on the server: GROWTH_FREE_WRITING=off)':''}. Visitors keep their normal limits.</p><p><button type="button" class="ghost" id="ownerOut">Sign out</button></p></div>`:owner.available?`<details class="card" id="ownerBox"><summary class="owner-sum"><span class="owner-btn">🔑 Owner? Sign in</span> <small class="muted">no daily limit, AI writing on</small></summary><form id="ownerIn" autocomplete="off"><label for="ownerKey">Admin key (GROWTH_FREE_ADMIN_KEY in Railway)</label><input id="ownerKey" type="password" autocomplete="current-password" required minlength="16"><p><button type="submit">Sign in as owner</button> <small id="ownerSt" role="status"></small></p></form></details>`:''}
+${owner.signedIn?`<div class="card" id="ownerBox"><strong>${esc(o.mode)}</strong><p class="muted">${esc(o.signed)}${cfg.writing==='off'?esc(o.off):''}. ${esc(o.visitors)}</p><p><button type="button" class="ghost" id="ownerOut">${esc(o.out)}</button></p></div>`:owner.available?`<details class="card" id="ownerBox"><summary class="owner-sum"><span class="owner-btn">${esc(o.ask)}</span> <small class="muted">${esc(o.perks)}</small></summary><form id="ownerIn" autocomplete="off"><label for="ownerKey">${esc(o.key)}</label><input id="ownerKey" type="password" autocomplete="current-password" required minlength="16"><p><button type="submit">${esc(o.in)}</button> <small id="ownerSt" role="status"></small></p></form></details>`:''}
 <details class="card free-simple-details"><summary><strong>${esc(t.getTitle)}</strong></summary><ul>
 <li>${t.get1}</li>
 <li>${esc(t.get2)}</li>
@@ -424,23 +433,27 @@ try{
  }
  var gf=null,gi=document.getElementById('gscFile');if(gi&&gi.files&&gi.files[0]){if(gi.files[0].size>3*1024*1024)throw Error(FT.sGscBig);gf={name:gi.files[0].name,content_base64:await gscBase64(gi.files[0])}}
 var sf=null,si=document.getElementById('freeSitemapFile');if(si&&si.files&&si.files[0]){if(si.files[0].size>1024*1024)throw Error(FT.sSitemapBig);sf={name:si.files[0].name,content_base64:await gscBase64(si.files[0])}}
-var r=await fetch(${js(api)}+'/checks',{signal:timeoutSignal(60000),method:'POST',credentials:'same-origin',headers:OWNER?{'Content-Type':'application/json','X-Requested-With':'growth-free-admin'}:{'Content-Type':'application/json'},body:JSON.stringify({gsc_audit:auditMatches()?AUDIT_TOKEN:null,gsc_file:gf,no_gsc:!gf&&!!(document.getElementById('noGsc')||{}).checked,sitemap_file:sf,sitemap_url:(document.getElementById('freeSitemapUrl')||{}).value||'',key:${js(accessKey)},invite:${js(invite?invite.token:'')},url:f.url.value,query:f.query.value,topic:f.topic?f.topic.value:'',rank_ref:f.rt?f.rt.value:'',lang:f.lang?f.lang.value:'',market:f.market.value,language:f.language.value,search_location:f.search_location.value,email:f.email.value,consent:true,no_tips:f.notips.checked,fresh:!!(f.fresh&&f.fresh.checked),ai_answers:aiStartAnswers()})});
+var r=await fetch(${js(api)}+'/checks',{signal:timeoutSignal(60000),method:'POST',credentials:'same-origin',headers:OWNER?{'Content-Type':'application/json','X-Requested-With':'growth-free-admin'}:{'Content-Type':'application/json'},body:JSON.stringify({prewrite_ref:new URLSearchParams(location.hash.slice(1)).get('prewrite'),gsc_audit:auditMatches()?AUDIT_TOKEN:null,gsc_file:gf,no_gsc:!gf&&!!(document.getElementById('noGsc')||{}).checked,sitemap_file:sf,sitemap_url:(document.getElementById('freeSitemapUrl')||{}).value||'',key:${js(accessKey)},invite:${js(invite?invite.token:'')},url:f.url.value,query:f.query.value,topic:f.topic?f.topic.value:'',rank_ref:f.rt?f.rt.value:'',lang:f.lang?f.lang.value:'',market:f.market.value,language:f.language.value,search_location:f.search_location.value,email:f.email.value,consent:true,no_tips:f.notips.checked,fresh:!!(f.fresh&&f.fresh.checked),ai_answers:aiStartAnswers()})});
 var d=await r.json();if(!d.success)throw Error(d.error||FT.sNoStart);try{var M=JSON.parse(localStorage.getItem('growthFreeResults')||'{}');var savedPage=normPage(document.getElementById('url').value);delete M[savedPage];M[savedPage]=d.result_url;localStorage.setItem('growthFreeResults',JSON.stringify(M))}catch(e){}location.href=d.result_url}
 catch(err){s.textContent=err&&(err.name==='AbortError'||err.name==='TimeoutError')?FT.sTimeout:err.message;s.className='error';b.disabled=false;b.classList.remove('is-working');b.removeAttribute('aria-busy');b.classList.add('action-red')}});
 </script>`,{...cfg,metaDescription:cfg.indexable===true?t.simpleIntro:null});
 }
 
-function resultPage(cfg,api,base,id,key,lang='en'){
+function resultPage(cfg,api,base,id,key,lang='en',explicitLang=false){
  // Brand, contact link and service text come from the access key of the check (API: offer).
- const q=`?k=${encodeURIComponent(key)}`;
+ const q=`?k=${encodeURIComponent(key)}${explicitLang?'&lang='+encodeURIComponent(lang):''}`;
+ const languages=FORM_LANGS.map(code=>`<a href="${esc(base+'/r/'+id+'?k='+encodeURIComponent(key)+'&lang='+code)}"${code===lang?' aria-current="page"':''}>${code.toUpperCase()}</a>`).join(' · ');
  return page('Your Growth check result',`
 <p><a id="back" href="${esc(base)}">← New check</a></p>
+<nav id="growthResultLanguages" aria-label="${esc(({en:'Report language',nl:'Rapporttaal',es:'Idioma del informe'})[lang])}">${languages}</nav>
 ${lang!=='en'?'<script>'+uiTexts.clientScript(lang)+'</script>':''}
 <div id="out" class="card free-research-working" aria-live="polite" aria-busy="true"><p class="kicker">Working</p><h1>Checking your page…</h1><div class="research-progress" role="progressbar" aria-label="Research in progress" aria-valuetext="Research in progress"></div><p id="freeResearchLiveStatus" class="muted" role="status">Reading your page…</p><p class="muted">Reading your page and the pages that rank for your search. This usually takes under a minute. You can keep this page open; the link also works later.</p></div>
+${cfg.wordPressPreviewOwner?'<script src="/wp-connect-preview.js?v=nl-link-recheck" defer></script>':''}
 <script>
+var WP_PREVIEW_OWNER=${js(!!cfg.wordPressPreviewOwner)},WP_PREVIEW_ID=${js(id)},WP_PREVIEW_KEY=${js(key)},WP_TEST_DRAFT_ID=${js(cfg.wordPressPreviewOwner&&/^[1-9][0-9]{0,14}$/.test(process.env.WP_CONNECT_TEST_DRAFT_ID||'')?Number(process.env.WP_CONNECT_TEST_DRAFT_ID):null)};
 var API=${js(api+'/checks/'+id)},Q=${js(q)},CONTACT=${js(cfg.contactUrl)},SERVICE=${js(cfg.serviceText)},BRAND=${js(cfg.brand)},AUTHOR_NAME=${js(cfg.authorName||'')},AUTHOR_IMG=${js(cfg.authorImage||'')},PAGE_LANG=${js(lang)};
 // The check remembers its language: a link without it (an older link, an e-mail) opens in that language.
-function langRedirect(d){try{if(d&&d.ui_lang&&d.ui_lang!==PAGE_LANG){var u=new URL(location.href);u.searchParams.set('lang',d.ui_lang);location.replace(u.toString());return true}}catch(e){}return false}
+function langRedirect(d){try{if(!${js(explicitLang)}&&d&&d.ui_lang&&d.ui_lang!==PAGE_LANG){var u=new URL(location.href);u.searchParams.set('lang',d.ui_lang);location.replace(u.toString());return true}}catch(e){}return false}
 function esc(x){return String(x==null?'':x).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 var ENG_STATE={};
 function openJourney(id){var el=document.getElementById(id);if(!el)return;if(el.matches('details'))el.open=true;var aiPanel=el.closest('#freeAiResearch');if(aiPanel)aiPanel.open=true;var root=el.closest('details.journey-section')||(el.matches('details.journey-section')?el:null);if(root){document.querySelectorAll('details.journey-section').forEach(function(x){if(x!==root)x.open=false});root.open=true}var rt=el.id==='stepResearch'?el:el.closest('#stepResearch');if(rt){rt.open=true;var pane=el.closest('.rtab-pane');if(pane)rtab(pane.getAttribute('data-tab'))}var inner=el.closest('details.research-details');if(inner)inner.open=true}
@@ -535,6 +548,17 @@ function wireAi(){wireAiGap();var b=document.getElementById('aiSave');if(!b)retu
   try{var r=await fetch(API+'/ai'+Q,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({engine:eng,text:txt})});var x=await r.json();if(!x.success)throw Error(x.error||'Not analysed');
    try{localStorage.removeItem(aiDraftKey(eng))}catch(e){}
    var d=await (await fetch(API+Q,{cache:'no-store'})).json();if(d.status==='DONE'){render(d);showStep('freeAiResearch','freeAiResearch')}else{showAiFirst(d,true);showStep('aiFirst','aiFirst')}}catch(err){st.textContent=err.message;b.disabled=false}}}
+function latestAuditHtml(g){
+ var a=g&&g.audit_latest;if(!a||!a.period_end||g.latest&&g.latest.period&&g.latest.period.end>=a.period_end)return '';
+ var labels=({
+  en:['Latest linked GSC Audit period','Clicks','Impressions','Average position','For reference. This period is a before/after measurement only if its dates fit the recorded publication.'],
+  nl:['Nieuwste gekoppelde GSC Audit-periode','Klikken','Vertoningen','Gemiddelde positie','Ter referentie. Deze periode telt alleen mee in de voor- en nameting als de datums bij de geregistreerde publicatie passen.'],
+  es:['Último periodo vinculado de GSC Audit','Clics','Impresiones','Posición media','Como referencia. Este periodo solo cuenta en la comparación si las fechas coinciden con la publicación registrada.']
+ })[PAGE_LANG];
+ var totals=a.totals||{};
+ return '<p class="note" data-no-translate><strong>'+esc(labels[0])+'</strong> · '+esc(a.period_start)+' – '+esc(a.period_end)+'<br>'+
+  [[labels[1],totals.clicks],[labels[2],totals.impressions],[labels[3],totals.position]].map(function(m){return esc(m[0])+' '+esc(m[1]==null?'—':m[1])}).join(' · ')+'<br>'+esc(labels[4])+'</p>';
+}
 function gscHtml(g,declined){var h='<h3 id="gsc">Search Console <small>(optional)</small></h3>';
  if(g&&g.latest){var L=g.latest,T=L.totals||{};
   h+='<p class="lead"><strong>'+(L.status==='VERIFIED_FOR_PAGE'?'Verified for this page':L.status==='PAGE_TOTALS_ONLY'?'Totals of this page; search terms not page-filtered':'Not verified for this page')+'.</strong> '+esc(L.message)+(L.status==='VERIFIED_FOR_PAGE'&&L.source!=='GSC_REPORT'&&!L.used_in_research?' This export was uploaded after the research (or belongs to a reused result), so it was not used to decide the page improvements. Start a new check and upload it before research to include its search queries.':'')+'</p>';
@@ -546,8 +570,11 @@ function gscHtml(g,declined){var h='<h3 id="gsc">Search Console <small>(optional
   if(g.difference&&g.difference.status==='DIFFERENT_TOTALS'){h+='<p class="note">'+esc({nl:'De cijfers verschillen voor dezelfde meetperiode. Controleer de URL, filters en zoektype in GSC voordat je conclusies trekt.',es:'Las cifras difieren para el mismo periodo. Comprueba la URL, los filtros y el tipo de búsqueda en GSC.',en:'Totals differ for the same period. Check the URL, filters and search type in GSC before drawing conclusions.'}[typeof PAGE_LANG==='string'?PAGE_LANG:'en'])+'</p><ul>'+Object.keys(g.difference.differences).map(function(k){var v=g.difference.differences[k];return '<li>'+esc(k)+': GSC Audit '+esc(v.audit)+' · Page export '+esc(v.page)+'</li>'}).join('')+'</ul>'}else if(g.difference&&g.difference.status==='DIFFERENT_PERIODS')h+='<p class="muted">'+esc({nl:'De exports hebben verschillende meetperioden; vergelijk ze niet als gelijke datasets.',es:'Los archivos corresponden a periodos distintos; no son directamente comparables.',en:'The exports cover different periods; they are not directly comparable.'}[typeof PAGE_LANG==='string'?PAGE_LANG:'en'])+'</p>';
   else if(g.difference&&g.difference.status==='INSUFFICIENT_DATA')h+='<p class="muted">'+esc({nl:'Een of meer meetwaarden ontbreken voor de vergelijking.',es:'Faltan uno o más datos para completar la comparación.',en:'One or more measurements are missing from the comparison.'}[typeof PAGE_LANG==='string'?PAGE_LANG:'en'])+'</p>';
   if(g.uploads>1)h+='<p class="muted">'+esc(g.uploads)+' exports uploaded for this check; the latest is shown. All are kept for the comparison after publication.</p>';
- }else if(declined)h+='<p>You indicated at the start that this page has no Search Console data. The research ran without it; nothing else is needed.</p>';
- else h+='<p>No Search Console export uploaded. The check works without it; with an export filtered on exactly this page, the research also uses your real search terms.</p>';
+ }else if(!(g&&g.audit_latest)){
+  if(declined)h+='<p>You indicated at the start that this page has no Search Console data. The research ran without it; nothing else is needed.</p>';
+  else h+='<p>No Search Console export uploaded. The check works without it; with an export filtered on exactly this page, the research also uses your real search terms.</p>';
+ }
+ h+=latestAuditHtml(g);
  h+='<details class="research-details" id="gscUpload"><summary>Upload another Search Console export (optional)</summary><div class="card"><label>Upload a Search Console export (ZIP or CSV)<input id="gscLater" type="file" accept=".zip,.csv,text/csv,application/zip"></label><p class="muted">Performance → filter Page → "Exact URL" → this page → Export → Download CSV. Stored with this check only. The Google research is not run again.</p><p><button type="button" id="gscSave">Upload export</button> <small role="status" id="gscStatus"></small></p></div></details>';
  return h}
 function wireGsc(){var b=document.getElementById('gscSave');if(!b)return;
@@ -605,6 +632,7 @@ function gapCard(x,aiOn,reviewOnly){var why=[];
   '<br><small>'+esc(x.priority&&x.priority.suggested_action?x.priority.suggested_action:x.status)+'</small>'+
   (why.length||ex.length?'<details class="why"><summary>Why?</summary>'+why.map(function(t){return '<small>'+esc(t)+'</small><br>'}).join('')+(x.your_section?'<small>Closest on your page: “'+esc(x.your_section)+'”</small><br>':'')+(ex.length?'<small>Seen on: '+ex.join(' · ')+'</small>':'')+'</details>':'')+'</span></label>'}
 function gapsHtml(g,w,d){if(!g||g.status!=='OBSERVED')return '';GAP_GROUPS=(g.groups||[]).map(function(x){return [x.id,x.label]});
+ var rankingProblem=rankingEvidenceProblem(d&&d.summary);
  var reviewOnly=!!(d&&d.summary&&['DATA_BLOCKED','NO_CHANGE'].includes(d.summary.decision));
  var chosen=(d&&d.selected_item_ids||[]).length,aiIds={};((d&&d.ai&&d.ai.gap&&d.ai.gap.missing_topics)||[]).forEach(function(t){if(t.item_id)aiIds[t.item_id]=1});
  var h='<details id="stepReview" class="journey-section">'+stepSum(1,'Choose what AI writes into your page',chosen?chosen+' topic(s) chosen':'Only needed if you want AI to write the text',chosen>0)+'<div class="journey-body"><h2 id="gaps">Choose what AI writes into your page</h2><p class="muted">Tick the topics AI should write into your page. The recommended ones are ticked when you start.</p>';
@@ -613,7 +641,7 @@ function gapsHtml(g,w,d){if(!g||g.status!=='OBSERVED')return '';GAP_GROUPS=(g.gr
  var writ=g.items.filter(function(x){return x.group!=='PAGE_ELEMENT'&&x.group!=='NOT_RELEVANT'});
  var order=function(a,b){return (b.recommended?1:0)-(a.recommended?1:0)||(aiIds[b.id]?1:0)-(aiIds[a.id]?1:0)};
  var rec=reviewOnly?[]:writ.filter(function(x){return x.recommended||aiIds[x.id]}).sort(order),rest=reviewOnly?writ:writ.filter(function(x){return !(x.recommended||aiIds[x.id])});
- if(reviewOnly)h+='<p class="note"><strong>Ideas, not advice:</strong> the top Google pages do not agree on these topics. Tick one only if you know it belongs on your page.</p>';
+ if(reviewOnly)h+='<p class="note"><strong>Ideas, not advice:</strong> '+esc(rankingProblem?rankingProblem.line:'the top Google pages do not agree on these topics. Tick one only if you know it belongs on your page.')+'</p>';
  if(rec.length){h+='<h3>Start here ('+rec.length+')</h3>';rec.forEach(function(x){h+=gapCard(x,!!aiIds[x.id])})}
  GAP_GROUPS.forEach(function(gr){var list=rest.filter(function(x){return x.group===gr[0]});if(!list.length)return;
   h+='<h3>'+esc(gr[1])+' ('+list.length+')</h3>';list.forEach(function(x){h+=gapCard(x,false,reviewOnly)})});
@@ -624,7 +652,7 @@ function gapsHtml(g,w,d){if(!g||g.status!=='OBSERVED')return '';GAP_GROUPS=(g.gr
  var nr=g.items.filter(function(x){return x.group==='NOT_RELEVANT'}),uq=g.unique_content||[];
  if(nr.length||uq.length)h+='<details class="research-details" id="alsoSeen"><summary>Also seen ('+(nr.length+uq.length)+') — nothing to do now</summary>'+(uq.length?'<h3>Only on your page — keep it ('+uq.length+')</h3><ul>'+uq.map(function(x){return '<li>'+esc(x.heading)+'</li>'}).join('')+'</ul><p class="muted">Not on the ranking pages read (compared by heading words). Unique is not proof that it is correct or strong; it is not rewritten.</p>':'')+(nr.length?'<h3>Probably not relevant to this search ('+nr.length+')</h3><p class="muted">Not proposed and not written. Tick one only if you know it belongs on this page.</p>'+nr.map(function(x){return gapCard(x,false,reviewOnly)}).join(''):'')+'</details>';
  var hasText=!!(w&&w.last&&(w.last.sections||[]).length);
- h+='</div></details><details id="stepPrepare" class="journey-section">'+stepSum(2,'Write with AI',hasText?'Text written for '+w.last.sections.length+' topic(s) — check it and download the CMS package':'AI writes the chosen topics; you check them',hasText)+'<div class="journey-body"><h2 id="prepare">Write with AI</h2><p class="muted">'+((reviewOnly||g.writing_allowed===false)?'AI does not write text for this check: the top Google pages do not agree on what is missing. Use the list at the top, or the brief at the bottom of this page.':!w||!w.allowed?'Write with AI is not switched on for this link. Use the list at the top, or the brief at the bottom of this page.':w.remaining<=0?'The automatic writing limit for this check has been reached. Previously prepared copy remains available for review.':'Generate draft text for evidence-supported selected topics using AI, then review it before creating the CMS package.')+'</p>';
+ h+='</div></details><details id="stepPrepare" class="journey-section">'+stepSum(2,'Write with AI',hasText?'Text written for '+w.last.sections.length+' topic(s) — check it and download the CMS package':'AI writes the chosen topics; you check them',hasText)+'<div class="journey-body"><h2 id="prepare">Write with AI</h2><p class="muted">'+((reviewOnly||g.writing_allowed===false)?(rankingProblem?esc(rankingProblem.line):'AI does not write text for this check: the top Google pages do not agree on what is missing. Use the list at the top, or the brief at the bottom of this page.'):!w||!w.allowed?'Write with AI is not switched on for this link. Use the list at the top, or the brief at the bottom of this page.':w.remaining<=0?'The automatic writing limit for this check has been reached. Previously prepared copy remains available for review.':'Generate draft text for evidence-supported selected topics using AI, then review it before creating the CMS package.')+'</p>';
  if(w&&!w.allowed&&w.owner_login_available&&w.remaining>0&&g.writing_allowed!==false&&!reviewOnly)h+='<div class="card" id="ownerUnlock"><strong>Owner access · Write with AI</strong><p class="muted">Sign in with your existing Free Growth admin key. No new password or check is required. Your selected H2s are kept.</p><form id="ownerUnlockForm" autocomplete="off"><label for="ownerUnlockKey">Admin key (stored in Railway)</label><input id="ownerUnlockKey" type="password" autocomplete="current-password" required minlength="16"><p><button type="submit" id="ownerUnlockButton" class="action-blue">Unlock Write with AI</button> <small id="ownerUnlockStatus" role="status"></small></p></form></div>';
  if(w&&w.allowed&&w.owner_unlocked)h+='<p class="note"><strong>Owner mode enabled.</strong> Write with AI is unlocked for this check. No visitor permissions were changed.</p>';
  if(w&&w.allowed&&w.remaining>0&&g.writing_allowed!==false&&!reviewOnly)h+='<p><button type="button" id="gapWrite" class="action-blue" disabled>Write the chosen H2s with AI (up to '+esc(w.remaining*4)+' more H2s for this check)</button> <small class="muted">AI writes 4 H2s per round; this check has '+esc(w.remaining)+' round(s) left, so up to '+esc(w.remaining*4)+' H2s. One click uses as many rounds as needed. You check everything before download. Nothing is published.</small><br><strong role="status" id="gapWriteStatus" aria-live="polite"></strong></p>';
@@ -657,6 +685,12 @@ function gapBrief(g,s,all,d){var picked={},o=outcomeOf(s,d||{});if(!all)document
  var aq=d&&d.ai&&d.ai.ai_question&&d.ai.ai_question.text?String(d.ai.ai_question.text):'';
  var L=['# Complete Growth editorial brief: '+s.url,'','Search term: '+(s.checked.search_term||'—')].concat(aq&&aq.toLowerCase()!==String(s.checked.search_term||'').toLowerCase()?['AI systems were asked: “'+aq+'” (Google’s own question for this search term)']:[]).concat(['Outcome: '+o.title,o.line].concat(d&&d.content_priorities&&d.content_priorities.best_own_page?['',d.content_priorities.best_own_page.line]:[]).concat(['',all?'Complete research dossier — no manual topic selection required.':'Selected topics only.','Ranking pages compared: '+g.ranking_pages_read,'Only verified content opportunities may be published. Unverified findings are research observations; no ranking or AI citation outcome is guaranteed.','']));
  if(all&&d&&d.content_priorities)prioritiesText(d.content_priorities).forEach(function(l){L.push(l)});
+ var handoff=all?prewriteAdditions(d):null;
+ if(handoff){
+  L.push('## '+handoff.t.title,'',handoff.t.note,'');
+  handoff.items.forEach(function(x){L.push(x.position+'. '+handoff.t.gap+' — '+x.gap+' · '+handoff.t.add+' — '+x.add)});
+  L.push('');
+ }
  GAP_GROUPS.forEach(function(gr){var list=items.filter(function(x){return x.group===gr[0]});if(!list.length)return;L.push('## '+gr[1],'');
   list.forEach(function(x){L.push('### '+x.title+(x.recommended?' — editorial priority':' — research observation'), '');
    L.push('  - Editorial assessment: '+(x.recommended?'Verified research priority':'Observation only; not approved as content advice'));
@@ -737,6 +771,11 @@ async function pkgReadSource(){var el=document.getElementById('pkgSource');if(!e
   var sl=x.source.suggested_link;if(sl&&lu&&ll&&!lu.value.trim()&&!ll.value.trim()){lu.value=sl.url;ll.value=sl.label;var dt=lu.closest('details');if(dt)dt.open=true;
    if(lh)lh.textContent='Chosen automatically: '+(sl.reason==='OFFER_PAGE'?'the page where you offer this help':'the page that fits these sections best')+'. The package puts the link in the section that fits it. Change or empty the field if another page is better.'}
   if(lu&&ll&&!lu.dataset.wired){lu.dataset.wired='1';lu.addEventListener('change',function(){var hit=links.filter(function(l){return l.url===lu.value.trim()})[0];if(hit&&!ll.value.trim())ll.value=hit.label})}if(m&&!m.value){m.value=x.source.meta_description||'';if(x.source.meta_description_source==='FIRST_PARAGRAPH'&&m.value){var mh=document.getElementById('pkgMetaHelp');if(!mh){mh=document.createElement('small');mh.id='pkgMetaHelp';mh.className='muted';m.insertAdjacentElement('afterend',mh)}mh.textContent='Your page has no meta description; this one is taken from its first paragraph. Check it.'}}
+  if(WP_PREVIEW_OWNER&&document.getElementById('pkgSource')===el&&!el.parentNode.querySelector('[data-wp-preview-slot]')){
+   var slot=document.createElement('div');slot.dataset.wpPreviewSlot='true';el.parentNode.insertBefore(slot,document.getElementById('pkgDownload').parentNode);
+   window.WordPressMetadataPreview?.mount(slot,{url:x.source.url,source:{kind:'free-growth',public_id:WP_PREVIEW_ID},token:WP_PREVIEW_KEY,
+    fields:function(){var fields={};if(t.value.trim())fields.title=t.value;if(m.value.trim())fields.description=m.value;return fields}});
+  }
   el.textContent='Original page read now: “'+(x.source.title||x.source.url)+'”, '+x.source.headings.length+' heading(s). The package is refused if the page changes before the download.';(function(){var pc=document.getElementById('pkgPersonal');if(pc&&x.source.speaks_as_person&&!pc.dataset.touched){pc.checked=true;var n=document.getElementById('pkgPersonalNote');if(!n){n=document.createElement('small');n.id='pkgPersonalNote';n.className='muted';pc.parentNode.insertAdjacentElement('afterend',n)}n.textContent='Ticked for you: your page already speaks as a person (“I”, “my”), so that voice is kept. Untick it if this page should speak as a company.'}})();pkgFixVoice(x.voice)}
  catch(err){el.innerHTML=esc(err.message)+' <button type="button" class="ghost" id="pkgReread">Read again</button>';var b=document.getElementById('pkgReread');if(b)b.onclick=pkgReadSource}}
 // Flagged sentences: one click removes the exact sentence from the section text (nothing else); "Remove all" does that for
@@ -857,9 +896,30 @@ function pkgStart(g,last,canWrite){var box=document.getElementById('pkgBox');if(
  box.innerHTML='<h2 id="pkg">CMS package for your editor</h2><p class="muted">A CMS package needs approved factual text, not H2 headings alone. Your complete brief is in step 3.</p>'+(canWrite?'':'<details class="research-details" id="pkgManual"><summary>Advanced: prepare a CMS package with your own verified text (optional)</summary>')+'<p><button type="button" id="pkgOpen" class="'+(canWrite?'action-blue':'ghost')+'"'+(n?'':' disabled')+'>Open the package editor for your selection ('+n+')</button> <small class="muted" id="pkgOpenHelp">'+(n?'Your selections are kept. No content is fabricated or published automatically.':'Choose at least one item in Step 2 first.')+'</small></p>'+(canWrite?'':'</details>');
  document.getElementById('pkgOpen').onclick=function(){showPkg(pkgSections(g,last,true));showStep('stepPrepare','pkg')}}
 function pkgCount(n){var b=document.getElementById('pkgOpen');if(!b)return;b.disabled=!n;b.textContent='Open the package editor for your selection ('+n+')';var h=document.getElementById('pkgOpenHelp');if(h)h.textContent=n?'You write or paste the text per section, then approve and download.':'Choose at least one item in step 2 first.'}
-function questionLink(d,s,q){var b=(d&&d.new_check_url)||${js(base)};if(b.slice(-6)==='/admin')b=${js(base)};return b+(b.indexOf('?')>=0?'&':'?')+'url='+encodeURIComponent(s&&s.url||'')+'&query='+encodeURIComponent(q||'')}
-function newCheckLink(d,s){var b=(d&&d.new_check_url)||${js(base)};if(b.slice(-6)==='/admin')b=${js(base)};var c=s&&s.checked||{};
- return b+(b.indexOf('?')>=0?'&':'?')+'url='+encodeURIComponent(s&&s.url||'')+'&query='+encodeURIComponent(c.search_term||'')}
+function questionLink(d,s,q){
+ var b=(d&&d.new_check_url)||${js(base)};if(b.slice(-6)==='/admin')b=${js(base)};
+ var u=new URL(b,location.origin);u.searchParams.set('url',s&&s.url||'');u.searchParams.set('query',q||'');u.searchParams.set('lang',PAGE_LANG);
+ var market=d&&d.search_market;
+ if(market){
+  if(Array.isArray(market.countries)&&market.countries.length)u.searchParams.set('market',market.countries.join(', '));
+  if(market.language)u.searchParams.set('language',market.language);
+  if(market.location)u.searchParams.set('search_location',market.location);
+ }
+ return u.pathname+u.search;
+}
+function newCheckLink(d,s){return questionLink(d,s,s&&s.checked&&s.checked.search_term||'')}
+function refineQuestionHtml(d,s){
+ if(!d.topic_mismatch)return '';
+ var t=({
+  en:['Clarify the search term','Use the words your customer would type. For GEO, spell out Generative Engine Optimization to clarify the meaning.','Research again'],
+  nl:['Verduidelijk de zoekterm','Gebruik de woorden die je klant zou typen. Schrijf bij GEO bijvoorbeeld Generative Engine Optimization voluit.','Opnieuw onderzoeken'],
+  es:['Aclara la búsqueda','Usa las palabras que escribiría tu cliente. Por ejemplo, escribe Generative Engine Optimization para aclarar qué significa GEO.','Volver a investigar']
+ })[PAGE_LANG],url=new URL(questionLink(d,s,''),location.origin);
+ url.searchParams.delete('query');
+ var fields=Array.from(url.searchParams.entries()).map(function(entry){return '<input type="hidden" name="'+esc(entry[0])+'" value="'+esc(entry[1])+'">'}).join('');
+ return '<form class="card" id="refineGrowthQuestion" action="'+esc(url.pathname)+'" method="get">'+fields+
+  '<label for="refinedGrowthQuery">'+esc(t[0])+'</label><p class="muted">'+esc(t[1])+'</p><input id="refinedGrowthQuery" name="query" required maxlength="300" value="'+esc((s.checked||{}).search_term||'')+'"><button type="submit">'+esc(t[2])+'</button></form>';
+}
 function nextWrite(g,w,n,d){var box=document.getElementById('nextWrite');if(!box)return;var r=null;
  if(g&&g.writing_allowed===false){var ev=g.evidence||{},read=Number(ev.readable_ranking_pages||0);
   box.innerHTML='<strong>AI cannot write text for this check yet</strong><p>'+esc((d&&d.summary&&d.summary.explanation)||ev.plain_reason||ev.reason||'The research found too little evidence to write new text safely.')+'</p>'+
@@ -959,23 +1019,100 @@ function syncRewrite(){var left=Number(d.writing&&d.writing.remaining||0);
 function fmtD(x){try{return new Date(String(x).slice(0,10)+'T12:00:00Z').toLocaleDateString(PAGE_LANG==='en'?'en-US':PAGE_LANG,{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'})}catch(e){return String(x)}}
 function sideHtml(label,w,x,undated){if(!x)return '<div><small>'+label+'</small><strong>'+(undated?'Export uploaded, dates unknown':'No export yet')+'</strong><small>'+(undated?'Your export ('+esc(undated.totals&&undated.totals.impressions)+' shown · '+esc(undated.totals&&undated.totals.clicks)+' clicks) does not say which dates it covers, so it is not placed here. Upload the same ZIP again (the dates are now read from its date filter), or export ':'Upload an export for ')+esc(fmtD(w.start))+' – '+esc(fmtD(w.end))+', filtered on exactly this page.</small></div>';
  var T=x.totals||{};return '<div><small>'+label+' · '+esc(x.period.start)+' – '+esc(x.period.end)+(x.source==='GSC_REPORT'?'</small><small>From your GSC report “'+esc(x.report_title||'')+'”':'')+(x.period.inferred?' (dates from “'+esc(x.period.inferred)+'” and the export date)':'')+'</small><strong>'+esc(T.impressions)+' shown · '+esc(T.clicks)+' clicks</strong><small>'+(T.position==null?'':'average position '+esc(T.position)+' · ')+(x.search_term_row?'your search term: '+esc(x.search_term_row.impressions)+' shown, '+esc(x.search_term_row.clicks)+' clicks':'your search term is not in this export')+(x.matches_window?'':' · not exactly the 4 weeks '+(label==='Before'?'before':'after')+' the update')+'</small></div>'}
-function pubHtml(p,g){if(!p)return '';var h='<h2 id="published">Record publication and compare results</h2>';
+var proofLabels={
+ en:{title:'Proof & History',baseline:'Original baseline',gsc:'Search Console',impressions:'Impressions',clicks:'Clicks',position:'Average position',ai:'AI research',actions:'Recommendations',records:'Implementation & publication',reportForm:'Implementation Report',paste:'Paste the external AI JSON report',save:'Save implementation report',pending:'Publication unconfirmed',verified:'Live text verified',verify:'Verify live text',excerpt:'Paste at least 200 consecutive characters of changed text from the published page',failed:'Could not verify that text on this exact page.',report:'Download owner report',continue:'Continue with Tracker',view:'View in Tracker',link:'Private Tracker link for this page',connect:'Link this research',about:'Explore Tracker',denied:'Could not link this research to an authorized Tracker page.',unknown:'No evidence recorded yet'},
+ nl:{title:'Bewijs en historie',baseline:'Oorspronkelijke nulmeting',gsc:'Search Console',impressions:'Vertoningen',clicks:'Klikken',position:'Gemiddelde positie',ai:'AI-onderzoek',actions:'Aanbevelingen',records:'Implementatie en publicatie',reportForm:'Implementatierapport',paste:'Plak het JSON-rapport van de externe AI',save:'Sla het implementatierapport op',pending:'Publicatie niet bevestigd',verified:'Live tekst geverifieerd',verify:'Verifieer live tekst',excerpt:'Plak minimaal 200 aaneengesloten tekens van de gewijzigde tekst op de gepubliceerde pagina',failed:'Deze tekst kon niet worden geverifieerd op deze exacte pagina.',report:'Download het eigenaarrapport',continue:'Verder met Tracker',view:'Bekijk in Tracker',link:'Privélink van Tracker voor deze pagina',connect:'Koppel dit onderzoek',about:'Ontdek Tracker',denied:'Dit onderzoek kon niet worden gekoppeld aan een geautoriseerde Tracker-pagina.',unknown:'Nog geen bewijs vastgelegd'},
+ es:{title:'Evidencias e historial',baseline:'Medición inicial',gsc:'Search Console',impressions:'Impresiones',clicks:'Clics',position:'Posición media',ai:'Investigación con IA',actions:'Recomendaciones',records:'Implementación y publicación',reportForm:'Informe de implementación',paste:'Pega el informe JSON de la IA externa',save:'Guardar el informe de implementación',pending:'Publicación sin confirmar',verified:'Texto publicado verificado',verify:'Verificar el texto publicado',excerpt:'Pega al menos 200 caracteres consecutivos del texto modificado en la página publicada',failed:'No se pudo verificar ese texto en esta página exacta.',report:'Descargar informe para el propietario',continue:'Continuar con Tracker',view:'Ver en Tracker',link:'Enlace privado de Tracker para esta página',connect:'Vincular este análisis',about:'Conoce Tracker',denied:'No se pudo vincular este análisis con una página autorizada de Tracker.',unknown:'Aún no hay evidencias registradas'}
+};
+var proofText=proofLabels[PAGE_LANG]||proofLabels.en;
+function proofOverview(p){
+ if(!p)return '';
+ var l=proofText,b=p.baseline,latest=p.gsc&&p.gsc.latest,answers=(p.ai&&p.ai.answers)||[];
+ var actions=((p.recommendations&&p.recommendations.items)||[]).filter(function(x){return x.title}).slice(0,5);
+ var applied=Object.values(p.implementation||{}).filter(function(x){return x.done&&x.title});
+ var h='<h2 id="proofTitle" data-no-translate>'+esc(l.title)+'</h2><h3 data-no-translate>'+esc(l.baseline)+'</h3><p>'+esc(b.url)+' · '+esc(b.finished_at||l.unknown)+'</p>'+
+  (b.headline?'<p>'+esc(b.headline)+'</p>':'');
+ h+='<h3 data-no-translate><a href="#stepResearch" data-research-tab="gsc">'+esc(l.gsc)+'</a></h3>';
+ if(latest&&latest.status==='VERIFIED_FOR_PAGE'&&latest.totals){
+  var totals=latest.totals;
+  var metrics=[[l.impressions,totals.impressions],[l.clicks,totals.clicks],[l.position,totals.position]];
+  if(totals.impressions>0&&totals.clicks!=null)metrics.push(['CTR',new Intl.NumberFormat(PAGE_LANG,{style:'percent',maximumFractionDigits:2}).format(totals.clicks/totals.impressions)]);
+  if(latest.period)h+='<p>'+esc(latest.period.start)+' – '+esc(latest.period.end)+'</p>';
+  h+='<ul data-no-translate>'+metrics.map(function(x){return '<li>'+esc(x[0])+' · '+esc(x[1]==null?'—':x[1])+'</li>'}).join('')+'</ul>';
+ }else if(!p.gsc?.audit_latest)h+='<p class="muted" data-no-translate>'+esc(l.unknown)+'</p>';
+ h+=latestAuditHtml(p.gsc);
+ h+='<h3 data-no-translate><a href="#freeAiResearch">'+esc(l.ai)+'</a></h3>';
+ h+=answers.length?'<ul>'+answers.map(function(x){return '<li>'+esc(x.engine)+' · '+esc(x.recorded_at)+'</li>'}).join('')+'</ul>':'<p class="muted" data-no-translate>'+esc(l.unknown)+'</p>';
+ h+='<h3 data-no-translate><a href="#stepReview">'+esc(l.actions)+'</a></h3>';
+ h+=actions.length?'<ul>'+actions.map(function(x){return '<li>'+esc(x.title)+'</li>'}).join('')+'</ul>':'<p class="muted" data-no-translate>'+esc(l.unknown)+'</p>';
+ if(applied.length)h+='<ul>'+applied.map(function(x){return '<li>✓ '+esc(x.title)+' · '+esc(x.at||'')+'</li>'}).join('')+'</ul>';
+ if(p.prewrite_ai_baseline&&p.prewrite_ai_baseline.length){
+  var baselineTitle={nl:'AI-nulmeting uit Free Pre-Write',en:'AI baseline from Free Pre-Write',es:'Medición inicial de IA de Free Pre-Write'}[PAGE_LANG];
+  h+='<h3>'+esc(baselineTitle)+'</h3>'+p.prewrite_ai_baseline.map(function(item){
+   return '<details><summary>'+esc(item.engine)+' · '+esc(item.recorded_at||l.unknown)+'</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(item.text)+'</pre></details>';
+  }).join('');
+ }
+ if(p.prewrite)h+='<details><summary>Pre-Write Brief</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(JSON.stringify(p.prewrite.brief,null,2))+'</pre></details>';
+ return h;
+}
+var proofTrackerHref='';
+function trackerProofHtml(){
+ var l=proofText;
+ return '<p data-no-translate><a id="proofTrackerView" class="btn ghost" href="'+esc(proofTrackerHref||'#')+'"'+(proofTrackerHref?'':' hidden')+'>'+esc(l.view)+'</a>'+
+  '<button id="proofTrackerOpen" type="button" class="ghost"'+(proofTrackerHref?' hidden':'')+'>'+esc(l.continue)+'</button></p>'+
+  '<form id="proofTrackerForm" hidden data-no-translate><label>'+esc(l.link)+'<input type="url" name="link" required autocomplete="off"></label>'+
+  '<p><button type="submit" class="ghost">'+esc(l.connect)+'</button> <a href="https://contentscale.site/free-ai-citations-tracker/" target="_blank" rel="noopener noreferrer">'+esc(l.about)+'</a> <small role="status"></small></p></form>';
+}
+function wireTrackerProof(){
+ var open=document.getElementById('proofTrackerOpen'),form=document.getElementById('proofTrackerForm');
+ if(!open||!form)return;
+ open.onclick=function(){form.hidden=false;form.elements.link.focus()};
+ form.onsubmit=async function(e){
+  e.preventDefault();
+  var status=form.querySelector('[role=status]'),submit=form.querySelector('button');
+  submit.disabled=true;status.textContent='';
+  try{
+   var u=new URL(form.elements.link.value);
+   var match=/^[/]track[/]([a-f0-9]{48})[/]?$/.exec(u.pathname);
+   if((u.origin!==location.origin&&u.origin!=='https://app.contentscale.site')||!match)throw Error();
+   var r=await fetch(API+'/tracker'+Q,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:match[1]})});
+   var d=await r.json();
+   if(!r.ok||!d.success)throw Error();
+   proofTrackerHref=d.href;
+   var view=document.getElementById('proofTrackerView');
+   view.href=proofTrackerHref;view.hidden=false;open.hidden=true;form.reset();form.hidden=true;
+  }catch(e){status.textContent=proofText.denied}finally{submit.disabled=false}
+ };
+}
+function publicationHistoryHtml(p,g){var h='';
+ if((p.history||[]).length){h+='<details><summary><strong>Implementation history ('+esc(p.history.length)+')</strong></summary><p class="muted">Previous records remain available. Publication declarations are not independent live verification.</p>';(p.history||[]).slice().reverse().forEach(function(item){h+='<div class="card"><strong>'+esc(item.published_on||proofText.pending)+'</strong><p data-no-translate>'+esc(item.summary||'No change summary recorded')+'</p>';if(item.report){h+='<p class="muted">'+esc((item.report.change_types||[]).join(', '))+' · '+esc(item.report.published_at||'')+'</p><p data-no-translate>'+esc(item.report.evidence||'')+'</p><label>Saved implementation report (JSON)<textarea rows="5" readonly data-no-translate>'+esc(JSON.stringify(item.report,null,2))+'</textarea></label>';if(item.owner_report)h+='<label>Website owner change report<textarea rows="8" readonly data-no-translate>'+esc(item.owner_report)+'</textarea></label>'}(item.live_verification_history||[]).forEach(function(v){h+='<p data-no-translate><strong>'+esc(proofText.verified)+'</strong> · '+esc(v.observed_at)+' · '+esc(v.url)+'</p>'});var cmp=item.published_on&&(g&&g.historical_comparisons||[]).find(function(x){return x.published_on===item.published_on});if(cmp){h+='<h3>Google Search performance for this publication date</h3><div class="grid two">'+sideHtml('Before',cmp.windows.before,cmp.before,null)+sideHtml('After',cmp.windows.after,cmp.after,null)+'</div><p class="muted">'+esc(cmp.note)+'</p>';if(cmp.overlapping_publications.length)h+='<p class="note">Other recorded changes fall in this measurement window ('+esc(cmp.overlapping_publications.join(', '))+'). Their effects cannot be isolated.</p>'}h+='</div>'});h+='</details>'}
+ return h}
+function pubHtml(p,g){if(!p)return '';var h='<h3 id="published" data-no-translate>'+esc(proofText.records)+'</h3>';
  var today=new Date().toISOString().slice(0,10);
- if((p.history||[]).length){h+='<details><summary><strong>Implementation history ('+esc(p.history.length)+')</strong></summary><p class="muted">Previous records remain available. Publication declarations are not independent live verification.</p>';(p.history||[]).slice().reverse().forEach(function(item){h+='<div class="card"><strong>'+esc(item.published_on||'Unknown date')+'</strong><p data-no-translate>'+esc(item.summary||'No change summary recorded')+'</p>';if(item.report){h+='<p class="muted">'+esc((item.report.change_types||[]).join(', '))+' · '+esc(item.report.published_at||'')+'</p><p data-no-translate>'+esc(item.report.evidence||'')+'</p><label>Saved implementation report (JSON)<textarea rows="5" readonly data-no-translate>'+esc(JSON.stringify(item.report,null,2))+'</textarea></label>';if(item.owner_report)h+='<label>Website owner change report<textarea rows="8" readonly data-no-translate>'+esc(item.owner_report)+'</textarea></label>'}var cmp=(g&&g.historical_comparisons||[]).find(function(x){return x.published_on===item.published_on});if(cmp){h+='<h3>Google Search performance for this publication date</h3><div class="grid two">'+sideHtml('Before',cmp.windows.before,cmp.before,null)+sideHtml('After',cmp.windows.after,cmp.after,null)+'</div><p class="muted">'+esc(cmp.note)+'</p>';if(cmp.overlapping_publications.length)h+='<p class="note">Other recorded changes fall in this measurement window ('+esc(cmp.overlapping_publications.join(', '))+'). Their effects cannot be isolated.</p>'}h+='</div>'});h+='</details>'}
+ h+='<div id="freePublicationHistory">'+publicationHistoryHtml(p,g)+'</div>';
+ h+='<details><summary data-no-translate>'+esc(proofText.reportForm)+'</summary><label for="pubReport" data-no-translate>'+esc(proofText.paste)+'</label><textarea id="pubReport" rows="7" maxlength="16000"></textarea><p><button type="button" class="ghost" id="pubImport" data-no-translate>'+esc(proofText.save)+'</button> <small id="pubImportStatus" role="status"></small></p><div id="pubOwnerReport" hidden><h3>Website owner change report</h3><label for="pubOwnerLang">Report language</label><select id="pubOwnerLang"><option value="en">English</option><option value="nl">Nederlands</option><option value="es">Español</option></select><textarea id="pubOwnerText" rows="10" readonly></textarea><p><button type="button" class="ghost" id="pubOwnerCopy">Copy owner report</button> <button type="button" class="ghost" id="pubOwnerDownload">Download owner report</button> <small id="pubOwnerStatus" role="status"></small></p></div><p class="muted">The report is saved in history. Confirm the date separately once changes go live.</p></details>';
  if(p.published_on){h+=(p.note?'<p data-no-translate>'+esc('What was changed: “'+p.note+'”')+'</p>':'');h+='<p class="lead"><strong>Published on '+esc(fmtD(p.published_on))+'.</strong> '+(p.stopped?'The reminder is stopped.':p.reminder_sent_at?'The reminder was sent on '+esc(fmtD(p.reminder_sent_at))+'.':p.reminder_due_at?'One e-mail on '+esc(fmtD(p.reminder_due_at))+' to '+esc(p.email_hint)+': which two periods to export from Search Console.':'No e-mail reminder.')+'</p>';
   if(!p.email_configured&&p.reminder_due_at&&!p.reminder_sent_at)h+='<p class="note">E-mail is not set up on this server, so no e-mail will arrive. Come back to this page after '+esc(fmtD(p.reminder_due_at))+'; the steps below work without it.</p>';
   var c=g&&g.comparison;if(c){h+='<h3>Before and after in Google (Search Console)</h3><div class="grid two">'+sideHtml('Before',c.windows.before,c.before,c.undated)+sideHtml('After',c.windows.after,c.after,null)+'</div><p class="muted">'+esc(c.note)+'</p>';
    if(!c.ready)h+='<p>Export from Search Console: Performance → filter Page → “Exact URL” → this page → Date → Custom → '+(c.before?'':'<strong>'+esc(fmtD(c.windows.before.start))+' – '+esc(fmtD(c.windows.before.end))+'</strong> (before)')+(!c.before&&!c.after?' and ':'')+(c.after?'':'<strong>'+esc(fmtD(c.windows.after.start))+' – '+esc(fmtD(c.windows.after.end))+'</strong> (after, once these 4 weeks have passed)')+' → Export → Download CSV. Upload it under Search Console above.</p>'}
+  h+='<form id="pubVerify" data-no-translate><label>'+esc(proofText.excerpt)+'<textarea name="excerpt" rows="3" minlength="200" maxlength="12000" required></textarea></label><p><button type="submit" class="ghost">'+esc(proofText.verify)+'</button> <small role="status"></small></p></form>';
   h+='<p><button type="button" class="ghost" id="pubChange">Change the date</button> <button type="button" class="ghost" id="pubClear">Remove the date</button> <small role="status" id="pubStatus"></small></p>';
   h+='<div id="pubForm" hidden>'}else{h+='<p>Your editor puts the package on your website; nothing is published by this check. Once the change is live, enter the date here. About four weeks later you get one e-mail with the two periods to compare in Search Console, and this page shows them side by side.</p><details id="pubOpen"><summary><strong>The change is live: enter the date</strong></summary><div id="pubForm">'}
  h+='<label for="pubDate">Date the page changes went live (UTC)</label><input id="pubDate" type="date" max="'+today+'" value="'+esc(p.published_on||'')+'">';
  h+='<label for="pubNote">What changes were implemented on this page?</label><p class="muted">Record actual page changes. Search Console and AI visibility measurements help assess their impact; these are not changes to Search Console itself.</p><textarea id="pubNote" rows="3" maxlength="500">'+esc(p.note||p.note_suggestion||'')+'</textarea>';
- h+='<details><summary>Import Implementation Report</summary><label for="pubReport">Paste the external AI JSON report</label><textarea id="pubReport" rows="7" maxlength="16000"></textarea><p><button type="button" class="ghost" id="pubImport">Import report into fields</button> <small id="pubImportStatus" role="status"></small></p><div id="pubOwnerReport" hidden><h3>Website owner change report</h3><label for="pubOwnerLang">Report language</label><select id="pubOwnerLang"><option value="en">English</option><option value="nl">Nederlands</option><option value="es">Español</option></select><textarea id="pubOwnerText" rows="10" readonly></textarea><p><button type="button" class="ghost" id="pubOwnerCopy">Copy owner report</button> <button type="button" class="ghost" id="pubOwnerDownload">Download owner report</button> <small id="pubOwnerStatus" role="status"></small></p></div><p class="muted">Import prepares the fields only. Review them before saving; an external AI report does not verify the live page.</p></details>';
+
  h+='<label class="check"><input type="checkbox" id="pubRemind" checked><span>E-mail me ('+esc(p.email_hint)+') once, about four weeks later. You can stop it with the link in the e-mail.</span></label>';
  h+='<p><button type="button" id="pubSave">Save the date</button> <small role="status" id="pubSaveStatus"></small></p></div>'+(p.published_on?'':'</details>');
  return h}
-function wirePub(){var save=document.getElementById('pubSave');if(!save)return;
- var reload=async function(){var d=await (await fetch(API+Q,{cache:'no-store'})).json();var box=document.getElementById('pubBox');if(box&&d.success){box.innerHTML=pubHtml(d.publication,d.gsc);wirePub()}var el=document.getElementById('published');if(el)el.scrollIntoView()};
+function wirePub(gsc){var save=document.getElementById('pubSave');if(!save)return;
+ var reload=async function(){var d=await (await fetch(API+Q,{cache:'no-store'})).json();var box=document.getElementById('pubBox');if(box&&d.success){box.innerHTML=pubHtml(d.publication,d.gsc);wirePub(d.gsc)}var el=document.getElementById('published');if(el)el.scrollIntoView()};
+ var verify=document.getElementById('pubVerify');
+ if(verify)verify.onsubmit=async function(e){e.preventDefault();var button=verify.querySelector('button'),st=verify.querySelector('[role=status]');
+  button.disabled=true;st.textContent='';
+  try{var r=await fetch(API+'/publication/verify'+Q,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({excerpt:verify.elements.excerpt.value})});
+   if(!r.ok)throw Error();await reload();document.querySelector('#pubVerify [role=status]').textContent=proofText.verified;
+  }catch(e){st.textContent=proofText.failed}finally{button.disabled=false}
+ };
  var imp=document.getElementById('pubImport'),ownerCopies=null,importedReport=null;
  var ownerLang=document.getElementById('pubOwnerLang'),ownerText=document.getElementById('pubOwnerText');
  if(ownerLang){ownerLang.value=['en','nl','es'].includes(PAGE_LANG)?PAGE_LANG:'en';ownerLang.onchange=function(){if(ownerCopies)ownerText.value=ownerCopies[ownerLang.value]||ownerCopies.en};
@@ -986,15 +1123,17 @@ function wirePub(){var save=document.getElementById('pubSave');if(!save)return;
   var st=document.getElementById('pubImportStatus'),raw=document.getElementById('pubReport').value;
   imp.disabled=true;importedReport=null;ownerCopies=null;document.getElementById('pubOwnerReport').hidden=true;ownerText.value='';st.textContent='Validating report…';
   try{
-   var res=await fetch(API+'/implementation-report/preview'+Q,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({report:raw})});
+   var res=await fetch(API+'/implementation-report'+Q,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({report:raw})});
    var data=await res.json();if(!res.ok||!data.success)throw Error(data.error||'Invalid report');
    var report=data.report;
+   var history=document.getElementById('freePublicationHistory');if(history&&data.publication)history.innerHTML=publicationHistoryHtml(data.publication,gsc);
    ownerCopies=data.owner_reports;ownerText.value=ownerCopies[ownerLang.value]||ownerCopies.en;document.getElementById('pubOwnerReport').hidden=false;
-   if(report.status!=='published'){st.textContent='Owner report ready. Publication not confirmed; no publication date was filled.';return}
+   if(report.status!=='published'){st.textContent='Report saved in history. Publication unconfirmed.';return}
    var date=document.getElementById('pubDate'),note=document.getElementById('pubNote');
-   if((date.value||note.value)&&!confirm('Replace the current unsaved date and summary with this report?')){st.textContent='Import cancelled.';return}
+   if((date.value||note.value)&&!confirm('Replace the current unsaved date and summary with this report?')){st.textContent='Report saved in history. Publication fields unchanged.';return}
    date.value=report.published_on;note.value=report.summary;importedReport=report;
-   st.textContent='Report imported into fields. Review and save only if the page is live. Not independently verified.';
+   document.getElementById('pubForm').hidden=false;var publicationDetails=document.getElementById('pubOpen');if(publicationDetails)publicationDetails.open=true;
+   st.textContent='Report saved in history. Review and confirm the date once the page is live.';
   }catch(e){st.textContent=e.message||'Could not import report'}finally{imp.disabled=false}
  };
  var ch=document.getElementById('pubChange');if(ch)ch.onclick=function(){document.getElementById('pubForm').hidden=false};
@@ -1007,7 +1146,25 @@ function wirePub(){var save=document.getElementById('pubSave');if(!save)return;
 var PRIO_TIER={MOST_IMPORTANT:'Most important',IMPORTANT:'Important',USEFUL:'Useful',OPTIONAL:'Optional'};
 var PRIO_ACTION={ADD:'Add a section',IMPROVE:'Improve an existing section',ADD_ELEMENT:'Add a page element',ADD_OWN_FACT:'Add your own fact',LINK_OWN_PRICE:'Link to your price page',PRICE_ON_PAGE:'Already on your page — check',ON_SERVICE_PAGE:'Belongs on your service page',ON_SERVICE_PAGE_DONE:'Done — already on your service page',PRICE_LINKED:'Done — price named and linked'};
 // The outcome of the research in plain words (owner 2026-11-20: "alles in normale taal"), never a status code.
-function outcomeOf(s,d){var cov=d&&d.competitors&&d.competitors.coverage,
+function rankingEvidenceProblem(s){
+ if(!s)return null;
+ var c=s.checked||{},read=c.ranking_pages_read;
+ if(s.decision!=='DATA_BLOCKED'||read==null||Number(read)>=2)return null;
+ if(Number(read)===1)return {title:'Only one ranking page could be compared',line:'At least two ranking pages are needed to verify a content opportunity.'};
+ if(c.google_lookup_status==='OPTIONAL_PROVIDER_NOT_CONFIGURED')
+  return {title:'No ranking pages could be compared',line:'The Google search provider was not configured for this check.'};
+ if(c.google_lookup_status==='OPTIONAL_PROVIDER_UNAVAILABLE'){
+  var status=/^HTTP_([1-5][0-9]{2})$/.exec(c.google_lookup_error||'');
+  var line=c.google_lookup_failure==='CREDITS_EXHAUSTED'?'Serper reported insufficient search credits.':
+   c.google_lookup_failure==='ACCESS_REJECTED'?'Serper rejected access to the search API.':
+   c.google_lookup_failure==='INVALID_SEARCH_INPUT'||(status&&status[1]==='400')?'Serper rejected this search request.':
+   'The Google search provider was unavailable during this check.';
+  return {title:'No ranking pages could be compared',line:line+(status?' (HTTP '+status[1]+')':'')};
+ }
+ if(Number(c.ranking_results_considered)>0)return {title:'No ranking pages could be compared',line:'Search results were available, but none of their pages could be read and used for comparison.'};
+ return {title:'No ranking pages could be compared',line:'This check did not collect any usable ranking pages. It cannot verify a content opportunity.'};
+}
+function outcomeOf(s,d){var problem=rankingEvidenceProblem(s);if(problem)return problem;var cov=d&&d.competitors&&d.competitors.coverage,
  items=((s.gaps&&s.gaps.items)||[]).filter(function(x){return x.group!=='PAGE_ELEMENT'&&x.group!=='NOT_RELEVANT'});
  if(s.decision==='NO_CHANGE')return {title:'Keep your page as it is',line:'Your page already answers this search. Nothing needs to change now.'};
  if(s.decision==='DATA_BLOCKED'){
@@ -1041,6 +1198,24 @@ function prioritiesHtml(cp){
  h+='<details><summary>How the order is calculated</summary><p class="muted">'+esc(cp.method)+'</p></details></section>';
  return h;
 }
+function prewriteAdditions(d){
+ var prewrite=d&&d.proof_history&&d.proof_history.prewrite,items=prewrite&&prewrite.additions;
+ if(!Array.isArray(items)||!items.length)return null;
+ var t=({
+  en:{title:'What to add from the Pre-Write research',note:'Compare these earlier findings with the current Free Growth evidence before editing.',gap:'Gap',add:'Suggested addition'},
+  nl:{title:'Wat je volgens het Pre-Write-onderzoek kunt toevoegen',note:'Vergelijk deze eerdere bevindingen met het actuele Free Growth-bewijs voordat je de pagina aanpast.',gap:'Hiaat',add:'Voorgestelde toevoeging'},
+  es:{title:'Qué añadir según la investigación de Pre-Write',note:'Contrasta estos hallazgos anteriores con las evidencias actuales de Free Growth antes de editar.',gap:'Carencia',add:'Mejora propuesta'}
+ })[PAGE_LANG];
+ return t?{t:t,items:items}:null;
+}
+function prewriteAdditionsHtml(d){
+ var handoff=prewriteAdditions(d);
+ if(!handoff)return '';
+ var t=handoff.t;
+ return '<section id="prewriteAdditions"><h3>'+esc(t.title)+'</h3><p>'+esc(t.note)+'</p><ol>'+handoff.items.map(function(x){
+  return '<li value="'+esc(x.position)+'"><strong>'+esc(t.gap)+'</strong> · '+esc(x.gap)+'<br><strong>'+esc(t.add)+'</strong> · '+esc(x.add)+'</li>';
+ }).join('')+'</ol></section>';
+}
 function prioritiesText(cp){
  if(!cp||!((cp.items||[]).length||(cp.trim||[]).length||cp.best_own_page))return [];
  var L=['## What to put in your content — most to least important','',cp.status==='RESEARCH_ONLY'?'Ideas to check, most useful first. None of them is a must-have: use one only if it fits your business.':'Most important first. Check every point and the facts; nothing is published automatically.',''];
@@ -1059,12 +1234,25 @@ function prioritiesText(cp){
  return L;
 }
 // The result in one place: the outcome in plain words, then what to put in your content, most to least important.
+function toolAccessHtml(access){
+ if(!access||!access.viewports)return '';
+ var t=({
+  en:{title:'Tool access on the first screen',intro:'Most of the Google results reviewed for this search were tool pages.',desktop:'Desktop',mobile:'Mobile',INLINE:'Tool controls are visible immediately.',DIRECT_LINK:'A visible link leads directly to a page with tool controls.',DIRECT_JUMP:'A visible link jumps straight to the tool on this page.',BELOW_FIRST_SCREEN:'The controls appear further down. Move them up or add a direct button near the heading.',NOT_OBSERVED:'No direct access was observed. Add the tool or a direct button near the heading.',UNVERIFIED:'Direct access could not be verified in this view.'},
+  nl:{title:'Toegang tot de tool op het eerste scherm',intro:'De meeste bekeken Google-resultaten voor deze zoekterm waren toolpagina’s.',desktop:'Desktop',mobile:'Mobiel',INLINE:'De bediening van de tool is meteen zichtbaar.',DIRECT_LINK:'Een zichtbare link leidt rechtstreeks naar een pagina met de tool.',DIRECT_JUMP:'Een zichtbare link springt rechtstreeks naar de tool op deze pagina.',BELOW_FIRST_SCREEN:'De bediening staat lager op de pagina. Verplaats die omhoog of voeg bij de kop een directe knop toe.',NOT_OBSERVED:'Er is geen directe toegang waargenomen. Plaats de tool of een directe knop bij de kop.',UNVERIFIED:'Directe toegang kon in deze weergave niet worden vastgesteld.'},
+  es:{title:'Acceso a la herramienta en la primera pantalla',intro:'La mayoría de los resultados de Google analizados para esta búsqueda eran páginas de herramientas.',desktop:'Ordenador',mobile:'Móvil',INLINE:'Los controles de la herramienta se ven de inmediato.',DIRECT_LINK:'Un enlace visible lleva directamente a una página con la herramienta.',DIRECT_JUMP:'Un enlace visible salta directamente a la herramienta en esta página.',BELOW_FIRST_SCREEN:'Los controles aparecen más abajo. Súbelos o añade un botón de acceso directo junto al encabezado.',NOT_OBSERVED:'No se observó un acceso directo. Coloca la herramienta o un botón directo junto al encabezado.',UNVERIFIED:'No se pudo comprobar el acceso directo en esta vista.'}
+ })[PAGE_LANG]||null;
+ if(!t)return '';
+ return '<section id="toolAccess" class="card"><h2>'+esc(t.title)+'</h2><p>'+esc(t.intro)+'</p><ul>'+['desktop','mobile'].map(function(name){
+  var item=access.viewports[name]||{},target=item.status==='DIRECT_LINK'&&item.url?' <small>'+esc(item.url)+'</small>':'';
+  return '<li><strong>'+esc(t[name])+'</strong> · '+esc(t[item.status]||t.UNVERIFIED)+target+'</li>';
+ }).join('')+'</ul></section>';
+}
 function growthBriefHtml(s,d){
  var o=outcomeOf(s,d);
  return '<section class="growth-brief" id="growthOneBrief" aria-label="Result">'+
   '<div class="growth-brief-head"><small>ONE RESEARCH · ONE RESULT</small><h2>'+esc(o.title)+'</h2><p>'+esc(o.line)+'</p></div>'+
   '<p class="growth-brief-jump"><a href="#briefExport">↓ Download the brief for an editor or another AI tool</a></p>'+
-  prioritiesHtml(d.content_priorities)+'</section>';
+  prioritiesHtml(d.content_priorities)+prewriteAdditionsHtml(d)+'</section>';
 }
 // Sources and full detail per topic: part of the evidence at the bottom of the result, not a second list at the top.
 function briefSourcesHtml(s,d){
@@ -1133,7 +1321,7 @@ var NOW_CTX=null;
 function nowOf(c,chosen){var d=c.d,stage=c.published?4:c.hasConcepts?2:chosen&&c.canWrite?2:1;
  var now=c.published?{t:'Measure the effect',why:'You recorded the publication date. Upload a new Search Console export after about four weeks to compare before and after.',b:'Go to step 4',to:'stepPublish'}
   :c.hasConcepts?{t:'Check the text and download the CMS package',why:'AI wrote '+d.writing.last.sections.length+' section(s). Read them, keep what is true for your business, then download the package for your website.',b:'Check the text',to:'stepPrepare'}
-  :c.blocker?{t:'Keep the page unchanged for now',why:'The top Google pages do not agree on what is missing. The list at the top shows ideas to check.',b:'Open the brief',to:'growthBriefDetails'}
+  :c.blocker?{t:'Keep the page unchanged for now',why:(rankingEvidenceProblem(d.summary)||{}).line||'The top Google pages do not agree on what is missing. The list at the top shows ideas to check.',b:'Open the brief',to:'growthBriefDetails'}
   :!c.hasGaps?{t:'Nothing to add for this search',why:'Your page already covers what the ranking pages cover. See what was checked below.',b:'See what was checked',to:'stepResearch'}
   :chosen&&c.canWrite?{t:'Let AI write the '+chosen+' chosen topic(s)',why:'You chose what goes on your page. AI writes it now; you check everything before anything is downloaded.',b:'Go to step 2: write',to:'stepPrepare'}
   :chosen?{t:'Review the editor brief',why:'All findings and priorities are already included. Optional topic choices are only for automated writing.',b:'Open the brief',to:'growthBriefDetails'}
@@ -1156,7 +1344,12 @@ function graafHtml(d){
  var h=d.contentscore_history||[],x=d.contentscore_comparison||{},a=x.baseline,b=x.current;
  function findings(r){var recs=r.recommendations||[];return '<details><summary>'+recs.length+' '+esc(l.issues)+'</summary><div data-graaf-list><button type="button" data-graaf-all>'+esc(l.all)+'</button><ol>'+recs.map(function(v){return '<li><div data-graaf-text style="white-space:pre-wrap">'+esc(['title','priority','description','action','learning','target'].map(function(k){return v[k]}).filter(Boolean).join(' · '))+'</div><button type="button" data-graaf-copy>'+esc(l.copy)+'</button></li>'}).join('')+'</ol></div></details>'}
  function measurement(r,label){return '<div><small>'+esc(label)+'</small><strong>'+esc(r.score)+'/100</strong><small>'+esc(r.scanned_at)+' UTC</small>'+findings(r)+'</div>'}
- var out='<section class="card" id="graafGrowth"><h2>'+esc(l.title)+'</h2>';
+ var timing=({
+  en:['Before publishing: scan the current page in Free Growth to record its baseline.','After publishing: scan the live page again here to compare it with the first measurement.'],
+  nl:['Vóór publicatie: scan de huidige pagina in Free Growth als nulmeting.','Na publicatie: scan de live pagina hier opnieuw om te vergelijken met de eerste meting.'],
+  es:['Antes de publicar: analiza la página actual en Free Growth para guardar la medición inicial.','Después de publicar: vuelve a analizar aquí la página publicada para compararla con la primera medición.']
+ })[PAGE_LANG];
+ var out='<section class="card" id="graafGrowth"><h2>'+esc(l.title)+'</h2><p class="muted" data-no-translate>'+esc(timing[0])+' '+esc(timing[1])+'</p>';
  if(!a)out+='<p>'+esc(l.none)+'</p>';else{out+='<div class="grid">'+measurement(a,l.first)+(h.length>1?measurement(b,l.current):'')+'</div>';if(h.length>1){out+='<p><strong>'+esc((x.delta>0?'+':'')+x.delta)+'/100</strong></p>'+[[l.less,x.noLongerReported],[l.same,x.remaining],[l.more,x.newlyReported]].map(function(z){return '<details><summary>'+esc(z[0])+' ('+(z[1]||[]).length+')</summary><ul>'+(z[1]||[]).map(function(t){return '<li>'+esc(t)+'</li>'}).join('')+'</ul></details>'}).join('')+'<p class="muted">'+esc(l.note)+'</p>'}out+='<details><summary>'+esc(l.history)+' ('+h.length+')</summary>'+h.slice().reverse().map(function(r){return measurement(r,r.scanned_at)}).join('')+'</details>'}
  return out+'<p><button class="btn" type="button" id="graafScan">'+esc(a?l.again:l.scan)+'</button> <span role="status" id="graafStatus"></span></p></section>';
 }
@@ -1171,14 +1364,29 @@ function wireGraaf(d){
 }
 function researchNavHtml(){
  var l=({en:['Saved research & actions','Google research','AI research','Search Console','Recommendations','Write with AI','Editor brief','Publish & measure','GRAAF ContentScore'],nl:['Opgeslagen onderzoek en acties','Google-onderzoek','AI-onderzoek','Search Console','Aanbevelingen','Schrijven met AI','Editorbrief','Publiceren en meten','GRAAF ContentScore'],es:['Investigación guardada y acciones','Investigación de Google','Investigación de IA','Search Console','Recomendaciones','Redactar con IA','Informe editorial','Publicar y medir','GRAAF ContentScore']})[PAGE_LANG]||[];
- return '<nav id="growthResearchNav" aria-label="'+esc(l[0])+'" style="padding:12px;margin:12px 0;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)"><strong>'+esc(l[0])+'</strong><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px"><a class="btn ghost" href="#google">'+esc(l[1])+'</a><a class="btn ghost" href="#freeAiResearch">'+esc(l[2])+'</a><a class="btn ghost" href="#stepResearch" data-research-tab="gsc">'+esc(l[3])+'</a><a class="btn ghost" href="#stepReview">'+esc(l[4])+'</a><a class="btn ghost" href="#stepPrepare">'+esc(l[5])+'</a><a class="btn ghost" href="#briefExport">'+esc(l[6])+'</a><a class="btn ghost" href="#stepPublish">'+esc(l[7])+'</a><a class="btn ghost" href="#graafGrowth">'+esc(l[8])+'</a></div></nav>';
+ return '<nav id="growthResearchNav" aria-label="'+esc(l[0])+'" style="padding:12px;margin:12px 0;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)"><strong>'+esc(l[0])+'</strong><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px"><a class="btn ghost" href="#google">'+esc(l[1])+'</a><a class="btn ghost" href="#freeAiResearch">'+esc(l[2])+'</a><a class="btn ghost" href="#stepResearch" data-research-tab="gsc">'+esc(l[3])+'</a><a class="btn ghost" href="#stepReview">'+esc(l[4])+'</a><a class="btn ghost" href="#stepPrepare">'+esc(l[5])+'</a><a class="btn ghost" href="#briefExport">'+esc(l[6])+'</a><a class="btn ghost" href="#freeProofHistory">'+esc(proofText.title)+'</a><a class="btn ghost" href="#graafGrowth">'+esc(l[8])+'</a></div></nav>';
 }
 function render(d){if(langRedirect(d))return;IMPLEMENTATION=d.implementation||{};var s=d.summary,o=document.getElementById('out');o.setAttribute('aria-busy','false');if(d.new_check_url)document.getElementById('back').href=d.new_check_url;if(d.offer){BRAND=d.offer.brand||BRAND;SERVICE=d.offer.service_text||SERVICE;CONTACT=d.offer.contact_url||'';AUTHOR_NAME=d.offer.author_name||'';AUTHOR_IMG=d.offer.author_image||''}
  if(d.status==='FAILED'){o.innerHTML='<p class="kicker">Not finished</p><h1>The check could not finish</h1><p>'+esc(d.error_text)+'</p><p><a class="btn" href="'+esc(d.new_check_url||${js(base)})+'">Try again</a></p>';return}
  var a=d.ai,as=a&&a.summary;
  var h='<p class="kicker">Result · Google + AI'+'</p><h1>Your page in Google and in AI answers</h1>';
- if(d.cached)h+='<p class="note"><strong>Result from earlier today.</strong> This page was checked for the same question and market'+(s.checked&&s.checked.checked_at?' on '+esc(new Date(s.checked.checked_at).toLocaleString()):' in the last 24 hours')+', so that result is shown. A new check of this page is possible tomorrow.</p>';
+ if(d.cached){
+  // In the page language, with the date in that language (it was English with the browser's date format).
+  var cl=({nl:['Resultaat van eerder vandaag.','Deze pagina is §WHEN al gecontroleerd voor dezelfde vraag en markt; daarom zie je dat resultaat. Morgen kun je deze pagina opnieuw laten controleren.','op ','in de afgelopen 24 uur','nl-NL'],
+   es:['Resultado de hoy.','Esta página ya se comprobó §WHEN para la misma pregunta y el mismo mercado; por eso ves ese resultado. Mañana podrás volver a comprobarla.','el ','en las últimas 24 horas','es-ES'],
+   en:['Result from earlier today.','This page was checked for the same question and market §WHEN, so that result is shown. A new check of this page is possible tomorrow.','on ','in the last 24 hours','en-US']})[PAGE_LANG]||null;
+  if(!cl)cl=['Result from earlier today.','This page was checked for the same question and market §WHEN, so that result is shown. A new check of this page is possible tomorrow.','on ','in the last 24 hours','en-US'];
+  var at=s.checked&&s.checked.checked_at?new Date(s.checked.checked_at):null,when=at&&!isNaN(at)?cl[2]+at.toLocaleString(cl[4],{dateStyle:'long',timeStyle:'short'}):cl[3];
+  var parts=cl[1].split('§WHEN');
+  h+='<p class="note" data-no-translate><strong>'+esc(cl[0])+'</strong> '+esc(parts[0])+'<span>'+esc(when)+'</span>'+esc(parts[1])+'</p>';
+ }
  h+='<p class="muted">Page: <a href="'+esc(s.url)+'" target="_blank" rel="noopener noreferrer">'+esc(s.url)+'</a></p>';
+ var showWpLinks=false;
+ try{showWpLinks=WP_PREVIEW_OWNER&&d.status==='DONE'&&new URL(s.url).origin==='https://nl.contentscale.site'}catch(_e){}
+ var showWpTest=showWpLinks&&WP_TEST_DRAFT_ID;
+ if(WP_PREVIEW_OWNER)h+='<p><a href="/growth/wordpress/link-audit">WP Connect · Linkaudit voor klanten</a></p>';
+ if(showWpLinks)h+='<div id="wpInternalLinks"></div>';
+ if(showWpTest)h+='<div id="wpMetadataTest"></div>';
  h+=researchNavHtml();
  var ev='';if(d.research_reader){var rd=d.research_reader;
   ev+='<details class="research-details" id="firecrawlResearchStatus"><summary>Page reading · '+(rd.enabled?'Firecrawl pilot':'Standard reader')+'</summary>'+
@@ -1206,6 +1414,8 @@ function render(d){if(langRedirect(d))return;IMPLEMENTATION=d.implementation||{}
  var selfOpen=(function(){var dn=selfDone();return selfItems(s.gaps,d).filter(function(x){return !(dn[x.id]||x.auto)}).length})();
  NOW_CTX={d:d,canWrite:canWrite,hasConcepts:hasConcepts,hasGaps:hasGaps,published:published,blocker:blocker,selfOpen:selfOpen};
  h+=growthBriefHtml(s,d);
+ h+=refineQuestionHtml(d,s);
+ h+=toolAccessHtml(d.tool_access);
  if(published||hasConcepts||(chosen&&!blocker&&canWrite))h+='<section class="growth-cockpit '+(blocker?'needs-evidence':noChange?'no-change':'')+'" id="freeNextAction" aria-labelledby="freeActionTitle">'+cockpitInner(NOW_CTX,chosen)+'</section>';
  h+=${js("<style>\n.growth-ai-prominent{--ink:#172337;--muted:#475569;--accent:#1d4ed8;--accent-ink:#fff;--line:#cbd5e1;--bg:#f8fafc;--card:#fff;--warn:#fff7ed;--warn-line:#fed7aa;color:var(--ink)!important;border:2px solid #bfdbfe!important;background:linear-gradient(145deg,#eff6ff,#fff 60%)!important;box-shadow:0 9px 28px rgba(29,78,216,.09);animation:growthAiArrive .3s ease-out;scroll-margin-top:24px}\n.growth-ai-prominent h2,.growth-ai-prominent h3{color:#1e40af}.growth-ai-progress{height:9px;background:#dbeafe;border-radius:99px;overflow:hidden;margin:10px 0 14px}.growth-ai-progress span{display:block;background:#2563eb;height:100%;border-radius:99px;transition:width .4s ease}\n.growth-ai-manual{background:white;border:1px solid #cbd5e1;border-radius:10px;padding:14px;margin:14px 0}.growth-ai-manual>summary{font-weight:700;cursor:pointer}.growth-ai-prominent:focus-within{outline-offset:3px}\n@keyframes growthAiArrive{from{opacity:.45;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}@media(prefers-reduced-motion:reduce){.growth-ai-prominent{animation:none}.growth-ai-progress span{transition:none}}\n</style>")};
  // Free and Tracker have the same visible AI research step, before selecting the editorial changes.
@@ -1219,10 +1429,11 @@ function render(d){if(langRedirect(d))return;IMPLEMENTATION=d.implementation||{}
  h+='<section class="journey-section journey-static" id="briefExport"><div class="journey-head"><span class="journey-num">3</span><span><strong>Write it yourself: your brief for an editor or another AI tool</strong><small>Everything on this page in one text: the list, the sources and the saved AI answers.</small></span></div><div class="journey-body">'+
   '<p><small>'+(fc&&fc.enabled?'Pages read with Firecrawl: '+esc(fc.used)+' of '+esc(fc.attempted)+' · ':'')+'AI answers: '+esc(aiN)+' of 5</small></p>'+
   '<p><button type="button" class="ghost" id="briefCopyAll">Copy full editor / external AI brief</button> <button type="button" id="briefDownloadAll" class="btn">Download complete brief</button> <small id="briefExportStatus" role="status"></small></p></div></section>';
+ h+='<section class="card" id="freeProofHistory" aria-labelledby="proofTitle">'+proofOverview(d.proof_history);
  h+='<details id="stepPublish" class="journey-section"'+(published?' open':'')+'>'+stepSum(4,'Publish & measure',published?'Published on '+String(d.publication.published_on).slice(0,10)+' — compare before and after here':'After you put the text on your site: record the date',published)+'<div class="journey-body" id="pubBox">'+pubHtml(d.publication,d.gsc)+'</div></details>';
+ h+=graafHtml(d)+'<p data-no-translate><a class="btn ghost" href="'+esc(API+'/report.json'+Q)+'" download>'+esc(proofText.report)+'</a></p>'+trackerProofHtml()+'</section>';
  h+='<div class="card hire-prominent" id="hire"><div class="hire-who">'+(AUTHOR_IMG?'<img src="'+esc(AUTHOR_IMG)+'" alt="'+esc(AUTHOR_NAME||BRAND)+'" width="64" height="64" loading="lazy" referrerpolicy="no-referrer">':'')+'<div><p class="kicker">Paid · done for you</p><h2 style="margin-top:4px">Rather not do it yourself?</h2>'+(AUTHOR_NAME?'<p class="hire-name">'+esc(AUTHOR_NAME)+' · '+esc(BRAND)+'</p>':'')+'</div></div>'+String(SERVICE).split('\\n').map(function(l){return '<p>'+esc(l)+'</p>'}).join('')+'<p><button type="button" class="btn" id="hireOpen">Yes, do it for me</button>'+(CONTACT?' <a class="btn ghost" href="'+esc(CONTACT)+'" target="_blank" rel="noopener noreferrer">Book a call</a>':'')+'</p>'+
  '<form id="hf" hidden><label>Name<input name="name" required maxlength="120"></label><label>Email<input name="email" type="email" required maxlength="200"></label><label>Company / website (optional)<input name="company" maxlength="200"></label><label>Phone (optional)<input name="phone" maxlength="40"></label><label>What would you like help with? (optional)<textarea name="message" rows="3" maxlength="2000"></textarea></label><label class="check"><input type="checkbox" name="consent" required> <span>Contact me about this request.</span></label><p><button type="submit" class="btn">Send my request</button> <small role="status" id="hs"></small></p></form></div>';
- h+=graafHtml(d);
  LAST_SELF=selfItems(s.gaps,d);h+=selfHtml(LAST_SELF);
  // The evidence: one tab per source, closed until opened (also by every "evidence" link).
  h+='<details id="stepResearch" class="card"><summary>What was checked — evidence (Google · Search Console)</summary><div class="rtabs" role="tablist"><button type="button" data-tab="google" aria-selected="true">Google</button><button type="button" data-tab="gsc" aria-selected="false">Search Console</button></div>';
@@ -1235,7 +1446,14 @@ function render(d){if(langRedirect(d))return;IMPLEMENTATION=d.implementation||{}
  h+='<details class="research-details" id="limits"><summary>Research scope and limitations</summary><ul>'+s.limitations.map(function(x){return '<li>'+esc(x)+'</li>'}).join('')+'</ul><p class="note">'+esc(s.promises)+'</p></details>';
  h+=briefSourcesHtml(s,d);h+=ev;
  h+='<details class="research-details" id="data"><summary>Download complete research data (optional)</summary><p>The JSON contains the full research for independent analysis.</p><p><a class="btn ghost" href="'+esc(API+'/report.json'+Q)+'" download>Download JSON</a></p></details>';
- o.innerHTML=h;var activeStage=published?'stepPublish':hasConcepts?'stepPrepare':chosen&&!blocker&&canWrite?'stepPrepare':null;document.querySelectorAll('details.journey-section').forEach(function(el){el.open=el.id===activeStage});wireNowBar();updateNow(chosen);loadLive(d);wireAi();wireGsc();wireGaps(s.gaps,s,d);wireCompleteBrief(s.gaps,s,d);wireSideBySide(d.competitors);wirePub();wireSelf();wireGraaf(d);importLegacyDone();
+ o.innerHTML=h;
+ if(showWpLinks)window.WordPressMetadataPreview?.mountLinks(document.getElementById('wpInternalLinks'),{
+  publicId:WP_PREVIEW_ID,token:WP_PREVIEW_KEY
+ });
+ if(showWpTest)window.WordPressMetadataPreview?.mount(document.getElementById('wpMetadataTest'),{
+  url:s.url,source:{kind:'free-growth',public_id:WP_PREVIEW_ID},token:WP_PREVIEW_KEY,testDraftId:WP_TEST_DRAFT_ID
+ });
+ var activeStage=published?'stepPublish':hasConcepts?'stepPrepare':chosen&&!blocker&&canWrite?'stepPrepare':null;document.querySelectorAll('details.journey-section').forEach(function(el){el.open=el.id===activeStage});wireNowBar();updateNow(chosen);loadLive(d);wireAi();wireGsc();wireGaps(s.gaps,s,d);wireCompleteBrief(s.gaps,s,d);wireSideBySide(d.competitors);wirePub(d.gsc);wireTrackerProof();wireSelf();wireGraaf(d);importLegacyDone();
  var ho=document.getElementById('hireOpen');if(ho)ho.onclick=function(){var f=document.getElementById('hf');f.hidden=false;ho.hidden=true;var n=f.querySelector('input[name=name]');if(n)n.focus()};
  document.getElementById('hf').addEventListener('submit',async function(e){e.preventDefault();var f=e.target,st=document.getElementById('hs'),b=f.querySelector('button');if(!f.consent.checked){st.textContent='Please tick the contact box.';return}b.disabled=true;
   try{var r=await fetch(API+'/hire'+Q,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:f.name.value,email:f.email.value,company:f.company.value,phone:f.phone.value,message:f.message.value,consent:true})});var x=await r.json();if(!x.success)throw Error(x.error||'Not sent');f.outerHTML='<p><strong>Thank you — your request was received.</strong> You will get a reply by email.</p>'}catch(err){st.textContent=err.message;st.className='error';b.disabled=false}});
@@ -1289,10 +1507,10 @@ function adminPage(cfg,api,base,loggedIn){
 <div id="app"${loggedIn?'':' hidden'}>
  <p><button class="ghost" id="logout" type="button">Log out</button></p>
  <details class="card" id="firecrawlSection"><summary><strong>Firecrawl Usage</strong></summary><div id="firecrawlOwnerCard"><h2 style="margin-top:0">Firecrawl usage</h2>
- <p class="muted">Application request limits, not billed credits. UTC periods.</p>
+ <p class="muted">Remaining credits come from Firecrawl's own credit API (checked at most every 5 minutes). Request limits are ContentScale's own limits across all keys. UTC periods. API keys are never shown.</p>
  <p><button type="button" class="ghost" id="firecrawlRefresh">Refresh usage</button></p>
  <div id="firecrawlOwnerUsage" role="status">Loading…</div>
- <p class="muted">Provider credit balance and key validity are not checked here. Module counts begin at deployment and may be incomplete if telemetry storage is unavailable.</p></div></details>
+ <p class="muted">Firecrawl is only used when the normal reader cannot read a page. The backup key takes over only below the minimum credits or when Firecrawl confirms the credits are used up, never on a rate limit. Module counts begin at deployment and may be incomplete if telemetry storage is unavailable.</p></div></details>
  <div class="card"><h2 style="margin-top:0">Run a check yourself</h2><p class="muted">The same form your visitors use, in owner mode: no limits, AI writing, customer questions, Search Console upload, pasted AI answers kept, and the option to research again. One form, so what you test is what visitors get.</p>
   <p><a class="btn" href="${esc(base)}">Open the check form (owner mode) →</a></p></div>
  <details class="card" id="invitationSection"><summary><strong>Invitations</strong></summary><div><h2 style="margin-top:0">Invite someone</h2><p class="muted">A personal link with its own number of checks and expiry. Withdraw it any time.</p>
@@ -1333,24 +1551,38 @@ var API=${js(api)},H={'Content-Type':'application/json','X-Requested-With':'grow
    var r=await fetch(API+'/admin/firecrawl-usage',{credentials:'same-origin',cache:'no-store'});
    if(!r.ok)throw Error('Usage unavailable');
    var d=await r.json();target.textContent='';
-   line('API key: '+(d.key_configured?'configured (validity not checked)':'not configured'));
+   line('API key: '+(d.key_configured?'configured':'not configured')+' · Backup key: '+(d.backup_key_configured?'configured':'not configured'));
+   if(d.failover)line('Automatic failover: '+(d.failover.enabled?'on':'off')+' · switch below '+d.failover.min_credits+' credits'+(d.active_key?' · active key: '+(d.active_key==='BACKUP'?'Backup':'Primary'):''));
    line('Free Growth: '+(d.free_growth_enabled?'enabled':'disabled')+' · Tracker: '+(d.tracker_enabled?'enabled':'disabled'));
    if(d.status!=='AVAILABLE'){line(d.status==='KEY_MISSING'?'Configure an API key in Railway.':'Accounting unavailable.');return}
    line('Accounting: '+(d.scope==='POSTGRES_SHARED'?'PostgreSQL (shared)':'process-local'));
    showMeter('Today ('+d.day_utc+')',d.daily);showMeter('Month ('+d.month_utc+')',d.monthly);
-   var heading=document.createElement('h3');heading.textContent='Usage by module';target.appendChild(heading);
-   if(!Array.isArray(d.modules)){line('Module statistics unavailable.');return}
-   var labels={FREE_GROWTH:'Free Growth',GSC_AUDIT:'GSC Audit',TRACKER_GROWTH:'Tracker Growth',GOOGLE_COMPETITOR:'Google Competitor Research',AI_GAP:'AI Gap Research',UNCLASSIFIED:'Other'};
-   var wrap=document.createElement('div');wrap.style.overflowX='auto';
-   var table=document.createElement('table'),head=table.createTHead().insertRow();
-   ['Module','Today requests','Month requests','Accepted reads','Provider errors','Cache reuse','Fallbacks'].forEach(function(label){var th=document.createElement('th');th.textContent=label;th.scope='col';head.appendChild(th)});
-   var body=table.createTBody();
-   Object.keys(labels).forEach(function(key){
-    var m=d.modules.find(function(x){return x.module===key});
-    if(!m&&key==='UNCLASSIFIED')return;
-    var row=body.insertRow();[labels[key],m?.daily_requests??0,m?.requests??0,m?.used??0,m?.errors??0,m?.cache_hits??0,m?.fallbacks??0].forEach(function(value){row.insertCell().textContent=String(value)});
-   });
-   wrap.appendChild(table);target.appendChild(wrap);
+   var labels={GSC_AUDIT:'GSC Audit',FREE_GROWTH:'Free Growth',TRACKER_GROWTH:'Tracker Growth',GOOGLE_COMPETITOR:'Tracker: Google competitors',AI_GAP:'Tracker: AI gap',
+    FREE_PREWRITE:'Free Pre-Write',TRACKER_PREWRITE:'Tracker Pre-Write',NETWORK_PREWRITE:'Network Pre-Write',CEO_SCAN:'CEO Scan',QUICK_SCAN:'Quick Scan',UNCLASSIFIED:'Other'};
+   function moduleTable(title,modules){
+    var heading=document.createElement('h3');heading.textContent=title;target.appendChild(heading);
+    if(!Array.isArray(modules)){line('Module statistics unavailable.');return}
+    var wrap=document.createElement('div');wrap.style.overflowX='auto';
+    var table=document.createElement('table'),head=table.createTHead().insertRow();
+    ['Module','Today requests','Month requests','Accepted reads','Provider errors','Cache reuse','Fallbacks'].forEach(function(label){var th=document.createElement('th');th.textContent=label;th.scope='col';head.appendChild(th)});
+    var body=table.createTBody();
+    Object.keys(labels).forEach(function(key){
+     var m=modules.find(function(x){return x.module===key});
+     if(!m&&key==='UNCLASSIFIED')return;
+     var row=body.insertRow();[labels[key],m?.daily_requests??0,m?.requests??0,m?.used??0,m?.errors??0,m?.cache_hits??0,m?.fallbacks??0].forEach(function(value){row.insertCell().textContent=String(value)});
+    });
+    wrap.appendChild(table);target.appendChild(wrap);
+   }
+   var states={VERIFIED:'verified',EXHAUSTED:'used up',KEY_INVALID:'key rejected by Firecrawl',CHECK_FAILED:'check failed',NOT_CHECKED:'not checked yet'};
+   if(Array.isArray(d.accounts)&&d.accounts.length){
+    d.accounts.forEach(function(a){
+     var name=a.label==='BACKUP'?'Backup account':'Primary account';
+     moduleTable(name+(a.active?' (active)':''),a.modules);
+     var c=a.credits||{};
+     line('Remaining credits: '+(c.remaining===null||c.remaining===undefined?'unknown':c.remaining+(c.spent_since_verification?' (about '+c.estimated_remaining+' after '+c.spent_since_verification+' reads since)':''))+(c.plan_credits!==null&&c.plan_credits!==undefined?' of '+c.plan_credits:'')+' · status: '+(states[c.status]||c.status));
+     line('Last verification: '+(a.last_verified?new Date(a.last_verified).toLocaleString():'never')+(c.last_check_error?' · last check failed ('+c.last_check_error+')':''));
+    });
+   }else moduleTable('Usage by module',d.modules);
    line('All columns except Today requests cover the UTC month. Cache reuse counts avoided repeat reader attempts, not verified credit savings. Accepted reads include shared-cache results; fallbacks include rejected captures and quota blocks.');
   }catch(e){target.textContent='Firecrawl usage unavailable.'}finally{btn.disabled=false}
  }
@@ -1560,7 +1792,7 @@ function competitorsOf(report,gaps){
  return {pages,side_by_side:pairs,missing:pages.reduce((n,p)=>n+p.headings.filter(h=>h.status==='MISSING').length,0),your_headings:ownHeadings.slice(0,20),coverage};
 }
 
-function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGrowthResearch,engineDeps={},basePath='/free-growth',apiPath='/api/free-growth',fetchImpl=global.fetch,storage=store,sendEmail=null,rankHandoff=null}={}){
+function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGrowthResearch,engineDeps={},basePath='/free-growth',apiPath='/api/free-growth',fetchImpl=global.fetch,storage=store,sendEmail=null,rankHandoff=null,ensureTrackerCaseSchema}={}){
  // Every message to a visitor in the visitor's language (owner 2026-11-12: "Spanish is Spanish"): the check's language,
  // else the language the request names, else the browser's.
  const uiLangOf=req=>formLang({query:(req.body&&req.body.lang)||(req.query&&req.query.lang),acceptLanguage:req.get&&req.get('accept-language')});
@@ -1569,6 +1801,7 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
  // A check opened from the free rank tracker carries a signed handoff for one tracked keyword (src/rank-free/handoff.cjs).
  const attachRank=async(row,ref)=>{if(rankHandoff&&ref&&row&&row.public_id)await rankHandoff.attach(row.public_id,ref).catch(()=>{})};
  if(!config.enabled)return null;
+ app.get('/wp-connect-preview.js',(_req,res)=>res.sendFile(require('node:path').resolve(__dirname,'../../public/wp-connect-preview.js')));
  app.get(DEFAULT_AUTHOR_IMAGE,(req,res)=>res.sendFile(path.join(__dirname,'../../public',DEFAULT_AUTHOR_IMAGE),{maxAge:'1d'}));
  const queue=[];let running=0;
  const treatedFor=async scope=>typeof storage.treatedQuestions==='function'?storage.treatedQuestions(pool,scope):[];
@@ -1595,7 +1828,7 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
     try{
      await storage.setStatus(pool,job.id,{status:'RUNNING'});
      const chosenQuestion=job.query?null:await autoQuestion(job);
-     if(chosenQuestion&&!chosenQuestion.text&&chosenQuestion.excluded_treated){await storage.setStatus(pool,job.id,{status:'FAILED',error_code:'QUESTION_ALREADY_TREATED'});if(job.inviteId)await storage.refundInvite(pool,job.inviteId);return}
+     if(chosenQuestion&&!chosenQuestion.text&&chosenQuestion.excluded_treated){await storage.setStatus(pool,job.id,{status:'FAILED',error_code:'QUESTION_ALREADY_TREATED'});if(job.inviteId)await storage.refundInvite(pool,job.inviteId);if(job.weeklyId)await weeklyLimit.refund(pool,job.weeklyId).catch(()=>{});return}
      if(chosenQuestion&&chosenQuestion.text)job.query=chosenQuestion.text;
      // No customer question found for a rank tracker topic: the tracked keyword itself is researched.
      else if(job.topic){job.query=job.topic;if(chosenQuestion)chosenQuestion.text_fallback='TOPIC'}
@@ -1611,6 +1844,7 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
      if(out.statusCode!==200||!out.report||out.report.success===false){
       await storage.setStatus(pool,job.id,{status:'FAILED',error_code:String(out.report&&out.report.code||'RESEARCH_FAILED').slice(0,80)});
       if(job.inviteId)await storage.refundInvite(pool,job.inviteId);
+      if(job.weeklyId)await weeklyLimit.refund(pool,job.weeklyId).catch(()=>{});
      }else{
       // Marks which research code made this result; the cache reuses only results of the running code.
       out.report.engine_version=engineVersion();
@@ -1621,7 +1855,7 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
       const summary=summarizeFreeGrowth(out.report,{url:job.url,query:job.query});
       // The AI systems are asked the best real Google question for the search term, not the bare keyword (owner 2026-11-12).
       try{const loc=out.report.search_discovery&&out.report.search_discovery.search_locale||{};
-       const aq=await aiQuestionForTerm({term:job.query,gl:loc.gl||'us',hl:loc.hl||'en',...(engineDeps.questionFetch?{fetchImpl:engineDeps.questionFetch}:{})});
+       const aq=job.prewriteHandoff?{text:job.query,source:'PREWRITE_HANDOFF'}:await aiQuestionForTerm({term:job.query,gl:loc.gl||'us',hl:loc.hl||'en',...(engineDeps.questionFetch?{fetchImpl:engineDeps.questionFetch}:{})});
        if(aq)out.report.ai_question=aq}catch(e){}
       if(job.approved){
        const provider=engineDeps.groundedAnswer||groundedGeminiAnswer;
@@ -1641,6 +1875,7 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
      console.warn('[free-growth] check failed',String(e&&e.code||e&&e.message||'unknown').slice(0,80));
      await storage.setStatus(pool,job.id,{status:'FAILED',error_code:'RESEARCH_FAILED'}).catch(()=>{});
      if(job.inviteId)await storage.refundInvite(pool,job.inviteId).catch(()=>{});
+     if(job.weeklyId)await weeklyLimit.refund(pool,job.weeklyId).catch(()=>{});
     }finally{running--;pump()}
    })();
    jobs.add(p);p.finally(()=>jobs.delete(p));
@@ -1695,9 +1930,12 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
   const indexable=!sessionValid(req)&&Object.keys(req.query||{}).every(key=>key==='lang');
   res.set('Cache-Control','private, no-store').set('Referrer-Policy','no-referrer').type('html').send(formPage({...config,...entry,htmlLang:langFor(req),indexable},apiPath,basePath,req.query&&req.query.key?entry.key:'',null,{available:!!config.adminKey,signedIn:sessionValid(req)},langFor(req),...await formEvidence(req,{owner:sessionValid(req)})));
  });
- app.get(basePath+'/r/:id',(req,res)=>res.set('Cache-Control','no-store').set('Referrer-Policy','no-referrer').type('html')
-  .set('Content-Security-Policy','frame-ancestors '+(()=>{const o=[...new Set((config.accessKeys||[]).flatMap(k=>k.origins))];return (config.accessKeys||[]).some(k=>!k.origins.length)?'*':"'self' "+o.join(' ')})())
-  .send(resultPage(config,apiPath,basePath,safeToken(req.params.id),safeToken(req.query.k),formLang({query:req.query&&req.query.lang}))));
+ app.get(basePath+'/r/:id',(req,res)=>{
+  const explicitLang=FORM_LANGS.includes(req.query.lang);
+  return res.set('Cache-Control','no-store').set('Referrer-Policy','no-referrer').type('html')
+   .set('Content-Security-Policy','frame-ancestors '+(()=>{const o=[...new Set((config.accessKeys||[]).flatMap(k=>k.origins))];return (config.accessKeys||[]).some(k=>!k.origins.length)?'*':"'self' "+o.join(' ')})())
+   .send(resultPage({...config,wordPressPreviewOwner:sessionValid(req)},apiPath,basePath,safeToken(req.params.id),safeToken(req.query.k),formLang({query:req.query.lang}),explicitLang));
+ });
 
  // Customer questions for a page (form helper): one Google search through Serper and one AI call. Only with an active
  // access key (or the owner), and at most 10 per hour per visitor, so the free form cannot be used as a search API.
@@ -1739,6 +1977,22 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
    if(sessionValid(req)&&req.get&&req.get('x-requested-with')==='growth-free-admin'){
     const input=readInput(b,res);if(!input)return;
     await storage.ensureTables(pool);
+    if (b.prewrite_ref) {
+     const prewrite = require('../free-prewrite.cjs');
+     const handoff = await prewrite.resolveOwnerGrowthHandoff(pool,b.prewrite_ref,input.url,input.query);
+     if (handoff) {
+      const market = String(handoff.market || '').toUpperCase().replace(/^UK$/,'GB');
+      if ((market && (input.market?.countries || []).join(',') !== market) ||
+          (handoff.language && input.market?.language !== handoff.language)) {
+       return res.status(409).json({success:false,error:'Use the country and language from the original Pre-Write research.'});
+      }
+      input.prewriteBriefId = handoff.id;
+      input.prewriteBaseline = handoff.answers;
+     } else {
+      input.prewriteBriefId = await prewrite.resolveGrowthSource(pool,b.prewrite_ref,input.url,input.query);
+      if (!input.prewriteBriefId) return res.status(409).json({success:false,error:'The Pre-Write Brief does not match this published page and question.'});
+     }
+    }
     return await start(res,input,{accessLabel:'admin',marketingConsent:tipsOf(b),fresh:b.fresh===true});
    }
    // From the free rank tracker with a valid handoff: access of its own (also when approval is required), own weekly limit.
@@ -1761,7 +2015,12 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
    const sitemap=readSitemapFile(b,v.url,res);if(sitemap===undefined)return;
    await storage.ensureTables(pool);
    const ipHash=store.hashIp(req.ip,config.ipSalt);
-   const cacheEligible=!gsc&&!sitemap&&!topic&&!aiAnswers.length;
+   let prewriteBriefId=null;
+   if(b.prewrite_ref){
+    prewriteBriefId=await require('../free-prewrite.cjs').resolveGrowthSource(pool,b.prewrite_ref,v.url,query);
+    if(!prewriteBriefId)return res.status(409).json({success:false,error:'The Pre-Write Brief does not match this exact page and question.'});
+   }
+   const cacheEligible=!gsc&&!sitemap&&!topic&&!aiAnswers.length&&!prewriteBriefId;
    const cached=cacheEligible?await storage.recentResult(pool,{url:v.url,query,market,engineVersion:engineVersion(),accessLabel:entry.label}):null;
    if(!cached){
     const u=await storage.usage(pool,{email,ipHash,accessLabel:entry.label});
@@ -1769,11 +2028,21 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
      return res.status(429).json({success:false,error:`The free limit is ${entry.perEmail} checks per day. Try again tomorrow, or ask for the paid service.`});
     if(u.by_key>=entry.daily||u.total>=config.daily)return res.status(429).json({success:false,error:'Today\'s free checks are used up. Please try again tomorrow.'});
    }
-   const row=await storage.createCheck(pool,{email,emails:em.emails,ipHash,url:v.url,host:v.host,query,marketingConsent:tipsOf(b),cached,cacheEligible,accessLabel:entry.label,market,uiLang:FORM_LANGS.includes(String(b.lang||''))?String(b.lang):null,gscDeclined:b.no_gsc===true&&!(b.gsc_file&&b.gsc_file.content_base64)});
+   // One free check per person per week (e-mail, browser or IP). A result reused from the cache costs nothing and is free.
+   let weekly=null;
+   if(!cached&&pool&&config.perWeek>0){
+    weekly=await weeklyLimit.reserve(pool,{tool:'FREE_GROWTH',id:weeklyLimit.identity(req,res,{email}),limit:config.perWeek});
+    if(!weekly.ok)return res.status(429).json({success:false,code:'WEEKLY_LIMIT',retry_at:weekly.retry_at,
+     error:weeklyLimit.limitMessage('FREE_GROWTH',weekly.limit,weekly.retry_at,uiLangOf(req),{who:String(entry.authorName||entry.brand||config.brand).split(/\s+/)[0],contactUrl:entry.contactUrl||config.contactUrl})});
+   }
+   let row;
+   try{row=await storage.createCheck(pool,{email,emails:em.emails,ipHash,url:v.url,host:v.host,query,marketingConsent:tipsOf(b),cached,cacheEligible,accessLabel:entry.label,market,prewriteBriefId,uiLang:FORM_LANGS.includes(String(b.lang||''))?String(b.lang):null,gscDeclined:b.no_gsc===true&&!(b.gsc_file&&b.gsc_file.content_base64)});}
+   catch(e){if(weekly)await weeklyLimit.refund(pool,weekly.usage_id).catch(()=>{});throw e}
+   if(weekly)await weeklyLimit.attach(pool,weekly.usage_id,'growth:'+row.id).catch(()=>{});
    await saveStartAnswers(row,v.url,aiAnswers);
    if(gsc)await storage.saveGscUpload(pool,{checkId:row.id,fileName:gsc.fileName,upload:gsc.upload});
    await attachRank(row,b.rank_ref);
-   if(!cached){queue.push({id:row.id,url:v.url,query,topic,market,sitemap,gscRows:gscRowsOf(gsc,v.url)});pump()}
+   if(!cached){queue.push({id:row.id,url:v.url,query,topic,market,sitemap,gscRows:gscRowsOf(gsc,v.url),weeklyId:weekly&&weekly.usage_id});pump()}
    res.status(202).json({success:true,id:row.public_id,key:row.access_key,status:row.status,result_url:resultUrl(row)});
   }catch(e){console.error('[free-growth] start failed',e.message);res.status(503).json({success:false,error:'The free check is temporarily unavailable'})}
  });
@@ -1844,12 +2113,13 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
  async function gscFor(row){
   let list=[];try{list=await storage.listGscUploads(pool,row.id)}catch(e){console.warn('[free-growth] GSC uploads unavailable',String(e&&e.code||'unknown'))}
   // Numbers a GSC report already holds for this page come first; a real upload for the same side wins.
-  let fromReports=[];if(row.published_on||(row.publication_history||[]).length){try{fromReports=await require('./gsc-report-numbers.cjs').reportUploadsFor(pool,{url:row.url,checkId:row.id,inviteId:row.invite_id||null})}catch(e){}}
+  let fromReports=[];if(row.status==='DONE'||row.published_on||(row.publication_history||[]).length){try{fromReports=await require('./gsc-report-numbers.cjs').reportUploadsFor(pool,{url:row.url,checkId:row.id,inviteId:row.invite_id||null})}catch(e){}}
+  const auditLatest=fromReports.reduce((latest,period)=>!latest||period.period_end>=latest.period_end?period:latest,null);
   const term=searchTermOf(row),comparison=reminders.compareUploads([...fromReports,...list],row.published_on||null,term);
   const historical_comparisons=reminders.compareHistory(row.publication_history,[...fromReports,...list],term,row.published_on||null);
-  if(!list.length)return {uploads:0,latest:null,comparison,historical_comparisons};
+  if(!list.length)return {uploads:0,latest:null,audit_latest:auditLatest,comparison,historical_comparisons};
   const last=list[list.length-1];
-  return {difference:require('./gsc-audit-handoff.cjs').auditDifference(list),uploads:list.length,latest:{status:last.status,source:last.basis==='GSC_AUDIT_EXACT_PAGE'?'GSC_REPORT':'UPLOAD',message:last.basis==='GSC_AUDIT_EXACT_PAGE'?'Page totals from your GSC Audit. Only directly linked search terms are used as query evidence.':gscExport.MESSAGES[last.status]||'',file_name:last.file_name,uploaded_at:last.created_at,
+  return {audit_latest:auditLatest,difference:require('./gsc-audit-handoff.cjs').auditDifference(list),uploads:list.length,latest:{status:last.status,source:last.basis==='GSC_AUDIT_EXACT_PAGE'?'GSC_REPORT':'UPLOAD',message:last.basis==='GSC_AUDIT_EXACT_PAGE'?'Page totals from your GSC Audit. Only directly linked search terms are used as query evidence.':gscExport.MESSAGES[last.status]||'',file_name:last.file_name,uploaded_at:last.created_at,
    period:last.period_start?{start:last.period_start,end:last.period_end}:null,totals:last.totals,top_queries:(last.queries||[]).slice(0,10),
    search_term:term||null,search_term_row:gscExport.termInExport({queries:last.queries||[]},term),used_in_research:last.status==='VERIFIED_FOR_PAGE'&&(last.basis!=='GSC_AUDIT_EXACT_PAGE'||(last.queries||[]).length>0)&&!row.cached_from&&!!row.finished_at&&new Date(last.created_at).getTime()<=new Date(row.finished_at).getTime()},
    history:list.map(x=>({status:x.status,uploaded_at:x.created_at,period:x.period_start?{start:x.period_start,end:x.period_end}:null,totals:x.totals})),comparison,historical_comparisons};
@@ -1874,15 +2144,30 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
   // A verified Search Console export changes the research, so a stored result without it is not reused.
   const treated=await treatedFor({url:input.url,market:input.market,owner:accessLabel==='admin',inviteId});
   if(input.query&&treated.some(q=>questionKey(q)===questionKey(input.query)))return res.status(409).json({success:false,code:'QUESTION_ALREADY_TREATED',error:'This question has already been published for this page and market. Choose a different customer question.'});
-  const cacheEligible=!input.gsc&&!input.sitemap&&!input.topic&&!input.aiAnswers.length&&!input.rankRef&&(Boolean(input.query)||!treated.length);
+  const cacheEligible=!input.gsc&&!input.sitemap&&!input.topic&&!input.aiAnswers.length&&!input.prewriteBriefId&&!input.rankRef&&(Boolean(input.query)||!treated.length);
   const cached=!fresh&&cacheEligible?await storage.recentResult(pool,{url:input.url,query:input.query,market:input.market,engineVersion:engineVersion(),accessLabel,inviteId}):null;
   // A cached result costs nothing, so it never uses up an invitation.
   if(!cached&&beforeRun&&!(await beforeRun()))return;
-  const row=await storage.createCheck(pool,{email:input.email,emails:input.emails,ipHash,url:input.url,host:input.host,query:input.query,marketingConsent,cached,cacheEligible,accessLabel,inviteId,market:input.market,uiLang:input.uiLang||null,gscDeclined:!!input.gscDeclined});
+  const create = db => storage.createCheck(db,{email:input.email,emails:input.emails,ipHash,url:input.url,host:input.host,query:input.query,marketingConsent,cached,cacheEligible,accessLabel,inviteId,market:input.market,uiLang:input.uiLang||null,gscDeclined:!!input.gscDeclined,prewriteBriefId:input.prewriteBriefId});
+  let row;
+  if (input.prewriteBaseline?.length) {
+   const db = await pool.connect();
+   try {
+    await db.query('BEGIN');
+    row = await create(db);
+    for (const item of input.prewriteBaseline) {
+     await storage.saveAiAnswer(db,{checkId:row.id,engine:item.engine,rawText:item.text,parsed:item.parsed,recordedAt:item.recordedAt});
+    }
+    await db.query('COMMIT');
+   } catch (error) {
+    await db.query('ROLLBACK').catch(()=>{});
+    throw error;
+   } finally { db.release(); }
+  } else row = await create(pool);
   await saveStartAnswers(row,input.url,input.aiAnswers);
   if(input.gsc)await storage.saveGscUpload(pool,{checkId:row.id,fileName:input.gsc.fileName,upload:input.gsc.upload});
   await attachRank(row,input.rankRef);
-  if(!cached){queue.push({id:row.id,url:input.url,query:input.query,topic:input.topic,market:input.market,inviteId,approved:accessLabel==='admin'||!!inviteId,treated,gscAudit:input.gsc?.upload?.source==='GSC_REPORT'?input.gsc.upload:null,gscRows:gscRowsOf(input.gsc,input.url),sitemap:input.sitemap});pump()}
+  if(!cached){queue.push({id:row.id,url:input.url,query:input.query,topic:input.topic,market:input.market,inviteId,approved:accessLabel==='admin'||!!inviteId,prewriteHandoff:input.prewriteBaseline!==undefined,treated,gscAudit:input.gsc?.upload?.source==='GSC_REPORT'?input.gsc.upload:null,gscRows:gscRowsOf(input.gsc,input.url),sitemap:input.sitemap});pump()}
   res.status(202).json({success:true,id:row.public_id,key:row.access_key,status:row.status,result_url:resultUrl(row)});
  }
  // A check started from the free rank tracker: the tracker account is the access. The e-mail address of the tracker
@@ -1952,10 +2237,11 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
   if(row.status==='FAILED'||!term)return null;
   let answers=[];
   try{answers=await storage.listAiAnswers(pool,row.id)}catch(e){console.warn('[free-growth] AI answers unavailable',String(e&&e.code||'unknown'))}
+  const current = answers.filter(item=>!item.parsed?.prewrite_baseline);
   const aq=aiQuestionOf(row);
-  const summary=ai.summarizeAiAnswers(answers,{pageUrl:row.url,googleUrls:googleUrlsOf(row),query:term,question:aq&&aq.text});
-  const gap=summary.verifiable>0?withStepTwo(await aiGapFor(row,answers,{wait:waitGap}),row.summary&&row.summary.gaps):null;
-  return {search_term:term,ai_question:aq,prompt:ai.growthVerificationPrompt(term,aq&&aq.text),engines:ai.ENGINES,max_paste:ai.MAX_PASTE,answers,summary,gap};
+  const summary=ai.summarizeAiAnswers(current,{pageUrl:row.url,googleUrls:googleUrlsOf(row),query:term,question:aq&&aq.text});
+  const gap=summary.verifiable>0?withStepTwo(await aiGapFor(row,current,{wait:waitGap}),row.summary&&row.summary.gaps):null;
+  return {search_term:term,ai_question:aq,prompt:ai.growthVerificationPrompt(term,aq&&aq.text),engines:ai.ENGINES,max_paste:ai.MAX_PASTE,answers:current,summary,gap};
  }
  // With an uploaded Search Console export, the "not used" limitation says what was actually used.
  function withGscLimits(summary,gscPart){
@@ -1968,6 +2254,9 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
  // Why AI cannot write, in plain words (also for checks stored before this text existed): the research blocker of the
  // report, as the visitor reads it elsewhere on the result, instead of the internal code.
  function withPlainEvidence(summary,row){
+  if(summary?.checked&&row.report?.search_discovery){
+   summary={...summary,checked:{...summary.checked,...searchDiagnostics(row.report.search_discovery)}};
+  }
   const ev=summary&&summary.gaps&&summary.gaps.evidence;if(!ev||ev.status!=='INSUFFICIENT_EVIDENCE')return summary;
   const code=String(row.report&&row.report.editorial_decision_gate&&row.report.editorial_decision_gate.blocker_code||'').toUpperCase();
   const plain=/data blocked/i.test(ev.reason||'')&&BLOCKER_TEXT[code]?BLOCKER_TEXT[code]:ev.reason;
@@ -1986,25 +2275,46 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
  const writingInfo=(row,req)=>({allowed:writingAllowed(row,req),owner_unlocked:!!config.adminKey&&sessionValid(req),
   owner_login_available:!!config.adminKey&&config.writing!=='off',
   remaining:Math.max(0,(config.writeLimit||3)-Number(row.write_count||0)),last:withStyle(viewOf(row.written))});
+ async function proofHistoryOf(row,gsc,aiPart,measurements,owner){
+  const {checked,headline,explanation}=row.summary||{};
+  let answers=aiPart?.answers||[];
+  if(typeof storage.listAiAnswerObservations==='function'){
+   try{answers=await storage.listAiAnswerObservations(pool,row.id)}catch{}
+  }
+  const prewrite=row.prewrite_brief_id?await require('../free-prewrite.cjs').sourceForGrowth(pool,row.prewrite_brief_id,row.url,row.query,{owner}):null;
+  return {
+   prewrite,
+   prewrite_ai_baseline:owner ? answers.filter(item=>item.parsed?.prewrite_baseline)
+    .map(item=>({engine:item.engine,recorded_at:item.created_at,text:item.raw_text,source:item.parsed.source})) : [],
+   baseline:{url:row.url,finished_at:row.finished_at,checked:checked||null,headline:headline||null,explanation:explanation||null},
+   gsc,ai:{summary:aiPart?.summary||null,gap:aiPart?.gap||null,answers:answers.filter(item=>!item.parsed?.prewrite_baseline).map(({engine,parsed,created_at})=>({engine,parsed,recorded_at:created_at})),
+    automatic:row.report?.automatic_ai_answers?.gemini?{gemini:{status:row.report.automatic_ai_answers.gemini.status,source:row.report.automatic_ai_answers.gemini.source}}:null},
+   recommendations:row.summary?.gaps||null,implementation:row.implementation||{},publication:publicationOf(row),contentscore_history:measurements
+  };
+ }
  app.get(apiPath+'/checks/:id',async(req,res)=>{
   const row=await load(req,res);if(!row)return;
   if(req.query.identity==='page')return res.set('Cache-Control','no-store').json({success:true,url:row.url});
   const [aiPart,gscPart,bestOwn]=await Promise.all([aiFor(row),gscFor(row),bestOwnFor(row)]);
   // AI-written topic names in the language of the check (phase 2 of "Spanish is Spanish"); quotes stay as written.
+  const displayLang=FORM_LANGS.includes(req.query.lang)?req.query.lang:row.ui_lang||'en';
   let shown={summary:row.summary,aiGap:aiPart&&aiPart.gap};
-  if(row.status==='DONE'){try{const map=await topicLang.topicTextsFor({pool,row,lang:row.ui_lang||'en',summary:row.summary,aiGap:aiPart&&aiPart.gap,model:reminders.modelFor(config.textModel!==undefined?config.textModel:config.mailModel)});
+  if(row.status==='DONE'){try{const map=await topicLang.topicTextsFor({pool,row,lang:displayLang,summary:row.summary,aiGap:aiPart&&aiPart.gap,model:reminders.modelFor(config.textModel!==undefined?config.textModel:config.mailModel)});
    shown=topicLang.applyTexts(row.summary,aiPart&&aiPart.gap,map)}catch(e){}}
   const cs=require('./contentscore.cjs'),csHistory=cs.mergeHistory(row.url,row.contentscore_history,await cs.sharedHistory(pool,row));
-  res.set('Cache-Control','no-store').json({success:true,status:row.status,ui_lang:row.ui_lang||'en',url:row.url,query:row.query,decision:row.decision,gsc:gscPart,gsc_declined:!!row.gsc_declined&&!(gscPart&&gscPart.latest),
+  res.set('Cache-Control','no-store').json({success:true,status:row.status,ui_lang:displayLang,url:row.url,query:row.query,decision:row.decision,gsc:gscPart,gsc_declined:!!row.gsc_declined&&!(gscPart&&gscPart.latest),
    ai:aiPart?{search_term:aiPart.search_term,ai_question:aiPart.ai_question,prompt:aiPart.prompt,engines:aiPart.engines,max_paste:aiPart.max_paste,summary:aiPart.summary,gap:shown.aiGap,saved_answers:(aiPart.answers||[]).map(function(x){return {engine:x.engine,raw_text:x.raw_text,created_at:x.created_at}})}:null,
     automatic_ai_answers:row.report?.automatic_ai_answers||null,
    research_reader:row.report?.research_reader||null,
+   search_market:row.market?{countries:row.market.countries,language:row.market.language,location:row.market.location}:null,
+   topic_mismatch:row.report?.editorial_decision_gate?.blocker_code==='QUERY_MEANS_SOMETHING_ELSE',
+   tool_access:row.report?.tool_access||null,
    sitemap_import:row.report?.sitemap_import||null,
    customer_question:row.report&&row.report.customer_question||null,competitors:competitorsOf(row.report,row.summary&&row.summary.gaps),
    // One list, most to least important, from the observed research signals (owner 2026-11-19). Never a publish instruction.
    content_priorities:row.status==='DONE'?buildContentPriorities({summary:shown.summary,aiGap:shown.aiGap,report:row.report,bestOwnPage:bestOwn}):null,
    summary:withPlainEvidence(withGscLimits(withAiLimits(shown.summary,aiPart),gscPart),row)||null,cached:!!row.cached_from,error_code:row.error_code||null,
-   contentscore_history:csHistory,contentscore_comparison:cs.compare(csHistory),implementation:row.implementation||{},selected_item_ids:Array.isArray(row.selected_item_ids)?row.selected_item_ids:[],writing:row.status==='DONE'?writingInfo(row,req):null,publication:row.status==='DONE'?publicationOf(row):null,
+   proof_history:row.status==='DONE'?await proofHistoryOf(row,gscPart,aiPart,csHistory,sessionValid(req)):null,contentscore_history:csHistory,contentscore_comparison:cs.compare(csHistory),implementation:row.implementation||{},selected_item_ids:Array.isArray(row.selected_item_ids)?row.selected_item_ids:[],writing:row.status==='DONE'?writingInfo(row,req):null,publication:row.status==='DONE'?publicationOf(row):null,
    offer:offerOf((config.accessKeys||[]).find(k=>k.label===row.access_label)||config),
    new_check_url:(()=>{if(row.access_label==='admin')return basePath+'/admin';
     const k=(config.accessKeys||[]).find(x=>x.label===row.access_label);
@@ -2053,10 +2363,12 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
   if(row.status!=='DONE')return res.status(409).json({success:false,error:'The check has not finished'});
   const [aiPart,gscPart,bestOwn]=await Promise.all([aiFor(row),gscFor(row),bestOwnFor(row)]);
   const report=row.report?.gsc_audit_evidence?{...row.report,gsc_audit_evidence:{...row.report.gsc_audit_evidence,report_id:undefined}}:row.report;
+  const cs=require('./contentscore.cjs');
+  const proof=await proofHistoryOf(row,gscPart,aiPart,cs.mergeHistory(row.url,row.contentscore_history,await cs.sharedHistory(pool,row)),sessionValid(req));
   res.set('Cache-Control','no-store').set('Content-Disposition',`attachment; filename="growth-check-${row.public_id}.json"`)
    .json({generated_by:config.brand+' free Growth check',url:row.url,search_term:row.query||null,checked_at:row.finished_at,
     disclaimer:'Research data only. No ranking or traffic increase is promised. '+(gscPart.latest?(gscPart.latest.used_in_research?'A Search Console export verified for this exact page was used.':gscPart.latest.status==='VERIFIED_FOR_PAGE'?'The latest page-verified Search Console export was not used in the original research.':'A Search Console export was uploaded but is not verified for this exact page; it was not used as evidence.'):'Google Search Console data was not used.'),
-    search_console:gscPart,
+    search_console:gscPart,proof_history:proof,
     selected_item_ids:Array.isArray(row.selected_item_ids)?row.selected_item_ids:[],summary:withGscLimits(withAiLimits(row.summary,aiPart),gscPart),
     content_priorities:buildContentPriorities({summary:row.summary,aiGap:aiPart&&aiPart.gap,report:row.report,bestOwnPage:bestOwn}),
     ai_answers:aiPart?{search_term:aiPart.search_term,ai_question:aiPart.ai_question,prompt:aiPart.prompt,summary:aiPart.summary,
@@ -2160,7 +2472,7 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
  const links={result:row=>baseOf(row)+resultUrl(row),stop:(t,row)=>baseOf(row)+basePath+'/stop/'+encodeURIComponent(t||'')};
  const send=sendEmail||reminders.brevo(fetchImpl);
  const emailConfigured=()=>!!sendEmail||!!process.env.BREVO_API_KEY;
- const publicationOf=row=>({history:(Array.isArray(row.publication_history)?row.publication_history:[]).map(item=>({...item,owner_report:item.report?require('../implementation-report.cjs').ownerReport(item.report,row.ui_lang||'en'):null})),published_on:row.published_on||null,note:row.published_note||null,note_suggestion:row.published_note?null:require('./publication-note.cjs').noteSuggestion(row,row.ui_lang||'nl')||null,reminder_due_at:row.reminder_due_at||null,reminder_sent_at:row.reminder_sent_at||null,
+ const publicationOf=row=>({history:(Array.isArray(row.publication_history)?row.publication_history:[]).map(require('../implementation-report.cjs').publicProofEntry).map(item=>({...item,owner_report:item.report?require('../implementation-report.cjs').ownerReport(item.report,row.ui_lang||'en'):null})),published_on:row.published_on||null,note:row.published_note||null,note_suggestion:row.published_note?null:require('./publication-note.cjs').noteSuggestion(row,row.ui_lang||'nl')||null,reminder_due_at:row.reminder_due_at||null,reminder_sent_at:row.reminder_sent_at||null,
   stopped:!!row.reminder_opt_out_at,email_hint:(Array.isArray(row.emails)&&row.emails.length?row.emails:[row.email]).map(maskEmail).join(', '),email_configured:emailConfigured(),
   windows:row.published_on?reminders.windowsOf(row.published_on):null});
  app.post(apiPath+'/checks/:id/contentscore',async(req,res)=>{
@@ -2185,6 +2497,50 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
    if(!implementation)return res.status(409).json({success:false,error:'Confirmation not saved'});
    res.set('Cache-Control','no-store').json({success:true,implementation,note_suggestion:require('./publication-note.cjs').noteSuggestion({...row,implementation},row.ui_lang||'nl')});
   }catch(e){res.status(503).json({success:false,error:'Could not save the confirmation'})}
+ });
+ app.post(apiPath+'/checks/:id/implementation-report',async(req,res)=>{
+  const row=await load(req,res);if(!row)return;
+  if(row.status!=='DONE')return res.status(409).json({success:false,error:'The check has not finished'});
+  const {parseImplementationReport,ownerReport}=require('../implementation-report.cjs');
+  let report;
+  try{report=parseImplementationReport(req.body?.report,row.url)}
+  catch(e){return res.status(400).json({success:false,error:e.message})}
+  try{
+   const saved=await storage.recordImplementationReport(pool,row.id,report);
+   if(!saved)return res.status(409).json({success:false,error:'Report not saved'});
+   const publication=publicationOf({...row,...saved});
+   res.set('Cache-Control','no-store').json({success:true,report,publication,owner_reports:Object.fromEntries(['en','nl','es'].map(lang=>[lang,ownerReport(report,lang)]))});
+  }catch(e){res.status(503).json({success:false,error:'Could not save the report'})}
+ });
+ app.post(apiPath+'/checks/:id/publication/verify',async(req,res)=>{
+  const row=await load(req,res);if(!row)return;
+  const history=row.publication_history||[];
+  const index=row.published_on?history.findLastIndex(entry=>entry.published_on===row.published_on):-1;
+  if(row.status!=='DONE'||!row.published_on)return res.status(409).json({success:false,error:'Record publication first'});
+  const record=index>=0?history[index]:{recorded_at:null,published_on:row.published_on,summary:row.published_note,source:'legacy',verified:false,report:null};
+  const excerpt=req.body?.excerpt;
+  if(typeof excerpt!=='string'||excerpt.trim().length<200||excerpt.length>12000)return res.status(400).json({success:false,error:'Enter 200–12000 characters of changed text'});
+  const escaped=excerpt.replace(/[&<>]/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[char]));
+  try{
+   const {verifyApprovedContent}=require('../prewrite-implementation.cjs');
+   const {renderPublicGrowthPage}=require('../growth-safe-browser-renderer.cjs');
+   const proof=await verifyApprovedContent(row.url,'<p>'+escaped+'</p>',engineDeps.fetchLive||fetchPublicGrowthHtml,engineDeps.renderLive||renderPublicGrowthPage);
+   if(!proof?.content_check)return res.status(422).json({success:false,error:'Changed text could not be verified on this exact URL'});
+   const saved=await storage.recordPublicationVerification(pool,row.id,index,record,proof);
+   if(!saved)return res.status(409).json({success:false,error:'Publication changed during verification'});
+   res.set('Cache-Control','no-store').json({success:true,publication:publicationOf({...row,...saved})});
+  }catch(e){res.status(503).json({success:false,error:'Live verification is currently unavailable'})}
+ });
+ app.post(apiPath+'/checks/:id/tracker',async(req,res)=>{
+  const row=await load(req,res);if(!row)return;
+  if(row.status!=='DONE')return res.status(409).json({success:false});
+  const token=req.body?.token;
+  if(typeof token!=='string'||!/^[a-f0-9]{48}$/.test(token))return res.status(400).json({success:false});
+  try{
+   const linked=await require('../tracker-proof-sources.cjs').linkFreeGrowthProof(pool,{token,url:row.url,checkId:row.id,ensureCaseSchema:ensureTrackerCaseSchema});
+   if(!linked)return res.status(404).json({success:false});
+   res.set('Cache-Control','no-store').json({success:true,href:linked});
+  }catch(e){res.status(e.code==='42P01'?404:503).json({success:false})}
  });
  app.post(apiPath+'/checks/:id/implementation-report/preview',async(req,res)=>{
   const row=await load(req,res);if(!row)return;
@@ -2370,10 +2726,7 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
  const SESSION='gf_admin',SESSION_MS=12*3600*1000;
  const sign=exp=>crypto.createHmac('sha256',config.adminKey).update('growth-free-admin|'+exp).digest('base64url');
  const readCookie=(req,name)=>{for(const part of String(req.headers&&req.headers.cookie||'').split(';')){const i=part.indexOf('=');if(i>0&&part.slice(0,i).trim()===name)return part.slice(i+1).trim()}return ''};
- function sessionValid(req){
-  const [exp,mac]=readCookie(req,SESSION).split('.');
-  return !!config.adminKey&&Number(exp)>Date.now()&&store.sameKey(sign(exp),mac);
- }
+ function sessionValid(req){return ownerSessionValid(req,config.adminKey)}
  const admin=(req,res)=>{
   const header=req.get?.('x-admin-key')||req.headers?.['x-admin-key'];
   const viaKey=!!config.adminKey&&!!header&&store.sameKey(config.adminKey,header);

@@ -98,6 +98,12 @@ async function runFreeGrowthResearch({url,query,market=null,gscRows=[],sitemapUr
  if(firecrawl&&res.body&&typeof res.body==='object'&&!Array.isArray(res.body)){
   res.body.research_reader={...firecrawl.stats};
  }
+ if (res.statusCode === 200 && res.body?.success) {
+  const {checkToolAccess}=require('./tool-access.cjs');
+  const {renderPublicGrowthPage}=require('../growth-safe-browser-renderer.cjs');
+  const access=await checkToolAccess({report:res.body,url,render:deps.renderToolAccess||renderPublicGrowthPage,fetchLive:deps.fetchLive});
+  if(access)res.body.tool_access=access;
+ }
  return {statusCode:res.statusCode,report:res.body};
 }
 

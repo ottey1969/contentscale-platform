@@ -40,6 +40,22 @@ test('owner makes a report in the browser and the company opens the private link
   const href=await page.getAttribute('#made a.btn','href');assert.match(href,/^\/gsc\/r\//);
   // Owner 2026-11-20: reports with and without Search Console in two separate sections.
   await page.waitForSelector('#listWith table');assert.match(await page.textContent('#listWith'),/Acme Roofing/);assert.doesNotMatch(await page.textContent('#listWithout'),/Acme Roofing/);
+  const latestExport=zip({
+   'Pages.csv':'Top pages,Clicks,Impressions,CTR,Position\n'+S+'/roof-repair/,35,2200,1.59%,5.1',
+   'Chart.csv':'Date,Clicks,Impressions,CTR,Position\n2026-11-15,4,25,16%,5\n2026-11-16,8,85,9.41%,5'
+  });
+  const added=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/period'));
+  const message=page.waitForEvent('dialog').then(async dialog=>{const summary=dialog.message();await dialog.accept();return summary});
+  await page.locator('#listWith [data-period]').setInputFiles({name:'newer.zip',mimeType:'application/zip',buffer:latestExport});
+  const uploaded=await (await added).json();
+  assert.equal(uploaded.success,true);
+  assert.equal(uploaded.period.end,'2026-11-16');
+  assert.match(await message,/Added: 1 pages/);
+  await page.getByText('Latest added period ends 2026-11-16', { exact:true }).waitFor();
+  const saved=(await pool.query("SELECT report FROM gsc_reports WHERE title='Acme Roofing — Search Console'")).rows[0].report;
+  assert.equal(saved.kpis.period.end,'2026-11-14','the original Audit period is preserved');
+  assert.equal(saved.after.period.end,'2026-11-16');
+
   // The company: a fresh browser without the owner's session, on a phone.
   const phone=await browser.newContext({viewport:{width:390,height:844}}),p2=await phone.newPage();const e2=[];p2.on('pageerror',e=>e2.push(e.message));
   const resp=await p2.goto(base+href);assert.equal(resp.status(),200);

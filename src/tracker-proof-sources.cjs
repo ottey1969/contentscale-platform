@@ -129,11 +129,11 @@ async function loadProofSources(pool, { clientId, pageId, url, events }) {
     const canReadResearch = await require('./growth-free/gsc-audit-handoff.cjs').auditResearchAvailable(pool,{...row,id});
     const { report, cached_from, ...proof } = row;
     const gsc = (await growth.listGscUploads(pool, id)).filter(item => item.status === 'VERIFIED_FOR_PAGE');
-    const ai = (canReadResearch ? await growth.listAiAnswerObservations(pool, id) : []).map(({ engine, parsed, created_at }) => ({
+    const ai = (canReadResearch ? await growth.listAiAnswerObservations(pool, id) : []).filter(item=>!item.parsed?.prewrite_baseline).map(({ engine, parsed, created_at }) => ({
       engine, recorded_at: created_at, source_status: parsed?.resources_status ?? null,
       exact_url_listed: parsed?.sources_verifiable === true ? (parsed.sources || []).some(source => exact(source, url)) : null
     }));
-    out.free_growth.push({ ...proof, summary: canReadResearch ? proof.summary : null, gsc, ai });
+    out.free_growth.push({ ...proof, publication_history:proof.publication_history?.map(require('./implementation-report.cjs').publicProofEntry), summary: canReadResearch ? proof.summary : null, gsc, ai });
   }
   return { tracker_client_id: clientId, tracker_page_id: pageId, url, ...out };
 }
@@ -215,6 +215,34 @@ async function revokeNetworkAi(db, placementId) {
       FROM tracker_case_study_events WHERE source=$2 AND event_type IN ($3,$4) AND event_data->>'source_id'=$1
       ORDER BY tracker_client_id,tracker_page_id,event_data->>'url',id DESC
     ) AS latest WHERE event_type=$4`, [String(placementId), NETWORK_AI, NETWORK_REVOKE, NETWORK_RELEASE]);
+}
+
+async function linkFreeGrowthProof(pool,{token,url,checkId,ensureCaseSchema}){
+ if(!/^[a-f0-9]{48}$/i.test(token))return null;
+ const findPage=async(db,lock=false)=>{
+   const {rows}=await db.query(`SELECT p.id,p.url,p.tracker_client_id FROM tracker_pages p
+     JOIN tracker_clients c ON c.id=p.tracker_client_id
+     WHERE c.token=$1 AND c.status IS DISTINCT FROM 'deleted' AND p.url=$2
+     LIMIT 2`+(lock?' FOR UPDATE OF p,c':''),[token,url]);
+   return rows.length===1?rows[0]:null;
+ };
+ if(!await findPage(pool))return null;
+ await ensureProofSourceSchema(pool,ensureCaseSchema);
+ const db=await pool.connect();
+ let broken;
+ try{
+  await db.query('BEGIN');
+  const page=await findPage(db,true);
+  if(!page||!await bindProofSource(db,page,'free_growth',checkId,url)){
+   await db.query('ROLLBACK');
+   return null;
+  }
+  await db.query('COMMIT');
+  return '/track/'+encodeURIComponent(token)+'?page='+page.id;
+ }catch(error){
+  try{await db.query('ROLLBACK');}catch(e){broken=e;}
+  throw error;
+ }finally{db.release(broken);}
 }
 
 async function quickScanForRegistration(db, token, domain) {
@@ -312,5 +340,5 @@ function registerProofSourceRoutes(app, pool, { ensureCaseSchema, resolveQuickSc
   });
 }
 
-module.exports = { EVENT, auditPageEvidence, loadProofSources, loadPageProofSources, registerProofSourceRoutes,
+module.exports = { linkFreeGrowthProof, EVENT, auditPageEvidence, loadProofSources, loadPageProofSources, registerProofSourceRoutes,
   ensureProofSourceSchema, quickScanForRegistration, registerQuickScanProof, releaseNetworkAi, revokeNetworkAi };

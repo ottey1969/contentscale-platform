@@ -29,6 +29,7 @@ function registerGrowthExecution(app,pool,deps={}){
   const {createGrowthAdminMiddleware}=require('./growth-wordpress-admin-auth.cjs');
   const verifyGrowthAdmin=createGrowthAdminMiddleware(pool);
   registerGrowthWordPressPreflightRoute({app,pool,verifyEngineAccess:verifyGrowthAdmin});
+  require('./growth-wordpress-audit-route.cjs').registerGrowthWordPressAuditRoute({app,pool,verifyGrowthAdmin});
   const {registerGrowthWordPressApprovalRoute}=require('./growth-wordpress-identity-approval-route.cjs');
   registerGrowthWordPressApprovalRoute({app,pool,verifyGrowthAdmin});
   const {registerGrowthWordPressConnectionRoute}=require('./growth-wordpress-connection-route.cjs');
