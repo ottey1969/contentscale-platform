@@ -251,7 +251,7 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
    const check = await require('./growth-free/store.cjs').getCheck(pool,req.params.publicId,token);
    if (!check || check.status !== 'DONE') return deny(404,'WORDPRESS_PROPOSAL_SOURCE_NOT_FOUND');
    const links = await require('./growth-wordpress-links.cjs').readNlWordPressLinks({
-    target:check.url,kind,page,source,anchor,fetchImpl,readPublication
+    target:check.url,query:check.query,kind,page,source,anchor,fetchImpl,readPublication
    });
    return res.json({success:true,links});
   } catch (error) {

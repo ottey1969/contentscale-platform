@@ -228,15 +228,21 @@
     const preview = document.createElement('button');
     preview.textContent = 'Bekijk linkvoorstel';
     form.append(preview);
+    const suggestionsOutput = document.createElement('pre');
+    suggestionsOutput.style.whiteSpace = 'pre-wrap';
     const proposalOutput = document.createElement('pre');
     proposalOutput.setAttribute('role','status');
     proposalOutput.style.whiteSpace = 'pre-wrap';
     const fields = [source.parentNode,anchor.parentNode,preview];
+    const describe = ({source,target,anchor,heading,paragraph}) =>
+      ['Bron: '+source,'Doel: '+target,'Ankertekst: '+anchor,
+        ...(heading ? ['Onder kop: '+heading] : []),'Alinea: '+paragraph].join('\n');
     function reset() {
       for (const element of fields) element.hidden = true;
       source.replaceChildren();
       anchor.value = '';
       output.textContent = '';
+      suggestionsOutput.textContent = '';
       proposalOutput.textContent = '';
     }
     reset();
@@ -247,6 +253,7 @@
     scan.type = preview.type = 'submit';
     form.append(proposalOutput);
     form.insertBefore(output,source.parentNode);
+    form.insertBefore(suggestionsOutput,source.parentNode);
     panel.append(summary,form);
     container.append(panel);
 
@@ -285,13 +292,14 @@
         }
         const links = result.links;
         if (propose) {
-          const {source,target,anchor,heading,paragraph} = links.proposal;
-          status.textContent = ['Bron: '+source,'Doel: '+target,'Ankertekst: '+anchor,
-            ...(heading ? ['Onder kop: '+heading] : []),'Alinea: '+paragraph].join('\n');
+          status.textContent = describe(links.proposal);
         } else {
           status.textContent = ['Uitgaand op de openbare pagina',...links.outgoing,
             '', 'Inkomend in de WordPress-inhoud van deze batch',...links.incoming,
             '', links.checked+' items gecontroleerd.'+(links.may_have_next_page ? ' Controleer ook de volgende batch.' : '')].join('\n');
+          suggestionsOutput.textContent = links.suggestions?.length ?
+            'Automatische linkvoorstellen voor deze batch\n\n'+links.suggestions.map(describe).join('\n\n') :
+            'Geen passende automatische linkvoorstellen in deze batch.';
           for (const url of links.sources.filter(url=>!links.incoming.includes(url))) source.add(new Option(url,url));
           for (const element of fields) element.hidden = !source.options.length;
         }
