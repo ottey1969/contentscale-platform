@@ -132,6 +132,9 @@ function prepareNlWordPressLink(post, proposal) {
  if (inspectWordPressPublication(raw,proposal.source).outgoing_internal_links.includes(proposal.target)) {
   throw Error('WORDPRESS_LINK_ALREADY_LINKED');
  }
+ // WordPress can render an in-word straight apostrophe as a curly apostrophe.
+ const comparableText = value=>value.trim().replace(/(\p{L})’(?=\p{L})/gu,"$1'");
+ const reviewedParagraph = comparableText(proposal.paragraph);
  const fragment = parseFragment(raw,{sourceCodeLocationInfo:true});
  const containers = new Set(['article','aside','div','footer','header','main','section']);
  const nodes = [...fragment.childNodes];
@@ -140,7 +143,7 @@ function prepareNlWordPressLink(post, proposal) {
   const node = nodes.pop();
   if (containers.has(node.tagName)) nodes.push(...node.childNodes);
   if (node.tagName === 'p' && node.childNodes.length === 1 &&
-      node.childNodes[0].nodeName === '#text' && node.childNodes[0].value.trim() === proposal.paragraph) {
+      node.childNodes[0].nodeName === '#text' && comparableText(node.childNodes[0].value) === reviewedParagraph) {
    matches.push(node);
   }
  }
@@ -171,7 +174,7 @@ function prepareNlWordPressLink(post, proposal) {
  const link = children.find(node=>node.tagName === 'a');
  const linkText = link?.childNodes.map(node=>node.value).join('');
  if (linkText !== proposal.anchor ||
-     children.map(node=>node === link ? linkText : node.value).join('').trim() !== proposal.paragraph) {
+     comparableText(children.map(node=>node === link ? linkText : node.value).join('')) !== reviewedParagraph) {
   throw Error('WORDPRESS_LINK_RAW_PLACEMENT');
  }
  const updated_raw = raw.slice(0,startTag.endOffset)+replaced+raw.slice(endTag.startOffset);

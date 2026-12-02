@@ -744,3 +744,16 @@ test('NL AI Overview proposals accept the Dutch anchor AI-overzicht without exte
  const unrelated = await readNlWordPressLinks({...options,target:origin+'/diensten/',query:'technische SEO diensten'});
  assert.deepEqual(unrelated.suggestions,[]);
 });
+
+test('NL link preparation preserves the raw apostrophe when WordPress renders smart punctuation', () => {
+ const {prepareNlWordPressLink} = require('../src/growth-wordpress-links.cjs');
+ const source = 'https://nl.contentscale.site/ai-zichtbaarheid/';
+ const target = 'https://nl.contentscale.site/wat-is-een-ai-overview/';
+ const raw = '<div><p>Afbeeldingen en video\'s vergroten je kans op visuele AI-overzichten.</p></div>';
+ const post = {id:74,type:'page',link:source,status:'publish',modified_gmt:'2026-12-02T12:00:00',content:{raw}};
+ const proposal = {source,target,anchor:'AI-overzichten',paragraph:'Afbeeldingen en video’s vergroten je kans op visuele AI-overzichten.'};
+ const plan = prepareNlWordPressLink(post,proposal);
+ assert.equal(plan.updated_raw,raw.replace('AI-overzichten','<a href="'+target+'">AI-overzichten</a>'));
+ assert.equal(plan.backup.raw,raw);
+ assert.throws(()=>prepareNlWordPressLink(post,{...proposal,paragraph:proposal.paragraph.replace('video’s','foto’s')}),/LINK_RAW_PLACEMENT/);
+});
