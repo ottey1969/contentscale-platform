@@ -21,34 +21,11 @@ function registerGrowthWordPressConnectionRoute({app,pool,verifyGrowthAdmin,fetc
 <small>Maak een Application Password aan in WordPress onder Gebruikers → Profiel. Je normale WordPress-wachtwoord wordt hier niet gebruikt. Het wachtwoord wordt niet in de browser opgeslagen.</small>
 <button id="submit" type="submit">Connect &amp; Verify</button></form><div id="result" role="status" aria-live="polite"></div>
 <p><small>Na een succesvolle verbinding kun je de Growth-controles uitvoeren. Sluit dit venster na gebruik.</small></p></main>
+<script src="/wp-connect-preview.js?v=admin-session" defer></script>
 <script>
 (function(){
 'use strict';
 var form=document.getElementById('connect-form'),btn=document.getElementById('submit'),msg=document.getElementById('result');
-function key(){
- var preferred=['super_admin_session_token','superAdminToken','super_admin_token','adminToken','admin_token','adminKey','admin_key','lc_admin_key','lcAdminKey','engineAdminKey'];
- function candidate(value){
-  if(typeof value!=='string')return '';
-  if(/^[a-f0-9]{64}$/i.test(value.trim()))return value.trim();
-  try{var data=JSON.parse(value);if(data&&typeof data==='object'){
-   for(var prop of ['session_token','sessionToken','token','admin_token','adminToken','key']){
-    if(typeof data[prop]==='string'&&/^[a-f0-9]{64}$/i.test(data[prop]))return data[prop];
-   }
-  }}catch(e){}
-  return '';
- }
- for(var store of [localStorage,sessionStorage]){
-  try{
-   for(var name of preferred){var token=candidate(store.getItem(name));if(token)return token;}
-   for(var i=0;i<store.length;i++){
-    var name=store.key(i);
-    if(!/admin|super|session|auth/i.test(name||''))continue;
-    var token=candidate(store.getItem(name));if(token)return token;
-   }
-  }catch(e){}
- }
- return '';
-}
 var auto=document.getElementById('auto-profile'),site=document.getElementById('site'),profileField=document.getElementById('profile');
 auto.addEventListener('change',function(){
  profileField.disabled=auto.checked;
@@ -56,7 +33,7 @@ auto.addEventListener('change',function(){
 });
 form.addEventListener('submit',async function(event){
  event.preventDefault();btn.disabled=true;btn.textContent='Checking…';msg.className='';msg.style.display='none';
- var pass=document.getElementById('password'),token=key(),profile=auto.checked?'auto':profileField.value;
+ var pass=document.getElementById('password'),token=window.WordPressMetadataPreview?.sessionKey(),profile=auto.checked?'auto':profileField.value;
  try{
  if(!token)throw Error('Geen beheerderssessie gevonden in deze browser. Log in op het ContentScale-beheerdersdashboard in hetzelfde browserprofiel en open het formulier opnieuw.');
  var response=await fetch('/api/growth/wordpress/profile/'+encodeURIComponent(profile)+'/connect',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','x-admin-key':token},body:JSON.stringify({site_url:document.getElementById('site').value,username:document.getElementById('username').value,application_password:pass.value})});
