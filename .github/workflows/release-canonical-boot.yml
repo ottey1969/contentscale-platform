@@ -5,6 +5,35 @@ on:
   pull_request:
     paths:
       - 'src/index.js'
+      - 'src/contact-suppression-schema.cjs'
+      - 'src/network-acquisition-invitations.cjs'
+      - 'src/network-contact-staging-admin.cjs'
+      - 'public/network-acquisition.html'
+      - 'src/network/register-network.js'
+      - 'src/network/post-publication-ai.cjs'
+      - 'public/network-post-publication-ai.html'
+      - 'src/network-publication-monitor.cjs'
+      - 'src/network-maps-acquisition.cjs'
+      - 'src/tracker-growth-execution.cjs'
+      - 'public/lead-crawler.html'
+      - 'src/network-prewrite-contract.cjs'
+      - 'src/prospect-research-proof.cjs'
+      - 'src/tracker-registration-identity.cjs'
+      - 'src/tracker-proof-sources.cjs'
+      - 'tests/e2e-prospect-quick-scan-browser.test.cjs'
+      - 'tests/e2e-ceo-background-report-postgres.test.cjs'
+      - 'tests/e2e-audit-checkpoints-postgres.test.cjs'
+      - 'tests/e2e-lead-crawler-admin-browser.test.cjs'
+      - 'tests/e2e-network-contact-staging-browser.test.cjs'
+      - 'tests/e2e-contact-promotion-postgres.test.cjs'
+      - 'tests/e2e-contact-promotion-browser.test.cjs'
+      - 'tests/e2e-prospect-campaign-schema-postgres.test.cjs'
+      - 'tests/e2e-tracker-registration-postgres.test.cjs'
+      - 'tests/e2e-tracker-gsc-import-postgres.test.cjs'
+      - 'tests/e2e-network-test-lab-browser.test.cjs'
+      - 'tests/e2e-network-precheck-postgres.test.cjs'
+      - 'tests/e2e-network-post-publication-ai.test.cjs'
+      - 'tests/network-prewrite-route-gates.test.cjs'
       - 'tests/fixtures/staging-boot-schema.sql'
       - 'tests/staging-boot-no-egress.cjs'
       - '.github/workflows/release-canonical-boot.yml'
@@ -30,6 +59,7 @@ jobs:
           --health-retries 12
     env:
       NODE_ENV: test
+      LC_ADMIN_CODE: prospect-crawler-ci-fixture-only
       CI: 'true'
       CS_DEPLOYMENT_TIER: production
       ENABLE_TRACKER_SCHEDULER: '0'
@@ -69,11 +99,15 @@ jobs:
           git diff --check
       - name: Prepare canonical production artifact (same as Docker build)
         run: node scripts/prepare-canonical-production.cjs
+      - name: Install Chromium for the prospect and Network browser regressions
+        run: |
+          npm install --ignore-scripts --no-save --no-package-lock playwright@1.47.2
+          npx playwright install --with-deps chromium
       - name: Boot full canonical application on localhost with external network denied
         run: |
           set -euo pipefail
           node --check src/index.js
-          node --require ./tests/staging-boot-no-egress.cjs index.cjs >/tmp/canonical-boot.log 2>&1 &
+          NETWORK_ENABLED=1 BREVO_API_KEY=staging-ci-quick-scan-fixture node --require ./tests/staging-boot-no-egress.cjs index.cjs >/tmp/canonical-boot.log 2>&1 &
           app_pid=$!
           trap 'kill $app_pid 2>/dev/null || true' EXIT
           reached=0
@@ -87,18 +121,43 @@ jobs:
             echo 'FAIL: main-based full application did not start against disposable DB'
             exit 1
           fi
+          for i in $(seq 1 40); do
+            if grep -Fq 'All tables ready & migrated' /tmp/canonical-boot.log; then break; fi
+            if ! kill -0 "$app_pid" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          if ! grep -Fq 'All tables ready & migrated' /tmp/canonical-boot.log; then
+            tail -n 80 /tmp/canonical-boot.log
+            echo 'FAIL: canonical database initialization did not finish'
+            exit 1
+          fi
           node - <<'NODE'
           const fs=require('fs'),{Client}=require('pg');
           (async()=>{
             const build=JSON.parse(fs.readFileSync('/tmp/canonical-build.json','utf8'));
             if(!build||typeof build!=='object')throw Error('Build info invalid');
+            if(!build.network_module_loaded||build.network_module_match!==true)
+              throw Error('Canonical Network module '+build.network_module_version+' differs from expected '+build.network_expected_module_version);
             const c=new Client({connectionString:process.env.DATABASE_URL});await c.connect();
             try{
-              const q=await c.query("SELECT to_regclass('public.tracker_pages') AS pages,to_regclass('public.tracker_case_studies') AS cases");
-              if(!q.rows[0].pages||!q.rows[0].cases)throw Error('Canonical Tracker schema missing');
+              const q=await c.query("SELECT to_regclass('public.tracker_pages') AS pages,to_regclass('public.tracker_case_studies') AS cases,to_regclass('public.prewrite_briefs') AS briefs");
+              if(!q.rows[0].pages||!q.rows[0].cases||!q.rows[0].briefs)throw Error('Canonical Tracker or Pre-Write schema missing');
             }finally{await c.end()}
           })().catch(e=>{console.error(e);process.exitCode=1});
           NODE
           echo 'PASS: isolated canonical full-app boot and Tracker schema'
+          NETWORK_E2E_BASE="$APP_URL" node --test tests/e2e-network-contact-staging-browser.test.cjs
+          PROSPECT_E2E_BASE="$APP_URL" PROSPECT_E2E_MAIL_FIXTURE=1 node --test tests/e2e-prospect-quick-scan-browser.test.cjs
+          node --test tests/e2e-ceo-background-report-postgres.test.cjs
+          node --test tests/e2e-audit-checkpoints-postgres.test.cjs
+          PROSPECT_E2E_BASE="$APP_URL" node --test tests/e2e-lead-crawler-admin-browser.test.cjs
+          node --test tests/e2e-contact-promotion-postgres.test.cjs
+          PROSPECT_E2E_BASE="$APP_URL" node --test tests/e2e-contact-promotion-browser.test.cjs
+          node --test tests/e2e-prospect-campaign-schema-postgres.test.cjs
+          node --test tests/e2e-tracker-registration-postgres.test.cjs tests/e2e-tracker-gsc-import-postgres.test.cjs
+          NETWORK_E2E_BASE="$APP_URL" node --test tests/e2e-network-test-lab-browser.test.cjs
+          node --test tests/e2e-network-precheck-postgres.test.cjs
+          NETWORK_POST_AI_BROWSER=1 node --test tests/e2e-network-post-publication-ai.test.cjs
+          node --test tests/network-prewrite-route-gates.test.cjs
       - name: Writable Case Study baseline and replay on disposable PostgreSQL (rollback)
         run: node tests/e2e-case-study-postgres.cjs

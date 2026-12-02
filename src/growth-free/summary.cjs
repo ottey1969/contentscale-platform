@@ -60,6 +60,16 @@ const {buildGapList}=require('../growth-gap-list.cjs');
 const {reconcileOutcome}=require('../growth-outcome.cjs');
 const gapList=ov=>buildGapList({competitor_overview:ov});
 
+function searchDiagnostics(discovery={}){
+ const fromGoogle=discovery.source==='SERPER_GOOGLE_ORGANIC';
+ const error=discovery.optional_google_failure_reason||(fromGoogle?discovery.reason:null);
+ return {
+  google_lookup_status:discovery.optional_google_status||(fromGoogle?discovery.status:null),
+  google_lookup_error:/^HTTP_[1-5][0-9]{2}$/.test(error||'')?error:null,
+  google_lookup_failure:discovery.optional_google_failure_category||(fromGoogle?discovery.failure_category:null)||null
+ };
+}
+
 function summarizeFreeGrowth(report,{url,query}={}){
  const gate=report&&report.editorial_decision_gate||{};
  const decision=gate.decision||'DATA_BLOCKED';
@@ -82,6 +92,7 @@ function summarizeFreeGrowth(report,{url,query}={}){
   results_not_used:resultsNotUsed(discovery),
   google_redirect_links:discovery.google_redirect_links||null,
   ranking_pages_read:read||Number(coverage.competitors_considered)||0,
+  ...searchDiagnostics(discovery),
   // Per target market, whichever source answered; a derived market is labelled as not confirmed.
   search_market:(discovery.market_coverage?.markets||[]).some(m=>m.researched)?
    discovery.market_coverage.markets.filter(m=>m.researched).map(m=>m.country):null,
@@ -157,8 +168,20 @@ function summarizeFreeGrowth(report,{url,query}={}){
   'Only Google\'s normal search results were compared. AI answers (ChatGPT, Perplexity, Google AI Overviews) were not checked automatically; only answers you paste below are analysed.',
   ...(gate.research_limitations||[]).slice(0,3).map(x=>typeof x==='string'?x:(x.detail||x.message||x.code||'')).filter(Boolean)
  ];
- if(scopeNote)limitations.push('Google shows more than one kind of page for this search. Your page was compared only with the '+gate.intent_scope.compared_with+' ('+gate.intent_scope.results_of_this_type+' of '+gate.intent_scope.of+'). '+scopeNote);
+ // The generic note only repeats "compared only with …"; the specific notes (where the other intent lives) are added.
+ if(scopeNote)limitations.push('Google shows more than one kind of page for this search. Your page was compared only with the '+gate.intent_scope.compared_with+' ('+gate.intent_scope.results_of_this_type+' of '+gate.intent_scope.of+').'+(/^Google shows several page types/.test(scopeNote)?'':' '+scopeNote));
  const gaps=buildGapList(report||{});
+ // Free Growth must not call a topic 'recommended' while the actual editorial evidence decision is blocked.
+ // Keep every source and heading available for manual review and export; disable automatic writing.
+ // Exception (owner case report 67): a block by the word-based task check after the pages were read keeps the topics that
+ // the gap list itself supports with competitor text from two ranking pages.
+ const taskCheckTopics=gaps.evidence&&gaps.evidence.status==='ENOUGH_EVIDENCE'&&(gaps.recommended||[]).length>0;
+ if(decision==='DATA_BLOCKED'&&!taskCheckTopics){
+  gaps.items=(gaps.items||[]).map(item=>({...item,recommended:false}));
+  gaps.recommended=[];
+  gaps.writing_allowed=false;
+  gaps.evidence={status:'INSUFFICIENT_EVIDENCE',readable_ranking_pages:checked.ranking_pages_read,reason:'The final editorial evidence gate did not verify a content change. Differences remain research observations only.'};
+ }
  // One outcome: no required change, but topics on 2+ ranking pages missing here are named, not hidden behind "no change".
  const context=reconcileOutcome({decision:gate,gapList:gaps});
  if(context){headline=context.headline;explanation=context.note;
@@ -169,4 +192,4 @@ function summarizeFreeGrowth(report,{url,query}={}){
   promises:'No ranking or traffic increase is promised. Nothing was changed on your website.'};
 }
 
-module.exports={summarizeFreeGrowth,BLOCKER_TEXT,gapList};
+module.exports={summarizeFreeGrowth,BLOCKER_TEXT,gapList,searchDiagnostics};

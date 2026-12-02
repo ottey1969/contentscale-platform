@@ -4,7 +4,35 @@ on:
     paths:
       - 'src/prewrite-ai-answer-research.cjs'
       - 'src/prewrite-brief-research.cjs'
+      - 'src/prewrite-implementation.cjs'
+      - 'src/growth-safe-browser-renderer.cjs'
+      - 'tests/prewrite-rendered-proof-browser.test.cjs'
+      - 'src/implementation-report.cjs'
+      - 'src/prospect-research-proof.cjs'
+      - 'tests/prewrite-implementation.test.cjs'
+      - 'tests/prewrite-parity-quality.test.cjs'
+      - 'tests/free-prewrite-parity.test.cjs'
+      - 'src/growth-free-firecrawl-reader.cjs'
+      - 'src/prewrite-quality.cjs'
+      - 'tests/prewrite-own-offer-no-competitors.test.cjs'
+      - 'tests/free-prewrite-public.test.cjs'
+      - 'tests/free-prewrite-not-passed-readable.test.cjs'
+      - 'src/free-prewrite.cjs'
+      - 'src/public-chat.cjs'
+      - 'public/chat-widget.js'
+      - 'tests/public-chat-widget.test.cjs'
+      - 'public/free-prewrite.js'
+      - 'src/tracker-proof-sources.cjs'
+      - 'src/gsc-report/compare.cjs'
+      - 'src/gsc-report/store.cjs'
+      - 'tests/tracker-proof-sources.test.cjs'
+      - 'tests/gsc-growth-authorized-history.test.cjs'
       - 'src/index.js'
+      - 'public/index.html'
+      - 'public/nl/index.html'
+      - 'public/es/index.html'
+      - 'src/scan-url-input.cjs'
+      - 'tests/scanner-leaderboard-submit.test.cjs'
       - 'tests/fixtures/prewrite-legacy-inline-*.cjs'
       - 'scripts/prepare-canonical-production.cjs'
       - 'package.json'
@@ -43,7 +71,28 @@ on:
     paths:
       - 'src/prewrite-ai-answer-research.cjs'
       - 'src/prewrite-brief-research.cjs'
+      - 'src/prewrite-implementation.cjs'
+      - 'src/implementation-report.cjs'
+      - 'src/prospect-research-proof.cjs'
+      - 'tests/prewrite-implementation.test.cjs'
+      - 'tests/prewrite-parity-quality.test.cjs'
+      - 'tests/free-prewrite-parity.test.cjs'
+      - 'src/growth-free-firecrawl-reader.cjs'
+      - 'src/prewrite-quality.cjs'
+      - 'tests/free-prewrite-public.test.cjs'
+      - 'tests/free-prewrite-not-passed-readable.test.cjs'
+      - 'src/free-prewrite.cjs'
+      - 'public/free-prewrite.js'
+      - 'src/tracker-proof-sources.cjs'
+      - 'src/gsc-report/compare.cjs'
+      - 'src/gsc-report/store.cjs'
+      - 'tests/tracker-proof-sources.test.cjs'
       - 'src/index.js'
+      - 'public/index.html'
+      - 'public/nl/index.html'
+      - 'public/es/index.html'
+      - 'src/scan-url-input.cjs'
+      - 'tests/scanner-leaderboard-submit.test.cjs'
       - 'tests/fixtures/prewrite-legacy-inline-*.cjs'
       - 'scripts/prepare-canonical-production.cjs'
       - 'tests/prewrite-ai-answer-*.test.cjs'
@@ -86,7 +135,7 @@ jobs:
       - name: Validate 5-system writing research, canonical integration and the migration reference
         run: node --test tests/prewrite-client-mail.test.cjs tests/prewrite-not-passed-reason.test.cjs tests/prewrite-brief-decision-on-top.test.cjs src/prewrite-evidence-relevance.test.cjs tests/prewrite-sources-quality.test.cjs tests/prewrite-ai-answer-research.test.cjs tests/prewrite-ai-answer-integration.test.cjs tests/prewrite-research-prompt-contract.test.cjs tests/prewrite-brief-research-migration.test.cjs tests/prewrite-ai-answer-validation.test.cjs tests/prewrite-production-findings.test.cjs tests/prewrite-expand-existing.test.cjs tests/growth-exact-competitor-urls.test.cjs
       - name: Research Prompt tab in a real browser (real Pre-Write markup from the canonical build)
-        run: npm install --no-save --no-package-lock playwright@1.47.2 && npx playwright install --with-deps chromium && node --test tests/prewrite-research-tab-browser.test.cjs tests/prewrite-growth-handoff-browser.test.cjs tests/growth-cms-handoff-zero-statements.test.cjs tests/tracker-growth-personal-voice.test.cjs tests/tracker-growth-flagged-remove-all.test.cjs tests/tracker-growth-clear-flow.test.cjs tests/tracker-growth-flagged-keep.test.cjs
+        run: npm install --no-save --no-package-lock playwright@1.47.2 && npx playwright install --with-deps chromium && node --test tests/scanner-leaderboard-submit.test.cjs tests/free-prewrite-ai-prompt.test.cjs tests/free-prewrite-availability.test.cjs tests/prewrite-parity-quality.test.cjs tests/free-prewrite-parity.test.cjs tests/prewrite-research-tab-browser.test.cjs tests/prewrite-growth-handoff-browser.test.cjs tests/growth-cms-handoff-zero-statements.test.cjs tests/tracker-growth-personal-voice.test.cjs tests/tracker-growth-flagged-remove-all.test.cjs tests/tracker-growth-clear-flow.test.cjs tests/tracker-growth-flagged-keep.test.cjs tests/prewrite-own-offer-no-competitors.test.cjs tests/prewrite-fetch-ai-answers.test.cjs tests/public-chat-widget.test.cjs tests/free-prewrite-intent-current.test.cjs tests/free-prewrite-market-readable.test.cjs tests/free-prewrite-language-switch.test.cjs tests/free-prewrite-readable-full.test.cjs tests/prewrite-official-sources.test.cjs tests/prewrite-brief-claims-links.test.cjs tests/free-prewrite-citation-needs.test.cjs tests/free-prewrite-correction-keeps-ai.test.cjs
       - name: Verify idempotent canonical build
         run: node scripts/prepare-canonical-production.cjs --verify-only
       - name: Execute Railway Railpack build step and syntax-check built server
@@ -118,7 +167,9 @@ jobs:
           node-version: '20'
       - name: Install dependencies without scripts
         run: npm install --ignore-scripts --no-package-lock --no-audit --no-fund
+      - name: Exercise Implementation Report and publication on isolated PostgreSQL
+        run: node --test tests/prewrite-implementation.test.cjs tests/tracker-proof-sources.test.cjs tests/gsc-report-before-after.test.cjs tests/gsc-growth-authorized-history.test.cjs
       - name: Pre-Write research through the real server routes (Tracker page, Complete missing only, reopen)
         run: node --test tests/prewrite-brief-research-e2e.test.cjs tests/internal-usage-not-for-clients-e2e.test.cjs tests/tracker-case-study-end-e2e.test.cjs
-      - name: Free Growth end to end in a real browser against PostgreSQL (no Tracker writes)
-        run: npm install --no-save --no-package-lock playwright@1.47.2 && npx playwright install --with-deps chromium && node --test tests/growth-free-e2e.test.cjs
+      - name: Free Growth and Pre-Write verification in a real browser
+        run: npm install --no-save --no-package-lock playwright@1.47.2 && npx playwright install --with-deps chromium && node --test tests/growth-free-e2e.test.cjs tests/prewrite-rendered-proof-browser.test.cjs tests/free-prewrite-public.test.cjs tests/free-prewrite-not-passed-readable.test.cjs
