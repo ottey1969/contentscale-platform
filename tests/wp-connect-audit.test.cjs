@@ -563,6 +563,7 @@ test('NL link approval records the reviewed placement and rejects source changes
  let rendered = '<p>Een concrete aanpak werkt.</p>';
  let handler,writeHandler;
  const dispatches = [];
+ let duplicateProfile = false;
  registerGrowthWordPressAuditRoute({
   app:{get(){},post(path,middleware,fn){if(path.includes('/internal-links/')) handler=fn;
    if(path.includes('/internal-links-write/')) writeHandler=fn;}},
@@ -571,9 +572,14 @@ test('NL link approval records the reviewed placement and rejects source changes
     saves.push(params);
     return {rows:[{}]};
    }
-   if (sql.includes('FROM content_profiles')) return {rows:[{
-    wp_url:'https://nl.contentscale.site/',wp_user:'editor',wp_app_password:'fixture'
-   }]};
+   if (sql.includes('FROM content_profiles')) {
+    const profile = {id:3,wp_url:'https://nl.contentscale.site/',wp_user:'editor',wp_app_password:'fixture'};
+    if (sql.includes('LIMIT 2')) {
+     assert.deepEqual(params,['https://nl.contentscale.site/']);
+     return {rows:duplicateProfile ? [profile,{...profile,id:4}] : [profile]};
+    }
+    return {rows:[profile]};
+   }
    return {rows:[{id:12,url,access_key:token,status:'DONE',
     publication_history:saves.map(([,record])=>({report:JSON.parse(record)}))}]};
   }},
@@ -610,7 +616,14 @@ test('NL link approval records the reviewed placement and rejects source changes
  const report = JSON.parse(saves[0][1]);
  assert.equal(report.wp_connect.proposal.paragraph,'Een concrete aanpak werkt.');
  assert.deepEqual(saves[0].slice(2),[url,token]);
- await handler({...req,body:{...req.body,profile_id:3}},res);
+ const autoPrepare = {...req,body:{...req.body,profile_id:'auto'}};
+ duplicateProfile = true;
+ await handler(autoPrepare,res);
+ assert.deepEqual(result.issues,['WORDPRESS_LINK_PROFILE_REQUIRED']);
+ assert.equal(saves.length,1);
+ duplicateProfile = false;
+ await handler(autoPrepare,res);
+ assert.equal(result.approval.profile_id,3);
  assert.equal(result.approval.status,'LINK_PREPARED');
  assert.equal(saves.length,2);
  const backup = JSON.parse(saves[1][1]);
