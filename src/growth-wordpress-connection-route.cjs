@@ -94,7 +94,9 @@ form.addEventListener('submit',async function(event){
      selected.port)return fail(400,'INVALID_WORDPRESS_SITE_SELECTION');
    origin=selected.origin;
   }catch{return fail(400,'INVALID_WORDPRESS_SITE_SELECTION');}
-  const staging = origin === process.env.WP_CONNECT_STAGING_ORIGIN;
+  const directConnection = () => origin === process.env.WP_CONNECT_STAGING_ORIGIN ||
+   require('./growth-wordpress-metadata-execution.cjs').isConfiguredTestDraft(origin,Number(process.env.WP_CONNECT_TEST_DRAFT_ID));
+  const staging = directConnection();
   const stagingProfileMatches = profile => {
    if (!profile?.domain) return false;
    try {
@@ -150,7 +152,7 @@ form.addEventListener('submit',async function(event){
    const found=await db.query('SELECT id,domain,wp_url FROM content_profiles WHERE id=$1 FOR UPDATE',[profileId]);
    if(found.rows?.length!==1)throw Error('PROFILE_NOT_FOUND');
    if(staging){
-    if(!stagingProfileMatches(found.rows[0]) || process.env.WP_CONNECT_STAGING_ORIGIN !== origin)
+    if(!stagingProfileMatches(found.rows[0]) || !directConnection())
      throw Error('WORDPRESS_STAGING_PROFILE_REQUIRED');
    } else {
     const current=await db.query("SELECT url FROM tracker_pages WHERE profile_id=$1 AND url LIKE 'https://%' ORDER BY id LIMIT 500",[profileId]);

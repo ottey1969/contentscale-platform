@@ -10,7 +10,7 @@ async function hasWordPressApproval(pool,{source,key,snapshot,report}) {
     WHERE id=$1 AND status='DONE' AND url=$2 AND access_key=$3 AND EXISTS (
      SELECT 1 FROM jsonb_array_elements(COALESCE(publication_history,'[]'::jsonb)) entry
      WHERE entry->'report'->'wp_connect' IS NOT NULL AND entry->'report'=$4::jsonb
-    )`,[source.id,report.url,key,serialized])
+    )`,[source.id,source.report_url || report.url,key,serialized])
   : await pool.query(`SELECT TRUE AS approved FROM prewrite_briefs
     WHERE id=$1 AND client_id IS NULL AND status IN ('open','approved')
      AND public_access_hash=$2 AND brief_json=$3::jsonb AND EXISTS (
@@ -26,7 +26,7 @@ async function findAppliedStagingReport(pool,{source,key,snapshot,url,profileId,
   ? `SELECT publication_history AS history FROM growth_free_checks WHERE id=$1 AND url=$2 AND access_key=$3 AND status='DONE'`
   : `SELECT implementation_reports AS history FROM prewrite_briefs WHERE id=$1 AND brief_json=$2::jsonb
      AND public_access_hash=$3 AND client_id IS NULL AND status IN ('open','approved')`;
- const sourceParams = isGrowth ? [source.id,url,key]
+ const sourceParams = isGrowth ? [source.id,source.report_url || url,key]
   : [source.id,JSON.stringify(snapshot),createHash('sha256').update(key).digest('hex')];
  const {rows} = await pool.query(`SELECT entry->'report' AS report FROM (${sourceQuery}) source_row
    CROSS JOIN LATERAL jsonb_array_elements(COALESCE(source_row.history,'[]'::jsonb)) entry
@@ -49,11 +49,20 @@ function buildStagingExecutionPlan(report) {
  };
 }
 
+const TEST_ORIGIN = 'https://nl.contentscale.site';
+function isConfiguredTestDraft(origin,postId,env = process.env) {
+ return origin === TEST_ORIGIN && Number.isSafeInteger(postId) && postId > 0 &&
+  env.WP_CONNECT_TEST_DRAFT_ID === String(postId);
+}
+
 function createStagingDispatch(connection, plan, env = process.env, operation = 'apply') {
  if (!['apply','rollback'].includes(operation)) throw Error('WORDPRESS_STAGING_DISABLED');
  const origin = new URL(connection.siteUrl).origin;
  const secret = env.WP_CONNECT_STAGING_METADATA_SECRET;
- if (!origin.startsWith('https://') || env.WP_CONNECT_STAGING_ORIGIN !== origin ||
+ const allowed = origin === TEST_ORIGIN
+  ? isConfiguredTestDraft(origin,plan.revision.post_id,env) && plan.revision.status === 'draft'
+  : origin.startsWith('https://') && env.WP_CONNECT_STAGING_ORIGIN === origin;
+ if (!allowed ||
      typeof secret !== 'string' || Buffer.byteLength(secret) < 32) {
   throw Error('WORDPRESS_STAGING_DISABLED');
  }
@@ -86,4 +95,4 @@ function createStagingDispatch(connection, plan, env = process.env, operation = 
  };
 }
 
-module.exports = {hasWordPressApproval,findAppliedStagingReport,buildStagingExecutionPlan,createStagingDispatch};
+module.exports = {hasWordPressApproval,findAppliedStagingReport,buildStagingExecutionPlan,createStagingDispatch,isConfiguredTestDraft};

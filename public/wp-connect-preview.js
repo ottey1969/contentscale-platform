@@ -25,6 +25,11 @@
     }
     const profile = field('profile', 'ContentScale-profiel-ID', 'number');
     const post = field('post', 'WordPress-pagina- of artikel-ID', 'number');
+    let testDraftUrl;
+    if (source.kind === 'free-growth' && new URL(url).origin === 'https://nl.contentscale.site') {
+      testDraftUrl = field('test-draft', 'URL van het ingestelde NL-testconcept (optioneel)', 'url');
+      testDraftUrl.required = false;
+    }
     const admin = field('admin', 'Beheerderssessiesleutel', 'password');
     const submit = document.createElement('button');
     submit.type = 'submit';
@@ -35,10 +40,10 @@
     approve.hidden = true;
     const apply = document.createElement('button');
     apply.type = 'submit';
-    apply.textContent = 'Voer uit op staging';
+    apply.textContent = 'Voer uit op de testpagina';
     const rollback = document.createElement('button');
     rollback.type = 'submit';
-    rollback.textContent = 'Herstel op staging';
+    rollback.textContent = 'Herstel de testpagina';
     const buttons = [submit, approve, apply, rollback];
     let review;
     function showAction(button) {
@@ -68,7 +73,10 @@
       admin.value = '';
       try {
         const target = encodeURIComponent(profile.value) + '/' + encodeURIComponent(post.value);
-        const body = {...fields(),url,source};
+        const draftUrl = testDraftUrl?.value.trim();
+        const body = draftUrl
+          ? {...fields(),url:draftUrl,source:{...source,kind:'test-draft',report_url:url}}
+          : {...fields(),url,source};
         const serialized = JSON.stringify(body);
         if (usesReview && (target !== review.target || serialized !== review.serialized)) {
           review = null;
@@ -97,7 +105,7 @@
           const applied = action === 'staging-apply';
           showAction(applied && result.history_recorded ? rollback : null);
           if (!applied || !result.history_recorded) review = null;
-          output.textContent = (applied ? 'Wijziging op staging geverifieerd.' : 'Oorspronkelijke waarde op staging hersteld.') +
+          output.textContent = (applied ? 'Wijziging op de testpagina geverifieerd.' : 'Oorspronkelijke waarde op de testpagina hersteld.') +
             (result.history_recorded ? '' : ' De uitkomst kon niet worden opgeslagen in Bewijs en historie.');
           return;
         }
