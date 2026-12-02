@@ -512,3 +512,24 @@ test('NL internal links reject requests without a verified admin or matching rep
  await handler({...req,engineUser:{isAdmin:true,adminId:1}},res);
  assert.equal(status,404);
 });
+
+test('automatic NL proposals rank actual anchor phrases and exclude existing links and unrelated pages', async () => {
+ const {readNlWordPressLinks} = require('../src/growth-wordpress-links.cjs');
+ const origin = 'https://nl.contentscale.site';
+ const target = origin+'/seo-check/';
+ const rows = [
+  ['relevant','<h2>Onderhoud</h2><p>Doe regelmatig een technische SEO check voor je website.</p>'],
+  ['linked','<p>Een technische SEO check helpt. <a href="/seo-check/#start">Lees verder</a></p>'],
+  ['generic','<p>SEO helpt bij het bereiken van klanten.</p>'],
+  ['ambiguous','<p>SEO check helpt.</p><p>Een SEO check hoort erbij.</p>'],
+  ['unrelated','<p>Verbeter je website met een nieuwe huisstijl.</p>']
+ ];
+ const links = await readNlWordPressLinks({target,query:'technische SEO check',kind:'pages',page:1,
+  readPublication:async()=>({status:'observed',outgoing_internal_links:[]}),
+  fetchImpl:async()=>({ok:true,json:async()=>rows.map(([slug,rendered],i)=>({
+   id:i+1,link:origin+'/'+slug+'/',type:'page',status:'publish',content:{rendered}
+  }))})
+ });
+ assert.deepEqual(links.suggestions,[{source:origin+'/relevant/',target,anchor:'technische SEO check',
+  heading:'Onderhoud',paragraph:'Doe regelmatig een technische SEO check voor je website.'}]);
+});
