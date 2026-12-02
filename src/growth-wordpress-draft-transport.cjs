@@ -1,7 +1,8 @@
 'use strict';
+const {fetchGrowthWordPressJson}=require('./growth-wordpress-https.cjs');
 // Isolated WordPress draft transport. Caller explicitly authorizes every call.
 // No PUT/PATCH, published-post overwrite, auto-publish, or redirects allowed.
-function createGrowthWordPressDraftTransport({siteUrl,username,applicationPassword,fetchImpl=globalThis.fetch}={}){
+function createGrowthWordPressDraftTransport({siteUrl,username,applicationPassword,fetchImpl=fetchGrowthWordPressJson}={}){
  let base;
  try {base=new URL(siteUrl);} catch {throw Error('WP_WRITER_CONFIGURATION_REQUIRED');}
  if(base.protocol!=='https:'||base.username||base.password||base.search||base.hash||base.pathname!=='/'||
