@@ -246,12 +246,13 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
   if (req.engineUser?.isAdmin !== true || !req.engineUser.adminId) return deny(403,'VERIFIED_ADMIN_REQUIRED');
   const token = /^Bearer ([A-Za-z0-9_-]{24})$/.exec(req.headers?.authorization || '')?.[1];
   if (!token || !/^[A-Za-z0-9_-]{12}$/.test(req.params.publicId)) return deny(400,'WORDPRESS_PROPOSAL_SOURCE_INVALID');
-  const {kind,page,source,anchor,review_sha256,profile_id} = req.body || {};
+  const {kind,page,source,anchor,review_sha256,profile_id:requestedProfile} = req.body || {};
+  let profile_id = requestedProfile;
   const preparing = profile_id !== undefined;
   const approving = review_sha256 !== undefined;
   if (approving && (typeof review_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(review_sha256) ||
       typeof source !== 'string' || typeof anchor !== 'string')) return deny(400,'WORDPRESS_LINK_REVIEW_REQUIRED');
-  if (preparing && (!approving || !Number.isSafeInteger(profile_id) || profile_id <= 0)) {
+  if (preparing && (!approving || (profile_id !== 'auto' && (!Number.isSafeInteger(profile_id) || profile_id <= 0)))) {
    return deny(400,'WORDPRESS_LINK_PROFILE_REQUIRED');
   }
   const store = require('./growth-free/store.cjs');
@@ -291,7 +292,19 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
       String(proof.approved_by) === String(req.engineUser.adminId);
     })) return deny(409,'WORDPRESS_LINK_APPROVAL_REQUIRED');
 
-    const profile = (await pool.query('SELECT wp_url,wp_user,wp_app_password FROM content_profiles WHERE id=$1',[profile_id])).rows[0];
+    let profile;
+    if (profile_id === 'auto') {
+     const {rows} = await pool.query(
+      'SELECT id,wp_url,wp_user,wp_app_password FROM content_profiles WHERE wp_url=$1 AND wp_user IS NOT NULL AND wp_app_password IS NOT NULL ORDER BY id LIMIT 2',
+      [NL_ORIGIN+'/']
+     );
+     if (rows.length !== 1) return deny(409,'WORDPRESS_LINK_PROFILE_REQUIRED');
+     profile = rows[0];
+     profile_id = Number(profile.id);
+     if (!Number.isSafeInteger(profile_id) || profile_id <= 0) return deny(409,'WORDPRESS_LINK_PROFILE_REQUIRED');
+    } else {
+     profile = (await pool.query('SELECT wp_url,wp_user,wp_app_password FROM content_profiles WHERE id=$1',[profile_id])).rows[0];
+    }
     if (profile?.wp_url !== NL_ORIGIN+'/' || !profile.wp_app_password) return deny(409,'WORDPRESS_LINK_PROFILE_REQUIRED');
     const read = createGrowthWordPressEditReader({
      siteUrl:profile.wp_url,username:profile.wp_user,
@@ -312,7 +325,7 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
    const saved = await store.recordImplementationReport(pool,check.id,report,{url:check.url,key:token});
    if (!saved) return deny(409,'WORDPRESS_PROPOSAL_SOURCE_CHANGED');
    return res.json({success:true,approval:{status:report.wp_connect.status,
-    ...(preparing ? {write_enabled:process.env.WP_CONNECT_ENABLE_NL_LINK_WRITES === 'true'} : {})}});
+    ...(preparing ? {profile_id,write_enabled:process.env.WP_CONNECT_ENABLE_NL_LINK_WRITES === 'true'} : {})}});
   } catch (error) {
    const issue = error.message;
    if (/^WORDPRESS_LINK_[A-Z_]+$/.test(issue)) return deny(409,issue);
