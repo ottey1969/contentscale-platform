@@ -476,3 +476,39 @@ test('live NL test mode allows only the configured draft and rejects published m
  assert.throws(()=>createStagingDispatch(connection,{...plan,revision:{...plan.revision,post_id:13}},env),/STAGING_DISABLED/);
  assert.throws(()=>createStagingDispatch(connection,{...plan,revision:{...plan.revision,status:'publish'}},{...env,WP_CONNECT_STAGING_ORIGIN:origin}),/STAGING_DISABLED/);
 });
+
+test('NL link batches show inbound links and verify a unique, unlinked anchor before proposal', async () => {
+ const {readNlWordPressLinks} = require('../src/growth-wordpress-links.cjs');
+ const target = 'https://nl.contentscale.site/doel/';
+ const source = 'https://nl.contentscale.site/bron/';
+ const options = {target,kind:'pages',page:1,
+  readPublication:async () => ({status:'observed',outgoing_internal_links:[source]}),
+  fetchImpl:async () => ({ok:true,json:async()=>[
+   {id:1,link:source,type:'page',status:'publish',content:{rendered:'<h2>Werkwijze</h2><p>Gebruik een concrete aanpak voor groei.</p>'}},
+   {id:2,link:target+'bron/',type:'page',status:'publish',content:{rendered:'<a href="/doel/#intro">Lees meer</a>'}}
+  ]})};
+ const result = await readNlWordPressLinks({...options,source,anchor:'concrete aanpak'});
+ assert.deepEqual(result.outgoing,[source]);
+ assert.deepEqual(result.incoming,[target+'bron/']);
+ assert.deepEqual(result.proposal,{source,target,anchor:'concrete aanpak',heading:'Werkwijze',paragraph:'Gebruik een concrete aanpak voor groei.'});
+ await assert.rejects(readNlWordPressLinks({...options,source:target+'bron/',anchor:'Lees meer'}),/ALREADY_LINKED/);
+ await assert.rejects(readNlWordPressLinks({...options,source,anchor:'niet aanwezig'}),/ANCHOR_NOT_UNIQUE/);
+ await assert.rejects(readNlWordPressLinks({...options,target:'https://es.contentscale.site/doel/'}),/LINK_SCOPE/);
+});
+
+test('NL internal links reject requests without a verified admin or matching report key', async () => {
+ const {registerGrowthWordPressAuditRoute} = require('../src/growth-wordpress-audit-route.cjs');
+ let handler;
+ registerGrowthWordPressAuditRoute({
+  app:{get(){},post(path,middleware,fn){if(path.includes('/internal-links/')) handler=fn;}},
+  pool:{async query(){return {rows:[]};}},verifyGrowthAdmin(){},
+  fetchImpl:async()=>assert.fail('WordPress called without an authorized report')
+ });
+ const req = {params:{publicId:'x'.repeat(12)},headers:{authorization:'Bearer '+'y'.repeat(24)},body:{kind:'pages',page:1}};
+ let status;
+ const res = {set(){},status(code){status=code;return this;},json(){}};
+ await handler(req,res);
+ assert.equal(status,403);
+ await handler({...req,engineUser:{isAdmin:true,adminId:1}},res);
+ assert.equal(status,404);
+});
