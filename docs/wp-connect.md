@@ -107,3 +107,5 @@ Run the destructive cases only on a disposable local WordPress fixture:
 ```sh
 php tests/wordpress/nl-link-write.php /path/to/local/wordpress/wp-load.php wordpress/contentscale-connect/nl-link-write.php
 ```
+
+The owner can search several batches from the same report and select up to five distinct sources for one `publiceer` confirmation. Each selected placement is rechecked against what was shown, approved, backed up, written and verified separately. Keep the report open until it displays the outcome per source. Successful writes remain recoverable individually from the existing scan. When exactly one connected NL profile exists, WordPress preparation selects it automatically. An ambiguous connection requires an explicit profile ID.
