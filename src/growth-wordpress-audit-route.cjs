@@ -266,12 +266,13 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
    const history = Array.isArray(check.publication_history) ? check.publication_history : [];
    if (!approving) {
     const recoveries = new Map();
-    if (!source && process.env.WP_CONNECT_ENABLE_NL_LINK_WRITES === 'true') {
+    if (!source) {
      for (const entry of history) {
       const proof = entry?.report?.wp_connect;
       if (!proof || String(proof.approved_by) !== String(req.engineUser.adminId)) continue;
       if (proof.status === 'LINK_APPLIED') recoveries.set(proof.review_sha256,{
-       review_sha256:proof.review_sha256,profile_id:proof.profile_id,source:proof.proposal.source
+       review_sha256:proof.review_sha256,profile_id:proof.profile_id,source:proof.proposal.source,
+       rollback_enabled:process.env.WP_CONNECT_ENABLE_NL_LINK_WRITES === 'true'
       });
       if (proof.status === 'LINK_ROLLED_BACK') recoveries.delete(proof.review_sha256);
      }
@@ -392,6 +393,48 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
    return res.json({success:true,execution:{status:execution.status},public_verified:publicVerified,history_recorded:historyRecorded});
   } catch {
    return deny(502,'WORDPRESS_LINK_WRITE_UNVERIFIED');
+  }
+ });
+ app.post('/api/growth/wordpress/internal-links-verify/:publicId',verifyGrowthAdmin,async (req,res)=>{
+  res.set('Cache-Control','private, no-store');
+  const deny = (status,issue) => res.status(status).json({success:false,issues:[issue]});
+  if (req.engineUser?.isAdmin !== true || !req.engineUser.adminId) return deny(403,'VERIFIED_ADMIN_REQUIRED');
+  const token = /^Bearer ([A-Za-z0-9_-]{24})$/.exec(req.headers?.authorization || '')?.[1];
+  const {review_sha256,profile_id} = req.body || {};
+  if (!token || !/^[A-Za-z0-9_-]{12}$/.test(req.params.publicId) ||
+      typeof review_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(review_sha256) ||
+      !Number.isSafeInteger(profile_id) || profile_id <= 0) return deny(400,'WORDPRESS_LINK_REVIEW_REQUIRED');
+
+  const store = require('./growth-free/store.cjs');
+  const {NL_ORIGIN} = require('./growth-wordpress-links.cjs');
+  try {
+   const check = await store.getCheck(pool,req.params.publicId,token);
+   if (!check || check.status !== 'DONE' || new URL(check.url).origin !== NL_ORIGIN) {
+    return deny(404,'WORDPRESS_PROPOSAL_SOURCE_NOT_FOUND');
+   }
+   const proof = (check.publication_history || []).findLast(({report})=>{
+    const entry = report?.wp_connect;
+    return report?.url === check.url && entry?.review_sha256 === review_sha256 && entry.profile_id === profile_id &&
+     String(entry.approved_by) === String(req.engineUser.adminId) && ['LINK_APPLIED','LINK_ROLLED_BACK'].includes(entry.status);
+   })?.report?.wp_connect;
+   const proposal = proof?.proposal;
+   if (proof?.status !== 'LINK_APPLIED' || proposal?.target !== check.url || new URL(proposal.source).origin !== NL_ORIGIN) {
+    return deny(409,'WORDPRESS_LINK_WRITE_STATE_INVALID');
+   }
+   const observed = await readPublication(proposal.source,undefined,proposal);
+   if (observed?.status !== 'observed') return deny(502,'WORDPRESS_LINK_PUBLIC_READ_UNAVAILABLE');
+   if (observed.expected_link_found !== true) return res.json({success:true,public_verified:false});
+
+   const report = {
+    schema:require('./implementation-report.cjs').VERSION,url:check.url,status:'not_published',
+    published_at:null,published_on:null,verified:false,change_types:['technical_seo'],
+    summary:'Interne link opnieuw gecontroleerd en bevestigd op de openbare bronpagina.',
+    wp_connect:{status:'LINK_PUBLIC_VERIFIED',approved_by:req.engineUser.adminId,profile_id,review_sha256,proposal}
+   };
+   const history_recorded = await store.recordImplementationReport(pool,check.id,report,{url:check.url,key:token}).then(Boolean,()=>false);
+   return res.json({success:true,public_verified:true,history_recorded});
+  } catch {
+   return deny(502,'WORDPRESS_LINK_PUBLIC_READ_UNAVAILABLE');
   }
  });
  app.get('/growth/wordpress/link-audit',(req,res)=>{
