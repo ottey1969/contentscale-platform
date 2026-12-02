@@ -4,6 +4,11 @@ define('CONTENTSCALE_STAGING_METADATA_SECRET', str_repeat('fixture-', 6));
 if (PHP_SAPI !== 'cli' || empty($argv[1])) {
     exit("Run with php tests/wordpress/staging-metadata.php /path/to/local/wordpress/wp-load.php\n");
 }
+$field = $argv[2] ?? 'title';
+if (!in_array($field, array('title', 'description', 'focus_keyword'), true)) {
+    exit(1);
+}
+$meta_key = 'rank_math_' . $field;
 require $argv[1];
 function fixture_assert($condition, $message) {
     if (!$condition) {
@@ -36,7 +41,7 @@ if ($nl_fixture) {
 try {
     $original = 'Fixture original';
     $proposed = 'Fixture updated';
-    add_post_meta($id, 'rank_math_title', $original, true);
+    add_post_meta($id, $meta_key, $original, true);
     $post = get_post($id);
     $revision = array(
         'post_id' => $id, 'url' => get_permalink($id), 'status' => $post_status,
@@ -46,7 +51,7 @@ try {
     $plan = array(
         'status' => 'READY_FOR_STAGING_REVIEW', 'revision' => $revision,
         'review_sha256' => hash('sha256', (string) $id . ':' . wp_generate_uuid4()),
-        'fields' => array('title' => array('expected' => array('state' => 'present', 'value' => $original), 'proposed' => $proposed))
+        'fields' => array($field => array('expected' => array('state' => 'present', 'value' => $original), 'proposed' => $proposed))
     );
     wp_set_current_user(0);
     fixture_assert(is_wp_error(contentscale_staging_rank_math_change($plan)), 'Anonymous write not blocked');
@@ -55,7 +60,7 @@ try {
     $wrong_revision['revision']['raw_sha256'] = str_repeat('b', 64);
     fixture_assert(is_wp_error(contentscale_staging_rank_math_change($wrong_revision)), 'Stale revision not blocked');
     $missing = $plan;
-    $missing['fields']['title']['expected'] = array('state' => 'absent');
+    $missing['fields'][$field]['expected'] = array('state' => 'absent');
     fixture_assert(is_wp_error(contentscale_staging_rank_math_change($missing)), 'Absent field write not blocked');
     $request = new WP_REST_Request('POST', '/contentscale-connect/v1/staging-apply/' . $id);
     $request->set_url_params(array('id' => (string) $id));
@@ -73,12 +78,12 @@ try {
     fixture_assert($response instanceof WP_REST_Response && $response->get_status() === 201, 'Signed dispatch failed');
     fixture_assert($failed($dispatch($request)), 'Repeated dispatch not blocked');
     $changed = $response->get_data();
-    fixture_assert(!is_wp_error($changed) && $changed['status'] === 'APPLIED', 'Apply failed: ' . (is_wp_error($changed) ? $changed->get_error_code() : ''));
-    fixture_assert(get_post_meta($id, 'rank_math_title', true) === $proposed, 'Applied value differs');
-    update_post_meta($id, 'rank_math_title', 'Independent editor change');
+    fixture_assert(!is_wp_error($changed) && $changed['status'] === 'APPLIED' && $changed['field'] === $field, 'Apply failed: ' . (is_wp_error($changed) ? $changed->get_error_code() : ''));
+    fixture_assert(get_post_meta($id, $meta_key, true) === $proposed, 'Applied value differs');
+    update_post_meta($id, $meta_key, 'Independent editor change');
     fixture_assert(is_wp_error(contentscale_staging_rank_math_change($plan, true)), 'Conflicting rollback not blocked');
-    fixture_assert(get_post_meta($id, 'rank_math_title', true) === 'Independent editor change', 'Conflicting rollback overwrote the editor');
-    update_post_meta($id, 'rank_math_title', $proposed);
+    fixture_assert(get_post_meta($id, $meta_key, true) === 'Independent editor change', 'Conflicting rollback overwrote the editor');
+    update_post_meta($id, $meta_key, $proposed);
     $request->set_route('/contentscale-connect/v1/staging-rollback/' . $id);
     fixture_assert($failed($dispatch($request)), 'Apply signature accepted for rollback');
     $request->set_header('X-ContentScale-Signature', hash_hmac('sha256',
@@ -87,10 +92,10 @@ try {
     fixture_assert($response instanceof WP_REST_Response, 'Signed rollback failed');
     fixture_assert($failed($dispatch($request)), 'Repeated rollback not blocked');
     $rolled_back = $response->get_data();
-    fixture_assert(!is_wp_error($rolled_back) && $rolled_back['status'] === 'ROLLED_BACK', 'Rollback failed');
-    fixture_assert(get_post_meta($id, 'rank_math_title', true) === $original, 'Original value was not restored');
+    fixture_assert(!is_wp_error($rolled_back) && $rolled_back['status'] === 'ROLLED_BACK' && $rolled_back['field'] === $field, 'Rollback failed');
+    fixture_assert(get_post_meta($id, $meta_key, true) === $original, 'Original value was not restored');
     fixture_assert(get_post_status($id) === $post_status, 'Publication status changed');
-    echo "WordPress staging fixture: anonymous refusal, apply, conflict refusal and exact rollback passed\n";
+    echo "WordPress staging fixture ($field): anonymous refusal, apply, conflict refusal and exact rollback passed\n";
 } finally {
     if (isset($plan)) {
         delete_option('contentscale_staging_apply_' . $plan['review_sha256']);

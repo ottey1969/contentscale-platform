@@ -1209,5 +1209,5 @@ test('NL WordPress metadata test is available to the signed-in owner independent
  assert.match(owner.body,/WP_PREVIEW_OWNER=true/);
  assert.match(owner.body,/WP_TEST_DRAFT_ID=440/);
  assert.match(owner.body,/if\(showWpTest\)window\.WordPressMetadataPreview\?\.mount/);
- assert.match(owner.body,/wp-connect-preview\.js\?v=admin-session/);
+ assert.match(owner.body,/wp-connect-preview\.js\?v=rank-math-fields/);
 });
