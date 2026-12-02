@@ -21,7 +21,7 @@ function registerGrowthWordPressConnectionRoute({app,pool,verifyGrowthAdmin,fetc
 <small>Maak een Application Password aan in WordPress onder Gebruikers → Profiel. Je normale WordPress-wachtwoord wordt hier niet gebruikt. Het wachtwoord wordt niet in de browser opgeslagen.</small>
 <button id="submit" type="submit">Connect &amp; Verify</button></form><div id="result" role="status" aria-live="polite"></div>
 <p><small>Na een succesvolle verbinding kun je de Growth-controles uitvoeren. Sluit dit venster na gebruik.</small></p></main>
-<script src="/wp-connect-preview.js?v=admin-session" defer></script>
+<script src="/wp-connect-preview.js?v=rank-math-fields" defer></script>
 <script>
 (function(){
 'use strict';

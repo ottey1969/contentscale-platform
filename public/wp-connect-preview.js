@@ -27,10 +27,16 @@
    return '';
   }
 
+  const rankMathFields = {
+    title: {label: 'SEO-titel', maxLength: 200},
+    description: {label: 'SEO-beschrijving', maxLength: 500},
+    focus_keyword: {label: 'Focuskeyword', maxLength: 200}
+  };
+
   function mount(container, {url, source, token, fields = () => ({}), testDraftId}) {
     const panel = document.createElement('details');
     const summary = document.createElement('summary');
-    summary.textContent = testDraftId ? 'WP Connect - test de SEO-titel' : 'WordPress-voorvertoning voor beheerders';
+    summary.textContent = testDraftId ? 'WP Connect - test Rank Math' : 'WordPress-voorvertoning voor beheerders';
     panel.append(summary);
     const form = document.createElement('form');
     form.method = 'post';
@@ -52,7 +58,8 @@
     const profile = field('profile', 'ContentScale-profiel-ID', 'number');
     const post = field('post', 'WordPress-pagina- of artikel-ID', 'number');
     let testDraftUrl;
-    let testTitle;
+    let testField;
+    let testValue;
     if (source.kind === 'free-growth' && new URL(url).origin === 'https://nl.contentscale.site') {
       testDraftUrl = field('test-draft', testDraftId ? 'URL van het NL-testconcept' : 'URL van het ingestelde NL-testconcept (optioneel)', 'url');
       testDraftUrl.required = Boolean(testDraftId);
@@ -60,8 +67,29 @@
         post.value = String(testDraftId);
         post.readOnly = true;
         testDraftUrl.value = new URL('/?page_id=' + testDraftId,url).href;
-        testTitle = field('test-title','Nieuwe SEO-titel voor de testpagina','text');
-        testTitle.maxLength = 200;
+        const fieldLabel = document.createElement('label');
+        testField = document.createElement('select');
+        testField.name = 'test-field';
+        for (const [name, spec] of Object.entries(rankMathFields)) {
+          const option = document.createElement('option');
+          option.value = name;
+          option.textContent = spec.label;
+          testField.append(option);
+        }
+        fieldLabel.append('Rank Math-veld', testField);
+        form.append(fieldLabel);
+        const note = document.createElement('p');
+        note.textContent = 'Kies één veld met een bestaande waarde op het testconcept.';
+        form.append(note);
+        testValue = field('test-value', 'Nieuwe waarde voor de testpagina', 'text');
+        testValue.maxLength = rankMathFields[testField.value].maxLength;
+        testField.addEventListener('change', () => {
+          testValue.value = '';
+          testValue.maxLength = rankMathFields[testField.value].maxLength;
+          review = null;
+          showAction();
+          output.textContent = '';
+        });
       }
     }
     const admin = field('admin', 'Beheerderssessiesleutel', 'password');
@@ -102,6 +130,7 @@
       const usesReview = action !== 'preview';
       if (usesReview && (!review || event.submitter.hidden)) return;
       for (const button of buttons) button.disabled = true;
+      if (testField) testField.disabled = true;
       if (!usesReview) {
         review = null;
         showAction();
@@ -113,7 +142,7 @@
         const target = encodeURIComponent(profile.value) + '/' + encodeURIComponent(post.value);
         const draftUrl = testDraftUrl?.value.trim();
         const body = draftUrl
-          ? {...(testTitle ? {title:testTitle.value} : fields()),url:draftUrl,source:{...source,kind:'test-draft',report_url:url}}
+          ? {...(testField ? {[testField.value]:testValue.value} : fields()),url:draftUrl,source:{...source,kind:'test-draft',report_url:url}}
           : {...fields(),url,source};
         const serialized = JSON.stringify(body);
         if (usesReview && (target !== review.target || serialized !== review.serialized)) {
@@ -140,7 +169,8 @@
             review = null;
             showAction();
           }
-          output.textContent = 'Goedkeuring opgeslagen in Bewijs en historie. WordPress is ongewijzigd.';
+          output.textContent = 'Goedkeuring opgeslagen in Bewijs en historie. WordPress is ongewijzigd.' +
+            (result.approval?.staging_available ? '' : ' Uitvoeren is niet beschikbaar voor dit voorstel. De testpagina en het gekozen veld moeten geschikt zijn voor een herstelbare wijziging.');
           return;
         }
         if (action === 'staging-apply' || action === 'staging-rollback') {
@@ -157,12 +187,13 @@
           showAction(approve);
         }
         output.textContent = changes.length ? changes.map(([name,value]) =>
-          name + '\nHuidig: ' + value.before + '\nVoorgesteld: ' + value.after
+          (rankMathFields[name]?.label || name) + '\nHuidig: ' + value.before + '\nVoorgesteld: ' + value.after
         ).join('\n\n') : 'De voorgestelde waarden komen al overeen.';
       } catch (error) {
         output.textContent = error.message || 'Voorvertoning niet beschikbaar.';
       } finally {
         for (const button of buttons) button.disabled = false;
+        if (testField) testField.disabled = false;
       }
     });
   }
