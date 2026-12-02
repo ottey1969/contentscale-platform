@@ -231,7 +231,14 @@
     approveLink.textContent = 'Keur het linkvoorstel goed';
     approveLink.hidden = true;
     form.append(preview,approveLink);
+    const profile = field('ContentScale-profiel-ID voor de back-up', 'input');
+    Object.assign(profile,{type:'number',min:'1',step:'1'});
+    const prepare = document.createElement('button');
+    prepare.type = 'submit';
+    prepare.textContent = 'Controleer bron en maak back-up';
+    form.append(prepare);
     let reviewedLink;
+    let approvedLink;
     const suggestionsOutput = document.createElement('div');
     const proposalOutput = document.createElement('pre');
     proposalOutput.setAttribute('role','status');
@@ -242,7 +249,9 @@
         ...(heading ? ['Onder kop: '+heading] : []),'Alinea: '+paragraph].join('\n');
     function clearReview() {
       reviewedLink = undefined;
+      approvedLink = undefined;
       approveLink.hidden = true;
+      profile.parentNode.hidden = prepare.hidden = true;
       proposalOutput.textContent = '';
     }
     function reset() {
@@ -267,13 +276,19 @@
 
     form.addEventListener('submit',async event=>{
       event.preventDefault();
+      const preparing = event.submitter === prepare;
       const approving = event.submitter === approveLink;
       const propose = event.submitter === preview;
-      if (approving && !reviewedLink) return;
-      const status = propose || approving ? proposalOutput : output;
+      if ((approving && !reviewedLink) || (preparing && !approvedLink)) return;
+      const status = propose || approving || preparing ? proposalOutput : output;
       if (propose) clearReview();
-      if (!propose && !approving) reset();
-      const request = approving ? reviewedLink : {kind:kind.value,page:Number(page.value)};
+      if (!propose && !approving && !preparing) reset();
+      const request = preparing ? {...approvedLink,profile_id:Number(profile.value)} :
+        approving ? reviewedLink : {kind:kind.value,page:Number(page.value)};
+      if (preparing && (!Number.isSafeInteger(request.profile_id) || request.profile_id <= 0)) {
+        status.textContent = 'Vul het ContentScale-profiel-ID van je NL WordPress-verbinding in.';
+        return;
+      }
       if (propose) {
         if (!anchor.value.trim()) {
           status.textContent = 'Vul de exacte ankertekst in.';
@@ -296,14 +311,24 @@
           const messages = {
             ADMIN_SESSION_INVALID:'Log opnieuw in bij het ContentScale-beheerdersdashboard.',
             WORDPRESS_LINK_ANCHOR_NOT_UNIQUE:'Kies tekst die precies één keer voorkomt in een alinea zonder inline opmaak.',
+            WORDPRESS_LINK_PROFILE_REQUIRED:'Gebruik het profiel-ID van je NL WordPress-verbinding.',
+            WORDPRESS_LINK_RAW_PLACEMENT:'De alinea kon niet veilig worden aangepast in de WordPress-bron.',
+            WORDPRESS_LINK_RAW_UNSUPPORTED:'Deze WordPress-bron ondersteunt deze wijziging nog niet.',
             WORDPRESS_LINK_REVIEW_CHANGED:'De bron is gewijzigd. Bekijk het linkvoorstel opnieuw.',
             WORDPRESS_LINK_ALREADY_LINKED:'Deze bron linkt al naar de doelpagina.',
             WORDPRESS_LINK_TARGET_UNVERIFIED:'De openbare doelpagina kon niet worden gecontroleerd.'
           };
           throw Error(messages[result.issues?.[0]] || 'De links konden niet worden gecontroleerd.');
         }
+        if (preparing) {
+          status.textContent = 'Bron gecontroleerd en back-up opgeslagen in Bewijs en historie. WordPress is ongewijzigd.';
+          return;
+        }
         if (approving) {
-          clearReview();
+          approvedLink = reviewedLink;
+          reviewedLink = undefined;
+          approveLink.hidden = true;
+          profile.parentNode.hidden = prepare.hidden = false;
           status.textContent = 'Linkvoorstel opgeslagen in Bewijs en historie. WordPress is ongewijzigd.';
           return;
         }
