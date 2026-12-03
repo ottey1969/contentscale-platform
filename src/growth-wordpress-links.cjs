@@ -233,9 +233,13 @@ async function dispatchSiteWordPressLink({origin,secret,connection,proof,operati
 
 async function dispatchWordPressLink({origin,secret,label,connection,proof,operation,modifiedGmt}) {
  const {revision,raw} = proof.backup;
- const plan = prepareWordPressLink({
-  id:revision.post_id,link:revision.url,type:'page',status:revision.status,modified_gmt:revision.modified_gmt,content:{raw}
- },proof.proposal,origin);
+ // Elementor pages (owner 2026-12-03): the link goes into `_elementor_data`, through the plugin's Elementor route.
+ const elementor = proof.backup.builder === 'elementor';
+ if (elementor && label !== 'cs-link') throw Error('WORDPRESS_LINK_WRITE_DISABLED');
+ const post = {id:revision.post_id,link:revision.url,type:'page',status:revision.status,modified_gmt:revision.modified_gmt};
+ const plan = elementor
+  ? require('./growth-wordpress-elementor.cjs').prepareElementorLink({...post,elementor_data:raw},proof.proposal,origin,{fingerprint:fingerprintWordPressRevision})
+  : prepareWordPressLink({...post,content:{raw}},proof.proposal,origin);
  const updatedHash = createHash('sha256').update(plan.updated_raw).digest('hex');
  if (plan.backup.revision.raw_sha256 !== revision.raw_sha256 || updatedHash !== proof.updated_sha256) {
   throw Error('WORDPRESS_LINK_BACKUP_INVALID');
@@ -246,9 +250,10 @@ async function dispatchWordPressLink({origin,secret,label,connection,proof,opera
   before_sha256:revision.raw_sha256,after_sha256:updatedHash,offset:plan.offset,anchor_html:plan.anchor_html
  });
  const timestamp = String(Math.floor(Date.now()/1000));
- const signature = createHmac('sha256',secret).update([label,timestamp,operation,id,body].join('\n')).digest('hex');
+ const signed = elementor ? 'cs-elementor' : label;
+ const signature = createHmac('sha256',secret).update([signed,timestamp,operation,id,body].join('\n')).digest('hex');
  const fetchJson = connection.fetchImpl || require('./growth-wordpress-https.cjs').fetchGrowthWordPressJson;
- const route = label === 'nl-link' ? '/nl-link-' : '/link-';
+ const route = label === 'nl-link' ? '/nl-link-' : elementor ? '/link-elementor-' : '/link-';
  const response = await fetchJson(origin+'/wp-json/contentscale-connect/v1'+route+operation+'/'+id,{
   method:'POST',body,headers:{
    'Content-Type':'application/json',Accept:'application/json',

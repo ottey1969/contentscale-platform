@@ -88,6 +88,9 @@ function contentscale_link_write_core(WP_REST_Request $request, $secret, $host, 
         return $conflict;
     }
     clean_post_cache($id);
+    // Page caches keep the old HTML (owner 2026-12-03: LiteSpeed hid a finished change). Clear this page only.
+    do_action('litespeed_purge_post', $id);
+    if (function_exists('rocket_clean_post')) { rocket_clean_post($id); }
     $saved = get_post($id);
     if (!$saved || hash('sha256', $saved->post_content) !== $replacement_hash || $saved->post_status !== 'publish'
         || $saved->post_modified_gmt !== $modified_gmt || get_permalink($id) !== $plan['source']) {

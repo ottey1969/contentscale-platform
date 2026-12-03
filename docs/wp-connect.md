@@ -18,6 +18,14 @@ Tables: `wp_connect_pairings`, `wp_connect_sites` (one connected row per origin)
 - `POST /api/wp-connect/link-jobs/:id/apply` and `/rollback` need `confirmation: 'publiceer'` (the screen asks for publish / publiceer / publicar). The job status is claimed first, then the request is signed with the site's own secret (`cs-link\n timestamp\n operation\n id\n body`) and sent to the plugin route `/wp-json/contentscale-connect/v1/link-(apply|rollback)/:id`. The plugin only accepts the paired user's Application Password, links on its own home host, the exact backed-up revision, and one use per review. Afterwards the normal public page is checked (`public_verified`). `/verify` re-checks later. Every step is kept in the job's `history`.
 - The plugin's write logic is shared (`link-write-core.php`) with the existing nl.contentscale.site route, which keeps its own secret, host and option keys.
 
+## Elementor pages (plugin 0.9.0)
+
+- Elementor keeps a page in the post meta `_elementor_data` (JSON); `post_content` is only a fallback copy, so the classic route refuses Elementor pages. Since plugin 0.9.0 the job first asks the plugin (`GET /wp-json/contentscale-connect/v1/link-source/:id`, paired user only) which builder the page uses and, for Elementor, the exact stored JSON with its SHA-256.
+- The link is placed in the one Text Editor widget whose HTML holds the reviewed paragraph as plain text (not inside a link, not in two widgets). It is an exact text operation on the stored JSON: the anchor in PHP `json_encode` form is replaced by the link in that form. Nothing else is re-encoded, so the backup is the complete original JSON and the after-hash is exact.
+- The plugin route `/link-elementor-(apply|rollback)/:id` is signed with the site secret (`cs-elementor\n…`), checks the backed-up hash, does a compare-and-swap on the meta row, clears Elementor's element cache and the page cache (LiteSpeed, WP Rocket) for that page, and verifies the saved JSON. Restore puts back exactly the backed-up JSON.
+- After every classic link write the plugin now also clears the page cache for that page.
+- If a page does not meet these rules, the screen says so and the link is placed by hand.
+
 ## Search Console: links where they move rankings, and proof per link
 
 - Per connected site the owner fills in its Search Console property (`sc-domain:example.com` or `https://example.com/`) in the Connect tab. It must belong to the site, and ContentScale checks access before saving (`POST /api/wp-connect/sites/:id/gsc`). Access goes through the existing service account (`GSC_SERVICE_ACCOUNT_JSON`); the Connect tab shows its e-mail address, which the site owner adds in Search Console as a user with restricted permissions.
