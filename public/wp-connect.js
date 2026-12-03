@@ -4,6 +4,7 @@
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
+  const L = text => (typeof window.WPConnectT === 'function' ? window.WPConnectT(text) : text);
   const tools = () => window.WordPressMetadataPreview || {};
   const tabs = [...document.querySelectorAll('[data-tab]')];
   const names = tabs.map(t => t.dataset.tab);
@@ -40,7 +41,7 @@
     const box = $('links-tool');
     box.replaceChildren();
     $('links-status').textContent = '';
-    if (!tools().mountLinks) { $('links-status').textContent = 'De WP Connect-tools zijn niet geladen. Ververs de pagina.'; return; }
+    if (!tools().mountLinks) { $('links-status').textContent = L('De WP Connect-tools zijn niet geladen. Ververs de pagina.'); return; }
     tools().mountLinks(box, { publicId: report, token: k });
     const panel = box.querySelector('details'); if (panel) panel.open = true;
     history.replaceState(null, '', '#links&report=' + encodeURIComponent(report) + '&k=' + encodeURIComponent(k));
@@ -48,29 +49,29 @@
 
   async function openMetadata(source) {
     const box = $('meta-tool'), status = $('meta-status');
-    box.replaceChildren(); status.textContent = 'Bezig met openen…';
+    box.replaceChildren(); status.textContent = L('Bezig met openen…');
     $('meta-fields').hidden = source.kind !== 'growth';
     try {
       let options;
       if (source.kind === 'brief') {
         const response = await fetch('/api/free-pre-write/result', { cache: 'no-store', headers: { Authorization: 'Bearer ' + source.brief } });
         const result = await response.json().catch(() => ({}));
-        if (!response.ok || !result.target) throw Error('Deze brief kon niet worden geopend.');
-        if (!['EXPAND', 'OPTIMIZE'].includes(result.target.mode)) throw Error('Deze brief is voor een nieuwe pagina; er is nog geen bestaande pagina om te vergelijken.');
+        if (!response.ok || !result.target) throw Error(L('Deze brief kon niet worden geopend.'));
+        if (!['EXPAND', 'OPTIMIZE'].includes(result.target.mode)) throw Error(L('Deze brief is voor een nieuwe pagina; er is nog geen bestaande pagina om te vergelijken.'));
         options = { url: result.target.url, source: { kind: 'free-prewrite' }, token: source.brief };
         history.replaceState(null, '', '#metadata&brief=' + encodeURIComponent(source.brief));
       } else {
         const response = await fetch('/api/free-growth/checks/' + encodeURIComponent(source.report) + '?identity=page&k=' + encodeURIComponent(source.k), { cache: 'no-store' });
         const result = await response.json().catch(() => ({}));
-        if (!response.ok || !result.url) throw Error('Dit rapport kon niet worden geopend.');
+        if (!response.ok || !result.url) throw Error(L('Dit rapport kon niet worden geopend.'));
         const draft = $('tab-metadata').dataset.testDraft;
         options = { url: result.url, source: { kind: 'free-growth', public_id: source.report }, token: source.k,
           fields: () => { const f = {}; const t = $('meta-title').value.trim(), d = $('meta-description').value.trim(); if (t) f.title = t; if (d) f.description = d; return f; },
           ...(draft ? { testDraftId: Number(draft) } : {}) };
         history.replaceState(null, '', '#metadata&report=' + encodeURIComponent(source.report) + '&k=' + encodeURIComponent(source.k));
       }
-      if (!tools().mount) throw Error('De WP Connect-tools zijn niet geladen. Ververs de pagina.');
-      const page = document.createElement('p'); page.className = 'note'; page.textContent = 'Pagina: ' + options.url; box.append(page);
+      if (!tools().mount) throw Error(L('De WP Connect-tools zijn niet geladen. Ververs de pagina.'));
+      const page = document.createElement('p'); page.className = 'note'; page.textContent = L('Pagina: ') + options.url; box.append(page);
       tools().mount(box, options);
       const panel = box.querySelector('details'); if (panel) panel.open = true;
       status.textContent = '';
@@ -80,14 +81,16 @@
   function start() {
     for (const button of tabs) button.addEventListener('click', () => show(button.dataset.tab));
     for (const card of document.querySelectorAll('[data-go]')) card.addEventListener('click', () => show(card.dataset.go));
+    // Switching language keeps the open tab and report (they are in the hash).
+    for (const link of document.querySelectorAll('[data-lang]')) link.addEventListener('click', () => { link.href = '/wp-connect?lang=' + link.dataset.lang + location.hash; });
     $('links-open').addEventListener('click', () => {
       const source = parseSource($('links-report').value);
-      if (!source || source.kind !== 'growth') { $('links-status').textContent = 'Plak de volledige link van een Free Growth-rapport, met ?k=… erin.'; return; }
+      if (!source || source.kind !== 'growth') { $('links-status').textContent = L('Plak de volledige link van een Free Growth-rapport, met ?k=… erin.'); return; }
       openLinks(source.report, source.k);
     });
     $('meta-open').addEventListener('click', () => {
       const source = parseSource($('meta-source').value);
-      if (!source) { $('meta-status').textContent = 'Plak de volledige link van een Free Pre-Write-brief of een Free Growth-rapport.'; return; }
+      if (!source) { $('meta-status').textContent = L('Plak de volledige link van een Free Pre-Write-brief of een Free Growth-rapport.'); return; }
       openMetadata(source);
     });
     route();
