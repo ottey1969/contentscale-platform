@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - 'src/firecrawl-*.cjs'
+      - 'tests/firecrawl-url-policy.test.cjs'
       - 'src/growth-free-firecrawl-reader.cjs'
       - 'src/growth-free/engine.cjs'
       - 'src/growth-free/routes.cjs'
@@ -23,6 +24,7 @@ on:
     branches: [ main ]
     paths:
       - 'src/firecrawl-*.cjs'
+      - 'tests/firecrawl-url-policy.test.cjs'
       - 'src/growth-free-firecrawl-reader.cjs'
       - 'tests/firecrawl-*.test.cjs'
 jobs:
@@ -50,7 +52,7 @@ jobs:
           PUPPETEER_SKIP_DOWNLOAD: 'true'
         run: npm ci --ignore-scripts
       - name: Failover, credit exhaustion, cache, concurrency, provider errors, dashboard, module wiring
-        run: node --test tests/firecrawl-central-failover.test.cjs tests/growth-free-firecrawl-pilot.test.cjs tests/gsc-report-firecrawl.test.cjs tests/gsc-report-audit-plus.test.cjs
+        run: node --test tests/firecrawl-url-policy.test.cjs tests/firecrawl-central-failover.test.cjs tests/growth-free-firecrawl-pilot.test.cjs tests/gsc-report-firecrawl.test.cjs tests/gsc-report-audit-plus.test.cjs
       - name: Shared quota and per-account module usage on real PostgreSQL
         env:
           GROWTH_E2E_DATABASE_URL: postgres://test:test@127.0.0.1:5432/firecrawl_test
