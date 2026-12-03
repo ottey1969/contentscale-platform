@@ -10,6 +10,9 @@ const NL_ORIGIN = 'https://nl.contentscale.site';
 
 const STOP_WORDS = new Set('aan als bij dat de den der deze die dit door een en er gaat het hoe hun in is je jouw met naar nog of om ons ook op over te tot uit van voor wat we wel wordt zijn zo'.split(' '));
 const CONNECTORS = new Set(['de','deze','een','en','het','in','met','of','op','over','te','van','voor','zonder']);
+// Client sites are also English or Spanish (owner 2026-12-03: links on every connected client site).
+const CLIENT_STOP_WORDS = new Set([...STOP_WORDS,...'a an and are as at be by for from how is it its of on or our the this to what with you your el la los las un una y o del al que por para con como su sus es se lo'.split(' ')]);
+const CLIENT_CONNECTORS = new Set([...CONNECTORS,'a','an','and','for','in','of','on','or','the','to','with','el','la','los','las','un','una','y','del','al','para','con','por','sin']);
 
 function paragraphs(html) {
  let heading = '';
@@ -35,10 +38,14 @@ function placement(sections, anchor) {
  return matches[0];
 }
 
-function automaticSuggestions(sources, target, query, limit) {
+function automaticSuggestions(sources, target, query, limit, {client = false} = {}) {
+ const stopWords = client ? CLIENT_STOP_WORDS : STOP_WORDS;
+ const connectors = client ? CLIENT_CONNECTORS : CONNECTORS;
+// Slugs drop accents ("auditoria"), page text keeps them ("auditoría"): client sites compare without accents.
+ const plain = value => client ? value.normalize('NFD').replace(/\p{M}/gu,'') : value;
  const slug = new URL(target).pathname.split('/').filter(Boolean).at(-1) || '';
- const topic = new Set(((typeof query === 'string' && query.trim()) || slug)
-  .toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter(word=>word.length >= 2 && !STOP_WORDS.has(word)) || []);
+ const topic = new Set(plain((typeof query === 'string' && query.trim()) || slug)
+  .toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter(word=>word.length >= 2 && !stopWords.has(word)) || []);
  const aiOverview = /(?:^|-)ai-(?:overview|overzicht)(?:-|$)/i.test(slug);
  if (aiOverview) {
   topic.add('ai');
@@ -48,7 +55,7 @@ function automaticSuggestions(sources, target, query, limit) {
   topic.delete('overviews');
  }
  const topicWord = value => {
-  const word = value.toLowerCase();
+  const word = plain(value.toLowerCase());
   return aiOverview && ['overzicht','overzichten','overviews'].includes(word) ? 'overview' : word;
  };
  if (topic.size < 2) return [];
@@ -65,7 +72,7 @@ function automaticSuggestions(sources, target, query, limit) {
      const covered = new Set([firstWord]);
      for (const last of words.slice(start+1,start+5)) {
       const word = topicWord(last[0]);
-      if (CONNECTORS.has(word)) continue;
+      if (connectors.has(word)) continue;
       if (!topic.has(word)) break;
       covered.add(word);
       if (covered.size < 2) continue;
@@ -88,9 +95,29 @@ function fingerprintLinkReview(kind, postId, proposal, rendered) {
  return createHash('sha256').update(JSON.stringify([kind,postId,proposal,rendered])).digest('hex');
 }
 
-async function readNlWordPressLinks({target,query,kind,page,source,anchor,suggestionLimit = 3,fetchImpl,readPublication}) {
+// Outgoing: which other pages could this page link to? One anchor per destination, the best destinations first.
+function outgoingSuggestions(source, targets, limit, options = {}) {
+ const linked = new Set(inspectWordPressPublication(source.rendered,source.url).outgoing_internal_links);
+ const found = [];
+ const anchors = new Set();
+ for (const target of targets) {
+  if (target.url === source.url || linked.has(target.url)) continue;
+  const [proposal] = automaticSuggestions([source],target.url,target.query || '',1,options);
+  if (!proposal || anchors.has(proposal.anchor)) continue;
+  anchors.add(proposal.anchor);
+  found.push(proposal);
+  if (found.length >= limit) break;
+ }
+ return found;
+}
+
+async function readNlWordPressLinks(options) {
+ return readWordPressLinks({...options,origin:NL_ORIGIN});
+}
+
+async function readWordPressLinks({origin,target,query,kind,page,source,anchor,suggestionLimit = 3,fetchImpl,readPublication}) {
  const url = new URL(target);
- if (url.origin !== NL_ORIGIN || url.href !== target || url.username || url.password || url.hash) {
+ if (url.origin !== origin || url.href !== target || url.username || url.password || url.hash) {
   throw Error('WORDPRESS_LINK_SCOPE');
  }
  const wantsProposal = source !== undefined || anchor !== undefined;
@@ -98,7 +125,7 @@ async function readNlWordPressLinks({target,query,kind,page,source,anchor,sugges
      !anchor.trim() || anchor.length > 160)) throw Error('WORDPRESS_LINK_PROPOSAL_INVALID');
  const [publication, inventory] = await Promise.all([
   readPublication(target),
-  readLiveWordPressInventory({siteUrl:NL_ORIGIN,kind,page,includeContent:true,fetchImpl})
+  readLiveWordPressInventory({siteUrl:origin,kind,page,includeContent:true,fetchImpl})
  ]);
  if (publication.status !== 'observed') throw Error('WORDPRESS_LINK_TARGET_UNVERIFIED');
  const sources = inventory.items.filter(item=>item.url !== target);
@@ -116,13 +143,18 @@ async function readNlWordPressLinks({target,query,kind,page,source,anchor,sugges
   review_sha256 = fingerprintLinkReview(kind,source_post_id,proposal,item.rendered);
  }
  return {outgoing:publication.outgoing_internal_links,incoming,sources:sources.map(item=>item.url),
-  checked:inventory.items.length,may_have_next_page:inventory.may_have_next_page,...(proposal ? {proposal,review_sha256,source_post_id} : {suggestions:automaticSuggestions(sources.filter(item=>!incoming.includes(item.url)),target,query,suggestionLimit === 5 ? 5 : 3)})};
+  checked:inventory.items.length,may_have_next_page:inventory.may_have_next_page,...(proposal ? {proposal,review_sha256,source_post_id} : {suggestions:automaticSuggestions(sources.filter(item=>!incoming.includes(item.url)),target,query,suggestionLimit === 5 ? 5 : 3,
+  {client:origin !== NL_ORIGIN})})};
 }
 
 function prepareNlWordPressLink(post, proposal) {
+ return prepareWordPressLink(post,proposal,NL_ORIGIN);
+}
+
+function prepareWordPressLink(post, proposal, origin) {
  const source = new URL(proposal.source);
  const target = new URL(proposal.target);
- if (source.origin !== NL_ORIGIN || target.origin !== NL_ORIGIN || source.href === target.href ||
+ if (typeof origin !== 'string' || source.origin !== origin || target.origin !== origin || source.href === target.href ||
      target.username || target.password || target.hash || target.href !== proposal.target) throw Error('WORDPRESS_LINK_SCOPE');
  const revision = fingerprintWordPressRevision(post,proposal.source);
  if (!revision.valid || !['page','post'].includes(post.type) || revision.status !== 'publish' ||
@@ -188,10 +220,22 @@ async function dispatchNlWordPressLink({connection,proof,operation,modifiedGmt},
      typeof secret !== 'string' || Buffer.byteLength(secret) < 32 || !['apply','rollback'].includes(operation)) {
   throw Error('WORDPRESS_LINK_WRITE_DISABLED');
  }
+ return dispatchWordPressLink({origin:NL_ORIGIN,secret,label:'nl-link',connection,proof,operation,modifiedGmt});
+}
+
+// A connected client site: its own signing secret (handed to the plugin when the site was paired) and the plugin's
+// generic link route, which only accepts links on its own home host.
+async function dispatchSiteWordPressLink({origin,secret,connection,proof,operation,modifiedGmt}) {
+ if (typeof secret !== 'string' || !/^[a-f0-9]{64}$/.test(secret) || connection.siteUrl !== origin+'/' ||
+     !['apply','rollback'].includes(operation)) throw Error('WORDPRESS_LINK_WRITE_DISABLED');
+ return dispatchWordPressLink({origin,secret,label:'cs-link',connection,proof,operation,modifiedGmt});
+}
+
+async function dispatchWordPressLink({origin,secret,label,connection,proof,operation,modifiedGmt}) {
  const {revision,raw} = proof.backup;
- const plan = prepareNlWordPressLink({
+ const plan = prepareWordPressLink({
   id:revision.post_id,link:revision.url,type:'page',status:revision.status,modified_gmt:revision.modified_gmt,content:{raw}
- },proof.proposal);
+ },proof.proposal,origin);
  const updatedHash = createHash('sha256').update(plan.updated_raw).digest('hex');
  if (plan.backup.revision.raw_sha256 !== revision.raw_sha256 || updatedHash !== proof.updated_sha256) {
   throw Error('WORDPRESS_LINK_BACKUP_INVALID');
@@ -202,9 +246,10 @@ async function dispatchNlWordPressLink({connection,proof,operation,modifiedGmt},
   before_sha256:revision.raw_sha256,after_sha256:updatedHash,offset:plan.offset,anchor_html:plan.anchor_html
  });
  const timestamp = String(Math.floor(Date.now()/1000));
- const signature = createHmac('sha256',secret).update(['nl-link',timestamp,operation,id,body].join('\n')).digest('hex');
+ const signature = createHmac('sha256',secret).update([label,timestamp,operation,id,body].join('\n')).digest('hex');
  const fetchJson = connection.fetchImpl || require('./growth-wordpress-https.cjs').fetchGrowthWordPressJson;
- const response = await fetchJson(NL_ORIGIN+'/wp-json/contentscale-connect/v1/nl-link-'+operation+'/'+id,{
+ const route = label === 'nl-link' ? '/nl-link-' : '/link-';
+ const response = await fetchJson(origin+'/wp-json/contentscale-connect/v1'+route+operation+'/'+id,{
   method:'POST',body,headers:{
    'Content-Type':'application/json',Accept:'application/json',
    Authorization:'Basic '+Buffer.from(connection.username+':'+connection.applicationPassword).toString('base64'),
@@ -223,4 +268,5 @@ async function dispatchNlWordPressLink({connection,proof,operation,modifiedGmt},
  return {status,post_id:id,raw_sha256,modified_gmt:result.modified_gmt};
 }
 
-module.exports = {automaticSuggestions,NL_ORIGIN,readNlWordPressLinks,prepareNlWordPressLink,fingerprintLinkReview,dispatchNlWordPressLink};
+module.exports = {automaticSuggestions,outgoingSuggestions,paragraphs,placement,NL_ORIGIN,readNlWordPressLinks,readWordPressLinks,
+ prepareNlWordPressLink,prepareWordPressLink,fingerprintLinkReview,dispatchNlWordPressLink,dispatchSiteWordPressLink};
