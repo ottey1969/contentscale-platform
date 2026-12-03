@@ -48,6 +48,8 @@ function registerGrowthExecution(app,pool,deps={}){
   require('./wp-connect-plugin-zip.cjs').registerPluginDownload(app);
   const verifyGrowthAdmin=require('./growth-wordpress-admin-auth.cjs').createGrowthAdminMiddleware(pool);
   require('./wp-connect-sites.cjs').registerWpConnectSites({app,pool,verifyGrowthAdmin});
+  // SEO title and meta description on connected sites (owner 2026-12-03: "ja bouwen").
+  require('./wp-connect-meta.cjs').registerWpConnectMeta({app,pool,verifyGrowthAdmin});
  } catch(error) {
   console.error('[wp-connect-sites] optional registration failed:',error.message);
  }
