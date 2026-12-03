@@ -8,6 +8,9 @@
   if (window.__csChatLoaded) return;
   window.__csChatLoaded = true;
   var TAWK = 'https://embed.tawk.to/68cac7f84318b419244f3308/default';
+  // Tawk.to's own chat page: used when the widget cannot load (blocked network, extension or page policy).
+  var DIRECT = 'https://tawk.to/chat/68cac7f84318b419244f3308/default';
+  var failed = false;
   var me = document.currentScript;
   var origin = 'https://app.contentscale.site';
   try { if (me && me.src) origin = new URL(me.src, location.href).origin; } catch (e) {}
@@ -22,7 +25,8 @@
     (function go() {
       tries++;
       if (window.Tawk_API && typeof window.Tawk_API.maximize === 'function') { pendingOpen = false; window.Tawk_API.maximize(); return; }
-      if (pendingOpen && tries < 40) setTimeout(go, 200);
+      if (pendingOpen && !failed && tries < 40) { setTimeout(go, 200); return; }
+      if (pendingOpen) { pendingOpen = false; window.open(DIRECT, '_blank', 'noopener'); }
     })();
   }
   function loadTawk() {
@@ -35,12 +39,13 @@
     window.Tawk_API.onLoad = function () { hideLauncher(); if (pendingOpen) maximize(); if (typeof previous === 'function') previous(); };
     var s = document.createElement('script');
     s.async = true; s.src = TAWK; s.charset = 'UTF-8'; s.crossOrigin = 'anonymous'; s.setAttribute('data-cs-tawk', '1');
-    s.onerror = function () { window.__pqsTawkLoading = false; if (launcher) launcher.style.display = ''; };
+    s.onerror = function () { window.__pqsTawkLoading = false; failed = true; if (launcher) launcher.style.display = ''; };
     document.head.appendChild(s);
   }
   function open() {
     pendingOpen = true;
     if (!functional()) { if (window.csConsent && typeof window.csConsent.open === 'function') window.csConsent.open(); return; }
+    if (failed) { pendingOpen = false; window.open(DIRECT, '_blank', 'noopener'); return; }
     loadTawk(); maximize();
   }
   if (typeof window.openChat !== 'function') window.openChat = open;
