@@ -1190,25 +1190,19 @@ test('Free Growth checks above-the-fold tool access only after a clear Google to
 
 });
 
-test('NL WordPress metadata test is available to the signed-in owner independently of written H2s',async t=>{
- const old=process.env.WP_CONNECT_TEST_DRAFT_ID;
- process.env.WP_CONNECT_TEST_DRAFT_ID='440';
- t.after(()=>{
-  if(old===undefined)delete process.env.WP_CONNECT_TEST_DRAFT_ID;
-  else process.env.WP_CONNECT_TEST_DRAFT_ID=old;
- });
+test('the WordPress tools live in WP Connect; the signed-in owner gets one link from the report, a visitor nothing',async t=>{
+ // Owner 2026-12-03: "wat ik nu heb van Codex moet eruit, want het staat op de pagina van Free Growth".
  const secret='test-owner-wordpress-0123456789';
  const s=await server({config:{adminKey:secret}});t.after(()=>s.srv.close());
  const path='/free-growth/r/testresult01?k=fixturekey';
  const visitor=await s.get(path);
  assert.match(visitor.body,/WP_PREVIEW_OWNER=false/);
- assert.match(visitor.body,/WP_TEST_DRAFT_ID=null/);
  const exp=String(Date.now()+60000);
  const {sign}=require('../src/owner-session.cjs');
  const owner=await s.get(path,{cookie:'gf_admin='+exp+'.'+sign(secret,exp)});
  assert.match(owner.body,/WP_PREVIEW_OWNER=true/);
- assert.match(owner.body,/WP_TEST_DRAFT_ID=440/);
- assert.match(owner.body,/if\(showWpLinks\)window\.WordPressMetadataPreview\?\.mountLinks/);
- assert.match(owner.body,/if\(showWpTest\)window\.WordPressMetadataPreview\?\.mount/);
- assert.match(owner.body,/wp-connect-preview\.js\?v=nl-link-recheck/);
+ for(const body of [visitor.body,owner.body]){
+  assert.doesNotMatch(body,/wp-connect-preview\.js|WordPressMetadataPreview|wpInternalLinks|wpMetadataTest/);
+ }
+ assert.match(owner.body,/if\(WP_PREVIEW_OWNER\)h\+='<p class="wp-connect-open"><a href="\/wp-connect#links&report='/);
 });

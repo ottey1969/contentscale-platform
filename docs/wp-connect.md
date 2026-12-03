@@ -1,5 +1,7 @@
 # ContentScale WP Connect
 
+All WordPress tools are on one owner-only screen: **`/wp-connect`**. It has the tabs Overview, Connect, Link audit, Internal links and SEO title and description. A Free Growth report or a Free Pre-Write brief opens there from its link; the owner sees one "Open in WP Connect" link on those pages. The tools are no longer embedded in Free Growth or Free Pre-Write. The former address `/growth/wordpress/link-audit` redirects to `/wp-connect#audit`.
+
 Install the WordPress plugin on the WordPress site. Its REST endpoint returns stored Rank Math values for posts and pages when the authenticated WordPress user can edit the exact resource. Use a dedicated WordPress account and a revocable Application Password over HTTPS.
 
 The Growth super-admin route is `GET /api/growth/wordpress/audit/:clientId/:pageId`. It uses the existing Tracker page mapping and `content_profiles` connection. The client and page must match the reviewed mapping and source snapshot. Duplicate Tracker URLs and active case studies are blocked. The site and post ID come from the mapping and profile. The authenticated connection pins a validated public IPv4, verifies TLS, rejects redirects and bounds the JSON response.
@@ -114,4 +116,4 @@ Owners can use **Controleer openbare link opnieuw** after a write or a repeat sc
 
 ### Admin link audit for customer sites
 
-Open **WP Connect · Linkaudit voor klanten** from an admin Free Growth report. Enter a public HTTPS WordPress site and priority URLs on the exact same origin. The package limits are 5 pages / 5 proposals, 15 / 12 and 30 / 25. Priority pages count toward the page limit. The audit samples the native public page and post collections, reads only public HTML, and reports incoming links within the sample. An unavailable page is marked separately. Suggested anchor text must occur in a plain-text paragraph and match the target topic. Review every suggestion before exporting the CSV. The audit sends no WordPress writes and requires no WordPress credentials.
+Open the **Linkaudit** tab in `/wp-connect`. Enter a public HTTPS WordPress site and priority URLs on the exact same origin. The package limits are 5 pages / 5 proposals, 15 / 12 and 30 / 25. Priority pages count toward the page limit. The audit samples the native public page and post collections, reads only public HTML, and reports incoming links within the sample. An unavailable page is marked separately. Suggested anchor text must occur in a plain-text paragraph and match the target topic. Review every suggestion before exporting the CSV. The audit sends no WordPress writes and requires no WordPress credentials.
