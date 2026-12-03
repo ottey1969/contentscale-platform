@@ -31,8 +31,6 @@ function registerGrowthExecution(app,pool,deps={}){
   registerGrowthWordPressPreflightRoute({app,pool,verifyEngineAccess:verifyGrowthAdmin});
   require('./growth-wordpress-audit-route.cjs').registerGrowthWordPressAuditRoute({app,pool,verifyGrowthAdmin});
   require('./wp-connect-page.cjs').registerWpConnectPage(app);
-  require('./wp-connect-sites.cjs').registerWpConnectSites({app,pool,verifyGrowthAdmin});
-  require('./wp-connect-plugin-zip.cjs').registerPluginDownload(app);
   const {registerGrowthWordPressApprovalRoute}=require('./growth-wordpress-identity-approval-route.cjs');
   registerGrowthWordPressApprovalRoute({app,pool,verifyGrowthAdmin});
   const {registerGrowthWordPressConnectionRoute}=require('./growth-wordpress-connection-route.cjs');
@@ -43,6 +41,15 @@ function registerGrowthExecution(app,pool,deps={}){
   registerGrowthGscPageVerification({app,pool,verifyGrowthAdmin});
  } catch(error) {
   console.error('[growth-wordpress-preflight] optional registration failed:',error.message);
+ }
+ // WP Connect client sites and the plugin download (owner 2026-12-03), in their own block: a missing optional
+ // dependency here must never stop the WordPress routes above from registering.
+ try {
+  require('./wp-connect-plugin-zip.cjs').registerPluginDownload(app);
+  const verifyGrowthAdmin=require('./growth-wordpress-admin-auth.cjs').createGrowthAdminMiddleware(pool);
+  require('./wp-connect-sites.cjs').registerWpConnectSites({app,pool,verifyGrowthAdmin});
+ } catch(error) {
+  console.error('[wp-connect-sites] optional registration failed:',error.message);
  }
 
  app.post('/api/tracker-client/:token/growth/publication',async(req,res)=>{
