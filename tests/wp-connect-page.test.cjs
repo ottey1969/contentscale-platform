@@ -23,10 +23,12 @@ test('/wp-connect is the owner\'s one screen; visitors get no tools; the old aud
  const page=await request(a).get('/wp-connect?lang=nl').set('Cookie',owner()).expect(200);
  assert.match(page.headers['content-security-policy'],/script-src 'self'/);
  assert.match(page.headers['cache-control'],/no-store/);
- for(const tab of ['overview','connect','audit','links','metadata'])assert.match(page.text,new RegExp('data-tab="'+tab+'"'));
- assert.match(page.text,/<script src="\/wp-connect-i18n\.js\?v=1" defer><\/script><script src="\/wp-connect-preview\.js\?v=wp-connect-i18n" defer><\/script><script src="\/wp-connect\.js\?v=2" defer><\/script>/);
+ for(const tab of ['overview','connect','audit','place','links','metadata'])assert.match(page.text,new RegExp('data-tab="'+tab+'"'));
+ assert.match(page.text,/<script src="\/wp-connect-i18n\.js\?v=2" defer><\/script><script src="\/wp-connect-preview\.js\?v=wp-connect-sites" defer><\/script><script src="\/wp-connect\.js\?v=2" defer><\/script>/);
  assert.doesNotMatch(page.text,/<script>(?!<\/script>)/,'no inline script');
  assert.match(page.text,/href="\/growth\/wordpress\/connect"/);
+ assert.match(page.text,/<script src="\/wp-connect-sites\.js\?v=1" defer><\/script>/);
+ assert.match(page.text,/href="\/wp-connect\/contentscale-connect\.zip" download/);
  const old=await request(a).get('/growth/wordpress/link-audit').set('Cookie',owner()).expect(302);
  assert.equal(old.headers.location,'/wp-connect#audit');
 }));
@@ -89,10 +91,13 @@ test('WP Connect in English, Dutch and Spanish',async()=>asOwner(async()=>{
  assert.match((await request(a).get('/wp-connect').set('Cookie',owner()).set('Accept-Language','fr-FR').expect(200)).text,/<html lang="en">/);
  // Every Dutch text of the tools has an English and a Spanish version.
  const src=fs.readFileSync(path.join(__dirname,'..','public','wp-connect-preview.js'),'utf8')+fs.readFileSync(path.join(__dirname,'..','public','wp-connect.js'),'utf8');
+ const sites=fs.readFileSync(path.join(__dirname,'..','public','wp-connect-sites.js'),'utf8');
+ // The client-site screen: its texts and its message and status tables (translated with L(...) when shown).
+ const sitesTexts=[...sites.matchAll(/L\('((?:[^'\\]|\\.)*)'\)/g),...sites.slice(sites.indexOf('const ISSUES'),sites.indexOf('let sites')).matchAll(/: '((?:[^'\\]|\\.)*)'/g)];
  const vm=require('node:vm');const dict=fs.readFileSync(path.join(__dirname,'..','public','wp-connect-i18n.js'),'utf8');
  for(const lang of ['en','es']){
   const w={document:{documentElement:{lang}}};w.window=w;vm.runInNewContext(dict,w);
-  for(const m of src.matchAll(/L\('((?:[^'\\]|\\.)*)'\)/g)){
+  for(const m of [...src.matchAll(/L\('((?:[^'\\]|\\.)*)'\)/g),...sitesTexts]){
    const text=vm.runInNewContext("'"+m[1]+"'");
    assert.notEqual(w.WPConnectT(text),text,lang+' missing: '+text);
   }
@@ -121,6 +126,68 @@ test('browser: Spanish tools, the Spanish confirmation word, and switching langu
   const src=fs.readFileSync(path.join(__dirname,'..','public','wp-connect-preview.js'),'utf8');
   assert.match(src,/const CONFIRM_WORD = \(\{en:'publish',es:'publicar'\}\)/);
   assert.ok(!/confirmation\.value\.trim\(\) !== 'publiceer'/.test(src));
+  assert.deepEqual(errors,[]);
+ }finally{await browser.close();srv.close()}
+}));
+
+// Owner 2026-12-03: "doen, werk ze allemaal af" — a pairing code instead of a shared password, and links (incoming and
+// outgoing) on every connected client site: approve with backup, the confirmation word, then place, check and restore.
+test('browser: pairing code, connected sites, and placing and restoring a link on a client site',{skip:!chromium&&'Playwright not installed',timeout:60000},async()=>asOwner(async()=>{
+ const a=app();
+ const srv=a.listen(0),base='http://127.0.0.1:'+srv.address().port;
+ const browser=await chromium.launch();
+ try{
+  const ctx=await browser.newContext();const [name,value]=owner().split('=');await ctx.addCookies([{name,value,url:base}]);
+  await ctx.addInitScript(()=>localStorage.setItem('adminKey','f'.repeat(64)));
+  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const calls=[];let status='PREPARED';
+  const job=()=>({id:7,site_id:3,direction:'incoming',status,source:'https://client.example/services/',target:'https://client.example/audit/',anchor:'internal linking audit',paragraph:'x',public_verified:status==='APPLIED'?true:null,history:[]});
+  await page.route('**/api/wp-connect/**',async route=>{
+   const req=route.request(),url=new URL(req.url()),body=req.postData()?JSON.parse(req.postData()):null;
+   calls.push([req.method(),url.pathname,body,req.headers()['x-admin-key']]);
+   const json=data=>route.fulfill({contentType:'application/json',body:JSON.stringify({success:true,...data})});
+   if(url.pathname==='/api/wp-connect/pairing-codes')return json({code:'CS-ABCDE-FGHJK',expires_at:new Date(Date.now()+900000).toISOString()});
+   if(url.pathname==='/api/wp-connect/sites')return json({sites:[{id:3,origin:'https://client.example',label:'Client A',wp_user:'editor',links_live:status==='APPLIED'?1:0}]});
+   if(url.pathname==='/api/wp-connect/sites/3/link-suggestions')return json({direction:body.direction,page:body.url,checked:12,existing:[],suggestions:[{source:'https://client.example/services/',target:body.url,anchor:'internal linking audit',paragraph:'Our internal linking audit shows which pages need links.',kind:'pages',source_post_id:41,review_sha256:'c'.repeat(64)}]});
+   if(url.pathname==='/api/wp-connect/sites/3/link-jobs')return json({job:{id:7,status:'PREPARED'}});
+   if(url.pathname==='/api/wp-connect/link-jobs')return json({jobs:[job()]});
+   if(url.pathname==='/api/wp-connect/link-jobs/7/apply'){status='APPLIED';return json({job:job(),public_verified:true})}
+   if(url.pathname==='/api/wp-connect/link-jobs/7/rollback'){status='ROLLED_BACK';return json({job:job(),public_verified:true})}
+   return route.fulfill({status:404,contentType:'application/json',body:'{"success":false}'});
+  });
+  await page.goto(base+'/wp-connect?lang=nl#connect');
+  await page.locator('#sites-list tr').first().waitFor();
+  assert.match(await page.locator('#sites-list').innerText(),/client\.example[\s\S]*Client A[\s\S]*editor/);
+  await page.fill('#pair-label','Client A');
+  await page.click('#pair-make');
+  await page.locator('#pair-code').filter({hasText:'CS-ABCDE-FGHJK'}).waitFor();
+  assert.match(await page.locator('#pair-status').innerText(),/werkt één keer/);
+  assert.deepEqual(calls.find(c=>c[1]==='/api/wp-connect/pairing-codes').slice(2),[{label:'Client A'},'f'.repeat(64)]);
+  // Place links: proposal, approve with backup, the confirmation word, place, restore.
+  await page.click('[data-tab="place"]');
+  await page.selectOption('#place-site','3');
+  await page.fill('#place-url','https://client.example/audit/');
+  await page.click('#place-find');
+  await page.locator('#place-suggestions mark').filter({hasText:'internal linking audit'}).waitFor();
+  await page.click('#place-suggestions button');
+  await page.locator('#place-jobs tr').filter({hasText:'Goedgekeurd, back-up gemaakt'}).waitFor();
+  assert.deepEqual(calls.find(c=>c[1]==='/api/wp-connect/sites/3/link-jobs')[2].review_sha256,'c'.repeat(64));
+  await page.click('#place-jobs button:has-text("Plaatsen")');
+  assert.match(await page.locator('#place-jobs-status').innerText(),/Typ publiceer/);
+  assert.ok(!calls.some(c=>c[1].endsWith('/apply')),'nothing is placed without the confirmation word');
+  await page.fill('#place-confirm','publiceer');
+  await page.click('#place-jobs button:has-text("Plaatsen")');
+  await page.locator('#place-jobs tr').filter({hasText:'Geplaatst'}).waitFor();
+  assert.match(await page.locator('#place-jobs-status').innerText(),/gecontroleerd en klopt/);
+  assert.deepEqual(calls.find(c=>c[1].endsWith('/apply'))[2],{confirmation:'publiceer'});
+  await page.fill('#place-confirm','publiceer');
+  await page.click('#place-jobs button:has-text("Herstellen")');
+  await page.locator('#place-jobs tr').filter({hasText:'Hersteld'}).waitFor();
+  // English: English texts and the English confirmation word; the server still receives the fixed word.
+  await page.goto(base+'/wp-connect?lang=en#place');
+  assert.equal(await page.locator('#confirm-word').innerText(),'publish');
+  await page.click('[name="place-direction"][value="outgoing"]');
+  assert.match(await page.locator('#place-url-label').innerText(),/Page that should link onwards/);
   assert.deepEqual(errors,[]);
  }finally{await browser.close();srv.close()}
 }));

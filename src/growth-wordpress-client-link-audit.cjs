@@ -3,7 +3,7 @@ const {parse,serialize} = require('parse5');
 const {fetchPublicGrowthHtml,validateUrl} = require('./growth-public-html-reader.cjs');
 const {readLiveWordPressInventory} = require('./growth-wordpress-inventory.cjs');
 const {inspectWordPressPublication} = require('./growth-wordpress-publication.cjs');
-const {automaticSuggestions} = require('./growth-wordpress-links.cjs');
+const {automaticSuggestions,outgoingSuggestions} = require('./growth-wordpress-links.cjs');
 
 const PACKAGES = Object.freeze({
  basic:{pages:5,links:5},standard:{pages:15,links:12},premium:{pages:30,links:25}
@@ -78,7 +78,7 @@ async function auditCustomerLinks({site,priority,tier,inventory=readLiveWordPres
  const candidates = [...new Set(targets)].map(target=>{
   if (!checked.some(page=>page.url===target)) return [];
   const sources = checked.filter(page=>page.url!==target && !page.outgoing.includes(target));
-  return automaticSuggestions(sources,target,'',limits.links);
+  return automaticSuggestions(sources,target,'',limits.links,{client:true});
  });
  // Interleave destination pages so the first supplied priority cannot fill the whole package.
  for (let rank=0; rank<limits.links && proposals.length<limits.links; rank++) {
@@ -87,7 +87,19 @@ async function auditCustomerLinks({site,priority,tier,inventory=readLiveWordPres
    if (proposals.length===limits.links) break;
   }
  }
- return {site:origin,tier,limits,discovery_incomplete:discoveryIncomplete,priority:[...new Set(targets)],proposals,
+ // Outgoing (owner 2026-12-03): links from each priority page to other audited pages of the site, also within the package.
+ const outgoingGroups = [...new Set(targets)].map(source=>{
+  const page = checked.find(item=>item.url===source);
+  return page ? outgoingSuggestions(page,checked.filter(item=>item.url!==source),limits.links,{client:true}) : [];
+ });
+ const outgoing_proposals = [];
+ for (let rank=0; rank<limits.links && outgoing_proposals.length<limits.links; rank++) {
+  for (const group of outgoingGroups) {
+   if (group[rank]) outgoing_proposals.push(group[rank]);
+   if (outgoing_proposals.length===limits.links) break;
+  }
+ }
+ return {site:origin,tier,limits,discovery_incomplete:discoveryIncomplete,priority:[...new Set(targets)],proposals,outgoing_proposals,
   pages:pages.map(({rendered,...page})=>({
    ...page,incoming_from_audited_pages:checked.filter(source=>source.outgoing.includes(page.url)).map(source=>source.url)
   }))};

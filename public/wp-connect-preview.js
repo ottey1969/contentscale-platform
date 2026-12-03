@@ -654,9 +654,9 @@
     };
     download.addEventListener('click',()=>{
       if (!report) return;
-      const rows = [['Source URL','Destination URL','Anchor text','Heading','Exact placement'],
-        ...selected.filter(({checkbox})=>checkbox.checked).map(({item:{source,target,anchor,heading,paragraph}})=>
-          [source,target,anchor,heading,paragraph])];
+      const rows = [['Direction','Source URL','Destination URL','Anchor text','Heading','Exact placement'],
+        ...selected.filter(({checkbox})=>checkbox.checked).map(({direction,item:{source,target,anchor,heading,paragraph}})=>
+          [direction,source,target,anchor,heading,paragraph])];
       const csv = rows.map(row=>row.map(cell).join(',')).join('\r\n');
       const url = URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));
       const link = document.createElement('a');
@@ -692,11 +692,17 @@
         }
         report = result.report;
         const checked = report.pages.filter(page=>page.status==='checked').length;
+        const outgoing = report.outgoing_proposals || [];
         status.textContent = checked+L(' van ')+report.pages.length+L(' geselecteerde pagina’s gecontroleerd. ')+report.proposals.length+L(' linkvoorstellen.') +
+          (outgoing.length ? ' '+outgoing.length+L(' uitgaande linkvoorstellen.') : '') +
           (report.discovery_incomplete ? L(' Een deel van de WordPress-inventaris was niet beschikbaar.') : '');
-        download.hidden = report.proposals.length === 0;
+        download.hidden = report.proposals.length + outgoing.length === 0;
         download.disabled = false;
-        for (const item of report.proposals) {
+        const heading = text => { const h = document.createElement('h3'); h.textContent = text; results.append(h); };
+        if (report.proposals.length) heading(L('Inkomende links naar de prioriteitspagina’s'));
+        for (const [index,item] of [...report.proposals,...outgoing].entries()) {
+          const direction = index < report.proposals.length ? 'incoming' : 'outgoing';
+          if (index === report.proposals.length && outgoing.length) heading(L('Uitgaande links vanaf de prioriteitspagina’s'));
           const placement = document.createElement('pre');
           placement.textContent = [item.source,item.target,L('Ankertekst: ')+item.anchor,
             ...(item.heading ? [L('Onder kop: ')+item.heading] : []),item.paragraph].join('\n');
@@ -707,7 +713,7 @@
           checkbox.style.width = 'auto';
           const label = document.createElement('label');
           label.append(checkbox,L(' Opnemen in het linkplan'),placement);
-          selected.push({item,checkbox});
+          selected.push({item,checkbox,direction});
           checkbox.addEventListener('change',()=>{download.disabled = !selected.some(choice=>choice.checkbox.checked);});
           results.append(label);
         }

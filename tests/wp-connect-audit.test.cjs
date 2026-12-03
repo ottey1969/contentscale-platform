@@ -824,3 +824,23 @@ test('customer audit reports the Standard and Premium page and proposal ceilings
   assert.equal(result.proposals.length,linkLimit);
  }
 });
+
+// Owner 2026-12-03: "bij plaatsen van links internal inkomende en uitgaande". The audit also proposes links from each
+// priority page to other audited pages, within the same package ceiling, never to a page it already links to.
+test('customer audit also proposes outgoing links from the priority pages', async()=>{
+ const {auditCustomerLinks} = require('../src/growth-wordpress-client-link-audit.cjs');
+ const site = 'https://customer.example.org';
+ const priority = site+'/solar-panel-installation/';
+ const html = {
+  [priority]:'<main><p>Ask for a roof inspection and compare solar panel costs before you sign.</p><p>See our <a href="'+site+'/warranty/">warranty</a>.</p></main>',
+  [site+'/roof-inspection/']:'<main><p>We inspect roofs.</p></main>',
+  [site+'/solar-panel-costs/']:'<main><p>Prices explained.</p></main>',
+  [site+'/warranty/']:'<main><p>Warranty terms.</p></main>'
+ };
+ const result = await auditCustomerLinks({site,priority:[priority],tier:'basic',
+  inventory:async({kind})=>({items:kind==='pages'?Object.keys(html).slice(1).map(url=>({url})):[],may_have_next_page:false}),
+  readHtml:async url=>({status:200,final_url:url,truncated:false,html:html[url]})});
+ assert.deepEqual(result.outgoing_proposals.map(p=>[p.source,p.target,p.anchor]),[
+  [priority,site+'/roof-inspection/','roof inspection'],[priority,site+'/solar-panel-costs/','solar panel costs']]);
+ assert.ok(result.outgoing_proposals.length<=result.limits.links);
+});

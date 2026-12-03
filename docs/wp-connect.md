@@ -1,6 +1,30 @@
 # ContentScale WP Connect
 
-All WordPress tools are on one owner-only screen: **`/wp-connect`**. It has the tabs Overview, Connect, Link audit, Internal links and SEO title and description. A Free Growth report or a Free Pre-Write brief opens there from its link; the owner sees one "Open in WP Connect" link on those pages. The tools are no longer embedded in Free Growth or Free Pre-Write. The former address `/growth/wordpress/link-audit` redirects to `/wp-connect#audit`.
+All WordPress tools are on one owner-only screen: **`/wp-connect`**, with the tabs Overview, Connect, Link audit, Place links, Internal links NL and SEO title and description (EN/NL/ES).
+
+## Connecting a client site with a pairing code (no shared passwords)
+
+1. The client installs the plugin from **`/wp-connect/contentscale-connect.zip`** (WordPress: Plugins → Add New → Upload Plugin). The zip is built from `wordpress/contentscale-connect` when the app starts serving it.
+2. The owner creates a pairing code in the Connect tab (`POST /api/wp-connect/pairing-codes`). A code looks like `CS-ABCDE-FGHJK`, works once and expires after 15 minutes. Only its SHA-256 hash is stored.
+3. A site administrator pastes the code under **Settings → ContentScale Connect**. The plugin creates an Application Password named "ContentScale Connect" for that administrator and sends it with `site_url` and `user_login` in the JSON body of `POST https://app.contentscale.site/api/wp-connect/pair`. The code is spent first; ContentScale then checks the credentials with `/wp-json/wp/v2/users/me?context=edit` (editor rights required), seals the password and a new per-site signing secret with the credential keyring, and answers `201 {site_id, signing_secret}`. On any failure the plugin deletes the Application Password again. Attempts are limited to 10 per address per 15 minutes.
+4. Pairing the same origin again replaces the old connection. Disconnecting (`POST /api/wp-connect/sites/:id/disconnect`, the owner types the domain name) wipes the stored password and secret; the administrator can also click Disconnect in the plugin, which deletes the Application Password and the secret.
+
+Tables: `wp_connect_pairings`, `wp_connect_sites` (one connected row per origin), `wp_connect_link_jobs`. Override the endpoint for a test installation with `define('CONTENTSCALE_CONNECT_ENDPOINT','https://…/api/wp-connect/pair')` in that site's wp-config.php (HTTPS only).
+
+## Placing internal links on a connected site (incoming and outgoing)
+
+- `POST /api/wp-connect/sites/:id/link-suggestions {direction:'incoming'|'outgoing', url, query?}` reads the first 25 published pages and 25 posts. Incoming: which pages can link to `url`. Outgoing: which other pages `url` can link to. A proposal is only made when the anchor appears exactly once in an existing plain paragraph; English, Dutch and Spanish connector words are ignored and accents are compared without diacritics.
+- `POST /api/wp-connect/sites/:id/link-jobs` (owner approval) re-reads the source with the site's credentials, checks the review fingerprint, checks the destination publicly and stores a backup of the raw content (status `PREPARED`).
+- `POST /api/wp-connect/link-jobs/:id/apply` and `/rollback` need `confirmation: 'publiceer'` (the screen asks for publish / publiceer / publicar). The job status is claimed first, then the request is signed with the site's own secret (`cs-link\n timestamp\n operation\n id\n body`) and sent to the plugin route `/wp-json/contentscale-connect/v1/link-(apply|rollback)/:id`. The plugin only accepts the paired user's Application Password, links on its own home host, the exact backed-up revision, and one use per review. Afterwards the normal public page is checked (`public_verified`). `/verify` re-checks later. Every step is kept in the job's `history`.
+- The plugin's write logic is shared (`link-write-core.php`) with the existing nl.contentscale.site route, which keeps its own secret, host and option keys.
+
+## Free internal link audit (public)
+
+**`/free-link-audit`** (`?lang=nl`, `?lang=es`) is the public entry: up to 5 public pages, incoming and outgoing proposals, read-only, no login. One free audit per person per week (`FREE_LINK_AUDIT_PER_WEEK`, default 1; failed runs are given back, the owner is exempt). Each language has its own canonical, hreflang (x-default → English) and FAQ data, and links to the two Fiverr gigs. The owner's Link audit tab now also lists outgoing proposals and adds a Direction column to the CSV.
+
+## Older notes
+
+A Free Growth report or a Free Pre-Write brief opens there from its link; the owner sees one "Open in WP Connect" link on those pages. The tools are no longer embedded in Free Growth or Free Pre-Write. The former address `/growth/wordpress/link-audit` redirects to `/wp-connect#audit`.
 
 Install the WordPress plugin on the WordPress site. Its REST endpoint returns stored Rank Math values for posts and pages when the authenticated WordPress user can edit the exact resource. Use a dedicated WordPress account and a revocable Application Password over HTTPS.
 

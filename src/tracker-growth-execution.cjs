@@ -42,6 +42,15 @@ function registerGrowthExecution(app,pool,deps={}){
  } catch(error) {
   console.error('[growth-wordpress-preflight] optional registration failed:',error.message);
  }
+ // WP Connect client sites and the plugin download (owner 2026-12-03), in their own block: a missing optional
+ // dependency here must never stop the WordPress routes above from registering.
+ try {
+  require('./wp-connect-plugin-zip.cjs').registerPluginDownload(app);
+  const verifyGrowthAdmin=require('./growth-wordpress-admin-auth.cjs').createGrowthAdminMiddleware(pool);
+  require('./wp-connect-sites.cjs').registerWpConnectSites({app,pool,verifyGrowthAdmin});
+ } catch(error) {
+  console.error('[wp-connect-sites] optional registration failed:',error.message);
+ }
 
  app.post('/api/tracker-client/:token/growth/publication',async(req,res)=>{
   try{

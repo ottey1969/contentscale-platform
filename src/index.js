@@ -63309,6 +63309,8 @@ require('./leaderboard-confirm.cjs').registerLeaderboardConfirm(app, pool);
 require('./owner-overview.cjs').registerOwnerOverview(app, pool, {
   firecrawl: () => require('./firecrawl-owner-dashboard.cjs').dashboard({ manager: require('./firecrawl-manager.cjs').firecrawlManager })
 });
+// Free internal link audit, the public entry to WP Connect (owner 2026-12-03).
+require('./free-link-audit.cjs').registerFreeLinkAudit(app, pool);
 require('./free-prewrite.cjs').registerFreePrewrite(app, pool, {
   generate: async context => {
     const { keyword, language, region, manualAiEvidence, intentOverride, pricingSource, slug } = context;
