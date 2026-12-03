@@ -24,10 +24,10 @@ test('/wp-connect is the owner\'s one screen; visitors get no tools; the old aud
  assert.match(page.headers['content-security-policy'],/script-src 'self'/);
  assert.match(page.headers['cache-control'],/no-store/);
  for(const tab of ['overview','connect','audit','place','links','metadata'])assert.match(page.text,new RegExp('data-tab="'+tab+'"'));
- assert.match(page.text,/<script src="\/wp-connect-i18n\.js\?v=3" defer><\/script><script src="\/wp-connect-preview\.js\?v=wp-connect-sites" defer><\/script><script src="\/wp-connect\.js\?v=2" defer><\/script>/);
+ assert.match(page.text,/<script src="\/wp-connect-i18n\.js\?v=4" defer><\/script><script src="\/wp-connect-preview\.js\?v=wp-connect-sites" defer><\/script><script src="\/wp-connect\.js\?v=2" defer><\/script>/);
  assert.doesNotMatch(page.text,/<script>(?!<\/script>)/,'no inline script');
  assert.match(page.text,/href="\/growth\/wordpress\/connect"/);
- assert.match(page.text,/<script src="\/wp-connect-sites\.js\?v=2" defer><\/script>/);
+ assert.match(page.text,/<script src="\/wp-connect-sites\.js\?v=3" defer><\/script>/);
  assert.match(page.text,/href="\/wp-connect\/contentscale-connect\.zip" download/);
  const old=await request(a).get('/growth/wordpress/link-audit').set('Cookie',owner()).expect(302);
  assert.equal(old.headers.location,'/wp-connect#audit');

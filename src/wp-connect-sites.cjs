@@ -13,6 +13,8 @@ const {readWordPressPublication,inspectWordPressPublication}=require('./growth-w
 const {readLiveWordPressInventory}=require('./growth-wordpress-inventory.cjs');
 const {createGrowthWordPressEditReader}=require('./growth-wordpress-edit-reader.cjs');
 const links=require('./growth-wordpress-links.cjs');
+const {prepareElementorLink}=require('./growth-wordpress-elementor.cjs');
+const {fingerprintWordPressRevision}=require('./growth-wordpress-revision.cjs');
 const gsc=require('./wp-connect-gsc.cjs');
 const {gscToken}=require('./tracker-growth-gsc-direct.cjs');
 
@@ -185,6 +187,19 @@ function registerWpConnectSites({app,pool,verifyGrowthAdmin,fetchImpl=fetchGrowt
    connection:{siteUrl:site.origin+'/',username:site.wp_user,applicationPassword:store.open(site.wp_app_password,{wp_url:site.origin+'/',wp_user:site.wp_user}),fetchImpl},
    secret:()=>store.open(site.signing_secret,signingContext(site.origin,site.wp_user))};
  }
+ // The plugin tells which builder a page uses; an older plugin (404) means the classic editor path.
+ async function readLinkSource(site,postId){
+  const response=await fetchImpl(site.origin+'/wp-json/contentscale-connect/v1/link-source/'+postId,{method:'GET',redirect:'error',
+   limit:4*1024*1024,headers:{Accept:'application/json',
+    Authorization:'Basic '+Buffer.from(site.connection.username+':'+site.connection.applicationPassword).toString('base64')}});
+  if(response.status===404)return null;
+  if(!response.ok)throw Error('WORDPRESS_LINK_SOURCE_READ_FAILED');
+  const source=await response.json();
+  if(source?.post_id!==postId||!['elementor','classic'].includes(source.builder))throw Error('WORDPRESS_LINK_SOURCE_READ_FAILED');
+  if(source.builder==='elementor'&&(typeof source.elementor_data!=='string'||
+     createHash('sha256').update(source.elementor_data).digest('hex')!==source.data_sha256))throw Error('WORDPRESS_LINK_SOURCE_READ_FAILED');
+  return source;
+ }
  const pageUrl=(origin,value)=>{
   if(typeof value!=='string'||value.length>2048)throw Error('WP_CONNECT_PAGE_REQUIRED');
   const url=new URL(value.trim());
@@ -243,18 +258,24 @@ function registerWpConnectSites({app,pool,verifyGrowthAdmin,fetchImpl=fetchGrowt
    if(links.fingerprintLinkReview(kind,post.id,proposal,post.content.rendered)!==review_sha256)throw Error('WORDPRESS_LINK_REVIEW_CHANGED');
    const destination=await readPublication(to);
    if(destination?.status!=='observed')throw Error('WORDPRESS_LINK_TARGET_UNVERIFIED');
-   const plan=links.prepareWordPressLink(post,proposal,site.origin);
+   // Elementor pages (plugin 0.9.0+): the page lives in `_elementor_data`, read through the plugin's own route.
+   const linkSource=await readLinkSource(site,post.id);
+   const plan=linkSource?.builder==='elementor'
+    ?prepareElementorLink({id:post.id,link:post.link,type:post.type,status:post.status,modified_gmt:linkSource.modified_gmt,
+      elementor_data:linkSource.elementor_data},proposal,site.origin,{fingerprint:fingerprintWordPressRevision})
+    :links.prepareWordPressLink(post,proposal,site.origin);
    const updated=createHash('sha256').update(plan.updated_raw).digest('hex');
    const event={status:'PREPARED',at:new Date().toISOString(),by:adminId(req)};
    const job=(await pool.query(`INSERT INTO wp_connect_link_jobs(site_id,created_by,direction,status,review_sha256,proposal,backup,updated_sha256,history,gsc_query)
     VALUES($1,$2,$3,'PREPARED',$4,$5,$6,$7,$8,$9) RETURNING id`,
     [site.id,adminId(req),direction,review_sha256,JSON.stringify(proposal),JSON.stringify(plan.backup),updated,JSON.stringify([event]),gscQuery])).rows[0];
-   res.json({success:true,job:{id:Number(job.id),status:'PREPARED'}});
+   res.json({success:true,job:{id:Number(job.id),status:'PREPARED',builder:plan.backup.builder||'classic'}});
   }catch(error){fail(res,error,'WP_CONNECT_READ_FAILED')}
  });
 
  const publicJob=row=>({id:Number(row.id),site_id:Number(row.site_id),direction:row.direction,status:row.status,
   source:row.proposal.source,target:row.proposal.target,anchor:row.proposal.anchor,paragraph:row.proposal.paragraph,
+  builder:row.backup?.builder||'classic',
   public_verified:row.public_verified,history:row.history,created_at:row.created_at,updated_at:row.updated_at,
   gsc_query:row.gsc_query||null,applied_at:row.applied_at||null,measurement:row.measurement||null,
   measure_due:Boolean(row.applied_at)&&gsc.measurementPlan(row.applied_at,now()).final.some(p=>!row.measurement?.[p])});

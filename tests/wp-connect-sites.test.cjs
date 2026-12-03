@@ -3,7 +3,7 @@
 // (incoming and outgoing) on every connected client site, with backup, confirmation, public check and restore.
 // Real Express routes and real Postgres (PREWRITE_E2E_DATABASE_URL); WordPress itself is a stand-in.
 const test=require('node:test'),assert=require('node:assert/strict');
-const {createHmac}=require('node:crypto');
+const {createHmac,createHash}=require('node:crypto');
 const express=require('express');
 const request=require('supertest');
 const {registerWpConnectSites,attemptLimiter}=require('../src/wp-connect-sites.cjs');
@@ -61,7 +61,7 @@ async function setup(t,{limiter,gscOptions={}}={}){
  const wp=wordpress();
  const app=express();app.use(express.json());
  const verifyGrowthAdmin=(req,res,next)=>{if(req.headers['x-admin-key']==='owner')req.engineUser={isAdmin:true,adminId:'owner-1'};next()};
- registerWpConnectSites({app,pool,verifyGrowthAdmin,fetchImpl:wp.fetch,readPublication:wp.readPublication,credentials:()=>store,
+ registerWpConnectSites({app,pool,verifyGrowthAdmin,fetchImpl:(...args)=>wp.fetch(...args),readPublication:wp.readPublication,credentials:()=>store,
   ...(limiter?{pairLimiter:limiter}:{}),...gscOptions});
  return {app,pool,wp};
 }
@@ -210,4 +210,49 @@ test('Search Console: property check, opportunities, the query stays with the li
  assert.equal(metricCalls.length,2);
  const again=(await owner(request(app).post('/api/wp-connect/link-jobs/'+job.id+'/measure')).send({}).expect(200)).body.job;
  assert.equal(metricCalls.length,2,'a measured period is not read again');assert.equal(again.measure_due,false);
+});
+
+// Owner 2026-12-03: links on Elementor pages. The plugin's link-source route says "elementor"; the job backs up the exact
+// `_elementor_data` JSON and the write goes to the Elementor route, signed as such.
+test('Elementor page: backup of the stored JSON, signed Elementor write, restore',{skip:!DB&&'no Postgres'},async t=>{
+ const {phpJsonEscape}=require('../src/growth-wordpress-elementor.cjs');
+ const {app,pool,wp}=await setup(t);
+ const tree=[{id:'s1',elType:'section',settings:{},elements:[{id:'w1',elType:'widget',widgetType:'text-editor',settings:{editor:'<p>'+PARAGRAPH+'</p>'},elements:[]}]}];
+ let data=JSON.stringify(tree).replaceAll('/','\\/');
+ const original=data;
+ const inner=wp.fetch;
+ const writes=[];
+ wp.fetch=async(url,options={})=>{
+  const u=new URL(url);
+  if(u.pathname==='/wp-json/contentscale-connect/v1/link-source/41')
+   return {ok:true,status:200,json:async()=>({post_id:41,link:SOURCE,type:'page',status:'publish',modified_gmt:wp.modified,builder:'elementor',
+    elementor_data:data,data_sha256:createHash('sha256').update(data).digest('hex')})};
+  const m=/^\/wp-json\/contentscale-connect\/v1\/link-elementor-(apply|rollback)\/41$/.exec(u.pathname);
+  if(m){
+   const ts=options.headers['X-ContentScale-Timestamp'];
+   const expected=createHmac('sha256',wp.secret).update(['cs-elementor',ts,m[1],41,options.body].join('\n')).digest('hex');
+   if(options.headers['X-ContentScale-Signature']!==expected)return {ok:false,status:403};
+   const plan=JSON.parse(options.body);writes.push(m[1]);
+   const plain=phpJsonEscape(plan.anchor_html),link=phpJsonEscape('<a href="'+plan.target+'">'+plan.anchor_html+'</a>');
+   data=m[1]==='apply'?data.replace(plain,link):data.replace(link,plain);
+   wp.applied=m[1]==='apply';wp.modified=m[1]==='apply'?'2026-12-03T10:00:00':'2026-12-03T10:05:00';
+   return {ok:true,status:201,json:async()=>({status:m[1]==='apply'?'APPLIED':'ROLLED_BACK',post_id:41,raw_sha256:createHash('sha256').update(data).digest('hex'),modified_gmt:wp.modified})};
+  }
+  return inner(url,options);
+ };
+ const code=(await owner(request(app).post('/api/wp-connect/pairing-codes')).send({}).expect(200)).body.code;
+ wp.secret=(await request(app).post('/api/wp-connect/pair').send(pairBody(code)).expect(201)).body.signing_secret;
+ const siteId=(await owner(request(app).get('/api/wp-connect/sites')).expect(200)).body.sites[0].id;
+ const s=(await owner(request(app).post('/api/wp-connect/sites/'+siteId+'/link-suggestions')).send({direction:'incoming',url:TARGET}).expect(200)).body.suggestions[0];
+ const job=(await owner(request(app).post('/api/wp-connect/sites/'+siteId+'/link-jobs')).send({...s,direction:'incoming'}).expect(200)).body.job;
+ assert.equal(job.builder,'elementor');
+ const stored=(await pool.query('SELECT backup FROM wp_connect_link_jobs WHERE id=$1',[job.id])).rows[0].backup;
+ assert.deepEqual([stored.builder,stored.raw===original,stored.widget_id],['elementor',true,'w1']);
+ await owner(request(app).post('/api/wp-connect/link-jobs/'+job.id+'/apply')).send({confirmation:'publiceer'}).expect(200);
+ assert.match(JSON.parse(data)[0].elements[0].settings.editor,/<a href="https:\/\/client\.example\/internal-linking-audit\/">internal linking audit<\/a>/);
+ const list=(await owner(request(app).get('/api/wp-connect/link-jobs?site_id='+siteId)).expect(200)).body.jobs;
+ assert.equal(list[0].builder,'elementor');
+ await owner(request(app).post('/api/wp-connect/link-jobs/'+job.id+'/rollback')).send({confirmation:'publiceer'}).expect(200);
+ assert.equal(data,original);assert.deepEqual(writes,['apply','rollback']);
+ assert.equal(wp.content,RAW,'the classic post_content was not touched');
 });
