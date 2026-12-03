@@ -50,6 +50,13 @@ function createFreeGrowthFirecrawlReader({
   try{direct=await original(raw,options)}
   catch(e){if(NOT_FOR_FIRECRAWL.test(String(e?.code||'')))throw e}
   if(direct&&!insufficient(direct))return direct;
+  // Some addresses never go to Firecrawl (owner 2026-12-03); a plain Google redirect is read at its real address.
+  const decision=require('./firecrawl-url-policy.cjs').firecrawlUrlDecision(raw);
+  if(decision.skip){
+   stats.pages.push({url:String(raw).slice(0,300),provider:'STANDARD_READER',status:'FIRECRAWL_SKIPPED',reason:decision.skip,retrieved_at:new Date().toISOString()});
+   return direct||original(raw,options);
+  }
+  raw=decision.url;
   // The normal reader checks each actual redirect. We also validate the supplied hostname
   // before giving it to an external service. Never send internal/private hosts to Firecrawl.
   let url;
