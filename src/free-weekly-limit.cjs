@@ -5,14 +5,14 @@
 // IP address. Only hashes are stored. Results reused from the cache and failed runs do not count. The owner is exempt.
 const crypto=require('node:crypto');
 
-const TOOLS=new Set(['FREE_GROWTH','FREE_PREWRITE']);
+const TOOLS=new Set(['FREE_GROWTH','FREE_PREWRITE','FREE_LINK_AUDIT']);
 const COOKIE='cs_free_device';
 const WEEK_MS=7*24*3600*1000;
 const MAX_CORRECTIONS=3;
 const int=(v,d)=>{const n=Number(v);return String(v??'').trim()!==''&&Number.isSafeInteger(n)&&n>=0?n:d};
 // 0 switches the weekly limit off for that tool.
 function perWeek(tool,env=process.env){
- return int(tool==='FREE_PREWRITE'?env.FREE_PREWRITE_PER_WEEK:env.GROWTH_FREE_PER_WEEK,1);
+ return int(tool==='FREE_PREWRITE'?env.FREE_PREWRITE_PER_WEEK:tool==='FREE_LINK_AUDIT'?env.FREE_LINK_AUDIT_PER_WEEK:env.GROWTH_FREE_PER_WEEK,1);
 }
 const secretOf=env=>String(env.FREE_LIMIT_SECRET||env.GROWTH_FREE_IP_SALT||env.SESSION_SECRET||'contentscale-free-limit');
 const hmac=(secret,kind,value)=>crypto.createHmac('sha256',secret).update(kind+'|'+value).digest('hex').slice(0,40);
@@ -115,15 +115,16 @@ const retryDay=(iso,lang)=>{try{return new Date(iso).toLocaleDateString({nl:'nl-
 // doen").
 function limitMessage(tool,limit,retryAt,lang='en',{who='Ottmar',contactUrl=''}={}){
  const day=retryDay(retryAt,lang),n=Number(limit)||1,l=['nl','es'].includes(lang)?lang:'en';
- const name={FREE_GROWTH:{en:'Growth check',nl:'Growth-check',es:'análisis de Growth'},FREE_PREWRITE:{en:'Pre-Write Brief',nl:'Pre-Write Brief',es:'brief de Pre-Write'}}[tool][l];
- const plural={FREE_GROWTH:{en:'Growth checks',nl:'Growth-checks',es:'análisis de Growth'},FREE_PREWRITE:{en:'Pre-Write Briefs',nl:'Pre-Write Briefs',es:'briefs de Pre-Write'}}[tool][l];
+ const name={FREE_GROWTH:{en:'Growth check',nl:'Growth-check',es:'análisis de Growth'},FREE_PREWRITE:{en:'Pre-Write Brief',nl:'Pre-Write Brief',es:'brief de Pre-Write'},FREE_LINK_AUDIT:{en:'link audit',nl:'linkaudit',es:'auditoría de enlaces'}}[tool][l];
+ const plural={FREE_GROWTH:{en:'Growth checks',nl:'Growth-checks',es:'análisis de Growth'},FREE_PREWRITE:{en:'Pre-Write Briefs',nl:'Pre-Write Briefs',es:'briefs de Pre-Write'},FREE_LINK_AUDIT:{en:'link audits',nl:'linkaudits',es:'auditorías de enlaces'}}[tool][l];
  const link=/^https:\/\//.test(contactUrl)?': '+contactUrl:'.';
+ const fem=tool==='FREE_LINK_AUDIT'; // la auditoría (Spanish)
  const used={en:n===1?`You have used your free ${name} for this week.`:`You have used your ${n} free ${plural} for this week.`,
   nl:n===1?`Je hebt je gratis ${name} voor deze week gebruikt.`:`Je hebt je ${n} gratis ${plural} voor deze week gebruikt.`,
-  es:n===1?`Ya usaste tu ${name} gratuito de esta semana.`:`Ya usaste tus ${n} ${plural} gratuitos de esta semana.`}[l];
+  es:n===1?`Ya usaste tu ${name} ${fem?'gratuita':'gratuito'} de esta semana.`:`Ya usaste tus ${n} ${plural} ${fem?'gratuitas':'gratuitos'} de esta semana.`}[l];
  const next={en:`Wait until ${day} for a new one, or let ${who} do it for you${link}`,
   nl:`Wacht tot ${day} voor een nieuwe, of laat ${who} het voor je doen${link}`,
-  es:`Espera hasta el ${day} para uno nuevo, o deja que ${who} lo haga por ti${link}`}[l];
+  es:`Espera hasta el ${day} para ${fem?'una nueva':'uno nuevo'}, o deja que ${who} ${fem?'la':'lo'} haga por ti${link}`}[l];
  return used+' '+next;
 }
 module.exports={perWeek,normalizeEmail,deviceId,identity,reserve,peek,attach,refund,limitMessage,COOKIE,MAX_CORRECTIONS};

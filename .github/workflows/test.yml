@@ -35,9 +35,11 @@ jobs:
         run: npm ci --ignore-scripts
       - name: WP Connect audit and PHP syntax
         run: |
-          node --test tests/wp-connect-audit.test.cjs
+          node --test tests/wp-connect-audit.test.cjs tests/wp-connect-client-links.test.cjs
           php -l wordpress/contentscale-connect/contentscale-connect.php
           php -l wordpress/contentscale-connect/nl-link-write.php
+          php -l wordpress/contentscale-connect/link-write-core.php
+          php -l wordpress/contentscale-connect/site-pairing.php
       - name: Gemini Live credentials and provider failure regression
         run: node --test tests/gemini-live-token.test.cjs
       - name: GSC and Brief quality regressions
