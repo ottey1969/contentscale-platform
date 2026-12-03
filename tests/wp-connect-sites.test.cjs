@@ -53,7 +53,7 @@ function wordpress(){
  return wp;
 }
 
-async function setup(t,{limiter}={}){
+async function setup(t,{limiter,gscOptions={}}={}){
  const {Pool}=require('pg');
  const pool=new Pool({connectionString:DB});
  t.after(()=>pool.end());
@@ -62,7 +62,7 @@ async function setup(t,{limiter}={}){
  const app=express();app.use(express.json());
  const verifyGrowthAdmin=(req,res,next)=>{if(req.headers['x-admin-key']==='owner')req.engineUser={isAdmin:true,adminId:'owner-1'};next()};
  registerWpConnectSites({app,pool,verifyGrowthAdmin,fetchImpl:wp.fetch,readPublication:wp.readPublication,credentials:()=>store,
-  ...(limiter?{pairLimiter:limiter}:{})});
+  ...(limiter?{pairLimiter:limiter}:{}),...gscOptions});
  return {app,pool,wp};
 }
 const owner=r=>r.set('X-Admin-Key','owner');
@@ -151,4 +151,63 @@ test('incoming and outgoing proposals, approve with backup, place after confirma
  const row=(await pool.query('SELECT status,wp_app_password,signing_secret FROM wp_connect_sites WHERE id=$1',[siteId])).rows[0];
  assert.deepEqual(row,{status:'disconnected',wp_app_password:'',signing_secret:''});
  await owner(request(app).post('/api/wp-connect/sites/'+siteId+'/link-suggestions')).send({direction:'incoming',url:TARGET}).expect(409);
+});
+
+// Owner 2026-12-03: "ja" to 1. links where they move rankings and 2. proof per link. Search Console is a stand-in here.
+test('Search Console: property check, opportunities, the query stays with the link, before/after proof without invented zeros',{skip:!DB&&'no Postgres'},async t=>{
+ let clock=new Date('2026-11-01T08:00:00Z'),token='gsc-token';
+ const metricCalls=[];
+ const gscOptions={
+  now:()=>clock,gscTokenProvider:async()=>token,env:{GSC_SERVICE_ACCOUNT_JSON:JSON.stringify({client_email:'reader@project.iam.gserviceaccount.com'})},
+  gscReaders:{
+   queryPages:async(property)=>{
+    if(property==='sc-domain:client.example')throw Error('GSC 403');
+    return [{query:'internal linking audit',url:TARGET,clicks:4,impressions:420,position:8.3},{query:'top',url:SOURCE,clicks:50,impressions:900,position:1.4}];
+   },
+   pageMetrics:async(property,page,opts)=>{
+    metricCalls.push([page,opts.startDate,opts.endDate]);
+    return opts.startDate<'2026-11-01'?{clicks:3,impressions:200,position:11.2,topQueries:[{query:'internal linking audit',clicks:1,impressions:80,position:9.1}]}
+     :{clicks:null,impressions:null,position:null,topQueries:[]};
+   }
+  }
+ };
+ const {app,pool,wp}=await setup(t,{gscOptions});
+ const code=(await owner(request(app).post('/api/wp-connect/pairing-codes')).send({}).expect(200)).body.code;
+ wp.secret=(await request(app).post('/api/wp-connect/pair').send(pairBody(code)).expect(201)).body.signing_secret;
+ const siteId=(await owner(request(app).get('/api/wp-connect/sites')).expect(200)).body.sites[0].id;
+ assert.equal((await owner(request(app).get('/api/wp-connect/gsc-account')).expect(200)).body.service_account_email,'reader@project.iam.gserviceaccount.com');
+ await owner(request(app).get('/api/wp-connect/sites/'+siteId+'/opportunities')).expect(409);
+ await owner(request(app).post('/api/wp-connect/sites/'+siteId+'/gsc')).send({property:'sc-domain:other.example'}).expect(400);
+ const noAccess=(await owner(request(app).post('/api/wp-connect/sites/'+siteId+'/gsc')).send({property:'sc-domain:client.example'}).expect(409)).body;
+ assert.deepEqual([noAccess.issues,noAccess.service_account_email],[['WP_CONNECT_GSC_NO_ACCESS'],'reader@project.iam.gserviceaccount.com']);
+ token=null;
+ await owner(request(app).post('/api/wp-connect/sites/'+siteId+'/gsc')).send({property:'https://client.example/'}).expect(503);
+ token='gsc-token';
+ assert.equal((await owner(request(app).post('/api/wp-connect/sites/'+siteId+'/gsc')).send({property:'https://client.example'}).expect(200)).body.gsc_property,'https://client.example/');
+ const opp=(await owner(request(app).get('/api/wp-connect/sites/'+siteId+'/opportunities')).expect(200)).body;
+ assert.deepEqual(opp.opportunities.map(o=>[o.url,o.query,o.position,o.query_impressions]),[[TARGET,'internal linking audit',8.3,420]]);
+ assert.deepEqual([opp.start_date,opp.end_date],['2026-10-02','2026-10-29']);
+ // The opportunity's query goes into the proposal search and stays with the approved link.
+ const s=(await owner(request(app).post('/api/wp-connect/sites/'+siteId+'/link-suggestions')).send({direction:'incoming',url:TARGET,query:'internal linking audit'}).expect(200)).body.suggestions[0];
+ const job=(await owner(request(app).post('/api/wp-connect/sites/'+siteId+'/link-jobs')).send({...s,direction:'incoming',query:'internal linking audit'}).expect(200)).body.job;
+ await owner(request(app).post('/api/wp-connect/link-jobs/'+job.id+'/measure')).send({}).expect(409);
+ await owner(request(app).post('/api/wp-connect/link-jobs/'+job.id+'/apply')).send({confirmation:'publiceer'}).expect(200);
+ const applied=(await pool.query('SELECT applied_at,gsc_query FROM wp_connect_link_jobs WHERE id=$1',[job.id])).rows[0];
+ assert.ok(applied.applied_at);assert.equal(applied.gsc_query,'internal linking audit');
+ // Pretend the link went live on 1 November, then let time pass.
+ await pool.query("UPDATE wp_connect_link_jobs SET applied_at='2026-11-01T09:00:00Z' WHERE id=$1",[job.id]);
+ clock=new Date('2026-11-02T00:00:00Z');
+ let listed=(await owner(request(app).get('/api/wp-connect/link-jobs?site_id='+siteId)).expect(200)).body.jobs[0];
+ assert.equal(listed.measure_due,false,'nothing is final yet');
+ clock=new Date('2026-11-05T00:00:00Z');
+ listed=(await owner(request(app).get('/api/wp-connect/link-jobs?site_id='+siteId)).expect(200)).body.jobs[0];
+ assert.equal(listed.measure_due,true);
+ let m=(await owner(request(app).post('/api/wp-connect/link-jobs/'+job.id+'/measure')).send({}).expect(200)).body.job.measurement;
+ assert.deepEqual([m.before.page,m.before.query.position,m.after],[{clicks:3,impressions:200,position:11.2},9.1,undefined]);
+ clock=new Date('2026-12-03T00:00:00Z');
+ m=(await owner(request(app).post('/api/wp-connect/link-jobs/'+job.id+'/measure')).send({}).expect(200)).body.job.measurement;
+ assert.deepEqual([m.after.page,m.after.query],[null,null],'no Search Console row is reported as no data, never as zero');
+ assert.equal(metricCalls.length,2);
+ const again=(await owner(request(app).post('/api/wp-connect/link-jobs/'+job.id+'/measure')).send({}).expect(200)).body.job;
+ assert.equal(metricCalls.length,2,'a measured period is not read again');assert.equal(again.measure_due,false);
 });

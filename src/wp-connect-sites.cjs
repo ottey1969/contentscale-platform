@@ -13,6 +13,8 @@ const {readWordPressPublication,inspectWordPressPublication}=require('./growth-w
 const {readLiveWordPressInventory}=require('./growth-wordpress-inventory.cjs');
 const {createGrowthWordPressEditReader}=require('./growth-wordpress-edit-reader.cjs');
 const links=require('./growth-wordpress-links.cjs');
+const gsc=require('./wp-connect-gsc.cjs');
+const {gscToken}=require('./tracker-growth-gsc-direct.cjs');
 
 const CODE_TTL_MS=15*60*1000;
 const ALPHABET='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -48,6 +50,11 @@ function ensure(pool){
    backup JSONB NOT NULL, updated_sha256 TEXT NOT NULL, execution JSONB, public_verified BOOLEAN,
    history JSONB NOT NULL DEFAULT '[]'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
   await pool.query('CREATE INDEX IF NOT EXISTS wp_connect_link_jobs_site ON wp_connect_link_jobs(site_id,id DESC)');
+  // Search Console (owner 2026-12-03): the site's property, and per link the query it targets and its before/after proof.
+  await pool.query('ALTER TABLE wp_connect_sites ADD COLUMN IF NOT EXISTS gsc_property TEXT');
+  await pool.query('ALTER TABLE wp_connect_link_jobs ADD COLUMN IF NOT EXISTS gsc_query TEXT');
+  await pool.query('ALTER TABLE wp_connect_link_jobs ADD COLUMN IF NOT EXISTS applied_at TIMESTAMPTZ');
+  await pool.query('ALTER TABLE wp_connect_link_jobs ADD COLUMN IF NOT EXISTS measurement JSONB');
  })().catch(e=>{ready.delete(pool);throw e}));
  return ready.get(pool);
 }
@@ -75,7 +82,8 @@ async function verifyEditor({origin,user,password,fetchImpl}){
 }
 
 function registerWpConnectSites({app,pool,verifyGrowthAdmin,fetchImpl=fetchGrowthWordPressJson,
- readPublication=readWordPressPublication,credentials=()=>wordpressCredentialStore(),pairLimiter=attemptLimiter()}){
+ readPublication=readWordPressPublication,credentials=()=>wordpressCredentialStore(),pairLimiter=attemptLimiter(),
+ gscTokenProvider=()=>gscToken(),gscFetch=(...args)=>fetch(...args),gscReaders={},env=process.env,now=()=>new Date()}){
  const deny=(res,status,issue)=>res.status(status).json({success:false,issues:[issue]});
  const owner=(req,res,next)=>{
   res.set('Cache-Control','private, no-store');
@@ -147,11 +155,11 @@ function registerWpConnectSites({app,pool,verifyGrowthAdmin,fetchImpl=fetchGrowt
  app.get('/api/wp-connect/sites',verifyGrowthAdmin,owner,async(req,res)=>{
   try{
    await ensure(pool);
-   const {rows}=await pool.query(`SELECT s.id,s.origin,s.label,s.wp_user,s.created_at,
+   const {rows}=await pool.query(`SELECT s.id,s.origin,s.label,s.wp_user,s.created_at,s.gsc_property,
     (SELECT COUNT(*)::int FROM wp_connect_link_jobs j WHERE j.site_id=s.id AND j.status='APPLIED') AS links_live
     FROM wp_connect_sites s WHERE s.status='connected' ORDER BY s.origin`);
    res.json({success:true,sites:rows.map(r=>({id:Number(r.id),origin:r.origin,label:r.label,wp_user:r.wp_user,
-    connected_at:r.created_at,links_live:r.links_live}))});
+    connected_at:r.created_at,links_live:r.links_live,gsc_property:r.gsc_property||null}))});
   }catch{deny(res,503,'WP_CONNECT_SITES_UNAVAILABLE')}
  });
 
@@ -173,7 +181,7 @@ function registerWpConnectSites({app,pool,verifyGrowthAdmin,fetchImpl=fetchGrowt
   const site=(await pool.query("SELECT * FROM wp_connect_sites WHERE id=$1 AND status='connected'",[id])).rows[0];
   if(!site)throw Error('WP_CONNECT_SITE_NOT_FOUND');
   const store=credentials();
-  return {id:Number(site.id),origin:site.origin,
+  return {id:Number(site.id),origin:site.origin,gscProperty:site.gsc_property||null,
    connection:{siteUrl:site.origin+'/',username:site.wp_user,applicationPassword:store.open(site.wp_app_password,{wp_url:site.origin+'/',wp_user:site.wp_user}),fetchImpl},
    secret:()=>store.open(site.signing_secret,signingContext(site.origin,site.wp_user))};
  }
@@ -217,7 +225,8 @@ function registerWpConnectSites({app,pool,verifyGrowthAdmin,fetchImpl=fetchGrowt
 
  // ---- approve: re-read the source with the site's credentials, back it up, store the job ----
  app.post('/api/wp-connect/sites/:id/link-jobs',verifyGrowthAdmin,owner,async(req,res)=>{
-  const {source,target,anchor,source_post_id,review_sha256,direction}=req.body||{};
+  const {source,target,anchor,source_post_id,review_sha256,direction,query}=req.body||{};
+  const gscQuery=typeof query==='string'&&query.trim()?query.trim().slice(0,200):null;
   if(!Number.isSafeInteger(source_post_id)||source_post_id<=0||typeof anchor!=='string'||!anchor.trim()||anchor.length>160||
      typeof review_sha256!=='string'||!SHA.test(review_sha256)||!['incoming','outgoing'].includes(direction))
    return deny(res,400,'WORDPRESS_LINK_PROPOSAL_INVALID');
@@ -237,16 +246,18 @@ function registerWpConnectSites({app,pool,verifyGrowthAdmin,fetchImpl=fetchGrowt
    const plan=links.prepareWordPressLink(post,proposal,site.origin);
    const updated=createHash('sha256').update(plan.updated_raw).digest('hex');
    const event={status:'PREPARED',at:new Date().toISOString(),by:adminId(req)};
-   const job=(await pool.query(`INSERT INTO wp_connect_link_jobs(site_id,created_by,direction,status,review_sha256,proposal,backup,updated_sha256,history)
-    VALUES($1,$2,$3,'PREPARED',$4,$5,$6,$7,$8) RETURNING id`,
-    [site.id,adminId(req),direction,review_sha256,JSON.stringify(proposal),JSON.stringify(plan.backup),updated,JSON.stringify([event])])).rows[0];
+   const job=(await pool.query(`INSERT INTO wp_connect_link_jobs(site_id,created_by,direction,status,review_sha256,proposal,backup,updated_sha256,history,gsc_query)
+    VALUES($1,$2,$3,'PREPARED',$4,$5,$6,$7,$8,$9) RETURNING id`,
+    [site.id,adminId(req),direction,review_sha256,JSON.stringify(proposal),JSON.stringify(plan.backup),updated,JSON.stringify([event]),gscQuery])).rows[0];
    res.json({success:true,job:{id:Number(job.id),status:'PREPARED'}});
   }catch(error){fail(res,error,'WP_CONNECT_READ_FAILED')}
  });
 
  const publicJob=row=>({id:Number(row.id),site_id:Number(row.site_id),direction:row.direction,status:row.status,
   source:row.proposal.source,target:row.proposal.target,anchor:row.proposal.anchor,paragraph:row.proposal.paragraph,
-  public_verified:row.public_verified,history:row.history,created_at:row.created_at,updated_at:row.updated_at});
+  public_verified:row.public_verified,history:row.history,created_at:row.created_at,updated_at:row.updated_at,
+  gsc_query:row.gsc_query||null,applied_at:row.applied_at||null,measurement:row.measurement||null,
+  measure_due:Boolean(row.applied_at)&&gsc.measurementPlan(row.applied_at,now()).final.some(p=>!row.measurement?.[p])});
 
  app.get('/api/wp-connect/link-jobs',verifyGrowthAdmin,owner,async(req,res)=>{
   const siteId=Number(req.query.site_id);
@@ -276,6 +287,7 @@ function registerWpConnectSites({app,pool,verifyGrowthAdmin,fetchImpl=fetchGrowt
    if(!job)return deny(res,409,'WORDPRESS_LINK_WRITE_STATE_INVALID');
    const finish=async(status,extra={})=>pool.query(`UPDATE wp_connect_link_jobs SET status=$2,updated_at=NOW(),
      execution=COALESCE($3::jsonb,execution),public_verified=COALESCE($4,public_verified),
+     applied_at=CASE WHEN $2='APPLIED' AND applied_at IS NULL THEN NOW() ELSE applied_at END,
      history=history||jsonb_build_array(jsonb_build_object('status',$2::text,'at',NOW(),'public_verified',$4::boolean))
      WHERE id=$1 RETURNING *`,[id,status,extra.execution?JSON.stringify(extra.execution):null,extra.public_verified??null]).then(r=>r.rows[0]);
    let execution;
@@ -296,6 +308,72 @@ function registerWpConnectSites({app,pool,verifyGrowthAdmin,fetchImpl=fetchGrowt
    res.json({success:true,job:saved?publicJob(saved):{id,status:operation==='apply'?'APPLIED':'ROLLED_BACK'},public_verified:publicVerified});
   });
  }
+
+ // ---- Search Console: property per site, opportunities, and before/after proof per link ----
+ app.get('/api/wp-connect/gsc-account',verifyGrowthAdmin,owner,async(req,res)=>{
+  res.json({success:true,service_account_email:gsc.serviceAccountEmail(env)});
+ });
+
+ app.post('/api/wp-connect/sites/:id/gsc',verifyGrowthAdmin,owner,async(req,res)=>{
+  try{
+   const site=await connectedSite(Number(req.params.id));
+   const raw=typeof req.body?.property==='string'?req.body.property.trim():'';
+   if(!raw){
+    await pool.query('UPDATE wp_connect_sites SET gsc_property=NULL WHERE id=$1',[site.id]);
+    return res.json({success:true,gsc_property:null});
+   }
+   const property=gsc.propertyForSite(raw,site.origin);
+   if(!property)return deny(res,400,'WP_CONNECT_GSC_PROPERTY_INVALID');
+   const token=await gscTokenProvider().catch(()=>null);
+   if(!token)return deny(res,503,'WP_CONNECT_GSC_NOT_CONFIGURED');
+   // Prove access before saving: one small query on the last final period.
+   try{await gsc.readOpportunities({property,origin:site.origin,token,fetchImpl:gscFetch,now:now(),reader:gscReaders.queryPages})}
+   catch{return res.status(409).json({success:false,issues:['WP_CONNECT_GSC_NO_ACCESS'],service_account_email:gsc.serviceAccountEmail(env)})}
+   await pool.query('UPDATE wp_connect_sites SET gsc_property=$2 WHERE id=$1',[site.id,property]);
+   res.json({success:true,gsc_property:property});
+  }catch(error){fail(res,error,'WP_CONNECT_SITES_UNAVAILABLE')}
+ });
+
+ app.get('/api/wp-connect/sites/:id/opportunities',verifyGrowthAdmin,owner,async(req,res)=>{
+  try{
+   const site=await connectedSite(Number(req.params.id));
+   if(!site.gscProperty)return deny(res,409,'WP_CONNECT_GSC_PROPERTY_REQUIRED');
+   const token=await gscTokenProvider().catch(()=>null);
+   if(!token)return deny(res,503,'WP_CONNECT_GSC_NOT_CONFIGURED');
+   const result=await gsc.readOpportunities({property:site.gscProperty,origin:site.origin,token,fetchImpl:gscFetch,now:now(),reader:gscReaders.queryPages});
+   res.json({success:true,property:site.gscProperty,start_date:result.startDate,end_date:result.endDate,
+    min_position:gsc.MIN_POSITION,max_position:gsc.MAX_POSITION,min_impressions:gsc.MIN_IMPRESSIONS,opportunities:result.opportunities});
+  }catch(error){
+   if(/^WP_CONNECT_|^WORDPRESS_/.test(String(error?.message)))return fail(res,error,'WP_CONNECT_GSC_READ_FAILED');
+   deny(res,502,'WP_CONNECT_GSC_READ_FAILED');
+  }
+ });
+
+ app.post('/api/wp-connect/link-jobs/:id/measure',verifyGrowthAdmin,owner,async(req,res)=>{
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||id<=0)return deny(res,400,'WP_CONNECT_JOB_REQUIRED');
+  try{
+   await ensure(pool);
+   const job=(await pool.query('SELECT * FROM wp_connect_link_jobs WHERE id=$1',[id])).rows[0];
+   if(!job||!job.applied_at)return deny(res,409,'WP_CONNECT_LINK_NOT_LIVE');
+   const site=(await pool.query('SELECT origin,gsc_property FROM wp_connect_sites WHERE id=$1',[job.site_id])).rows[0];
+   if(!site?.gsc_property)return deny(res,409,'WP_CONNECT_GSC_PROPERTY_REQUIRED');
+   const plan=gsc.measurementPlan(job.applied_at,now());
+   if(!plan.final.some(p=>!job.measurement?.[p]))return res.json({success:true,job:publicJob(job)});
+   const token=await gscTokenProvider().catch(()=>null);
+   if(!token)return deny(res,503,'WP_CONNECT_GSC_NOT_CONFIGURED');
+   let measurement;
+   try{
+    measurement=await gsc.measureLink({measurement:job.measurement,appliedAt:job.applied_at,property:site.gsc_property,
+     pageUrl:job.proposal.target,query:job.gsc_query,token,fetchImpl:gscFetch,now:now(),reader:gscReaders.pageMetrics});
+   }catch{return deny(res,502,'WP_CONNECT_GSC_READ_FAILED')}
+   // A link restored before the "after" period ended is not a clean measurement; say so instead of hiding it.
+   const rolledBack=(job.history||[]).find(h=>h.status==='ROLLED_BACK');
+   if(rolledBack&&Date.parse(rolledBack.at)<Date.parse(plan.windows.after.end+'T23:59:59Z'))measurement.restored_during_after_period=true;
+   const saved=(await pool.query('UPDATE wp_connect_link_jobs SET measurement=$2,updated_at=NOW() WHERE id=$1 RETURNING *',[id,JSON.stringify(measurement)])).rows[0];
+   res.json({success:true,job:publicJob(saved)});
+  }catch{deny(res,503,'WP_CONNECT_SITES_UNAVAILABLE')}
+ });
 
  app.post('/api/wp-connect/link-jobs/:id/verify',verifyGrowthAdmin,owner,async(req,res)=>{
   const id=Number(req.params.id);

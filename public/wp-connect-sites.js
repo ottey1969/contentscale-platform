@@ -23,13 +23,23 @@
     WORDPRESS_LINK_REVISION_CONFLICT: 'De pagina is in WordPress veranderd sinds de back-up. Er is niets gewijzigd.',
     WORDPRESS_LINK_WRITE_UNVERIFIED: 'WordPress bevestigde de wijziging niet. Controleer de pagina in WordPress.',
     WORDPRESS_LINK_WRITE_STATE_INVALID: 'Dit kan in de huidige status niet.',
-    WORDPRESS_LINK_PUBLIC_READ_UNAVAILABLE: 'De openbare pagina kon nu niet worden gelezen. Probeer het later opnieuw.'
+    WORDPRESS_LINK_PUBLIC_READ_UNAVAILABLE: 'De openbare pagina kon nu niet worden gelezen. Probeer het later opnieuw.',
+    WP_CONNECT_GSC_PROPERTY_INVALID: 'Deze Search Console-property hoort niet bij deze site. Gebruik sc-domain:domein of het https-adres van de site.',
+    WP_CONNECT_GSC_NOT_CONFIGURED: 'Search Console is op de server nog niet ingesteld (serviceaccount ontbreekt).',
+    WP_CONNECT_GSC_NO_ACCESS: 'Geen toegang tot deze property in Search Console.',
+    WP_CONNECT_GSC_PROPERTY_REQUIRED: 'Koppel eerst Search Console aan deze site (tab Verbinden).',
+    WP_CONNECT_GSC_READ_FAILED: 'Search Console kon nu niet worden gelezen. Probeer het later opnieuw.',
+    WP_CONNECT_LINK_NOT_LIVE: 'Deze link is nog niet geplaatst.'
   };
   const STATUS = {
     PREPARED: 'Goedgekeurd, back-up gemaakt', APPLY_REQUESTED: 'Bezig met plaatsen', APPLIED: 'Geplaatst',
     ROLLBACK_REQUESTED: 'Bezig met herstellen', ROLLED_BACK: 'Hersteld', WRITE_UNVERIFIED: 'Niet bevestigd, controleer in WordPress'
   };
   let sites = [];
+  let lastQuery = '';
+  let serviceAccount;
+  const num = n => Number(n).toLocaleString((window.WPConnectT && window.WPConnectT.lang) || 'nl');
+  const dec = n => ((window.WPConnectT && window.WPConnectT.lang) === 'en' ? String(n) : String(n).replace('.', ','));
 
   function adminKey() {
     const stored = window.WordPressMetadataPreview && window.WordPressMetadataPreview.sessionKey && window.WordPressMetadataPreview.sessionKey();
@@ -44,7 +54,10 @@
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.success) {
       const issue = (data.issues || [])[0] || '';
-      throw Error(ISSUES[issue] ? L(ISSUES[issue]) : L('Dat lukte niet.') + (issue ? ' (' + issue + ')' : ''));
+      let message = ISSUES[issue] ? L(ISSUES[issue]) : L('Dat lukte niet.') + (issue ? ' (' + issue + ')' : '');
+      if (issue === 'WP_CONNECT_GSC_NO_ACCESS' && data.service_account_email)
+        message += ' ' + L('Voeg dit adres in Search Console toe als gebruiker met beperkte rechten: ') + data.service_account_email;
+      throw Error(message);
     }
     return data;
   }
@@ -62,6 +75,12 @@
     } catch (error) { say('pair-status', error.message); }
   }
   async function loadSites() {
+    if (serviceAccount === undefined) {
+      serviceAccount = (await api('/api/wp-connect/gsc-account').catch(() => ({}))).service_account_email || null;
+      say('gsc-account', serviceAccount
+        ? L('Search Console: laat de eigenaar van de site dit adres toevoegen als gebruiker met beperkte rechten, en vul daarna de property in: ') + serviceAccount
+        : L('Search Console is op de server nog niet ingesteld (serviceaccount ontbreekt).'));
+    }
     try {
       sites = (await api('/api/wp-connect/sites')).sites;
       say('sites-status', sites.length ? '' : L('Nog geen gekoppelde sites.'));
@@ -71,12 +90,27 @@
       el('td', {}, site.origin, site.label ? el('div', { className: 'note', textContent: site.label }) : null),
       el('td', { textContent: site.wp_user }),
       el('td', { textContent: String(site.links_live) }),
+      el('td', {}, gscCell(site)),
       el('td', {}, el('button', { type: 'button', className: 'small', textContent: L('Ontkoppelen'), onclick: () => disconnect(site) })))));
     $('sites-table').hidden = !sites.length;
     const select = $('place-site'), current = select.value;
     select.replaceChildren(el('option', { value: '', textContent: L('Kies een gekoppelde site') }),
       ...sites.map(site => el('option', { value: String(site.id), textContent: site.label ? site.origin + ' · ' + site.label : site.origin })));
     if (sites.some(site => String(site.id) === current)) select.value = current;
+  }
+  function gscCell(site) {
+    const input = el('input', { value: site.gsc_property || '', placeholder: 'sc-domain:' + site.origin.replace(/^https:\/\//, ''), autocomplete: 'off' });
+    input.setAttribute('aria-label', 'Search Console');
+    const save = el('button', { type: 'button', className: 'small', textContent: L('Opslaan') });
+    save.addEventListener('click', async () => {
+      say('sites-status', L('Toegang tot Search Console controleren…'));
+      try {
+        const data = await api('/api/wp-connect/sites/' + site.id + '/gsc', { property: input.value.trim() });
+        say('sites-status', data.gsc_property ? L('Search Console gekoppeld: ') + data.gsc_property : L('Search Console ontkoppeld.'));
+        await loadSites();
+      } catch (error) { say('sites-status', error.message); }
+    });
+    return el('div', { className: 'gsc-cell' }, input, save);
   }
   async function disconnect(site) {
     if ($('sites-confirm').value.trim().toLowerCase() !== site.origin.replace(/^https:\/\//, '')) {
@@ -89,10 +123,30 @@
 
   // ---- Place links tab ----
   const siteId = () => Number($('place-site').value) || 0;
+  async function findOpportunities() {
+    const box = $('place-opps'); box.replaceChildren();
+    if (!siteId()) { say('place-status', L('Kies eerst een gekoppelde site.')); return; }
+    say('place-status', L('Search Console lezen…'));
+    try {
+      const data = await api('/api/wp-connect/sites/' + siteId() + '/opportunities');
+      say('place-status', L('Pagina\'s op positie ') + data.min_position + '–' + data.max_position + L(' met minstens ') + data.min_impressions +
+        L(' vertoningen voor één zoekopdracht, ') + data.start_date + ' – ' + data.end_date + ' (Search Console).');
+      if (!data.opportunities.length) { box.append(el('p', { className: 'note', textContent: L('Geen pagina\'s gevonden die aan deze voorwaarden voldoen.') })); return; }
+      box.append(el('table', {}, el('thead', {}, el('tr', {}, ...[L('Pagina'), L('Zoekopdracht'), L('Positie'), L('Vertoningen'), ''].map(t => el('th', { textContent: t })))),
+        el('tbody', {}, ...data.opportunities.map(o => el('tr', {}, el('td', { textContent: o.url }), el('td', { textContent: o.query }),
+          el('td', { textContent: dec(o.position) }), el('td', { textContent: num(o.query_impressions) }),
+          el('td', {}, el('button', { type: 'button', className: 'small', textContent: L('Links naar deze pagina zoeken'), onclick: () => {
+            document.querySelector('input[name="place-direction"][value="incoming"]').checked = true;
+            $('place-url-label').firstChild.textContent = L('Pagina die links moet krijgen');
+            $('place-url').value = o.url; $('place-query').value = o.query; findProposals();
+          } })))))));
+    } catch (error) { say('place-status', error.message); }
+  }
   async function findProposals() {
     const box = $('place-suggestions'); box.replaceChildren();
     if (!siteId()) { say('place-status', L('Kies eerst een gekoppelde site.')); return; }
     const direction = document.querySelector('input[name="place-direction"]:checked').value;
+    lastQuery = direction === 'incoming' ? $('place-query').value.trim() : '';
     say('place-status', L('Pagina\'s van de site lezen…'));
     try {
       const data = await api('/api/wp-connect/sites/' + siteId() + '/link-suggestions', { direction, url: $('place-url').value.trim(), query: $('place-query').value.trim() });
@@ -113,7 +167,7 @@
   async function approve(suggestion, direction, button) {
     button.disabled = true;
     try {
-      await api('/api/wp-connect/sites/' + siteId() + '/link-jobs', Object.assign({}, suggestion, { direction }));
+      await api('/api/wp-connect/sites/' + siteId() + '/link-jobs', Object.assign({}, suggestion, { direction }, lastQuery ? { query: lastQuery } : {}));
       button.textContent = L('Goedgekeurd');
       await loadJobs();
     } catch (error) { button.disabled = false; say('place-status', error.message); }
@@ -132,10 +186,38 @@
         if (['APPLIED', 'ROLLED_BACK'].includes(job.status)) actions.append(el('button', { type: 'button', className: 'small', textContent: L('Opnieuw controleren'), onclick: () => act(job, 'verify') }));
         const checked = job.public_verified === true ? L('openbare pagina klopt') : job.public_verified === false ? L('openbare pagina nog niet bijgewerkt') : '';
         return el('tr', {}, el('td', { textContent: job.source }), el('td', { textContent: job.target }), el('td', { textContent: job.anchor }),
-          el('td', {}, L(STATUS[job.status] || job.status), checked ? el('div', { className: 'note', textContent: checked }) : null), actions);
+          el('td', {}, L(STATUS[job.status] || job.status), checked ? el('div', { className: 'note', textContent: checked }) : null),
+          el('td', {}, ...result(job)), actions);
       }));
+      const due = jobs.filter(job => job.measure_due);
+      if (due.length && !measuring) {
+        measuring = true;
+        for (const job of due) await api('/api/wp-connect/link-jobs/' + job.id + '/measure', {}).catch(() => null);
+        measuring = false;
+        return loadJobs();
+      }
       $('place-jobs-empty').hidden = jobs.length > 0;
     } catch (error) { say('place-jobs-status', error.message); }
+  }
+  let measuring = false;
+  function periodText(label, m) {
+    if (!m) return null;
+    const range = ' (' + m.start + ' – ' + m.end + '): ';
+    if (!m.page) return el('div', { textContent: label + range + L('geen Search Console-gegevens') });
+    const pos = m.page.position == null ? '' : ', ' + L('positie ') + dec(m.page.position);
+    return el('div', { textContent: label + range + num(m.page.clicks) + L(' klikken, ') + num(m.page.impressions) + L(' vertoningen') + pos });
+  }
+  function result(job) {
+    if (!job.applied_at) return [job.gsc_query ? el('div', { className: 'note', textContent: L('Zoekopdracht: ') + job.gsc_query }) : null];
+    const m = job.measurement || {};
+    const out = [periodText(L('Voor'), m.before), periodText(L('Na'), m.after)];
+    if (job.gsc_query && m.before && m.after && m.before.query && m.after.query)
+      out.push(el('div', { textContent: '“' + job.gsc_query + '”: ' + L('positie ') + dec(m.before.query.position) + ' → ' + dec(m.after.query.position) }));
+    if (!m.before) out.push(el('div', { className: 'note', textContent: L('Voor-meting volgt zodra Search Console de cijfers heeft (enkele dagen).') }));
+    else if (!m.after && m.after_available_on) out.push(el('div', { className: 'note', textContent: L('Na-meting vanaf ') + m.after_available_on + '.' }));
+    if (m.restored_during_after_period) out.push(el('div', { className: 'note', textContent: L('Let op: de link is hersteld tijdens de na-periode.') }));
+    if (m.before && m.after) out.push(el('div', { className: 'note', textContent: L('Voor/na in Search Console; seizoen en andere wijzigingen tellen ook mee.') }));
+    return out;
   }
   async function act(job, operation) {
     if (operation !== 'verify' && $('place-confirm').value.trim().toLowerCase() !== CONFIRM_WORD) {
@@ -158,7 +240,8 @@
     $('pair-make').addEventListener('click', makeCode);
     $('sites-refresh').addEventListener('click', loadSites);
     $('place-find').addEventListener('click', findProposals);
-    $('place-site').addEventListener('change', () => { $('place-suggestions').replaceChildren(); say('place-status', ''); loadJobs(); });
+    $('place-opps-find').addEventListener('click', findOpportunities);
+    $('place-site').addEventListener('change', () => { $('place-suggestions').replaceChildren(); $('place-opps').replaceChildren(); say('place-status', ''); loadJobs(); });
     for (const radio of document.querySelectorAll('input[name="place-direction"]')) radio.addEventListener('change', () => {
       $('place-url-label').firstChild.textContent = radio.value === 'incoming' && radio.checked ? L('Pagina die links moet krijgen') : L('Pagina die moet doorlinken');
     });
