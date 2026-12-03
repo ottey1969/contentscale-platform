@@ -17,7 +17,10 @@
     WORDPRESS_LINK_TARGET_UNVERIFIED: 'De doelpagina kon niet openbaar worden gecontroleerd.',
     WORDPRESS_LINK_ALREADY_LINKED: 'Deze pagina linkt al naar de doelpagina.',
     WORDPRESS_LINK_RAW_PLACEMENT: 'Deze alinea kan niet veilig automatisch worden aangepast (bijvoorbeeld een pagebuilder).',
-    WORDPRESS_LINK_RAW_UNSUPPORTED: 'Deze pagina kan niet veilig automatisch worden aangepast (bijvoorbeeld Elementor).',
+    WORDPRESS_LINK_RAW_UNSUPPORTED: 'Deze pagina kan niet veilig automatisch worden aangepast. Is het een Elementor-pagina, werk de plugin dan bij naar 0.9.0 of hoger.',
+    WORDPRESS_LINK_ELEMENTOR_UNSUPPORTED: 'Deze Elementor-pagina kan niet veilig automatisch worden aangepast.',
+    WORDPRESS_LINK_ELEMENTOR_FORMAT: 'Deze Elementor-tekst staat niet in de vorm die veilig kan worden aangepast. Plaats deze link met de hand.',
+    WORDPRESS_LINK_SOURCE_READ_FAILED: 'De plugin kon de pagina niet aanleveren. Controleer of ContentScale Connect actief en gekoppeld is.',
     WORDPRESS_LINK_ANCHOR_NOT_UNIQUE: 'De ankertekst staat niet precies één keer in één alinea.',
     WORDPRESS_LINK_WRITE_CONFIRMATION_REQUIRED: 'Typ eerst het bevestigingswoord.',
     WORDPRESS_LINK_REVISION_CONFLICT: 'De pagina is in WordPress veranderd sinds de back-up. Er is niets gewijzigd.',
@@ -185,7 +188,8 @@
         if (job.status === 'APPLIED') actions.append(el('button', { type: 'button', className: 'small', textContent: L('Herstellen'), onclick: () => act(job, 'rollback') }));
         if (['APPLIED', 'ROLLED_BACK'].includes(job.status)) actions.append(el('button', { type: 'button', className: 'small', textContent: L('Opnieuw controleren'), onclick: () => act(job, 'verify') }));
         const checked = job.public_verified === true ? L('openbare pagina klopt') : job.public_verified === false ? L('openbare pagina nog niet bijgewerkt') : '';
-        return el('tr', {}, el('td', { textContent: job.source }), el('td', { textContent: job.target }), el('td', { textContent: job.anchor }),
+        return el('tr', {}, el('td', { textContent: job.source }), el('td', { textContent: job.target }),
+          el('td', {}, job.anchor, job.builder === 'elementor' ? el('div', { className: 'note', textContent: 'Elementor' }) : null),
           el('td', {}, L(STATUS[job.status] || job.status), checked ? el('div', { className: 'note', textContent: checked }) : null),
           el('td', {}, ...result(job)), actions);
       }));
