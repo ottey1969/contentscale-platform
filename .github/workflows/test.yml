@@ -35,7 +35,7 @@ jobs:
         run: npm ci --ignore-scripts
       - name: WP Connect audit and PHP syntax
         run: |
-          node --test tests/wp-connect-audit.test.cjs tests/wp-connect-client-links.test.cjs
+          node --test tests/wp-connect-audit.test.cjs tests/wp-connect-client-links.test.cjs tests/wp-connect-gsc.test.cjs
           php -l wordpress/contentscale-connect/contentscale-connect.php
           php -l wordpress/contentscale-connect/nl-link-write.php
           php -l wordpress/contentscale-connect/link-write-core.php

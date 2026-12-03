@@ -24,10 +24,10 @@ test('/wp-connect is the owner\'s one screen; visitors get no tools; the old aud
  assert.match(page.headers['content-security-policy'],/script-src 'self'/);
  assert.match(page.headers['cache-control'],/no-store/);
  for(const tab of ['overview','connect','audit','place','links','metadata'])assert.match(page.text,new RegExp('data-tab="'+tab+'"'));
- assert.match(page.text,/<script src="\/wp-connect-i18n\.js\?v=2" defer><\/script><script src="\/wp-connect-preview\.js\?v=wp-connect-sites" defer><\/script><script src="\/wp-connect\.js\?v=2" defer><\/script>/);
+ assert.match(page.text,/<script src="\/wp-connect-i18n\.js\?v=3" defer><\/script><script src="\/wp-connect-preview\.js\?v=wp-connect-sites" defer><\/script><script src="\/wp-connect\.js\?v=2" defer><\/script>/);
  assert.doesNotMatch(page.text,/<script>(?!<\/script>)/,'no inline script');
  assert.match(page.text,/href="\/growth\/wordpress\/connect"/);
- assert.match(page.text,/<script src="\/wp-connect-sites\.js\?v=1" defer><\/script>/);
+ assert.match(page.text,/<script src="\/wp-connect-sites\.js\?v=2" defer><\/script>/);
  assert.match(page.text,/href="\/wp-connect\/contentscale-connect\.zip" download/);
  const old=await request(a).get('/growth/wordpress/link-audit').set('Cookie',owner()).expect(302);
  assert.equal(old.headers.location,'/wp-connect#audit');
@@ -188,6 +188,65 @@ test('browser: pairing code, connected sites, and placing and restoring a link o
   assert.equal(await page.locator('#confirm-word').innerText(),'publish');
   await page.click('[name="place-direction"][value="outgoing"]');
   assert.match(await page.locator('#place-url-label').innerText(),/Page that should link onwards/);
+  assert.deepEqual(errors,[]);
+ }finally{await browser.close();srv.close()}
+}));
+
+// Owner 2026-12-03: "ja" to links where they move rankings (Search Console positions 5–20) and proof per link.
+test('browser: Search Console opportunities lead to proposals with the query, and placed links show before/after',{skip:!chromium&&'Playwright not installed',timeout:60000},async()=>asOwner(async()=>{
+ const a=app();
+ const srv=a.listen(0),base='http://127.0.0.1:'+srv.address().port;
+ const browser=await chromium.launch();
+ try{
+  const ctx=await browser.newContext();const [name,value]=owner().split('=');await ctx.addCookies([{name,value,url:base}]);
+  await ctx.addInitScript(()=>localStorage.setItem('adminKey','f'.repeat(64)));
+  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const calls=[];let measured=false;
+  await page.route('**/api/wp-connect/**',async route=>{
+   const req=route.request(),url=new URL(req.url()),body=req.postData()?JSON.parse(req.postData()):null;
+   calls.push([url.pathname,body]);
+   const json=(data,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify({success:status===200,...data})});
+   if(url.pathname==='/api/wp-connect/gsc-account')return json({service_account_email:'reader@project.iam.gserviceaccount.com'});
+   if(url.pathname==='/api/wp-connect/sites')return json({sites:[{id:3,origin:'https://client.example',label:null,wp_user:'editor',links_live:1,gsc_property:null}]});
+   if(url.pathname==='/api/wp-connect/sites/3/gsc')return json({issues:['WP_CONNECT_GSC_NO_ACCESS'],service_account_email:'reader@project.iam.gserviceaccount.com'},409);
+   if(url.pathname==='/api/wp-connect/sites/3/opportunities')return json({start_date:'2026-11-03',end_date:'2026-11-30',min_position:5,max_position:20,min_impressions:20,
+    opportunities:[{url:'https://client.example/audit/',query:'internal linking audit',position:8.3,query_impressions:1420,query_clicks:4,page_impressions:1500,page_clicks:9}]});
+   if(url.pathname==='/api/wp-connect/sites/3/link-suggestions')return json({direction:body.direction,page:body.url,checked:12,existing:[],suggestions:[{source:'https://client.example/services/',target:body.url,anchor:'internal linking audit',paragraph:'Our internal linking audit helps.',kind:'pages',source_post_id:41,review_sha256:'c'.repeat(64)}]});
+   if(url.pathname==='/api/wp-connect/sites/3/link-jobs')return json({job:{id:8,status:'PREPARED'}});
+   if(url.pathname==='/api/wp-connect/link-jobs/9/measure'){measured=true;return json({job:{}})}
+   if(url.pathname==='/api/wp-connect/link-jobs')return json({jobs:[{id:9,site_id:3,direction:'incoming',status:'APPLIED',source:'https://client.example/services/',target:'https://client.example/audit/',
+    anchor:'internal linking audit',paragraph:'x',public_verified:true,history:[],gsc_query:'internal linking audit',applied_at:'2026-10-01T09:00:00Z',measure_due:!measured,
+    measurement:measured?{before:{start:'2026-09-03',end:'2026-09-30',page:{clicks:3,impressions:200,position:11.2},query:{query:'internal linking audit',clicks:1,impressions:80,position:9.1}},
+     after:{start:'2026-10-02',end:'2026-10-29',page:{clicks:7,impressions:310,position:8.4},query:{query:'internal linking audit',clicks:3,impressions:120,position:6.2}},after_available_on:'2026-11-02'}:null}]});
+   return route.fulfill({status:404,contentType:'application/json',body:'{"success":false}'});
+  });
+  await page.goto(base+'/wp-connect?lang=nl#connect');
+  await page.locator('#gsc-account').filter({hasText:'reader@project.iam.gserviceaccount.com'}).waitFor();
+  await page.fill('#sites-list input','sc-domain:client.example');
+  await page.click('#sites-list button:has-text("Opslaan")');
+  await page.locator('#sites-status').filter({hasText:'Geen toegang tot deze property'}).waitFor();
+  assert.match(await page.locator('#sites-status').innerText(),/reader@project\.iam\.gserviceaccount\.com/);
+  await page.click('[data-tab="place"]');
+  await page.selectOption('#place-site','3');
+  // The approved job's due measurement is requested automatically, then shown.
+  await page.locator('#place-jobs').filter({hasText:'positie 9,1 → 6,2'}).waitFor();
+  const jobs=await page.locator('#place-jobs').innerText();
+  assert.match(jobs,/Voor \(2026-09-03 – 2026-09-30\): 3 klikken, 200 vertoningen, positie 11,2/);
+  assert.match(jobs,/Na \(2026-10-02 – 2026-10-29\): 7 klikken, 310 vertoningen, positie 8,4/);
+  assert.match(jobs,/seizoen en andere wijzigingen tellen ook mee/);
+  await page.click('#place-opps-find');
+  await page.locator('#place-opps td').filter({hasText:'internal linking audit'}).waitFor();
+  assert.match(await page.locator('#place-opps').innerText(),/8,3[\s\S]*1\.420/);
+  await page.click('#place-opps button');
+  await page.locator('#place-suggestions mark').waitFor();
+  assert.deepEqual(calls.find(c=>c[0]==='/api/wp-connect/sites/3/link-suggestions')[1],{direction:'incoming',url:'https://client.example/audit/',query:'internal linking audit'});
+  await page.click('#place-suggestions button');
+  await page.locator('#place-suggestions button:has-text("Goedgekeurd")').waitFor();
+  assert.equal(calls.find(c=>c[0]==='/api/wp-connect/sites/3/link-jobs')[1].query,'internal linking audit');
+  // English: decimal point and English words.
+  await page.goto(base+'/wp-connect?lang=en#place');
+  await page.selectOption('#place-site','3');
+  await page.locator('#place-jobs').filter({hasText:'position 9.1 → 6.2'}).waitFor();
   assert.deepEqual(errors,[]);
  }finally{await browser.close();srv.close()}
 }));
