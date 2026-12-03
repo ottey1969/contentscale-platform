@@ -10993,7 +10993,8 @@ path.join(__dirname, '../public/blog/index.html'),
 path.join(__dirname, 'public/blog/index.html'),
 ];
 const filePath = tryPaths.find(p => fs.existsSync(p));
-if (filePath) { res.setHeader('Content-Type', 'text/html; charset=utf-8'); return res.sendFile(filePath); }
+// Sent as a string, so the page gets the same HTML pass as every other page: consent widget and chat (2026-12-03).
+if (filePath) { res.setHeader('Content-Type', 'text/html; charset=utf-8'); return res.send(fs.readFileSync(filePath, 'utf8')); }
 res.status(404).send('Blog not found');
 });
 app.get('/blog/', (req, res) => res.redirect('/blog'));
