@@ -639,6 +639,7 @@
     download.type = 'button';
     download.hidden = true;
     download.textContent = L('Download linkplan (CSV)');
+    download.className = 'secondary';
     form.append(run,download);
     const status = document.createElement('p');
     status.setAttribute('role','status');
@@ -666,6 +667,107 @@
       setTimeout(()=>URL.revokeObjectURL(url),1000);
     });
 
+    // Owner 2026-12-03: "moet beter overzichtelijk en professioneel". Summary tiles, proposal tables and one page table
+    // with counts; full URL lists only on request. Paths are shown relative to the site, the full URL is the link.
+    const node = (tag, props = {}, ...children) => {
+      const n = Object.assign(document.createElement(tag), props);
+      n.append(...children.filter(child => child !== null && child !== undefined && child !== false));
+      return n;
+    };
+    const pathOf = url => { try { const u = new URL(url); return decodeURI(u.pathname + u.search) || '/'; } catch { return url; } };
+    const pageLink = url => node('a', {href:url, target:'_blank', rel:'noopener', textContent:pathOf(url), title:url});
+    const paragraphWithMark = (paragraph, anchor) => {
+      const at = paragraph.indexOf(anchor);
+      if (at < 0) return node('span', {textContent:paragraph});
+      return node('span', {}, paragraph.slice(0,at), node('mark', {textContent:anchor}), paragraph.slice(at+anchor.length));
+    };
+    const linkList = urls => urls.length
+      ? node('details', {className:'audit-list'}, node('summary', {textContent:L('Toon pagina’s')}),
+        node('ul', {}, ...urls.map(url => node('li', {}, pageLink(url)))))
+      : null;
+
+    function proposalTable(title, items, direction) {
+      const section = node('section', {className:'audit-section'}, node('h3', {textContent:title+' ('+items.length+')'}));
+      if (!items.length) {
+        section.append(node('p', {className:'note', textContent:L('Geen voorstel waarbij de ankertekst natuurlijk in een bestaande alinea staat.')}));
+        return section;
+      }
+      const all = node('input', {type:'checkbox', checked:true, title:L('Alles selecteren')});
+      all.setAttribute('aria-label', L('Alles selecteren'));
+      const body = node('tbody');
+      const boxes = [];
+      for (const item of items) {
+        const checkbox = node('input', {type:'checkbox', checked:true});
+        checkbox.setAttribute('aria-label', L('Opnemen in het linkplan'));
+        boxes.push(checkbox);
+        selected.push({item,checkbox,direction});
+        checkbox.addEventListener('change',()=>{
+          download.disabled = !selected.some(choice=>choice.checkbox.checked);
+          all.checked = boxes.every(box=>box.checked);
+        });
+        body.append(node('tr', {},
+          node('td', {className:'audit-check'}, checkbox),
+          node('td', {className:'path'}, pageLink(item.source)),
+          node('td', {className:'path'}, pageLink(item.target)),
+          node('td', {}, node('strong', {textContent:item.anchor})),
+          node('td', {className:'audit-paragraph'}, item.heading ? node('div', {className:'note', textContent:L('Onder kop: ')+item.heading}) : null,
+            paragraphWithMark(item.paragraph, item.anchor))));
+      }
+      all.addEventListener('change',()=>{
+        for (const box of boxes) box.checked = all.checked;
+        download.disabled = !selected.some(choice=>choice.checkbox.checked);
+      });
+      section.append(node('div', {className:'audit-scroll'}, node('table', {className:'audit-table'},
+        node('thead', {}, node('tr', {}, node('th', {className:'audit-check'}, all),
+          ...[L('Van'), L('Naar'), L('Ankertekst'), L('Plaats in de tekst')].map(text=>node('th', {textContent:text})))),
+        body)));
+      return section;
+    }
+
+    function renderAuditReport(report) {
+      const checked = report.pages.filter(page=>page.status==='checked');
+      const outgoing = report.outgoing_proposals || [];
+      const priority = new Set(report.priority || []);
+      const priorityWithoutIncoming = checked.filter(page=>priority.has(page.url) && page.incoming_from_audited_pages.length === 0);
+      status.textContent = report.discovery_incomplete ? L('Een deel van de WordPress-inventaris was niet beschikbaar.') : '';
+      download.hidden = report.proposals.length + outgoing.length === 0;
+      download.disabled = false;
+
+      const tile = (value, label, note) => node('div', {className:'audit-tile'}, node('b', {textContent:String(value)}),
+        node('span', {textContent:label}), note ? node('small', {textContent:note}) : null);
+      results.append(node('div', {className:'audit-head'},
+        node('h3', {textContent:L('Linkaudit voor ')+new URL(report.site).hostname}),
+        node('p', {className:'note', textContent:L('Alleen openbare pagina’s. Aantallen gelden binnen de gecontroleerde pagina’s.')})),
+        node('div', {className:'audit-tiles'},
+          tile(checked.length+' / '+report.pages.length, L('pagina’s gecontroleerd')),
+          tile(report.proposals.length, L('inkomende voorstellen'), L('naar de prioriteitspagina’s')),
+          tile(outgoing.length, L('uitgaande voorstellen'), L('vanaf de prioriteitspagina’s')),
+          tile(priorityWithoutIncoming.length, L('prioriteitspagina’s zonder inkomende link'), L('binnen deze audit'))));
+
+      results.append(proposalTable(L('Inkomende links naar de prioriteitspagina’s'), report.proposals, 'incoming'));
+      results.append(proposalTable(L('Uitgaande links vanaf de prioriteitspagina’s'), outgoing, 'outgoing'));
+
+      // Page overview: priority pages first, then checked pages with the fewest incoming links, then pages not checked.
+      const pages = [...report.pages].sort((a,b)=>(priority.has(b.url)-priority.has(a.url)) ||
+        ((b.status==='checked')-(a.status==='checked')) ||
+        ((a.incoming_from_audited_pages||[]).length-(b.incoming_from_audited_pages||[]).length));
+      const body = node('tbody');
+      for (const page of pages) {
+        const ok = page.status === 'checked';
+        const incoming = ok ? page.incoming_from_audited_pages : [];
+        const out = ok ? page.outgoing : [];
+        body.append(node('tr', {className:ok ? '' : 'audit-muted'},
+          node('td', {}, pageLink(page.url), priority.has(page.url) ? node('span', {className:'badge', textContent:L('Prioriteit')}) : null),
+          node('td', {}, ok ? node('span', {className:incoming.length ? 'count' : 'count zero', textContent:String(incoming.length)}) : L('Niet gecontroleerd'), linkList(incoming)),
+          node('td', {}, ok ? node('span', {className:'count', textContent:String(out.length)}) : null, linkList(out))));
+      }
+      results.append(node('section', {className:'audit-section'},
+        node('h3', {textContent:L('Gecontroleerde pagina’s en linkoverzicht')}),
+        node('div', {className:'audit-scroll'}, node('table', {className:'audit-table audit-pages'},
+          node('thead', {}, node('tr', {}, ...[L('Pagina'), L('Inkomende links (uit deze audit)'), L('Uitgaande interne links')].map(text=>node('th', {textContent:text})))),
+          body))));
+    }
+
     form.addEventListener('submit',async event=>{
       event.preventDefault();
       if (run.disabled) return;
@@ -691,44 +793,7 @@
           throw Error(L('De linkaudit kon niet worden uitgevoerd. Controleer de WordPress-verbinding en je beheerderssessie.'));
         }
         report = result.report;
-        const checked = report.pages.filter(page=>page.status==='checked').length;
-        const outgoing = report.outgoing_proposals || [];
-        status.textContent = checked+L(' van ')+report.pages.length+L(' geselecteerde pagina’s gecontroleerd. ')+report.proposals.length+L(' linkvoorstellen.') +
-          (outgoing.length ? ' '+outgoing.length+L(' uitgaande linkvoorstellen.') : '') +
-          (report.discovery_incomplete ? L(' Een deel van de WordPress-inventaris was niet beschikbaar.') : '');
-        download.hidden = report.proposals.length + outgoing.length === 0;
-        download.disabled = false;
-        const heading = text => { const h = document.createElement('h3'); h.textContent = text; results.append(h); };
-        if (report.proposals.length) heading(L('Inkomende links naar de prioriteitspagina’s'));
-        for (const [index,item] of [...report.proposals,...outgoing].entries()) {
-          const direction = index < report.proposals.length ? 'incoming' : 'outgoing';
-          if (index === report.proposals.length && outgoing.length) heading(L('Uitgaande links vanaf de prioriteitspagina’s'));
-          const placement = document.createElement('pre');
-          placement.textContent = [item.source,item.target,L('Ankertekst: ')+item.anchor,
-            ...(item.heading ? [L('Onder kop: ')+item.heading] : []),item.paragraph].join('\n');
-          const checkbox = document.createElement('input');
-          checkbox.type = 'checkbox';
-          checkbox.checked = true;
-          checkbox.style.display = 'inline-block';
-          checkbox.style.width = 'auto';
-          const label = document.createElement('label');
-          label.append(checkbox,L(' Opnemen in het linkplan'),placement);
-          selected.push({item,checkbox,direction});
-          checkbox.addEventListener('change',()=>{download.disabled = !selected.some(choice=>choice.checkbox.checked);});
-          results.append(label);
-        }
-        const inventory = document.createElement('details');
-        const summary = document.createElement('summary');
-        summary.textContent = L('Gecontroleerde pagina’s en linkoverzicht');
-        inventory.append(summary);
-        for (const item of report.pages) {
-          const row = document.createElement('pre');
-          row.textContent = item.url + (item.status === 'checked' ?
-            L('\nInkomend binnen deze audit: ')+(item.incoming_from_audited_pages.join(', ') || 'geen')+
-            L('\nUitgaand: ')+(item.outgoing.join(', ') || 'geen') : L('\nPagina kon niet worden gecontroleerd.'));
-          inventory.append(row);
-        }
-        results.append(inventory);
+        renderAuditReport(report);
       } catch (error) {
         status.textContent = error.message;
       } finally {
