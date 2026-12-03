@@ -127,6 +127,9 @@ function createFirecrawlManager({now=Date.now,maxEntries=100,maxCacheBytes=16*10
  }
  // load(ctx) performs the provider request with ctx.apiKey; ctx also carries the account label and id for telemetry.
  async function read({env=process.env,url,load}){
+  // Central rule (owner 2026-12-03): some addresses never cost a credit, whatever module asks.
+  const decision=require('./firecrawl-url-policy.cjs').firecrawlUrlDecision(url);
+  if(decision.skip||decision.url!==url)throw require('./firecrawl-url-policy.cjs').skippedError(decision.skip||'NOT_RESOLVED');
   const {id}=account(env);
   // Opt-in: keep existing fresh-read behavior unless configured.
   const ttl=positive(env.FIRECRAWL_SHARED_CACHE_TTL_SECONDS,0,300)*1000;
