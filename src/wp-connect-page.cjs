@@ -75,7 +75,7 @@ function page({testDraftId,lang='en'}={}){
 <meta name="robots" content="noindex"><title>WP Connect · ContentScale</title>
 <style>
 :root{--ink:#172337;--muted:#52627a;--line:#dbe3ec;--bg:#f6f8fb;--accent:#2457d6;--soft:#eef3ff}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
 header{background:#fff;border-bottom:1px solid var(--line)}header .in{max-width:980px;margin:auto;padding:18px 24px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
 .brand{font-weight:800;font-size:20px}.langs{margin-left:auto;font-size:14px}.langs a{color:var(--muted);text-decoration:none}.langs a[aria-current]{color:var(--ink);font-weight:700}.brand span{color:var(--accent)}.by{color:var(--muted);font-size:14px}
 nav{max-width:980px;margin:auto;padding:0 24px;display:flex;gap:4px;flex-wrap:wrap}
@@ -93,9 +93,10 @@ label{display:block;margin:12px 0;font-weight:600}input,select,textarea{display:
 button.primary,a.primary{display:inline-block;background:var(--accent);color:#fff;border:0;border-radius:9px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer;text-decoration:none}
 section[role=tabpanel] form button,section[role=tabpanel] details button{background:var(--accent);color:#fff;border:0;border-radius:9px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer;margin:8px 8px 0 0}section[role=tabpanel] button:disabled{opacity:.6;cursor:not-allowed}input[type=checkbox]{display:inline;width:auto;margin:0 6px 0 0}.note{color:var(--muted);font-size:14px}.status{min-height:1.5em}details{margin-top:16px}summary{font-weight:700;cursor:pointer}
 button.small{background:#fff;color:var(--accent);border:1px solid var(--accent);border-radius:8px;padding:5px 10px;font:inherit;font-size:14px;cursor:pointer;margin:2px 4px 2px 0}label.inline{display:inline-flex;align-items:center;font-weight:400;margin:4px 16px 4px 0}label.inline input{display:inline;width:auto;margin:0 6px 0 0}div.gsc-cell{display:flex;gap:4px;min-width:220px}div.gsc-cell input{margin:0;padding:5px;font-size:14px}code.code{font-size:26px;font-weight:800;letter-spacing:2px;background:var(--soft);padding:8px 14px;border-radius:10px}mark{background:#fff3b0}.pair-steps li{margin:6px 0}
-pre{white-space:pre-wrap;overflow-wrap:anywhere}table{border-collapse:collapse;width:100%}td,th{border:1px solid var(--line);padding:6px;text-align:left;vertical-align:top}
+.secondary{background:#fff!important;color:var(--accent)!important;border:1px solid var(--accent)!important}.audit-table td.path{min-width:150px}.audit-pages td:first-child{min-width:240px}.job-result{min-width:240px;font-size:13px}#place-jobs td.path{min-width:105px}.job-result div+div{margin-top:4px}#sites-list td:last-child{white-space:nowrap}#place-jobs td:last-child{min-width:118px}#place-jobs td:last-child button{display:block;width:100%;margin:0 0 6px}#place-jobs-box h2{margin-top:32px}p.status:empty{display:none}.audit-head h3{margin:18px 0 2px}.audit-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:14px 0 6px}.audit-tile{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px 14px}.audit-tile b{display:block;font-size:26px;line-height:1.1;color:var(--accent)}.audit-tile span{display:block;font-weight:600}.audit-tile small{display:block;color:var(--muted)}.audit-section{margin:22px 0}.audit-section h3{margin:0 0 8px}.audit-scroll{overflow-x:auto}.audit-table{font-size:14px;background:#fff}.audit-table th{background:var(--soft);white-space:nowrap}.audit-table a{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}.audit-table a:hover{text-decoration:underline}.audit-check{width:34px;text-align:center}.audit-check input{display:inline;width:auto;margin:0}.audit-paragraph{min-width:260px;color:#2b3a52}.audit-table .badge{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:#fff3cd;color:#7a5600;font-size:12px;font-weight:700}.audit-table .count{display:inline-block;min-width:28px;padding:1px 8px;border-radius:999px;background:var(--soft);font-weight:700;text-align:center}.audit-table .count.zero{background:#fde8e8;color:#9b1c1c}.audit-list summary{cursor:pointer;color:var(--muted);font-size:13px;margin-top:4px}.audit-list ul{margin:6px 0 0;padding-left:18px}.audit-muted td{color:var(--muted)}
+pre{font:inherit;font-size:14px;line-height:1.55;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:10px 0}pre:empty{display:none}label>pre{margin-top:6px}pre{white-space:pre-wrap;overflow-wrap:anywhere}table{border-collapse:collapse;width:100%}td,th{border:1px solid var(--line);padding:6px;text-align:left;vertical-align:top}
 </style>
-<script src="/wp-connect-i18n.js?v=4" defer></script><script src="/wp-connect-preview.js?v=wp-connect-sites" defer></script><script src="/wp-connect.js?v=2" defer></script><script src="/wp-connect-sites.js?v=3" defer></script></head>
+<script src="/wp-connect-i18n.js?v=5" defer></script><script src="/wp-connect-preview.js?v=audit-overview" defer></script><script src="/wp-connect.js?v=2" defer></script><script src="/wp-connect-sites.js?v=4" defer></script></head>
 <body><header><div class="in"><div class="brand">WP <span>Connect</span></div><div class="by">${esc(t.tagline)}</div><div class="langs" aria-label="Language">${LANGS.map(code=>`<a data-lang="${code}" href="/wp-connect?lang=${code}"${code===lang?' aria-current="true"':''}>${code.toUpperCase()}</a>`).join(' · ')}</div></div>
 <nav role="tablist" aria-label="WP Connect">${TAB_IDS.map((id,i)=>`<button role="tab" id="t-${id}" data-tab="${id}" aria-controls="tab-${id}" aria-selected="${i===0}">${esc(t.tabs[i])}</button>`).join('')}</nav></header>
 <main>
@@ -119,7 +120,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}table{border-collapse:collapse;w
  <p id="pair-result" hidden><code id="pair-code" class="code"></code></p><p class="status" id="pair-status" role="status"></p>
  <p class="note">${esc(t.connectNote)}</p>
  <h2>${esc(t.sitesH)}</h2>
- <table id="sites-table" hidden><thead><tr>${t.sitesCols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody id="sites-list"></tbody></table>
+ <table id="sites-table" class="audit-table" hidden><thead><tr>${t.sitesCols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody id="sites-list"></tbody></table>
  <p id="sites-confirm-row" hidden><label>${esc(t.confirmDomain)}<input id="sites-confirm" autocomplete="off"></label></p>
  <p class="status" id="sites-status" role="status"></p><button type="button" class="small" id="sites-refresh">${esc(t.refresh)}</button>
  <p class="note" id="gsc-account"></p>
@@ -139,7 +140,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}table{border-collapse:collapse;w
  <div id="place-jobs-box" hidden><h2>${esc(t.jobsH)}</h2>
   <label>${esc(t.confirmA)} <b id="confirm-word">publiceer</b> ${esc(t.confirmB)}<input id="place-confirm" autocomplete="off"></label>
   <p class="status" id="place-jobs-status" role="status"></p>
-  <table><thead><tr>${t.jobsCols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody id="place-jobs"></tbody></table>
+  <div class="audit-scroll"><table class="audit-table"><thead><tr>${t.jobsCols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody id="place-jobs"></tbody></table></div>
   <p class="note" id="place-jobs-empty">${esc(t.jobsEmpty)}</p></div>
 </section>
 <section role="tabpanel" id="tab-audit" aria-labelledby="t-audit" hidden>

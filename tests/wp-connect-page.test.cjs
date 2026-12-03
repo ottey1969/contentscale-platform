@@ -24,10 +24,10 @@ test('/wp-connect is the owner\'s one screen; visitors get no tools; the old aud
  assert.match(page.headers['content-security-policy'],/script-src 'self'/);
  assert.match(page.headers['cache-control'],/no-store/);
  for(const tab of ['overview','connect','audit','place','links','metadata'])assert.match(page.text,new RegExp('data-tab="'+tab+'"'));
- assert.match(page.text,/<script src="\/wp-connect-i18n\.js\?v=4" defer><\/script><script src="\/wp-connect-preview\.js\?v=wp-connect-sites" defer><\/script><script src="\/wp-connect\.js\?v=2" defer><\/script>/);
+ assert.match(page.text,/<script src="\/wp-connect-i18n\.js\?v=5" defer><\/script><script src="\/wp-connect-preview\.js\?v=audit-overview" defer><\/script><script src="\/wp-connect\.js\?v=2" defer><\/script>/);
  assert.doesNotMatch(page.text,/<script>(?!<\/script>)/,'no inline script');
  assert.match(page.text,/href="\/growth\/wordpress\/connect"/);
- assert.match(page.text,/<script src="\/wp-connect-sites\.js\?v=3" defer><\/script>/);
+ assert.match(page.text,/<script src="\/wp-connect-sites\.js\?v=4" defer><\/script>/);
  assert.match(page.text,/href="\/wp-connect\/contentscale-connect\.zip" download/);
  const old=await request(a).get('/growth/wordpress/link-audit').set('Cookie',owner()).expect(302);
  assert.equal(old.headers.location,'/wp-connect#audit');
@@ -247,6 +247,60 @@ test('browser: Search Console opportunities lead to proposals with the query, an
   await page.goto(base+'/wp-connect?lang=en#place');
   await page.selectOption('#place-site','3');
   await page.locator('#place-jobs').filter({hasText:'position 9.1 → 6.2'}).waitFor();
+  assert.deepEqual(errors,[]);
+ }finally{await browser.close();srv.close()}
+}));
+
+// Owner 2026-12-03: "moet beter overzichtelijk en professioneel". The audit result: summary tiles, proposal tables with
+// the anchor marked in its paragraph, and one page table with counts (full lists only on request).
+test('browser: the link audit result is a clear overview with tiles, proposal tables and a page table',{skip:!chromium&&'Playwright not installed',timeout:60000},async()=>asOwner(async()=>{
+ const a=app();
+ const srv=a.listen(0),base='http://127.0.0.1:'+srv.address().port;
+ const browser=await chromium.launch();
+ try{
+  const ctx=await browser.newContext({viewport:{width:1280,height:900}});const [name,value]=owner().split('=');await ctx.addCookies([{name,value,url:base}]);
+  await ctx.addInitScript(()=>localStorage.setItem('adminKey','f'.repeat(64)));
+  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const S='https://nl.contentscale.site';
+  const report={site:S,tier:'basic',limits:{pages:5,links:5},discovery_incomplete:false,priority:[S+'/generative-engine-optimization-geo/'],
+   proposals:[{source:S+'/wat-is-geo/',target:S+'/generative-engine-optimization-geo/',anchor:'generative engine optimization',heading:'Wat is GEO?',paragraph:'Met generative engine optimization word je geciteerd door AI.'}],
+   outgoing_proposals:[],
+   pages:[{url:S+'/',status:'checked',outgoing:[S+'/wat-is-geo/',S+'/diensten/'],incoming_from_audited_pages:[S+'/wat-is-geo/']},
+    {url:S+'/generative-engine-optimization-geo/',status:'checked',outgoing:[S+'/',S+'/wat-is-geo/',S+'/diensten/'],incoming_from_audited_pages:[]},
+    {url:S+'/wat-is-geo/',status:'checked',outgoing:[S+'/'],incoming_from_audited_pages:[S+'/']},
+    {url:S+'/oud/',status:'unavailable'}]};
+  await page.route('**/api/growth/wordpress/client-link-audit',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({success:true,report})}));
+  await page.goto(base+'/wp-connect?lang=nl#audit');
+  await page.fill('#audit-tool input[type=url]',S+'/');
+  await page.fill('#audit-tool textarea',S+'/generative-engine-optimization-geo/');
+  await page.click('#audit-tool button:has-text("Voer linkaudit uit")');
+  await page.locator('.audit-tiles').waitFor();
+  const tiles=await page.locator('.audit-tile').allInnerTexts();
+  assert.deepEqual(tiles.map(t=>t.split('\n')[0]),['3 / 4','1','0','1']);
+  // Proposal table: paths, the anchor marked inside its paragraph, the heading.
+  const proposal=page.locator('.audit-section').nth(0);
+  assert.match(await proposal.locator('h3').innerText(),/Inkomende links naar de prioriteitspagina’s \(1\)/);
+  assert.equal(await proposal.locator('tbody a').first().innerText(),'/wat-is-geo/');
+  assert.equal(await proposal.locator('mark').innerText(),'generative engine optimization');
+  assert.match(await proposal.innerText(),/Onder kop: Wat is GEO\?/);
+  assert.match(await page.locator('.audit-section').nth(1).innerText(),/Geen voorstel/);
+  // Page table: priority first with a badge and a red zero, counts instead of long lists, unavailable page muted.
+  const rows=page.locator('.audit-pages tbody tr');
+  assert.match(await rows.nth(0).innerText(),/\/generative-engine-optimization-geo\/\s*Prioriteit\s*0\s*3/);
+  assert.equal(await rows.nth(0).locator('.count.zero').count(),1);
+  assert.match(await rows.nth(3).innerText(),/\/oud\/\s*Niet gecontroleerd/);
+  assert.equal(await page.locator('.audit-pages details[open]').count(),0,'full lists only on request');
+  assert.equal(await page.locator('#audit-tool pre').count(),0,'no raw text dumps');
+  // Select all / none controls the CSV button.
+  await proposal.locator('thead input').uncheck();
+  assert.equal(await page.locator('#audit-tool button:has-text("Download linkplan")').isDisabled(),true);
+  await proposal.locator('thead input').check();
+  assert.equal(await page.locator('#audit-tool button:has-text("Download linkplan")').isDisabled(),false);
+  // A hidden field stays hidden: the label style must not override the hidden attribute (confirmation and profile
+  // fields of the NL tool showed too early).
+  assert.equal(await page.evaluate(()=>{const l=document.createElement('label');l.hidden=true;document.body.append(l);return getComputedStyle(l).display}),'none');
+  assert.equal(await page.locator('#audit-tool button:has-text("Download linkplan")').getAttribute('class'),'secondary');
+  if(process.env.WP_CONNECT_SCREENSHOT)await page.screenshot({path:process.env.WP_CONNECT_SCREENSHOT,fullPage:true});
   assert.deepEqual(errors,[]);
  }finally{await browser.close();srv.close()}
 }));
