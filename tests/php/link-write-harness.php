@@ -16,6 +16,7 @@ $GLOBALS['post'] = (object) $in['post'];
 $GLOBALS['options'] = $in['options'] ?? array();
 function current_user_can($cap, $id) { return $GLOBALS['in']['user_can']; }
 function clean_post_cache($id) {}
+function do_action(...$a) {}
 function get_post($id) { return $GLOBALS['post']->ID === $id ? clone $GLOBALS['post'] : null; }
 function get_permalink($id) { return $GLOBALS['post']->link; }
 function wp_parse_url($u) { return parse_url($u); }
