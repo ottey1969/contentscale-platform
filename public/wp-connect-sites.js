@@ -6,6 +6,10 @@
   const $ = id => document.getElementById(id);
   const L = text => (typeof window.WPConnectT === 'function' ? window.WPConnectT(text) : text);
   const CONFIRM_WORD = ({ en: 'publish', es: 'publicar' })[(window.WPConnectT && window.WPConnectT.lang) || 'nl'] || 'publiceer';
+  // Short paths with the full URL as the link keep the tables readable (owner 2026-12-03: "overzichtelijk en professioneel").
+  const pathOf = url => { try { const u = new URL(url); return decodeURI(u.pathname + u.search) || '/'; } catch (error) { return url; } };
+  const pageLink = url => Object.assign(document.createElement('a'), { href: url, target: '_blank', rel: 'noopener', textContent: pathOf(url), title: url });
+  const table = (...parts) => { const wrap = document.createElement('div'); wrap.className = 'audit-scroll'; const t = document.createElement('table'); t.className = 'audit-table'; t.append(...parts); wrap.append(t); return wrap; };
   const el = (tag, props = {}, ...children) => { const n = Object.assign(document.createElement(tag), props); n.append(...children.filter(c => c != null)); return n; };
   const ISSUES = {
     VERIFIED_ADMIN_REQUIRED: 'Log in als beheerder (beheerderssleutel ontbreekt of is onjuist).',
@@ -135,8 +139,8 @@
       say('place-status', L('Pagina\'s op positie ') + data.min_position + '–' + data.max_position + L(' met minstens ') + data.min_impressions +
         L(' vertoningen voor één zoekopdracht, ') + data.start_date + ' – ' + data.end_date + ' (Search Console).');
       if (!data.opportunities.length) { box.append(el('p', { className: 'note', textContent: L('Geen pagina\'s gevonden die aan deze voorwaarden voldoen.') })); return; }
-      box.append(el('table', {}, el('thead', {}, el('tr', {}, ...[L('Pagina'), L('Zoekopdracht'), L('Positie'), L('Vertoningen'), ''].map(t => el('th', { textContent: t })))),
-        el('tbody', {}, ...data.opportunities.map(o => el('tr', {}, el('td', { textContent: o.url }), el('td', { textContent: o.query }),
+      box.append(table(el('thead', {}, el('tr', {}, ...[L('Pagina'), L('Zoekopdracht'), L('Positie'), L('Vertoningen'), ''].map(t => el('th', { textContent: t })))),
+        el('tbody', {}, ...data.opportunities.map(o => el('tr', {}, el('td', { className: 'path' }, pageLink(o.url)), el('td', { textContent: o.query }),
           el('td', { textContent: dec(o.position) }), el('td', { textContent: num(o.query_impressions) }),
           el('td', {}, el('button', { type: 'button', className: 'small', textContent: L('Links naar deze pagina zoeken'), onclick: () => {
             document.querySelector('input[name="place-direction"][value="incoming"]').checked = true;
@@ -158,10 +162,10 @@
         : (direction === 'incoming' ? L('Nog geen andere pagina linkt hierheen.') : L('Deze pagina linkt nog naar geen andere pagina van de site.'));
       say('place-status', L('Gecontroleerd: ') + data.checked + L(' pagina\'s. ') + existing);
       if (!data.suggestions.length) { box.append(el('p', { className: 'note', textContent: L('Geen voorstel gevonden waarbij de ankertekst natuurlijk in een bestaande alinea staat.') })); return; }
-      box.append(el('table', {}, el('thead', {}, el('tr', {}, ...[L('Van'), L('Naar'), L('Ankertekst in de alinea'), ''].map(t => el('th', { textContent: t })))),
+      box.append(table(el('thead', {}, el('tr', {}, ...[L('Van'), L('Naar'), L('Ankertekst in de alinea'), ''].map(t => el('th', { textContent: t })))),
         el('tbody', {}, ...data.suggestions.map(s => {
           const parts = s.paragraph.split(s.anchor);
-          return el('tr', {}, el('td', { textContent: s.source }), el('td', { textContent: s.target }),
+          return el('tr', {}, el('td', { className: 'path' }, pageLink(s.source)), el('td', { className: 'path' }, pageLink(s.target)),
             el('td', {}, parts[0], el('mark', { textContent: s.anchor }), parts.slice(1).join(s.anchor)),
             el('td', {}, el('button', { type: 'button', className: 'small', textContent: L('Goedkeuren en back-up maken'), onclick: event => approve(s, direction, event.target) })));
         }))));
@@ -188,10 +192,10 @@
         if (job.status === 'APPLIED') actions.append(el('button', { type: 'button', className: 'small', textContent: L('Herstellen'), onclick: () => act(job, 'rollback') }));
         if (['APPLIED', 'ROLLED_BACK'].includes(job.status)) actions.append(el('button', { type: 'button', className: 'small', textContent: L('Opnieuw controleren'), onclick: () => act(job, 'verify') }));
         const checked = job.public_verified === true ? L('openbare pagina klopt') : job.public_verified === false ? L('openbare pagina nog niet bijgewerkt') : '';
-        return el('tr', {}, el('td', { textContent: job.source }), el('td', { textContent: job.target }),
+        return el('tr', {}, el('td', { className: 'path' }, pageLink(job.source)), el('td', { className: 'path' }, pageLink(job.target)),
           el('td', {}, job.anchor, job.builder === 'elementor' ? el('div', { className: 'note', textContent: 'Elementor' }) : null),
           el('td', {}, L(STATUS[job.status] || job.status), checked ? el('div', { className: 'note', textContent: checked }) : null),
-          el('td', {}, ...result(job)), actions);
+          el('td', { className: 'job-result' }, ...result(job)), actions);
       }));
       const due = jobs.filter(job => job.measure_due);
       if (due.length && !measuring) {
