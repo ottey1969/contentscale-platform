@@ -72,3 +72,39 @@ test('browser: launcher without consent, no Tawk.to; a click opens the cookie ch
   assert.deepEqual(errors,[]);
  }finally{await browser.close();srv.close()}
 });
+
+// Owner 2026-12-03: "CHAT WITH OTTMAR WERKT NIET". On /wp-connect and the manual WordPress connect screen the button was
+// shown, but their strict security policy blocks Tawk.to, so a click did nothing. Those are owner tools: no chat there.
+test('owner tools with a strict security policy get no chat button',()=>{
+ for(const p of ['/wp-connect','/wp-connect/','/growth/wordpress/connect','/growth/wordpress/link-audit'])assert.equal(shouldInjectChat(p),false,p);
+ for(const p of ['/blog','/blog/geo-guide','/free-growth','/'])assert.equal(shouldInjectChat(p),true,p);
+});
+
+// The blog index was sent with res.sendFile, which skips the HTML pass that adds the chat (and the consent widget).
+test('the blog index goes through the same HTML pass as every other page',()=>{
+ const src=fs.readFileSync(path.join(__dirname,'..','src','index.js'),'utf8');
+ const route=src.slice(src.indexOf("app.get('/blog', (req, res) => {"),src.indexOf("app.get('/blog/', (req, res)"));
+ assert.ok(route.length>0);
+ assert.doesNotMatch(route,/sendFile/);
+ assert.match(route,/res\.send\(/);
+});
+
+// When Tawk.to cannot load (blocked by a network, an extension or a page policy), the button must still lead to a chat:
+// Tawk.to's own chat page opens in a new tab.
+test('browser: if Tawk.to cannot load, a click opens the chat page in a new tab instead of doing nothing',{skip:!chromium&&'Playwright not installed',timeout:60000},async()=>{
+ const srv=site().listen(0),base='http://127.0.0.1:'+srv.address().port;
+ const browser=await chromium.launch();
+ try{
+  const ctx=await browser.newContext();
+  await ctx.addInitScript(()=>localStorage.setItem('cs_cookie_consent_v1',JSON.stringify({necessary:true,analytics:false,functional:true})));
+  await ctx.route('**/embed.tawk.to/**',r=>r.abort());
+  await ctx.route('https://tawk.to/**',r=>r.fulfill({contentType:'text/html',body:'<title>chat</title>'}));
+  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(base+'/page?lang=en');
+  const launcher=page.locator('#cs-chat-launcher');
+  await launcher.waitFor({state:'visible'});
+  const [popup]=await Promise.all([ctx.waitForEvent('page'),launcher.click()]);
+  assert.equal(popup.url(),'https://tawk.to/chat/68cac7f84318b419244f3308/default');
+  assert.deepEqual(errors,[]);
+ }finally{await browser.close();srv.close()}
+});
