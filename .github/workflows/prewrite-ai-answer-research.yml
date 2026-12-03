@@ -24,6 +24,7 @@ on:
       - 'public/wp-connect-preview.js'
       - 'tests/wp-connect-page.test.cjs'
       - 'src/wp-connect-sites.cjs'
+      - 'src/wp-connect-gsc.cjs'
       - 'src/wp-connect-plugin-zip.cjs'
       - 'public/wp-connect-sites.js'
       - 'public/wp-connect-i18n.js'
