@@ -44,8 +44,9 @@ test('the steps say what they do, in plain words: choose, Write with AI, publish
 test('the outcome is plain language, never a status code (PRT emergency: 14 of 16 topics already on the page)',()=>{
  const c=competitorsOf(prt.report,prt.summary.gaps);
  assert.deepEqual(c.coverage,{total:16,on_page:14,partly:0,missing:2,one_site:2});
- const start=src.indexOf('function outcomeOf(s,d){'),end=src.indexOf('function prioritiesHtml(cp){');
- assert.ok(start>0&&end>start,'outcomeOf exists before prioritiesHtml');
+ // outcomeOf first asks rankingEvidenceProblem (defined just above it), so the extracted page code starts there.
+ const start=src.indexOf('function rankingEvidenceProblem(s){'),end=src.indexOf('function prioritiesHtml(cp){');
+ assert.ok(start>0&&end>start&&src.indexOf('function outcomeOf(s,d){')>start,'rankingEvidenceProblem and outcomeOf exist before prioritiesHtml');
  const ctx={};vm.runInNewContext(src.slice(start,end),ctx);
  const blocked=ctx.outcomeOf({decision:'DATA_BLOCKED',gaps:{items:[]}},{competitors:c});
  assert.match(blocked.title,/already covers most of what the top Google pages cover/);
