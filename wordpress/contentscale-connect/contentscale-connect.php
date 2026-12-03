@@ -1,12 +1,13 @@
 <?php
 /**
  * Plugin Name: ContentScale Connect
- * Description: Read-only SEO audit endpoint for authorized ContentScale integrations.
- * Version: 0.7.0
+ * Description: Connect this site to ContentScale with a pairing code. Approved internal links are placed with a backup, checked on the public page and can be restored.
+ * Version: 0.8.0
  * Requires PHP: 7.4
  */
 if (!defined('ABSPATH')) { exit; }
 require_once __DIR__ . "/nl-link-write.php";
+require_once __DIR__ . "/site-pairing.php";
 
 add_action('rest_api_init', function () {
     register_rest_route('contentscale-connect/v1', '/audit/(?P<id>[1-9][0-9]*)', array(

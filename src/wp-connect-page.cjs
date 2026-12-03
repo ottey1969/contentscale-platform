@@ -7,35 +7,59 @@ const {ownerSessionValid}=require('./owner-session.cjs');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 // Texts per page language (owner 2026-12-03: "Engels, Nederlands en Spaans").
 const TEXT={
- nl:{tagline:'by ContentScale · veilige WordPress-wijzigingen met bewijs',tabs:['Overzicht','Verbinden','Linkaudit','Interne links','SEO-titel en beschrijving'],
+ nl:{tagline:'by ContentScale · veilige WordPress-wijzigingen met bewijs',tabs:['Overzicht','Verbinden','Linkaudit','Links plaatsen','Interne links NL','SEO-titel en beschrijving'],
   h1:'WordPress-wijzigingen, veilig en controleerbaar',lead:'WP Connect plaatst alleen wat je hebt goedgekeurd, maakt eerst een back-up en controleert daarna de openbare pagina.',
   steps:[['Voorstel','ContentScale onderzoekt de pagina en stelt een wijziging voor.'],['Jouw goedkeuring','Je ziet precies wat er verandert en keurt het goed.'],['Back-up','Voor elke wijziging wordt de pagina in WordPress bewaard.'],['Publiceer','Pas na jouw bevestiging wordt de wijziging geplaatst.'],['Controle en herstel','De gewone openbare pagina wordt gecontroleerd; herstel blijft per pagina mogelijk.']],
-  todo:'Wat wil je doen?',cards:[['Een WordPress-site verbinden','Met een Application Password, versleuteld opgeslagen.'],['Een linkaudit maken','Voor een klantsite: alleen openbare pagina\'s, met CSV.'],['Interne links plaatsen','Vanuit een Free Growth-rapport van je NL-site.'],['SEO-titel en beschrijving','Voorvertoning en goedkeuring van een voorstel.']],
-  connectH:'Een WordPress-site verbinden',connectLead:'Installeer de plugin <b>ContentScale Connect</b> op de site. Maak in WordPress onder Gebruikers → Profiel een Application Password aan voor een aparte gebruiker met bewerkrechten. Je normale wachtwoord gebruik je hier nooit.',connectBtn:'WordPress-site verbinden',connectNote:'Het wachtwoord wordt versleuteld opgeslagen en komt nooit in een adres, logbestand of de browser.',
+  todo:'Wat wil je doen?',cards:[['Een WordPress-site koppelen','Met een koppelcode. Niemand hoeft een wachtwoord te delen.'],['Een linkaudit maken','Voor een klantsite: alleen openbare pagina\'s, met CSV.'],['Links plaatsen op een gekoppelde site','Inkomend en uitgaand, met back-up en herstel per pagina.'],['Interne links op je NL-site','Vanuit een Free Growth-rapport.'],['SEO-titel en beschrijving','Voorvertoning en goedkeuring van een voorstel.']],
+  connectH:'Een WordPress-site koppelen',connectLead:'Met een koppelcode: niemand deelt of kopieert een wachtwoord.',
+  pairSteps:['Installeer de plugin <b>ContentScale Connect</b> op de site: download de zip en kies in WordPress <i>Plugins → Nieuwe plugin → Plugin uploaden</i>.','Maak hieronder een koppelcode. Die werkt één keer en is 15 minuten geldig.','De beheerder van de site plakt de code in WordPress onder <i>Instellingen → ContentScale Connect</i> en klikt op <i>Connect to ContentScale</i>.'],
+  download:'Plugin downloaden (.zip)',pairLabel:'Naam van de klant of site (optioneel)',makeCode:'Koppelcode maken',
+  connectNote:'De plugin maakt zelf een apart applicatiewachtwoord aan en stuurt het rechtstreeks en versleuteld naar ContentScale, nooit in een adres. De beheerder kan de koppeling in WordPress altijd verwijderen.',
+  sitesH:'Gekoppelde sites',sitesCols:['Site','WordPress-gebruiker','Links geplaatst',''],refresh:'Vernieuwen',confirmDomain:'Domeinnaam ter bevestiging',adminKey:'Beheerderssleutel',
+  manual:'Liever handmatig, met een Application Password?',connectBtn:'Handmatig verbinden',
+  placeH:'Links plaatsen op een gekoppelde site',placeLead:'Kies een site en een pagina. Inkomend: welke pagina\'s naar deze pagina kunnen linken. Uitgaand: naar welke pagina\'s deze pagina kan linken. Elk voorstel keur je eerst goed; dan wordt de bronpagina bewaard.',
+  site:'Site',incoming:'Inkomend (naar deze pagina)',outgoing:'Uitgaand (vanaf deze pagina)',pageIn:'Pagina die links moet krijgen',query:'Zoekterm van de pagina (optioneel)',find:'Voorstellen zoeken',
+  jobsH:'Goedgekeurde links',jobsCols:['Van','Naar','Ankertekst','Status',''],confirmA:'Bevestigingswoord: typ',confirmB:'om een link te plaatsen of te herstellen.',jobsEmpty:'Nog geen goedgekeurde links voor deze site.',
   auditH:'Linkaudit voor een klantsite',auditLead:'Leest alleen openbare pagina\'s. Geen WordPress-inlog van de klant nodig, en er wordt niets gewijzigd.',
   linksH:'Interne links plaatsen',linksLead:'Open een Free Growth-rapport van nl.contentscale.site. Je kiest de links, keurt ze goed en bevestigt; daarna worden ze met back-up geplaatst en gecontroleerd.',linksLabel:'Link naar het Free Growth-rapport',open:'Openen',
   metaH:'SEO-titel en beschrijving',metaLead:'Open een Free Pre-Write-brief of een Free Growth-rapport over een bestaande pagina. Je ziet de huidige en de voorgestelde waarden voordat er iets verandert.',metaLabel:'Link naar de brief of het rapport',metaTitle:'Nieuwe SEO-titel (optioneel)',metaDesc:'Nieuwe metabeschrijving (optioneel)',
   ownerOnly:'Alleen voor de eigenaar. Log in via Free Growth als beheerder en open deze pagina opnieuw.'},
- en:{tagline:'by ContentScale · safe WordPress changes with proof',tabs:['Overview','Connect','Link audit','Internal links','SEO title and description'],
+ en:{tagline:'by ContentScale · safe WordPress changes with proof',tabs:['Overview','Connect','Link audit','Place links','Internal links NL','SEO title and description'],
   h1:'WordPress changes, safe and verifiable',lead:'WP Connect only places what you approved, makes a backup first and then checks the public page.',
   steps:[['Proposal','ContentScale researches the page and proposes a change.'],['Your approval','You see exactly what changes and approve it.'],['Backup','Before every change the page is saved in WordPress.'],['Publish','The change is placed only after you confirm.'],['Check and restore','The normal public page is checked; restore stays available per page.']],
-  todo:'What do you want to do?',cards:[['Connect a WordPress site','With an Application Password, stored encrypted.'],['Make a link audit','For a client site: public pages only, with CSV.'],['Place internal links','From a Free Growth report of your NL site.'],['SEO title and description','Preview and approve a proposal.']],
-  connectH:'Connect a WordPress site',connectLead:'Install the <b>ContentScale Connect</b> plugin on the site. In WordPress, under Users → Profile, create an Application Password for a separate user with editing rights. Never use your normal password here.',connectBtn:'Connect WordPress site',connectNote:'The password is stored encrypted and never appears in an address, a log file or the browser.',
+  todo:'What do you want to do?',cards:[['Connect a WordPress site','With a pairing code. Nobody has to share a password.'],['Make a link audit','For a client site: public pages only, with CSV.'],['Place links on a connected site','Incoming and outgoing, with a backup and restore per page.'],['Internal links on your NL site','From a Free Growth report.'],['SEO title and description','Preview and approve a proposal.']],
+  connectH:'Connect a WordPress site',connectLead:'With a pairing code: nobody shares or copies a password.',
+  pairSteps:['Install the <b>ContentScale Connect</b> plugin on the site: download the zip and choose <i>Plugins → Add New → Upload Plugin</i> in WordPress.','Create a pairing code below. It works once and is valid for 15 minutes.','The site administrator pastes the code in WordPress under <i>Settings → ContentScale Connect</i> and clicks <i>Connect to ContentScale</i>.'],
+  download:'Download the plugin (.zip)',pairLabel:'Client or site name (optional)',makeCode:'Create pairing code',
+  connectNote:'The plugin creates its own separate application password and sends it directly and encrypted to ContentScale, never in an address. The administrator can remove the connection in WordPress at any time.',
+  sitesH:'Connected sites',sitesCols:['Site','WordPress user','Links placed',''],refresh:'Refresh',confirmDomain:'Domain name to confirm',adminKey:'Admin key',
+  manual:'Prefer to connect manually, with an Application Password?',connectBtn:'Connect manually',
+  placeH:'Place links on a connected site',placeLead:'Choose a site and a page. Incoming: which pages can link to this page. Outgoing: which pages this page can link to. You approve each proposal first; then the source page is backed up.',
+  site:'Site',incoming:'Incoming (to this page)',outgoing:'Outgoing (from this page)',pageIn:'Page that should get links',query:'Search term of the page (optional)',find:'Find proposals',
+  jobsH:'Approved links',jobsCols:['From','To','Anchor text','Status',''],confirmA:'Confirmation word: type',confirmB:'to place or restore a link.',jobsEmpty:'No approved links for this site yet.',
   auditH:'Link audit for a client site',auditLead:'Reads public pages only. No WordPress login from the client is needed, and nothing is changed.',
   linksH:'Place internal links',linksLead:'Open a Free Growth report of nl.contentscale.site. You choose the links, approve them and confirm; then they are placed with a backup and checked.',linksLabel:'Link to the Free Growth report',open:'Open',
   metaH:'SEO title and description',metaLead:'Open a Free Pre-Write brief or a Free Growth report about an existing page. You see the current and the proposed values before anything changes.',metaLabel:'Link to the brief or the report',metaTitle:'New SEO title (optional)',metaDesc:'New meta description (optional)',
   ownerOnly:'Owner only. Sign in through Free Growth as admin and open this page again.'},
- es:{tagline:'by ContentScale · cambios seguros en WordPress, con pruebas',tabs:['Resumen','Conectar','Auditoría de enlaces','Enlaces internos','Título y descripción SEO'],
+ es:{tagline:'by ContentScale · cambios seguros en WordPress, con pruebas',tabs:['Resumen','Conectar','Auditoría de enlaces','Colocar enlaces','Enlaces internos NL','Título y descripción SEO'],
   h1:'Cambios en WordPress, seguros y verificables',lead:'WP Connect solo coloca lo que has aprobado, hace primero una copia de seguridad y después comprueba la página pública.',
   steps:[['Propuesta','ContentScale analiza la página y propone un cambio.'],['Tu aprobación','Ves exactamente qué cambia y lo apruebas.'],['Copia de seguridad','Antes de cada cambio la página se guarda en WordPress.'],['Publicar','El cambio se coloca solo después de tu confirmación.'],['Control y restauración','Se comprueba la página pública normal; la restauración sigue disponible por página.']],
-  todo:'¿Qué quieres hacer?',cards:[['Conectar un sitio WordPress','Con una contraseña de aplicación, guardada cifrada.'],['Hacer una auditoría de enlaces','Para el sitio de un cliente: solo páginas públicas, con CSV.'],['Colocar enlaces internos','Desde un informe de Free Growth de tu sitio NL.'],['Título y descripción SEO','Vista previa y aprobación de una propuesta.']],
-  connectH:'Conectar un sitio WordPress',connectLead:'Instala el plugin <b>ContentScale Connect</b> en el sitio. En WordPress, en Usuarios → Perfil, crea una contraseña de aplicación para un usuario aparte con permisos de edición. Nunca uses aquí tu contraseña normal.',connectBtn:'Conectar sitio WordPress',connectNote:'La contraseña se guarda cifrada y nunca aparece en una dirección, un registro ni el navegador.',
+  todo:'¿Qué quieres hacer?',cards:[['Conectar un sitio WordPress','Con un código de vinculación. Nadie tiene que compartir una contraseña.'],['Hacer una auditoría de enlaces','Para el sitio de un cliente: solo páginas públicas, con CSV.'],['Colocar enlaces en un sitio conectado','Entrantes y salientes, con copia de seguridad y restauración por página.'],['Enlaces internos en tu sitio NL','Desde un informe de Free Growth.'],['Título y descripción SEO','Vista previa y aprobación de una propuesta.']],
+  connectH:'Conectar un sitio WordPress',connectLead:'Con un código de vinculación: nadie comparte ni copia una contraseña.',
+  pairSteps:['Instala el plugin <b>ContentScale Connect</b> en el sitio: descarga el zip y elige <i>Plugins → Añadir nuevo → Subir plugin</i> en WordPress.','Crea abajo un código de vinculación. Funciona una vez y es válido 15 minutos.','El administrador del sitio pega el código en WordPress en <i>Ajustes → ContentScale Connect</i> y hace clic en <i>Connect to ContentScale</i>.'],
+  download:'Descargar el plugin (.zip)',pairLabel:'Nombre del cliente o del sitio (opcional)',makeCode:'Crear código de vinculación',
+  connectNote:'El plugin crea su propia contraseña de aplicación aparte y la envía directamente y cifrada a ContentScale, nunca en una dirección. El administrador puede eliminar la conexión en WordPress en cualquier momento.',
+  sitesH:'Sitios conectados',sitesCols:['Sitio','Usuario de WordPress','Enlaces colocados',''],refresh:'Actualizar',confirmDomain:'Nombre de dominio para confirmar',adminKey:'Clave de administrador',
+  manual:'¿Prefieres conectar a mano, con una contraseña de aplicación?',connectBtn:'Conectar a mano',
+  placeH:'Colocar enlaces en un sitio conectado',placeLead:'Elige un sitio y una página. Entrantes: qué páginas pueden enlazar a esta página. Salientes: a qué páginas puede enlazar esta página. Apruebas cada propuesta primero; después se guarda una copia de la página de origen.',
+  site:'Sitio',incoming:'Entrantes (a esta página)',outgoing:'Salientes (desde esta página)',pageIn:'Página que debe recibir enlaces',query:'Término de búsqueda de la página (opcional)',find:'Buscar propuestas',
+  jobsH:'Enlaces aprobados',jobsCols:['Desde','Hacia','Texto de anclaje','Estado',''],confirmA:'Palabra de confirmación: escribe',confirmB:'para colocar o restaurar un enlace.',jobsEmpty:'Todavía no hay enlaces aprobados para este sitio.',
   auditH:'Auditoría de enlaces para el sitio de un cliente',auditLead:'Solo lee páginas públicas. El cliente no necesita dar acceso a WordPress y no se cambia nada.',
   linksH:'Colocar enlaces internos',linksLead:'Abre un informe de Free Growth de nl.contentscale.site. Eliges los enlaces, los apruebas y confirmas; después se colocan con copia de seguridad y se comprueban.',linksLabel:'Enlace al informe de Free Growth',open:'Abrir',
   metaH:'Título y descripción SEO',metaLead:'Abre un brief de Free Pre-Write o un informe de Free Growth sobre una página existente. Ves los valores actuales y los propuestos antes de que cambie nada.',metaLabel:'Enlace al brief o al informe',metaTitle:'Nuevo título SEO (opcional)',metaDesc:'Nueva meta descripción (opcional)',
   ownerOnly:'Solo para el propietario. Inicia sesión en Free Growth como administrador y vuelve a abrir esta página.'}
 };
-const TAB_IDS=['overview','connect','audit','links','metadata'];
+const TAB_IDS=['overview','connect','audit','place','links','metadata'];
 const LANGS=['en','nl','es'];
 function pickLang(req){
  const q=String(req.query?.lang||'').toLowerCase();
@@ -68,9 +92,10 @@ h1{font-size:24px;margin:0 0 6px}h2{font-size:19px;margin:0 0 8px}.lead{color:va
 label{display:block;margin:12px 0;font-weight:600}input,select,textarea{display:block;width:100%;margin-top:4px;padding:9px;font:inherit;border:1px solid var(--line);border-radius:8px}
 button.primary,a.primary{display:inline-block;background:var(--accent);color:#fff;border:0;border-radius:9px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer;text-decoration:none}
 section[role=tabpanel] form button,section[role=tabpanel] details button{background:var(--accent);color:#fff;border:0;border-radius:9px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer;margin:8px 8px 0 0}section[role=tabpanel] button:disabled{opacity:.6;cursor:not-allowed}input[type=checkbox]{display:inline;width:auto;margin:0 6px 0 0}.note{color:var(--muted);font-size:14px}.status{min-height:1.5em}details{margin-top:16px}summary{font-weight:700;cursor:pointer}
+button.small{background:#fff;color:var(--accent);border:1px solid var(--accent);border-radius:8px;padding:5px 10px;font:inherit;font-size:14px;cursor:pointer;margin:2px 4px 2px 0}label.inline{display:inline-flex;align-items:center;font-weight:400;margin:4px 16px 4px 0}label.inline input{display:inline;width:auto;margin:0 6px 0 0}code.code{font-size:26px;font-weight:800;letter-spacing:2px;background:var(--soft);padding:8px 14px;border-radius:10px}mark{background:#fff3b0}.pair-steps li{margin:6px 0}
 pre{white-space:pre-wrap;overflow-wrap:anywhere}table{border-collapse:collapse;width:100%}td,th{border:1px solid var(--line);padding:6px;text-align:left;vertical-align:top}
 </style>
-<script src="/wp-connect-i18n.js?v=1" defer></script><script src="/wp-connect-preview.js?v=wp-connect-i18n" defer></script><script src="/wp-connect.js?v=2" defer></script></head>
+<script src="/wp-connect-i18n.js?v=2" defer></script><script src="/wp-connect-preview.js?v=wp-connect-sites" defer></script><script src="/wp-connect.js?v=2" defer></script><script src="/wp-connect-sites.js?v=1" defer></script></head>
 <body><header><div class="in"><div class="brand">WP <span>Connect</span></div><div class="by">${esc(t.tagline)}</div><div class="langs" aria-label="Language">${LANGS.map(code=>`<a data-lang="${code}" href="/wp-connect?lang=${code}"${code===lang?' aria-current="true"':''}>${code.toUpperCase()}</a>`).join(' · ')}</div></div>
 <nav role="tablist" aria-label="WP Connect">${TAB_IDS.map((id,i)=>`<button role="tab" id="t-${id}" data-tab="${id}" aria-controls="tab-${id}" aria-selected="${i===0}">${esc(t.tabs[i])}</button>`).join('')}</nav></header>
 <main>
@@ -80,14 +105,39 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}table{border-collapse:collapse;w
  <ol class="steps">${t.steps.map(([title,text],i)=>`<li><b>${i+1}. ${esc(title)}</b>${esc(text)}</li>`).join('')}</ol>
  <h2>${esc(t.todo)}</h2>
  <div class="cards">
-  ${['connect','audit','links','metadata'].map((go,i)=>`<button type="button" data-go="${go}"><b>${esc(t.cards[i][0])}</b><span class="note">${esc(t.cards[i][1])}</span></button>`).join('\n  ')}
+  ${['connect','audit','place','links','metadata'].map((go,i)=>`<button type="button" data-go="${go}"><b>${esc(t.cards[i][0])}</b><span class="note">${esc(t.cards[i][1])}</span></button>`).join('\n  ')}
  </div>
 </section>
 <section role="tabpanel" id="tab-connect" aria-labelledby="t-connect" hidden>
  <h2>${esc(t.connectH)}</h2>
- <p class="lead">${t.connectLead}</p>
- <p><a class="primary" href="/growth/wordpress/connect" target="_blank" rel="noopener">${esc(t.connectBtn)}</a></p>
+ <p class="lead">${esc(t.connectLead)}</p>
+ <ol class="pair-steps">${t.pairSteps.map(step=>`<li>${step}</li>`).join('')}</ol>
+ <p><a class="primary" href="/wp-connect/contentscale-connect.zip" download>${esc(t.download)}</a></p>
+ <p id="sites-admin-row" hidden><label>${esc(t.adminKey)}<input id="sites-admin-key" type="password" autocomplete="off"></label></p>
+ <label>${esc(t.pairLabel)}<input id="pair-label" maxlength="120" autocomplete="off"></label>
+ <button type="button" class="primary" id="pair-make">${esc(t.makeCode)}</button>
+ <p id="pair-result" hidden><code id="pair-code" class="code"></code></p><p class="status" id="pair-status" role="status"></p>
  <p class="note">${esc(t.connectNote)}</p>
+ <h2>${esc(t.sitesH)}</h2>
+ <table id="sites-table" hidden><thead><tr>${t.sitesCols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody id="sites-list"></tbody></table>
+ <p id="sites-confirm-row" hidden><label>${esc(t.confirmDomain)}<input id="sites-confirm" autocomplete="off"></label></p>
+ <p class="status" id="sites-status" role="status"></p><button type="button" class="small" id="sites-refresh">${esc(t.refresh)}</button>
+ <p class="note">${esc(t.manual)} <a href="/growth/wordpress/connect" target="_blank" rel="noopener">${esc(t.connectBtn)}</a></p>
+</section>
+<section role="tabpanel" id="tab-place" aria-labelledby="t-place" hidden>
+ <h2>${esc(t.placeH)}</h2>
+ <p class="lead">${esc(t.placeLead)}</p>
+ <label>${esc(t.site)}<select id="place-site"></select></label>
+ <p><label class="inline"><input type="radio" name="place-direction" value="incoming" checked>${esc(t.incoming)}</label> <label class="inline"><input type="radio" name="place-direction" value="outgoing">${esc(t.outgoing)}</label></p>
+ <label id="place-url-label">${esc(t.pageIn)}<input id="place-url" type="url" placeholder="https://…/" autocomplete="off"></label>
+ <label>${esc(t.query)}<input id="place-query" maxlength="200" autocomplete="off"></label>
+ <button type="button" class="primary" id="place-find">${esc(t.find)}</button><p class="status" id="place-status" role="status"></p>
+ <div id="place-suggestions"></div>
+ <div id="place-jobs-box" hidden><h2>${esc(t.jobsH)}</h2>
+  <label>${esc(t.confirmA)} <b id="confirm-word">publiceer</b> ${esc(t.confirmB)}<input id="place-confirm" autocomplete="off"></label>
+  <p class="status" id="place-jobs-status" role="status"></p>
+  <table><thead><tr>${t.jobsCols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody id="place-jobs"></tbody></table>
+  <p class="note" id="place-jobs-empty">${esc(t.jobsEmpty)}</p></div>
 </section>
 <section role="tabpanel" id="tab-audit" aria-labelledby="t-audit" hidden>
  <h2>${esc(t.auditH)}</h2>
