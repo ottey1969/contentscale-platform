@@ -60,7 +60,7 @@ function signupPage(lang, cfg) {
   const opts = engine.COUNTRIES.map(c => `<option value="${c}">${esc(countryName(c.toUpperCase()))}</option>`).join('');
   const langs = [...new Set(Object.values(engine.DEFAULT_LANGUAGE))].sort().map(l => `<option value="${l}">${esc(languageName(l) || l)}</option>`).join('');
   const defaults = JSON.stringify(engine.DEFAULT_LANGUAGE), other = JSON.stringify(engine.GOOGLE_NOT_MAIN);
-  return page(lang, L.title, `<p class="eyebrow">ContentScale</p><h1>${esc(L.title)}</h1><p>${esc(L.lead)}</p>
+  return page(lang, L.title, `<p class="eyebrow">ContentScale</p><h1>${esc(L.title)}</h1>${require('../tool-hero.cjs').rankHero(lang, L.lead)}
 <form class="card" id="f"><label for="email">${esc(L.email)}</label><input id="email" type="email" required autocomplete="email">
 <label for="site">${esc(L.site)}</label><input id="site" required placeholder="example.com">
 <label for="gl">${esc(L.country)}</label><select id="gl">${opts}</select><p class="muted" id="other" hidden></p>
