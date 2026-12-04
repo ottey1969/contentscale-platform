@@ -34,6 +34,7 @@ test('/audit-process: four languages, everything the audit does, photo, both CTA
   assert.doesNotMatch(text,/\d+\s?%|€|\$\d/,'no invented numbers or prices');
  }
  assert.match(ap.renderAuditProcessPage('nl'),/Interne-linkaudit \+ linkplan/);
+ for(const l of ['nl','en-gb','en-us','es'])assert.match(ap.renderAuditProcessPage(l),/GEO \+ SEO Content Architect/,l);
  assert.match(ap.renderAuditProcessPage('es'),/Pre-Write Brief y Growth/);
  assert.match(ap.renderAuditProcessPage('en-us'),/OPTIMIZE/);assert.match(ap.renderAuditProcessPage('en-gb'),/OPTIMISE/);
  assert.match(src,/require\('\.\/audit-process-page\.cjs'\)\.renderAuditProcessPage\(lang\)/);
