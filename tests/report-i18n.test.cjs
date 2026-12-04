@@ -29,7 +29,7 @@ test('/audit-process: four languages, everything the audit does, photo, both CTA
   const h=ap.renderAuditProcessPage(lang);
   assert.match(h,/<div class="art"><svg/);assert.match(h,/ottmar-francisca\.jpg/);assert.match(h,/calendly\.com\/aioeditors/);assert.match(h,/Tawk_API\.maximize/);
   assert.match(h,/hreflang="x-default"/);assert.match(h,/prefers-reduced-motion:reduce/);
-  assert.equal((h.match(/class="feat rv"/g)||[]).length,6,lang);assert.equal((h.match(/<div class="dec rv"/g)||[]).length,7,lang);
+  assert.equal((h.match(/class="feat rv"/g)||[]).length,6,lang);assert.equal((h.match(/<div class="dec rv"/g)||[]).length,8,lang);assert.match(h,/<code class="k7">WRITE<\/code>/,lang);
   const text=h.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<[^>]+>/g,' ');
   assert.doesNotMatch(text,/\d+\s?%|€|\$\d/,'no invented numbers or prices');
  }
