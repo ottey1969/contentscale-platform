@@ -35,10 +35,14 @@ test('non-CEO reports are untouched; EN/ES copy',()=>{
 test('the report route applies the look',()=>{
  assert.match(src,/_opportunityClarifyAiVerification\(_ceoReportLook\(_renderOpportunityReportHtml\(report\),report\),report\)/);
 });
-// Owner 2026-12-04: step 2 = you choose your own page; step 3 = what the 20-Page Audit includes.
-test('journey card describes the 20-Page Audit in EN/NL/ES',()=>{
+// Owner 2026-12-04: step 2 = you choose your own page; step 3 = what the 20-Page Audit includes (one shared list).
+test('journey card describes the 20-Page Audit in EN/NL/ES from the shared list',()=>{
  const a=src.indexOf('function _opportunityClarifyAiVerification('),b=src.indexOf('function _opportunityInjectAiTeaser(',a);
  const fn=src.slice(a,b);
- for(const t of ['you choose your own page','je kiest zelf je pagina','eliges tu propia página','Internal link audit and a linking plan','Google Search Console (optioneel)','Pre-Write Brief y Growth para páginas nuevas o existentes','The chance to get cited in 5 AI systems'])assert.ok(fn.includes(t),t);
- assert.match(fn,/<div class="csAuditIncl"><b>'\+copy\.incl\+'<\/b><ul>'\+copy\.features\.map/);
+ for(const t of ['you choose your own page','je kiest zelf je pagina','eliges tu propia página'])assert.ok(fn.includes(t),t);
+ assert.match(fn,/<\/article><\/div>'\+_audit20FeaturesHtml\(lang\)\+'/);
+ const f0=src.indexOf('function _audit20Features('),f1=src.indexOf('function _pqsServerFunnel(',f0);
+ const c={String};vm.runInNewContext(src.slice(f0,f1)+';globalThis.h=_audit20FeaturesHtml;',c);
+ assert.match(c.h('en'),/Internal link audit and a linking plan/);assert.match(c.h('en'),/The chance to get cited in 5 AI systems/);
+ assert.match(c.h('nl'),/Google Search Console \(optioneel\)/);assert.match(c.h('es'),/Pre-Write Brief y Growth para páginas nuevas o existentes/);
 });
