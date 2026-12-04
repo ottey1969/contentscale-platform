@@ -60,10 +60,10 @@ test('step 3 opens the 20-Page Audit popup; 0/5 box removed; AI-citation questio
  assert.match(html,/<div class="qsx-modal" id="qsxAuditModal" role="dialog" aria-modal="true"[^>]*hidden><div class="qsx-modal-card"><div class="csAuditIncl"><b>Wat de 20-Page Audit omvat<\/b>/);
  const f=html.indexOf('id="pqs391Funnel"'),fEnd=html.indexOf('</section>',f);
  assert.ok(html.slice(f,fEnd).indexOf('csAuditIncl')<0,'no inline list in the funnel');
- assert.match(html,/<div class="pqs391next"><h3>Wil je weten of je geciteerd wordt in AI-systemen\?<\/h3><p>Ottmar controleert Google AI Overviews/);
+ assert.match(html,/<div class="pqs391next"><h3>Stap 3 · Ga verder dan twee pagina’s<\/h3>/,'step 3 keeps its original text (owner)');assert.doesNotMatch(html,/Wil je weten of je geciteerd wordt/);
  assert.match(html,/mn\.appendChild\(n\)/,'moved above the specialist card at load');
  assert.match(html,/<small>https:\/\/example\.com\/en\/reit\/<\/small>/);assert.doesNotMatch(html,/<small>[^<]*_gl=/);
- assert.match(ctx.page(row('es',{url:'https://e.com/b/',scan_completed_at:'x',scan_result:{score:1,metrics:{}}}),'es'),/¿Quieres saber si los sistemas de IA te citan\?/);
+ assert.match(ctx.page(row('es',{url:'https://e.com/b/',scan_completed_at:'x',scan_result:{score:1,metrics:{}}}),'es'),/<h3>Paso 3 · Continuar más allá de dos páginas<\/h3>/);
 });
 let chromium=null;try{({chromium}=require('playwright'))}catch{}
 test('browser: popup opens and closes, AI-citation card ends up right above the specialist card',{skip:!chromium&&'playwright not installed'},async()=>{
