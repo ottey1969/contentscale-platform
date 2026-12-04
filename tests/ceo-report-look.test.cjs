@@ -46,3 +46,16 @@ test('journey card describes the 20-Page Audit in EN/NL/ES from the shared list'
  assert.match(c.h('en'),/Internal link audit and a linking plan/);assert.match(c.h('en'),/The chance to get cited in 5 AI systems/);
  assert.match(c.h('nl'),/Google Search Console \(optioneel\)/);assert.match(c.h('es'),/Pre-Write Brief y Growth para páginas nuevas o existentes/);
 });
+
+// Owner 2026-12-04: "deze 1 kaart naar beneden" and the broken-sitemap finding in the report.
+test('selection card sits right after the GRAAF scan; a broken declared sitemap gets an alert card',()=>{
+ const html='<html><head></head><body><section class="hero">h</section><section class="box"><h2>Why This Page Was Selected</h2><p>w</p></section><section class="box graaf-full"><h2>Validated GRAAF ContentScore Scan</h2><details class="graaf-page"><summary><span class="graaf-count">2 validated recommendations</span></summary></details></section><section class="box" id="csSiteFindings"><h2>F</h2></section></body></html>';
+ const r=report('nl');r.page_selection.discovery={sitemap:{found:false,declared_broken:{url:'https://x.example/sitemap_index.xml',status:404}}};
+ const out=ctx.look(html,r);
+ const g=out.indexOf('graaf-full'),w=out.indexOf('Why This Page Was Selected'),f=out.indexOf('csSiteFindings');
+ assert.ok(g>0&&w>g&&f>w,'order: GRAAF, selection, findings');
+ assert.match(out,/<section class="box csx-alert"><h2>⚠️ Je sitemap laadt niet<\/h2><p>Je robots\.txt verwijst naar <code>https:\/\/x\.example\/sitemap_index\.xml<\/code>, maar die sitemap bestaat niet \(HTTP 404\)/);
+ const r2=report('en');r2.page_selection.discovery={sitemap:{found:false,declared_broken:{url:'https://x.example/s.xml',status:403}}};
+ assert.match(ctx.look(html,r2),/gave us an error \(HTTP 403\)/);
+ assert.doesNotMatch(ctx.look(html,report("en")),/class="box csx-alert"/);
+});
