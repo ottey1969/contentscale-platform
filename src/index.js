@@ -18208,6 +18208,13 @@ return result;
                // Public, read-only explanation of the Audit process. These pages contain no
                // client data or admin controls and can safely be shared before an audit starts.
                app.get('/audit-process/en', (req,res) => res.redirect(302,'/audit-process/en-gb'));
+               // Owner 2026-12-04: /audit-process (no language) gave "Cannot GET". Send it to the visitor's language.
+               app.get(/^\/audit-process\/?$/, (req,res) => {
+                 const al=String(req.headers['accept-language']||'').toLowerCase();
+                 const first=al.split(',').map(x=>x.trim().split(';')[0]).find(x=>/^(nl|es|en)(-|$)/.test(x))||'en-us';
+                 const lang=first.indexOf('nl')===0?'nl':(first.indexOf('es')===0?'es':(first==='en-gb'?'en-gb':'en-us'));
+                 res.redirect(302,'/audit-process/'+lang);
+               });
                app.get(/^\/audit-process\/(nl|en-gb|en-us|es)\/?$/, (req,res) => {
                  // Owner 2026-12-04: redesigned, all four languages, everything the 20-Page Audit does (src/audit-process-page.cjs).
                  const lang=req.params[0]||'en-gb';
