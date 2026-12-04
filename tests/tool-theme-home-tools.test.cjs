@@ -46,3 +46,23 @@ for(const [file,lang] of [['public/index.html','en'],['public/nl/index.html','nl
   for(const c of [gsc,wp])assert.match(c,/href="https:\/\/wa\.me\/31628073996\?text=[^"]+"[^>]*target="_blank"[^>]*rel="noopener"/);
  });
 }
+
+test('rank tracker and pre-write start pages open with a localized hero (badge, lead, three benefits)',async()=>{
+ const h=require('../src/tool-hero.cjs');
+ for(const lang of ['en','nl','es']){
+  const r=h.rankHero(lang,'LEAD <x>'),p=h.prewriteHero(lang);
+  for(const html of [r,p]){
+   assert.match(html,/^<div class="cs-hero"><p class="cs-hero-badge">/);
+   assert.equal((html.match(/<li><svg /g)||[]).length,3);
+   assert.doesNotMatch(html,/<script/i);
+  }
+  assert.match(r,/LEAD &lt;x&gt;/,'lead is escaped');
+  assert.ok(r.includes(h.RANK[lang].badge)&&p.includes(h.PREWRITE[lang].badge));
+ }
+ assert.match(h.RANK.nl.badge,/Gratis/);assert.match(h.PREWRITE.es.lead,/Google/);
+ const rank=fs.readFileSync(path.join(root,'src/rank-free/routes.cjs'),'utf8');
+ assert.match(rank,/<h1>\$\{esc\(L\.title\)\}<\/h1>\$\{require\('\.\.\/tool-hero\.cjs'\)\.rankHero\(lang, L\.lead\)\}\n<form class="card" id="f">/);
+ const pw=fs.readFileSync(path.join(root,'src/free-prewrite.cjs'),'utf8');
+ assert.match(pw,/<h1>\$\{t\[0\]\}<\/h1>\$\{result \? "" : require\("\.\/tool-hero\.cjs"\)\.prewriteHero\(lang\)\}\$\{control\}/,'only on the start page, not on a report');
+ assert.match(require('../src/tool-theme.cjs').CSS,/\.cs-hero-points/);
+});
