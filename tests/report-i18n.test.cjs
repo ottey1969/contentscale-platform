@@ -52,3 +52,17 @@ test('/audit-process and /audit-process/ redirect to the visitor language',()=>{
  assert.equal(go('de-DE'),'/audit-process/en-us');
  assert.equal(go(''),'/audit-process/en-us');
 });
+// Owner 2026-12-04: "discoverable voor google?" — indexable, canonical, structured data, sitemap, linked from the homepages.
+test('/audit-process is discoverable: index, canonical, OG, JSON-LD, sitemap and homepage links',()=>{
+ for(const lang of ['nl','en-gb','en-us','es']){
+  const h=ap.renderAuditProcessPage(lang),url='https://app.contentscale.site/audit-process/'+lang;
+  assert.match(h,/<meta name="robots" content="index,follow/);assert.doesNotMatch(h,/noindex/);
+  assert.ok(h.includes('<link rel="canonical" href="'+url+'">'),lang);assert.ok(h.includes('<meta property="og:url" content="'+url+'">'),lang);
+  const ld=JSON.parse(h.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
+  assert.deepEqual(ld['@graph'].map(x=>x['@type']),['WebPage','Service','Person','BreadcrumbList']);
+  assert.doesNotMatch(JSON.stringify(ld),/aggregateRating|ratingValue|"price"/,'no invented ratings or prices');
+  assert.ok(src.includes("'/audit-process/"+lang+"'"),'in sitemap: '+lang);
+ }
+ for(const [f,u] of [['index.html','/audit-process/en-us'],['nl/index.html','/audit-process/nl'],['es/index.html','/audit-process/es']])
+  assert.ok(fs.readFileSync(path.resolve(__dirname,'../public/'+f),'utf8').includes('<a href="'+u+'"'),f);
+});
