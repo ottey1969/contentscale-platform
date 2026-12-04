@@ -39,3 +39,16 @@ test('/audit-process: four languages, everything the audit does, photo, both CTA
  assert.match(ap.renderAuditProcessPage('en-us'),/OPTIMIZE/);assert.match(ap.renderAuditProcessPage('en-gb'),/OPTIMISE/);
  assert.match(src,/require\('\.\/audit-process-page\.cjs'\)\.renderAuditProcessPage\(lang\)/);
 });
+// Owner 2026-12-04: /audit-process without a language gave "Cannot GET".
+test('/audit-process and /audit-process/ redirect to the visitor language',()=>{
+ const a=src.indexOf("app.get(/^\\/audit-process\\/?$/"),b=src.indexOf('});',a)+3;
+ assert.ok(a>0,'root route exists');
+ let handler;require('node:vm').runInNewContext(src.slice(a,b),{app:{get:(p,h)=>{handler=h;assert.ok(p.test('/audit-process')&&p.test('/audit-process/')&&!p.test('/audit-process/nl'));}},String});
+ const go=al=>{let to;handler({headers:{'accept-language':al}},{redirect:(c,u)=>{to=u}});return to;};
+ assert.equal(go('nl-NL,nl;q=0.9,en;q=0.8'),'/audit-process/nl');
+ assert.equal(go('es-ES,es;q=0.9'),'/audit-process/es');
+ assert.equal(go('en-GB,en;q=0.9'),'/audit-process/en-gb');
+ assert.equal(go('en-US'),'/audit-process/en-us');
+ assert.equal(go('de-DE'),'/audit-process/en-us');
+ assert.equal(go(''),'/audit-process/en-us');
+});
