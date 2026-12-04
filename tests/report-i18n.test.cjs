@@ -62,6 +62,8 @@ test('/audit-process is discoverable: index, canonical, OG, JSON-LD, sitemap and
   assert.deepEqual(ld['@graph'].map(x=>x['@type']),['WebPage','Service','Person','BreadcrumbList']);
   assert.doesNotMatch(JSON.stringify(ld),/aggregateRating|ratingValue|"price"/,'no invented ratings or prices');
   assert.ok(src.includes("'/audit-process/"+lang+"'"),'in sitemap: '+lang);
+  const title=h.match(/<title>([^<]*)/)[1],desc=h.match(/<meta name="description" content="([^"]*)/)[1];
+  assert.match(title,/SEO/,'focus keyword in title');assert.match(title,/GEO/);assert.ok(title.length<=60,title);assert.ok(desc.length>=120&&desc.length<=160,'meta description length '+desc.length);
  }
  for(const [f,u] of [['index.html','/audit-process/en-us'],['nl/index.html','/audit-process/nl'],['es/index.html','/audit-process/es']])
   assert.ok(fs.readFileSync(path.resolve(__dirname,'../public/'+f),'utf8').includes('<a href="'+u+'"'),f);
