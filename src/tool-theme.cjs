@@ -3,7 +3,7 @@
 // animatie voor knoppen"). Pure CSS — several tool pages forbid scripts in their Content-Security-Policy but allow inline
 // styles. The page keeps its own cards and colours (reports stay readable); the theme adds the dark animated backdrop,
 // light text outside the cards, glowing cards that rise in, and animated buttons. Screen only: printing stays as it was.
-const TOOL_PATH=/^\/(?:free-growth|free-pre-write|rank-tracker|free-link-audit|wp-connect|gsc)(?:\/|$)/i;
+const TOOL_PATH=/^\/(?:free-growth|free-pre-write|rank-tracker|free-link-audit|wp-connect|gsc|owner)(?:\/|$)/i;
 // Elements that draw their own (light or dark) surface: text inside them keeps the page's own colours.
 const SURFACE=':is(form,section,.card,details,fieldset,.kpi,.readable,#progress,.steps>*,.journey-section,.growth-brief,.free-ai-input,table,.blk,.cards,[role=tabpanel],.not-passed,.err,dialog)';
 const OUTSIDE=':not('+SURFACE+'):not('+SURFACE+' *)';
@@ -30,6 +30,7 @@ h1${OUTSIDE}{background:linear-gradient(90deg,#fff 0,#c7d2fe 35%,#67e8f9 65%,#ff
 header:not(${SURFACE} *){background:rgba(8,12,30,.62)!important;border-color:rgba(148,163,184,.16)!important;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 header:not(${SURFACE} *) :is(a,button,[role=tab]){color:#c7d2fe!important}
 header:not(${SURFACE} *) .brand{color:#fff!important}
+:is(button,.btn).ghost${OUTSIDE}{color:#e0e7ff!important;border-color:rgba(165,180,252,.5)!important;background-color:rgba(99,102,241,.12)!important}
 header:not(${SURFACE} *) :is([aria-selected=true],[aria-current],.active){color:#fff!important}
 ${CARD}{box-shadow:0 24px 70px -28px rgba(0,0,0,.75),0 0 0 1px rgba(165,180,252,.14)!important;animation:cs-tt-rise .6s cubic-bezier(.2,.7,.2,1) both}
 ${CARD}:nth-child(2){animation-delay:.06s}${CARD}:nth-child(3){animation-delay:.12s}${CARD}:nth-child(n+4){animation-delay:.18s}
