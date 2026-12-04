@@ -68,3 +68,8 @@ test('/audit-process is discoverable: index, canonical, OG, JSON-LD, sitemap and
  for(const [f,u] of [['index.html','/audit-process/en-us'],['nl/index.html','/audit-process/nl'],['es/index.html','/audit-process/es']])
   assert.ok(fs.readFileSync(path.resolve(__dirname,'../public/'+f),'utf8').includes('<a href="'+u+'"'),f);
 });
+test('/audit-process is never served stale from a cache (owner: old noindex version still live after deploy)',()=>{
+ const a=src.indexOf("app.get(/^\\/audit-process\\/(nl|en-gb|en-us|es)\\/?$/"),b=src.indexOf('});',a);
+ assert.match(src.slice(a,b),/res\.set\('Cache-Control','no-cache'\);/);
+ assert.doesNotMatch(src.slice(a,b),/max-age=300/);
+});
