@@ -27624,11 +27624,11 @@ function _pqsQuickScanLook(html,row,language){
   // - the step-3 card asks "Do you want to know if you are cited in AI systems?" and sits right above
   //   "Prefer to speak with a specialist?" (moved in the browser so its buttons keep working);
   // - long tracking parameters (?_gl=…) are not shown in the page cards.
-  const Q={en:{askH:'Do you want to know if you are cited in AI systems?',askP:'Ottmar checks Google AI Overviews / Gemini, ChatGPT, Perplexity, Claude and Microsoft Copilot by hand for your most important pages, and shows you what to change to be mentioned, recommended or cited. That is part of the 20-Page Audit.',open:'See what it includes',close:'Close',more:'See how the 20-Page Audit works'},
-           nl:{askH:'Wil je weten of je geciteerd wordt in AI-systemen?',askP:'Ottmar controleert Google AI Overviews / Gemini, ChatGPT, Perplexity, Claude en Microsoft Copilot met de hand voor je belangrijkste pagina’s, en laat zien wat je moet veranderen om genoemd, aanbevolen of geciteerd te worden. Dat hoort bij de 20-Page Audit.',open:'Bekijk wat erin zit',close:'Sluiten',more:'Bekijk hoe de 20-Page Audit werkt'},
-           es:{askH:'¿Quieres saber si los sistemas de IA te citan?',askP:'Ottmar revisa a mano Google AI Overviews / Gemini, ChatGPT, Perplexity, Claude y Microsoft Copilot para tus páginas más importantes y te muestra qué cambiar para que te mencionen, recomienden o citen. Forma parte de la Auditoría de 20 páginas.',open:'Ver qué incluye',close:'Cerrar',more:'Ver cómo funciona la Auditoría de 20 páginas'}}[lang];
+  const Q={en:{open:'See what it includes',close:'Close',more:'See how the 20-Page Audit works'},
+           nl:{open:'Bekijk wat erin zit',close:'Sluiten',more:'Bekijk hoe de 20-Page Audit werkt'},
+           es:{open:'Ver qué incluye',close:'Cerrar',more:'Ver cómo funciona la Auditoría de 20 páginas'}}[lang];
   out=out.replace(/<div class="pqs391ai">[\s\S]*?(?=<div class="pqs391next">|<\/section>)/,'');
-  out=out.replace(/(<div class="pqs391next">)<h3>[^<]*<\/h3><p>[^<]*<\/p>/,'$1<h3>'+e(Q.askH)+'</h3><p>'+e(Q.askP)+'</p>');
+  // Owner 2026-12-04 (later): step 3 keeps its original text; it only moves above the specialist card.
   out=out.replace(/(<div class="pqs397steps"[^>]*>(?:<article[^>]*>[\s\S]*?<\/article>){2})<article class="([^"]*)">/,'$1<article class="$2 qsx-step3" role="button" tabindex="0" aria-haspopup="dialog" aria-controls="qsxAuditModal" title="'+e(Q.open)+'">');
   out=out.replace(/(<article class="[^"]*qsx-step3"[\s\S]*?<span>[^<]*)(<\/span>)/,'$1 · <u>'+e(Q.open)+'</u>$2');
   out=out.replace(/(<div class="pqs391grid">[\s\S]*?)(?=<\/div>)/,m=>m.replace(/<small>([^<?]*)\?[^<]*<\/small>/g,'<small>$1</small>'));
