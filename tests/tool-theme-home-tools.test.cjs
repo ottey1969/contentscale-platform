@@ -66,3 +66,16 @@ test('rank tracker and pre-write start pages open with a localized hero (badge, 
  assert.match(pw,/<h1>\$\{t\[0\]\}<\/h1>\$\{result \? "" : require\("\.\/tool-hero\.cjs"\)\.prewriteHero\(lang\)\}\$\{control\}/,'only on the start page, not on a report');
  assert.match(require('../src/tool-theme.cjs').CSS,/\.cs-hero-points/);
 });
+
+test('free link audit opens with the localized hero and its lead',()=>{
+ const {page,TEXT}=require('../src/free-link-audit.cjs');
+ const h=require('../src/tool-hero.cjs');
+ for(const lang of ['en','nl','es']){
+  const html=page(lang);
+  assert.match(html,/<h1>[^<]+<\/h1>\n<div class="cs-hero"><p class="cs-hero-badge">/);
+  assert.ok(html.includes(h.LINKAUDIT[lang].badge));
+  assert.equal((html.split('<form id="fla-form"')[0].match(/<li><svg /g)||[]).length,3);
+  assert.ok(html.includes(TEXT[lang].lead.replace(/'/g,'&#39;'))||html.includes(TEXT[lang].lead));
+ }
+ assert.match(require('../src/tool-theme.cjs').CSS,/#fla-form\)>button\{/);
+});
