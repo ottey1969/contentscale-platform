@@ -14596,7 +14596,7 @@ async function _canonicalContentScoreScan(input, opts) {
   const url = String(input?.url || '').trim();
   const mode = html ? 'html_fallback' : 'live_url';
   const endpoint = html ? '/api/scan/paste' : '/api/scan';
-  const payload = html ? { html: html, ...(url ? {url:url} : {}) } : { url:url };
+  const payload = html ? { html: html, ...(url ? {url:url} : {}), ...(opts.skipLog ? {skip_log:true} : {}) } : { url:url };
   const timeoutMs = Number(opts.timeoutMs || (html ? 45000 : 90000));
   let r,j;
   try{
@@ -14854,7 +14854,8 @@ headCount, footerCount, doctypeCount, htmlTagCount, bodyCount, csNavCount, csBad
     console.log(`✅ scan/paste: ${scanUrl} → ${result.score}/100 (${wordCount} words)`);
     res.json(result);
     // Save to scan_log so badge can find paste scans too
-    if (pool && scanUrl !== 'pasted-html') {
+    // CEO page pre-check (owner 2026-12-04) scores candidates only; it never lands in scan_log, leaderboard or badges.
+    if (pool && scanUrl !== 'pasted-html' && req.body.skip_log !== true) {
       pool.query(
         `INSERT INTO scan_log (business_url, score, source, scanner_version, scoring_version, methodology_updated_at, created_at) VALUES ($1, $2, 'paste', $3, $4, $5, NOW())`,
         [scanUrl, result.score, result.scanner_version, result.scoring_version, result.methodology_updated_at]
@@ -17170,19 +17171,79 @@ return result;
                  const r=report||{},ps=r.page_selection||{},esc=_opportunityHtmlEscape;
                  const raw=String(r.report_language||r.language||'en').toLowerCase(),lang=raw.indexOf('nl')===0?'nl':(raw.indexOf('es')===0?'es':'en');
                  const sel=String(ps.selected&&ps.selected.url||ps.selected_url||'').replace(/\/+$/,'').toLowerCase();
-                 const others=(Array.isArray(ps.candidates)?ps.candidates:[]).filter(function(c){return c&&c.url&&String(c.url).replace(/\/+$/,'').toLowerCase()!==sel&&Array.isArray(c.issues)&&c.issues.length;});
+                 const _cs=function(c){return c&&c.content_score!=null&&isFinite(Number(c.content_score))?Number(c.content_score):null;};
+                 const others=(Array.isArray(ps.candidates)?ps.candidates:[]).filter(function(c){return c&&c.url&&String(c.url).replace(/\/+$/,'').toLowerCase()!==sel&&((Array.isArray(c.issues)&&c.issues.length)||(_cs(c)!=null&&_cs(c)<90));}).map(function(c){return Object.assign({},c,{issues:Array.isArray(c.issues)?c.issues:[]});}).sort(function(a,b){var x=_cs(a),y=_cs(b);return (x==null?999:x)-(y==null?999:y);});
                  if(!others.length)return '';
                  const L={
-                   en:{h:'What I also found on your other pages',intro:function(p,n){return 'Besides the page scanned above, I pre-checked '+p+' more pages of your website and found <b>'+n+' problems</b> that are visible in the page code. Each one costs Google or AI assistants a signal about what the page is for.';},page:'Page',words:'Words',found:'Problems found',cta:'This report shows one page in full. I can fix these pages for you, starting with the weakest.',
+                   en:{h:'What I also found on your other pages',intro:function(p,n){return 'Besides the page scanned above, I pre-checked '+p+' more pages of your website and found <b>'+n+' problems</b> that are visible in the page code. Each one costs Google or AI assistants a signal about what the page is for.';},page:'Page',score:'Pre-check ContentScore',words:'Words',found:'Problems found',cta:'This report shows one page in full. I can fix these pages for you, starting with the weakest.',
                      no_meta_description:'No meta description',no_schema:'No structured data (schema)',no_canonical:'No canonical tag',no_h1:'No H1 heading',multiple_h1:'More than one H1',few_h2:'Fewer than 2 subheadings (H2)',no_title:'No page title',short_title:'Page title too short',long_title:'Page title too long (cut off in Google)',thin_content:'Thin content (under 250 words)'},
-                   nl:{h:'Wat ik ook vond op je andere pagina\'s',intro:function(p,n){return 'Naast de pagina hierboven heb ik nog '+p+' pagina\'s van je website gecontroleerd en <b>'+n+' problemen</b> gevonden die zichtbaar zijn in de paginacode. Elk ervan kost Google of AI-assistenten een signaal over waar de pagina over gaat.';},page:'Pagina',words:'Woorden',found:'Gevonden problemen',cta:'Dit rapport toont één pagina volledig. Ik kan deze pagina\'s voor je verbeteren, te beginnen met de zwakste.',
+                   nl:{h:'Wat ik ook vond op je andere pagina\'s',intro:function(p,n){return 'Naast de pagina hierboven heb ik nog '+p+' pagina\'s van je website gecontroleerd en <b>'+n+' problemen</b> gevonden die zichtbaar zijn in de paginacode. Elk ervan kost Google of AI-assistenten een signaal over waar de pagina over gaat.';},page:'Pagina',score:'ContentScore (voorcheck)',words:'Woorden',found:'Gevonden problemen',cta:'Dit rapport toont één pagina volledig. Ik kan deze pagina\'s voor je verbeteren, te beginnen met de zwakste.',
                      no_meta_description:'Geen meta description',no_schema:'Geen gestructureerde data (schema)',no_canonical:'Geen canonical-tag',no_h1:'Geen H1-kop',multiple_h1:'Meer dan één H1',few_h2:'Minder dan 2 tussenkoppen (H2)',no_title:'Geen paginatitel',short_title:'Paginatitel te kort',long_title:'Paginatitel te lang (afgekapt in Google)',thin_content:'Dunne inhoud (minder dan 250 woorden)'},
-                   es:{h:'Lo que también encontré en tus otras páginas',intro:function(p,n){return 'Además de la página analizada arriba, revisé '+p+' páginas más de tu web y encontré <b>'+n+' problemas</b> visibles en el código. Cada uno le quita a Google o a los asistentes de IA una señal sobre de qué trata la página.';},page:'Página',words:'Palabras',found:'Problemas encontrados',cta:'Este informe muestra una página completa. Puedo corregir estas páginas por ti, empezando por la más débil.',
+                   es:{h:'Lo que también encontré en tus otras páginas',intro:function(p,n){return 'Además de la página analizada arriba, revisé '+p+' páginas más de tu web y encontré <b>'+n+' problemas</b> visibles en el código. Cada uno le quita a Google o a los asistentes de IA una señal sobre de qué trata la página.';},page:'Página',score:'ContentScore (previo)',words:'Palabras',found:'Problemas encontrados',cta:'Este informe muestra una página completa. Puedo corregir estas páginas por ti, empezando por la más débil.',
                      no_meta_description:'Sin meta description',no_schema:'Sin datos estructurados (schema)',no_canonical:'Sin etiqueta canonical',no_h1:'Sin encabezado H1',multiple_h1:'Más de un H1',few_h2:'Menos de 2 subtítulos (H2)',no_title:'Sin título de página',short_title:'Título de página demasiado corto',long_title:'Título demasiado largo (cortado en Google)',thin_content:'Contenido escaso (menos de 250 palabras)'}
                  }[lang];
                  const total=others.reduce(function(n,c){return n+c.issues.length;},0);
-                 const rows=others.map(function(c){var label=String(c.title||'').trim()||c.url;return '<tr><td><b>'+esc(label)+'</b><br><span class="muted" style="overflow-wrap:anywhere">'+esc(c.url)+'</span></td><td>'+esc(c.words==null?'—':c.words)+'</td><td><ul style="margin:0;padding-left:18px">'+c.issues.map(function(i){return '<li>'+esc(L[i]||i)+'</li>';}).join('')+'</ul></td><td><b>'+esc(c.issues.length)+'</b></td></tr>';}).join('');
-                 return '<section class="box" id="csSiteFindings"><h2>'+esc(L.h)+'</h2><p>'+L.intro(esc(others.length),esc(total))+'</p><table><thead><tr><th>'+esc(L.page)+'</th><th>'+esc(L.words)+'</th><th>'+esc(L.found)+'</th><th>#</th></tr></thead><tbody>'+rows+'</tbody></table><p style="margin-top:14px"><b>'+esc(L.cta)+'</b></p></section>';
+                 const rows=others.map(function(c){var label=String(c.title||'').trim()||c.url;return '<tr><td><b>'+esc(label)+'</b><br><span class="muted" style="overflow-wrap:anywhere">'+esc(c.url)+'</span></td><td><b class="cs-score-pill" style="color:'+(_cs(c)==null?'#94a3b8':_cs(c)<60?'#f87171':_cs(c)<80?'#fbbf24':'#34d399')+'">'+esc(_cs(c)==null?'—':_cs(c)+'/100')+'</b></td><td>'+esc(c.words==null?'—':c.words)+'</td><td>'+(c.issues.length?'<ul style="margin:0;padding-left:18px">'+c.issues.map(function(i){return '<li>'+esc(L[i]||i)+'</li>';}).join('')+'</ul>':'—')+'</td></tr>';}).join('');
+                 return '<section class="box" id="csSiteFindings"><h2>'+esc(L.h)+'</h2><p>'+L.intro(esc(others.length),esc(total))+'</p><table><thead><tr><th>'+esc(L.page)+'</th><th>'+esc(L.score)+'</th><th>'+esc(L.words)+'</th><th>'+esc(L.found)+'</th></tr></thead><tbody>'+rows+'</tbody></table><p style="margin-top:14px"><b>'+esc(L.cta)+'</b></p></section>';
+               }
+               // Owner 2026-12-04: "pagina twee is nog oud" — the CEO Report gets the same simpler, animated look as the
+               // new /ceo start page. Presentation only: no score, recommendation or finding is changed or invented.
+               // Hero with the scanned page's ContentScore ring and three headline numbers; duplicate tables (summary grid,
+               // page table, empty priority box) go; evidence notes fold away; GRAAF component cards get real styling.
+               function _ceoReportLook(html,report){
+                 const r=report||{};let out=String(html||'');
+                 if(!/ceo/i.test(String(r.origin||''))||r.analysis_mode==='external-evidence'||!/<section class="hero">/.test(out))return out;
+                 const esc=_opportunityHtmlEscape,raw=String(r.report_language||r.language||'en').toLowerCase(),lang=raw.indexOf('nl')===0?'nl':(raw.indexOf('es')===0?'es':'en');
+                 const ps=r.page_selection||{},selUrl=String(ps.selected&&ps.selected.url||ps.selected_url||(r.company&&r.company.url)||'');
+                 const gp=(r.graaf&&Array.isArray(r.graaf.page_recommendations)?r.graaf.page_recommendations:[])[0]||{};
+                 const scoreRaw=gp.content_score!=null?gp.content_score:(r.summary&&r.summary.average_graaf);
+                 const score=scoreRaw==null||!isFinite(Number(scoreRaw))?null:Math.max(0,Math.min(100,Math.round(Number(scoreRaw))));
+                 const recM=out.match(/<span class="graaf-count">(\d+) validated recommendations<\/span>/),pageRecs=recM?Number(recM[1]):0;
+                 const norm=function(u){return String(u||'').replace(/\/+$/,'').toLowerCase();};
+                 const others=(Array.isArray(ps.candidates)?ps.candidates:[]).filter(function(c){return c&&c.url&&norm(c.url)!==norm(selUrl)&&((Array.isArray(c.issues)&&c.issues.length)||(c.content_score!=null&&Number(c.content_score)<90));});
+                 const otherProblems=others.reduce(function(n,c){return n+(Array.isArray(c.issues)?c.issues.length:0);},0);
+                 const T={
+                   en:{brand:'CONTENTSCALE · CEO REPORT',scanned:'Scanned page',low:'This page leaves a lot on the table.',mid:'Clear room for improvement on this page.',high:'A solid base — there is still gain to make.',none:'Your page was scanned with the GRAAF ContentScore.',recs:'improvements on this page',pages:'more pages with problems',probs:'problems on those pages',found:'URLs found on your site',score:'ContentScore',more:'Evidence & limitations',date:'Report date'},
+                   nl:{brand:'CONTENTSCALE · CEO REPORT',scanned:'Gescande pagina',low:'Deze pagina laat veel liggen.',mid:'Duidelijke ruimte voor verbetering op deze pagina.',high:'Een sterke basis — er is nog winst te halen.',none:'Je pagina is gescand met de GRAAF ContentScore.',recs:'verbeterpunten op deze pagina',pages:'andere pagina’s met problemen',probs:'problemen op die pagina’s',found:'URL’s gevonden op je site',score:'ContentScore',more:'Bewijs & beperkingen',date:'Rapportdatum'},
+                   es:{brand:'CONTENTSCALE · INFORME CEO',scanned:'Página analizada',low:'Esta página deja mucho sobre la mesa.',mid:'Margen claro de mejora en esta página.',high:'Una base sólida — aún hay margen de mejora.',none:'Tu página se analizó con el GRAAF ContentScore.',recs:'mejoras en esta página',pages:'páginas más con problemas',probs:'problemas en esas páginas',found:'URLs encontradas en tu web',score:'ContentScore',more:'Evidencia y limitaciones',date:'Fecha del informe'}
+                 }[lang];
+                 const verdict=score==null?T.none:(score<60?T.low:(score<80?T.mid:T.high));
+                 const color=score==null?'#67e8f9':(score<60?'#f87171':(score<80?'#fbbf24':'#34d399'));
+                 const C=339.29,offset=score==null?C:(C*(1-score/100)).toFixed(1);
+                 const found=r.summary&&r.summary.pages_discovered!=null&&isFinite(Number(r.summary.pages_discovered))?Number(r.summary.pages_discovered):null;
+                 const day=String(r.generated_at||'').slice(0,10);
+                 const stat=function(n,label,i){return '<div class="csx-stat" style="animation-delay:'+(0.25+i*0.12)+'s"><b data-count="'+esc(n)+'">'+esc(n)+'</b><span>'+esc(label)+'</span></div>';};
+                 const stats=[stat(pageRecs,T.recs,0)];
+                 if(others.length){stats.push(stat(others.length,T.pages,1));if(otherProblems)stats.push(stat(otherProblems,T.probs,2));}
+                 else if(found!=null)stats.push(stat(found,T.found,1));
+                 const hero='<section class="csx-hero"><div class="csx-brand">'+esc(T.brand)+(day?' · <span>'+esc(day)+'</span>':'')+'</div><div class="csx-grid"><div><h1>'+esc(r.company&&r.company.name||'')+'</h1><div class="csx-page">'+esc(T.scanned)+': <a href="'+esc(selUrl)+'" target="_blank" rel="noopener">'+esc(selUrl.replace(/^https?:\/\//,''))+'</a></div><p class="csx-verdict">'+esc(verdict)+'</p><div class="csx-stats">'+stats.join('')+'</div></div>'
+                   +'<div class="csx-ring" aria-label="'+esc(T.score+' '+(score==null?'—':score+'/100'))+'"><svg viewBox="0 0 140 140"><circle cx="70" cy="70" r="54" fill="none" stroke="#1e293b" stroke-width="12"/><circle class="csx-arc" cx="70" cy="70" r="54" fill="none" stroke="'+color+'" stroke-width="12" stroke-linecap="round" transform="rotate(-90 70 70)" style="stroke-dasharray:'+C+';stroke-dashoffset:'+offset+'"/></svg><div class="csx-ring-text"><b data-count="'+esc(score==null?'':score)+'" style="color:'+color+'">'+esc(score==null?'—':score)+'</b><span>/100 · '+esc(T.score)+'</span></div></div></div></section>';
+                 out=out.replace(/<section class="hero">[\s\S]*?<\/section>/,hero);
+                 out=out.replace(/<section class="box"><h2>Executive Opportunity Summary<\/h2>[\s\S]*?<\/section>/,'');
+                 out=out.replace(/<section class="box"><h2>Page Analysis<\/h2>[\s\S]*?<\/section>/,'');
+                 out=out.replace(/<section class="box"><h2>Priority Opportunities<\/h2><p class="muted">[^<]*<\/p><\/section>/,'');
+                 out=out.replace(/<div class="signal"><b>Why it matters<\/b>[\s\S]*?<\/span><\/div>/,'');
+                 out=out.replace(/<section class="box"><h2>Evidence &(?:amp;)? Limitations<\/h2>([\s\S]*?)<\/section>/,function(m,inner){return '<details class="box csx-more"><summary>'+esc(T.more)+'</summary>'+inner+'</details>';});
+                 const css='<style data-csx>body{background:radial-gradient(1200px 600px at 80% -10%,rgba(37,99,235,.18),transparent),#060914}'
+                   +'.csx-hero{position:relative;overflow:hidden;border:1px solid #26364d;border-radius:20px;padding:30px;background:linear-gradient(145deg,#0d1726,#0a101b);margin-bottom:18px;animation:csxup .6s ease-out both}'
+                   +'.csx-hero:after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 30%,rgba(103,232,249,.07) 50%,transparent 70%);transform:translateX(-100%);animation:csxsweep 4s 1s ease-in-out infinite;pointer-events:none}'
+                   +'.csx-brand{color:#67e8f9;font-weight:900;letter-spacing:.12em;font-size:11px}.csx-brand span{color:#94a3b8;letter-spacing:0;font-weight:600}'
+                   +'.csx-grid{display:grid;grid-template-columns:1fr 210px;gap:26px;align-items:center}.csx-hero h1{font-size:clamp(28px,4vw,42px);line-height:1.1;margin:8px 0 6px}'
+                   +'.csx-page{color:#94a3b8;font-size:13px;overflow-wrap:anywhere}.csx-page a{color:#7dd3fc}.csx-verdict{font-size:18px;font-weight:700;color:#e5e7eb;margin:14px 0}'
+                   +'.csx-stats{display:flex;flex-wrap:wrap;gap:10px}.csx-stat{flex:1 1 150px;padding:14px 16px;border:1px solid #26364d;border-radius:14px;background:#08101c;animation:csxup .5s ease-out both}.csx-stat b{display:block;font-size:30px;line-height:1.1;background:linear-gradient(90deg,#a78bfa,#60a5fa);-webkit-background-clip:text;background-clip:text;color:transparent}.csx-stat span{color:#94a3b8;font-size:12px}'
+                   +'.csx-ring{position:relative;width:210px;height:210px;animation:csxfloat 6s ease-in-out infinite}.csx-ring svg{width:100%;height:100%;filter:drop-shadow(0 12px 30px rgba(37,99,235,.3))}.csx-arc{animation:csxarc 1.6s .3s ease-out both}'
+                   +'.csx-ring-text{position:absolute;inset:0;display:grid;place-content:center;text-align:center}.csx-ring-text b{font-size:54px;line-height:1}.csx-ring-text span{color:#94a3b8;font-size:12px}'
+                   +'.box{animation:csxup .6s ease-out both}.box:nth-of-type(2){animation-delay:.1s}.box:nth-of-type(3){animation-delay:.2s}.box:nth-of-type(4){animation-delay:.3s}.box h2{font-size:20px}'
+                   +'.graaf-total{display:flex;align-items:baseline;gap:8px;margin:6px 0 12px}.graaf-total strong{font-size:40px;color:#76d7ff}.graaf-total span{color:#94a3b8}'
+                   +'.graaf-components{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.graaf-component{padding:12px 14px;border:1px solid #29435d;border-radius:12px;background:#08101c}.graaf-component b{display:block;font-size:11px;letter-spacing:.1em;color:#a78bfa}.graaf-component.craft b{color:#60a5fa}.graaf-component.technical b{color:#34d399}.graaf-component strong{font-size:26px;margin-right:4px}.graaf-component small{color:#94a3b8}'
+                   +'.graaf-signals{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.graaf-signals span{padding:5px 10px;border:1px solid #26364d;border-radius:999px;background:#08101c;font-size:12px;color:#cbd5e1}.graaf-signals b{margin-right:4px;color:#fff}'
+                   +'.graaf-rec{border-left:3px solid #7c3aed;padding-left:14px!important;margin:10px 0}.csx-more>summary{cursor:pointer;color:#93c5fd;font-weight:700}'
+                   +'@keyframes csxup{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}@keyframes csxarc{from{stroke-dashoffset:339.29}}@keyframes csxfloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}@keyframes csxsweep{to{transform:translateX(100%)}}'
+                   +'@media(max-width:700px){.csx-grid{grid-template-columns:1fr}.csx-ring{margin:0 auto;width:180px;height:180px}.graaf-components{grid-template-columns:1fr}}'
+                   +'@media(prefers-reduced-motion:reduce){.csx-hero,.csx-hero:after,.csx-stat,.csx-arc,.csx-ring,.box{animation:none!important}}</style>';
+                 const counter='<script>(function(){if(window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches)return;document.querySelectorAll("[data-count]").forEach(function(el){var n=parseInt(el.getAttribute("data-count"),10);if(!isFinite(n)||n<=0)return;var t0=null;function f(t){if(!t0)t0=t;var p=Math.min(1,(t-t0)/1400);el.textContent=String(Math.round(n*(1-Math.pow(1-p,3))));if(p<1)requestAnimationFrame(f)}el.textContent="0";requestAnimationFrame(f)})})();<\/script>';
+                 out=/<\/head>/i.test(out)?out.replace(/<\/head>/i,css+'</head>'):css+out;
+                 return out.replace(/<\/body>/i,counter+'</body>');
                }
                function _renderOpportunityReportHtml(report){
                  const r=report||{},s=r.summary||{},e=r.executive_summary||{},external=r.analysis_mode==='external-evidence';
@@ -17695,7 +17756,7 @@ return result;
                    }
                    let linked=null;try{const p=await pool.query(`SELECT outreach_ai_teaser,outreach_ai_teaser_target_url,outreach_ai_teaser_approved,outreach_ai_teaser_explicit,outreach_ai_teaser_updated_at FROM prospect_quick_scans WHERE revoked_at IS NULL AND (ceo_report_token=$1 OR token=$2) ORDER BY CASE WHEN outreach_ai_teaser_explicit IS TRUE AND outreach_ai_teaser_approved IS TRUE THEN 0 ELSE 1 END,CASE WHEN ceo_report_token=$1 THEN 0 ELSE 1 END,updated_at DESC LIMIT 1`,[token,String(report.quick_scan_token||'')]);linked=p.rows[0]||null;}catch(_teaserError){}
                    const language=report.report_language||report.language||'en';
-                   const page=_opportunityInjectAiTeaser(_opportunityClarifyAiVerification(_renderOpportunityReportHtml(report),report),linked,language);
+                   const page=_opportunityInjectAiTeaser(_opportunityClarifyAiVerification(_ceoReportLook(_renderOpportunityReportHtml(report),report),report),linked,language);
                    const initial=JSON.stringify({ready:!!(linked&&linked.outreach_ai_teaser_explicit&&linked.outreach_ai_teaser_approved),updated:linked&&linked.outreach_ai_teaser_updated_at||null}).replace(/</g,'\\u003c');
                    const live=`<script>(function(){var initial=${initial},busy=false;async function check(){if(busy||document.hidden)return;busy=true;try{var r=await fetch('/api/opportunity-report/${token}/live-state',{cache:'no-store'}),d=await r.json();if(d.success&&d.bonus_ready===true&&(!initial.ready||String(d.bonus_updated_at||'')!==String(initial.updated||'')))location.reload()}catch(e){}finally{busy=false}}setInterval(check,5000);document.addEventListener('visibilitychange',function(){if(!document.hidden)check()})})();<\/script>`;
                    res.type('html').send(_injectProspectFooter(page.replace('</body>',live+'</body>'),language));
@@ -25372,6 +25433,7 @@ async function _pqsSelectBestScanPage(rawUrl,req){
       if(!page)return null;
       const scored=_pqsSelectorScore(page,homeUrl);
       if(!scored)return null;
+      Object.defineProperty(scored,'_html',{value:String(page.html||''),enumerable:false});
       scored.type=c.type;scored.discovery_source=c.source;scored.discovery_priority=c.priority;
       return scored;
     }catch(e){return null}
@@ -25383,13 +25445,30 @@ async function _pqsSelectBestScanPage(rawUrl,req){
   const commercial=scores.filter(x=>['service','product','location','homepage','proof','other'].includes(x.type)&&!x.informational&&x.words>=40);
   // Owner 2026-12-04: "eigenlijk de slechtste moet het zijn". The weakest business page wins; the page type
   // (service, product, homepage...) only breaks a tie. Blog/informational pages remain a fallback only.
+  // Owner 2026-12-04 (second report picked a 98/100 page): HTML signals alone cannot see content quality, so every
+  // business candidate is scored by the SAME deterministic ContentScore engine (/api/scan/paste, no AI cost) on the
+  // HTML already fetched. The lowest ContentScore wins; the HTML signals only break a tie or stand in when the
+  // engine is unavailable. Nothing is logged to scan_log, the leaderboard or badges.
+  if(typeof _canonicalContentScoreScan==='function'){
+    const toScore=commercial.length?commercial:scores.filter(x=>!x.informational&&x.words>=40);
+    for(let i=0;i<toScore.length;i+=4){
+      await Promise.all(toScore.slice(i,i+4).map(async x=>{
+        try{const j=await _canonicalContentScoreScan({url:x.url,html:x._html},{timeoutMs:20000,skipLog:true});
+          if(j&&Number.isFinite(Number(j.score)))x.content_score=Math.round(Number(j.score));}catch(e){}
+      }));
+    }
+  }
   const weakness=x=>(x.actionable_opportunity||0)+(Array.isArray(x.issues)?x.issues.length:0);
-  const rank=(a,b)=>(weakness(b)-weakness(a))||((typeRank[b.type]||0)-(typeRank[a.type]||0))||(a.words-b.words);
+  const cs=x=>Number.isFinite(x.content_score)?x.content_score:null;
+  const rank=(a,b)=>{const ca=cs(a),cb=cs(b);
+    if(ca!=null&&cb!=null&&ca!==cb)return ca-cb;
+    if(ca!=null&&cb==null)return -1;if(cb!=null&&ca==null)return 1;
+    return (weakness(b)-weakness(a))||((typeRank[b.type]||0)-(typeRank[a.type]||0))||(a.words-b.words);};
   commercial.sort(rank);scores.sort((a,b)=>b.score-a.score);
   const selected=commercial[0]||scores.filter(x=>!x.informational&&x.words>=40).sort(rank)[0]||scores[0];
 
   const debugCandidates=scores.slice().sort(rank).slice(0,18).map(x=>({
-    url:x.url,type:x.type||'other',words:x.words,title:x.title||'',issues:Array.isArray(x.issues)?x.issues.slice():[],pre_screen_score:Math.round(x.score||0),
+    url:x.url,type:x.type||'other',words:x.words,title:x.title||'',issues:Array.isArray(x.issues)?x.issues.slice():[],content_score:Number.isFinite(x.content_score)?x.content_score:null,pre_screen_score:Math.round(x.score||0),
     commercial_relevance:x.commercial_relevance,thin_content_signal:!!x.thin_content_signal,
     thin_signal:x.thin_signal||0,improvement_signals:x.opportunity_signals||0,
     actionable_opportunity:x.actionable_opportunity||0,informational:!!x.informational,
@@ -25399,7 +25478,7 @@ async function _pqsSelectBestScanPage(rawUrl,req){
   return selected?{
     selected_url:selected.url,mode:'auto',strategy:'multi_candidate_weakest_business_page',
     reason:'Multiple discovered pages were pre-screened. This business page was the weakest of the validated candidates. Thin content can increase opportunity when the page has a real business purpose; informational/blog pages are fallback only.',
-    selected:{url:selected.url,type:selected.type||'other',words:selected.words,issues:Array.isArray(selected.issues)?selected.issues.slice():[],score:selected.score,commercial_relevance:selected.commercial_relevance,thin_content_signal:!!selected.thin_content_signal,thin_signal:selected.thin_signal||0,opportunity_signals:selected.opportunity_signals||0,actionable_opportunity:selected.actionable_opportunity||0,reason:selected.reason||''},
+    selected:{url:selected.url,type:selected.type||'other',words:selected.words,issues:Array.isArray(selected.issues)?selected.issues.slice():[],content_score:Number.isFinite(selected.content_score)?selected.content_score:null,score:selected.score,commercial_relevance:selected.commercial_relevance,thin_content_signal:!!selected.thin_content_signal,thin_signal:selected.thin_signal||0,opportunity_signals:selected.opportunity_signals||0,actionable_opportunity:selected.actionable_opportunity||0,reason:selected.reason||''},
     discovery:{urls_discovered:discovery&&discovery.candidates_discovered||rawCandidates.length,eligible_pages:discovery&&discovery.eligible_pages||rawCandidates.length,sitemap:discovery&&discovery.sitemap||null,crawl:discovery&&discovery.crawl||null,shortlisted:shortlist.length,prescreened:scores.length},
     candidates:debugCandidates
   }:{selected_url:null,mode:'no_eligible_page',strategy:'multi_candidate_weak_commercial_prescreen',reason:'No verified business page was eligible. A legal or utility page is never a substitute for a CEO report.',discovery:{urls_discovered:rawCandidates.length,shortlisted:shortlist.length,prescreened:scores.length},candidates:debugCandidates};
