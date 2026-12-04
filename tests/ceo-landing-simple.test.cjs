@@ -8,7 +8,7 @@ src=require('../scripts/fix-ceo-form-validation.cjs').patch(require('../scripts/
 const a=src.indexOf("app.get(['/quick-scan/start','/ceo'"),b=src.indexOf("res.type('html').send(localizedMeta",a),e=src.indexOf('});',b)+3;
 assert(a>0&&b>a,'CEO landing route moved');
 let handler;
-vm.runInNewContext(src.slice(a,e),{app:{get:(p,h)=>{handler=h}},pool:{query:async()=>({rows:[]})},_pqsEnsureCampaignLinks:async()=>{},_pqsResolveLanguage:l=>l==='auto'?'en':l,console:{warn(){}},JSON,String,encodeURIComponent});
+vm.runInNewContext(src.slice(a,e),{app:{get:(p,h)=>{handler=h}},pool:{query:async()=>({rows:[]})},_pqsEnsureCampaignLinks:async()=>{},_pqsResolveLanguage:l=>l==='auto'?'en':l,console:{warn(){}},URL,JSON,String,encodeURIComponent});
 function page(lang){let out='';handler({path:'/ceo',headers:{},query:{lang}},{type(){return this},send(h){out=h}});return out;}
 
 test('no video; an animated scan image instead, with reduced-motion respected',()=>{
@@ -35,4 +35,10 @@ test('copy says the weakest page is scanned, in all three languages',()=>{
  assert.match(page('nl'),/Je zwakste pagina/);
  assert.match(page('es'),/Tu página más débil/);
  assert.match(page('nl'),/AI-citaties/);
+});
+// Owner 2026-12-05: domain from the WordPress popup arrives pre-filled on /ceo; unsafe input is dropped.
+test('?url= pre-fills the domain field safely',()=>{
+ const val=q=>{let out='';handler({path:'/ceo',headers:{},query:Object.assign({lang:'en'},q)},{type(){return this},send(h){out=h}});return (out.match(/id="url" inputmode="url" autocomplete="url" value="([^"]*)"/)||[])[1];};
+ assert.equal(val({url:'https://www.Derayah.com/en/'}),'derayah.com');assert.equal(val({url:'example.nl'}),'example.nl');
+ assert.equal(val({url:'"><script>alert(1)</script>'}),'');assert.equal(val({url:'javascript:alert(1)'}),'');assert.equal(val({}),'');assert.equal(val({url:'localhost'}),'');
 });
