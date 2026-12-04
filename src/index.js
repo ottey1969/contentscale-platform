@@ -2022,6 +2022,7 @@ app.use(function(req, res, next) {
 
 // One consent-aware chat with Ottmar on every public page (owner 2026-11-28); not on admin, owner or internal pages.
 const _publicChat=require('./public-chat.cjs');
+const _toolTheme=require('./tool-theme.cjs');
 // ── Global badge-loader injection ────────────────────────────────────────────
 // Injects badge-loader.js into every HTML page served by this server
 app.use((req, res, next) => {
@@ -2065,6 +2066,7 @@ body.slice(lastIdx + 7);
 }
 }
 if (typeof body === 'string' && _publicChat.shouldInjectChat(req.path||'') && res.getHeader('Content-Type')?.includes('text/html')) body = _publicChat.injectChat(body);
+if (typeof body === 'string' && _toolTheme.shouldTheme(req.path||'') && res.getHeader('Content-Type')?.includes('text/html')) body = _toolTheme.injectToolTheme(body);
 return origSend(body);
 };
 next();
