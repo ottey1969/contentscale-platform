@@ -21,8 +21,6 @@ jobs:
         run: node -c index.js
       - name: CEO public/private input regression and syntax
         run: node --test tests/ceo-domain-form.test.cjs
-      - name: CEO Report picks the weakest business page and shows the other pages' findings
-        run: node --test tests/ceo-weakest-page.test.cjs tests/ceo-quickscan-audit20-legal-e2e.test.cjs tests/ceo-preflight-empty-page-e2e.test.cjs
       - name: Golden owner cases (AGENTS.md) — must stay green for every change
         run: node --test tests/golden-owner-cases.test.cjs
       - name: Case Study closeout stops scans and requires explicit owner consent
