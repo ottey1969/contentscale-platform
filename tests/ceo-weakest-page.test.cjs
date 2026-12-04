@@ -72,11 +72,11 @@ const report=lang=>({report_language:lang,page_selection:{selected:{url:other},c
 test('report lists the other pages with their problems and a total, never the scanned page again',()=>{
  const html=findings(report('en'));
  assert.match(html,/What I also found on your other pages/);
- assert.match(html,/<b>2 problems<\/b>/);
+ assert.match(html,/I pre-checked 2 more pages with the same ContentScore engine and found <b>2 improvements<\/b>/,'counts every pre-checked page, honest plural');
  assert.match(html,/No structured data \(schema\)/);
  assert.match(html,/Page title too long/);
  assert.doesNotMatch(html,/gutters/i,'the page scanned in full is not repeated');
- assert.doesNotMatch(html,/>Home</,'a page without problems is not listed');
+ assert.doesNotMatch(html,/>Home</,'a page without anything to improve is not listed');
 });
 
 test('findings follow the report language (NL/ES) and disappear when nothing else was found',()=>{
@@ -107,9 +107,22 @@ test('the paste scanner skips scan_log only for the pre-check flag',()=>{
  assert.match(src,/if \(pool && scanUrl !== 'pasted-html' && req\.body\.skip_log !== true\) \{/);
  assert.match(src,/\.\.\.\(opts\.skipLog \? \{skip_log:true\} : \{\}\)/);
 });
-test('findings show the pre-check ContentScore and list low-scoring pages without HTML issues',()=>{
- const html=findings({report_language:'en',page_selection:{selected:{url:other},candidates:[{url:other,issues:['no_schema'],content_score:40},{url:service,title:'Roof Repair',issues:[],content_score:62},{url:home,title:'Home',issues:[],content_score:95}]}});
- assert.match(html,/Pre-check ContentScore/);
- assert.match(html,/62\/100/);
- assert.doesNotMatch(html,/>Home</,'a strong page without issues is not listed');
+// Owner 2026-12-04: "8 more pages with problems?" and "problems found niets te zien" — counts must be honest and the
+// column shows what the ContentScore engine itself recommends for each page.
+test('findings show the pre-check ContentScore and the engine\'s own recommendations; singular is singular',()=>{
+ const html=findings({report_language:'en',page_selection:{selected:{url:other},candidates:[{url:other,issues:['no_schema'],content_score:40},
+  {url:service,title:'Roof Repair',issues:[],findings:['Strengthen Real-World Proof'],content_score:62},{url:home,title:'Home',issues:[],findings:[],content_score:95}]}});
+ assert.match(html,/Pre-check ContentScore/);assert.match(html,/62\/100/);
+ assert.match(html,/<li>Strengthen Real-World Proof<\/li>/);
+ assert.match(html,/I pre-checked 2 more pages with the same ContentScore engine and found <b>1 improvement<\/b>/);
+ assert.doesNotMatch(html,/>Home</);
+ assert.match(findings({report_language:'nl',page_selection:{selected:{url:other},candidates:[{url:other},{url:service,findings:['x']}]}}),/nog 1 pagina met dezelfde ContentScore-engine gecontroleerd en <b>1 verbeterpunt<\/b>/);
+});
+test('selector keeps the engine\'s top 4 recommendations per candidate, high priority first, no unproven FAQ claim',async()=>{
+ const ctx=fixture();
+ ctx._canonicalContentScoreScan=async(input)=>({success:true,score:input.url===service?41:70,content_stats:{hasFAQContent:false},recommendation_list:[
+  {title:'Low one',priority:'low'},{title:'Add FAQ structured data',priority:'high'},{title:'High one',priority:'high'},{title:'Medium one',priority:'medium'},{title:'Critical one',priority:'critical'},{title:'Medium two',priority:'medium'}]});
+ const sel=await ctx.choose(home,{});
+ const c=sel.candidates.find(x=>x.url===other);
+ assert.deepEqual(JSON.parse(JSON.stringify(c.findings)),['Critical one','High one','Medium one','Medium two']);
 });
