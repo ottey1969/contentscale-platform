@@ -17223,13 +17223,7 @@ return result;
                  // Owner 2026-12-04: a sitemap that robots.txt promises but that does not load is a finding the owner
                  // usually does not know about. Shown as received; we never get around a block.
                  const bd=ps.discovery&&ps.discovery.sitemap&&ps.discovery.sitemap.declared_broken;
-                 if(bd&&bd.url){
-                   const SM={en:{h:'Your sitemap does not load',a:'Your robots.txt points to ',n404:', but that sitemap does not exist (HTTP 404). Google cannot use it either.',other:', but it gave us an error (HTTP {c}). Check in Search Console whether Google can read it.',none:', but it did not respond in time. Check in Search Console whether Google can read it.'},
-                             nl:{h:'Je sitemap laadt niet',a:'Je robots.txt verwijst naar ',n404:', maar die sitemap bestaat niet (HTTP 404). Google kan hem dan ook niet gebruiken.',other:', maar die gaf ons een foutmelding (HTTP {c}). Controleer in Search Console of Google hem wel kan lezen.',none:', maar die reageerde niet op tijd. Controleer in Search Console of Google hem wel kan lezen.'},
-                             es:{h:'Tu sitemap no carga',a:'Tu robots.txt apunta a ',n404:', pero ese sitemap no existe (HTTP 404). Google tampoco puede usarlo.',other:', pero nos devolvió un error (HTTP {c}). Comprueba en Search Console si Google puede leerlo.',none:', pero no respondió a tiempo. Comprueba en Search Console si Google puede leerlo.'}}[lang];
-                   const tail=bd.status===404?SM.n404:(bd.status?SM.other.replace('{c}',String(Number(bd.status)||'')):SM.none);
-                   out=out.replace(/(<section class="csx-hero">[\s\S]*?<\/section>)/,'$1<section class="box csx-alert"><h2>⚠️ '+esc(SM.h)+'</h2><p>'+esc(SM.a)+'<code>'+esc(String(bd.url))+'</code>'+esc(tail)+'</p></section>');
-                 }
+                 if(bd&&bd.url&&typeof _sitemapAlertHtml==='function'){const card=_sitemapAlertHtml(bd,lang);out=out.replace(/(<section class="csx-hero">[\s\S]*?<\/section>)/,function(m){return m+card;});}
                  out=out.replace(/<section class="box"><h2>Executive Opportunity Summary<\/h2>[\s\S]*?<\/section>/,'');
                  out=out.replace(/<section class="box"><h2>Page Analysis<\/h2>[\s\S]*?<\/section>/,'');
                  out=out.replace(/<section class="box"><h2>Priority Opportunities<\/h2>[\s\S]*?<\/section>/,'');
@@ -27417,6 +27411,18 @@ async function _pqsAttachCeoComparison(row){
   }catch(e){console.warn('[quick-scan comparison]',e.message)}
   return row;
 }
+// Owner 2026-12-04: one "your sitemap does not load" card, used by the CEO Report and the Quick Scan page.
+// Shows only the status we actually received for the sitemap that robots.txt declares.
+function _sitemapAlertHtml(bd,language){
+  if(!bd||!bd.url)return '';
+  const v=String(language||'en').toLowerCase(),lang=v.indexOf('nl')===0?'nl':(v.indexOf('es')===0?'es':'en');
+  const e=x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const SM={en:{h:'Your sitemap does not load',a:'Your robots.txt points to ',n404:', but that sitemap does not exist (HTTP 404). Google cannot use it either.',other:', but it gave us an error (HTTP {c}). Check in Search Console whether Google can read it.',none:', but it did not respond in time. Check in Search Console whether Google can read it.'},
+            nl:{h:'Je sitemap laadt niet',a:'Je robots.txt verwijst naar ',n404:', maar die sitemap bestaat niet (HTTP 404). Google kan hem dan ook niet gebruiken.',other:', maar die gaf ons een foutmelding (HTTP {c}). Controleer in Search Console of Google hem wel kan lezen.',none:', maar die reageerde niet op tijd. Controleer in Search Console of Google hem wel kan lezen.'},
+            es:{h:'Tu sitemap no carga',a:'Tu robots.txt apunta a ',n404:', pero ese sitemap no existe (HTTP 404). Google tampoco puede usarlo.',other:', pero nos devolvió un error (HTTP {c}). Comprueba en Search Console si Google puede leerlo.',none:', pero no respondió a tiempo. Comprueba en Search Console si Google puede leerlo.'}}[lang];
+  const tail=bd.status===404?SM.n404:(bd.status?SM.other.replace('{c}',String(Number(bd.status)||'')):SM.none);
+  return '<section class="box csx-alert" data-sitemap-alert="1" style="border:1px solid #b45309;background:linear-gradient(150deg,#2a1a06,#0a1421);border-radius:14px;padding:18px 20px;margin:0 0 18px"><h2 style="color:#fcd34d;margin:0 0 8px;font-size:19px">⚠️ '+e(SM.h)+'</h2><p style="margin:0;color:#e5e7eb">'+e(SM.a)+'<code style="color:#fde68a;overflow-wrap:anywhere">'+e(String(bd.url))+'</code>'+e(tail)+'</p></section>';
+}
 // Owner 2026-12-04: one description of everything the 20-Page Audit does for the client, used on the CEO Report
 // and on the Quick Scan page.
 function _audit20Features(language){
@@ -27612,6 +27618,10 @@ function _pqsQuickScanLook(html,row,language){
   const hero='<header class="top qsx-hero"><div><div class="brand">'+e(c.brand)+'</div><h1>'+e(String(row&&row.domain||''))+'</h1><p>'+e(c.lead)+'</p></div><div class="qsx-art">'+art+'</div></header>';
   out=out.replace(/<header class="top">[\s\S]*?<\/header>/,hero);
   if(!done)out=out.replace('<article><span>B</span>','<article class="qsx-wait"><span>B</span>');
+  // Owner 2026-12-04: the sitemap finding from this prospect's CEO Report also shows on the Quick Scan page.
+  let sel=row&&row.page_selection;if(typeof sel==='string'){try{sel=JSON.parse(sel)}catch(_){sel=null}}
+  const bd=sel&&sel.discovery&&sel.discovery.sitemap&&sel.discovery.sitemap.declared_broken;
+  if(bd&&bd.url)out=out.replace(/(<header class="top qsx-hero">[\s\S]*?<\/header>)/,function(m){return m+_sitemapAlertHtml(bd,language);});
   const css='<style data-qsx>body{background:radial-gradient(900px 500px at 85% -10%,rgba(16,185,129,.16),transparent),radial-gradient(700px 400px at 0% 10%,rgba(34,211,238,.10),transparent),#050914!important}'
    +'.qsx-hero{display:grid;grid-template-columns:1fr 340px;gap:24px;align-items:center;animation:qsxup .6s ease-out both}.qsx-hero .brand{color:#6ee7b7}.qsx-art svg{display:block;width:100%;height:auto;filter:drop-shadow(0 16px 36px rgba(16,185,129,.22))}'
    +'.qsx-art .qa{animation:qsxa 5s ease-in-out infinite}.qsx-art .qbcard{animation:qsxb 5s ease-in-out infinite}.qsx-art .qscan{animation:qsxscan 2.6s ease-in-out infinite}.qsx-art .qvs{transform-origin:180px 110px;animation:qsxpulse 2.2s ease-in-out infinite}'

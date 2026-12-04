@@ -6,7 +6,8 @@ const src=fs.readFileSync(path.resolve(__dirname,'../src/index.js'),'utf8');
 const a=src.indexOf('function _opportunityHtmlEscape('),b=src.indexOf('               // Owner 2026-12-04: "pagina twee is nog oud"'),c=src.indexOf('               function _renderOpportunityReportHtml(',b);
 assert(a>0&&b>a&&c>b,'CEO report look moved');
 const esc=src.slice(a,src.indexOf('\n               }',a))+'\n}';
-const ctx={String,Array,Object,Number,Math,isFinite};vm.runInNewContext(esc+'\n'+src.slice(b,c)+'\nglobalThis.look=_ceoReportLook;',ctx);
+const ctx={String,Array,Object,Number,Math,isFinite};const sa=src.indexOf('function _sitemapAlertHtml('),sb=src.indexOf('\n}\n',sa)+3;
+vm.runInNewContext(esc+'\n'+src.slice(sa,sb)+'\n'+src.slice(b,c)+'\nglobalThis.look=_ceoReportLook;',ctx);
 const base='<html><head></head><body><main><section class="hero"><div class="muted">ContentScale · first_contact_opportunity</div><h1>X</h1><div class="muted">u · Generated 2026-12-04T02:05:24.318Z</div></section>'
  +'<section class="box"><h2>Executive Opportunity Summary</h2><div class="grid">g</div></section><section class="box"><h2>Why This Page Was Selected</h2><p>w</p><div class="signal"><b>Why it matters</b><span>m</span></div></section>'
  +'<section class="box"><h2>Page Analysis</h2><table></table></section><section class="box"><h2>Priority Opportunities</h2><div class="opp"><div><b>Strengthen Real-World Proof</b></div></div></section>'
@@ -54,7 +55,7 @@ test('selection card sits right after the GRAAF scan; a broken declared sitemap 
  const out=ctx.look(html,r);
  const g=out.indexOf('graaf-full'),w=out.indexOf('Why This Page Was Selected'),f=out.indexOf('csSiteFindings');
  assert.ok(g>0&&w>g&&f>w,'order: GRAAF, selection, findings');
- assert.match(out,/<section class="box csx-alert"><h2>⚠️ Je sitemap laadt niet<\/h2><p>Je robots\.txt verwijst naar <code>https:\/\/x\.example\/sitemap_index\.xml<\/code>, maar die sitemap bestaat niet \(HTTP 404\)/);
+ assert.match(out,/<section class="box csx-alert" data-sitemap-alert="1"[^>]*><h2[^>]*>⚠️ Je sitemap laadt niet<\/h2><p[^>]*>Je robots\.txt verwijst naar <code[^>]*>https:\/\/x\.example\/sitemap_index\.xml<\/code>, maar die sitemap bestaat niet \(HTTP 404\)/);
  const r2=report('en');r2.page_selection.discovery={sitemap:{found:false,declared_broken:{url:'https://x.example/s.xml',status:403}}};
  assert.match(ctx.look(html,r2),/gave us an error \(HTTP 403\)/);
  assert.doesNotMatch(ctx.look(html,report("en")),/class="box csx-alert"/);
