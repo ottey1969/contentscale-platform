@@ -6,7 +6,9 @@
 const COPY = {
   nl: {
     title: 'De 20-Page Audit · ContentScale',
-    eyebrow: 'CONTENTSCALE · 20-PAGE AUDIT',
+    seoTitle: 'SEO- en GEO-audit van 20 pagina’s | ContentScale', focus: 'seo audit',
+    metaDesc: 'Ik scoor je 20 belangrijkste pagina’s met de GRAAF ContentScore en geef je een linkplan en een actieplan per URL voor Google en AI-zoekmachines.',
+    eyebrow: 'CONTENTSCALE · SEO- EN GEO-AUDIT · 20 PAGINA’S',
     h1: 'Twintig belangrijke pagina’s. Eén helder plan om hoger te komen in Google en geciteerd te worden door AI.',
     sub: 'Ik scoor je belangrijkste pagina’s met de GRAAF ContentScore, neem per URL een beslissing en geef je de exacte volgorde om ze te verbeteren — met live Google- en AI-gegevens als bewijs.',
     ctaChat: 'Vraag je persoonlijke auditlink', ctaCall: 'Plan een gesprek met Ottmar',
@@ -35,7 +37,9 @@ const COPY = {
   },
   'en-gb': {
     title: 'The 20-Page Audit · ContentScale',
-    eyebrow: 'CONTENTSCALE · 20-PAGE AUDIT',
+    seoTitle: '20-Page SEO & GEO Audit | ContentScale', focus: 'seo audit',
+    metaDesc: 'I score your 20 most important pages with the GRAAF ContentScore and give you a linking plan and an action plan per URL for Google and AI search.',
+    eyebrow: 'CONTENTSCALE · SEO & GEO AUDIT · 20 PAGES',
     h1: 'Twenty important pages. One clear plan to rank higher on Google and get cited by AI.',
     sub: 'I score your most important pages with the GRAAF ContentScore, make a decision for every URL and give you the exact order to improve them — backed by live Google and AI evidence.',
     ctaChat: 'Request your personal audit link', ctaCall: 'Book a call with Ottmar',
@@ -64,7 +68,9 @@ const COPY = {
   },
   es: {
     title: 'La Auditoría de 20 páginas · ContentScale',
-    eyebrow: 'CONTENTSCALE · AUDITORÍA DE 20 PÁGINAS',
+    seoTitle: 'Auditoría SEO y GEO de 20 páginas | ContentScale', focus: 'auditoría seo',
+    metaDesc: 'Puntúo tus 20 páginas clave con el GRAAF ContentScore y te doy un plan de enlaces y un plan de acción por URL para Google y la búsqueda con IA.',
+    eyebrow: 'CONTENTSCALE · AUDITORÍA SEO Y GEO · 20 PÁGINAS',
     h1: 'Veinte páginas importantes. Un plan claro para subir en Google y ser citado por la IA.',
     sub: 'Puntúo tus páginas más importantes con el GRAAF ContentScore, decido qué hacer con cada URL y te doy el orden exacto para mejorarlas, con datos en vivo de Google y de la IA como evidencia.',
     ctaChat: 'Solicita tu enlace personal de auditoría', ctaCall: 'Reserva una llamada con Ottmar',
@@ -134,7 +140,7 @@ function seoHead(c, lang, url, htmlLang) {
   const ld = {
     '@context': 'https://schema.org',
     '@graph': [
-      { '@type': 'WebPage', '@id': url + '#webpage', url, name: c.title, description: c.sub, inLanguage: htmlLang,
+      { '@type': 'WebPage', '@id': url + '#webpage', url, name: c.seoTitle, description: c.metaDesc, inLanguage: htmlLang,
         isPartOf: { '@type': 'WebSite', name: 'ContentScale', url: 'https://app.contentscale.site/' },
         breadcrumb: { '@id': url + '#breadcrumb' }, about: { '@id': url + '#service' } },
       { '@type': 'Service', '@id': url + '#service', name: c.whatH, serviceType: 'SEO and GEO content audit', description: c.sub,
@@ -148,8 +154,8 @@ function seoHead(c, lang, url, htmlLang) {
     ]
   };
   return '<meta property="og:type" content="website"><meta property="og:site_name" content="ContentScale"><meta property="og:locale" content="' + og + '">'
-    + '<meta property="og:title" content="' + esc(c.title) + '"><meta property="og:description" content="' + esc(c.sub) + '"><meta property="og:url" content="' + url + '"><meta property="og:image" content="' + img + '">'
-    + '<meta name="twitter:card" content="summary"><meta name="twitter:title" content="' + esc(c.title) + '"><meta name="twitter:description" content="' + esc(c.sub) + '"><meta name="twitter:image" content="' + img + '">'
+    + '<meta property="og:title" content="' + esc(c.seoTitle) + '"><meta property="og:description" content="' + esc(c.metaDesc) + '"><meta property="og:url" content="' + url + '"><meta property="og:image" content="' + img + '">'
+    + '<meta name="twitter:card" content="summary"><meta name="twitter:title" content="' + esc(c.seoTitle) + '"><meta name="twitter:description" content="' + esc(c.metaDesc) + '"><meta name="twitter:image" content="' + img + '">'
     + '<script type="application/ld+json">' + JSON.stringify(ld).replace(/</g, '\\u003c') + '</script>';
 }
 
@@ -193,7 +199,7 @@ section.blk{margin-top:70px}.blk>.eye{display:block}.blk h2{font-size:clamp(26px
   const reveal = '<script>(function(){var els=document.querySelectorAll(".rv");if(!("IntersectionObserver" in window)){els.forEach(function(e){e.classList.add("in")});return}var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add("in");io.unobserve(e.target)}})},{threshold:.15});els.forEach(function(e){io.observe(e)})})();</script>';
   const openChat = "if(window.Tawk_API&&Tawk_API.maximize)Tawk_API.maximize();";
   const h1 = esc(c.h1).replace(/^([^.]+\.)/, '$1<span>').replace(/$/, '</span>');
-  return '<!doctype html><html lang="' + htmlLang + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="index,follow,max-image-preview:large"><title>' + esc(c.title) + '</title><meta name="description" content="' + esc(c.sub) + '">'
+  return '<!doctype html><html lang="' + htmlLang + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="index,follow,max-image-preview:large"><title>' + esc(c.seoTitle) + '</title><meta name="description" content="' + esc(c.metaDesc) + '">'
     + '<link rel="canonical" href="' + url + '">' + seoHead(c, lang, url, htmlLang) + '<link rel="alternate" hreflang="nl" href="https://app.contentscale.site/audit-process/nl"><link rel="alternate" hreflang="en-GB" href="https://app.contentscale.site/audit-process/en-gb"><link rel="alternate" hreflang="en-US" href="https://app.contentscale.site/audit-process/en-us"><link rel="alternate" hreflang="es" href="https://app.contentscale.site/audit-process/es"><link rel="alternate" hreflang="x-default" href="https://app.contentscale.site/audit-process/en-us">'
     + '<style>' + css + '</style></head><body><main class="wrap">'
     + '<header class="nav"><div class="logo"><i>CS</i>ContentScale</div><nav class="langs" aria-label="' + esc(c.langs) + '">' + langLink('nl', 'NL') + langLink('en-gb', 'EN-UK') + langLink('en-us', 'EN-US') + langLink('es', 'ES') + '</nav></header>'
