@@ -18218,7 +18218,9 @@ return result;
                app.get(/^\/audit-process\/(nl|en-gb|en-us|es)\/?$/, (req,res) => {
                  // Owner 2026-12-04: redesigned, all four languages, everything the 20-Page Audit does (src/audit-process-page.cjs).
                  const lang=req.params[0]||'en-gb';
-                 res.set('Cache-Control','public, max-age=300');
+                 // Owner 2026-12-04: a cache in front of the app kept serving the old noindex version hours after deploy;
+                 // browsers and edge caches must revalidate so Google always gets the current page.
+                 res.set('Cache-Control','no-cache');
                  res.type('html').send(require('./audit-process-page.cjs').renderAuditProcessPage(lang));
                });
 
