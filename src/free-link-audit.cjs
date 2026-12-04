@@ -111,7 +111,7 @@ details{background:#fff;border:1px solid var(--line);border-radius:10px;padding:
 <header><a class="brand" href="https://contentscale.site/">ContentScale</a><nav class="langs" aria-label="Language">${LANGS.map(l=>`<a href="${ROOT}${l==='en'?'':'?lang='+l}" hreflang="${l}"${l===lang?' aria-current="true"':''}>${l.toUpperCase()}</a>`).join(' · ')}</nav></header>
 <main>
 <h1>${esc(t.h1)}</h1>
-<p class="lead">${esc(t.lead)}</p>
+${require('./tool-hero.cjs').linkAuditHero(lang,t.lead)}
 <form id="fla-form" novalidate>
  <label>${esc(t.site)}<input id="fla-site" type="url" inputmode="url" placeholder="https://example.com/" required autocomplete="url"></label>
  <label>${esc(t.page)}<input id="fla-page" type="url" inputmode="url" placeholder="https://example.com/services/"></label>
