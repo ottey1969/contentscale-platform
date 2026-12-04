@@ -1,0 +1,40 @@
+'use strict';
+// Owner 2026-12-04: "vergeet niet in alle 3 talen allemaal" + /audit-process redesign in all languages.
+const test=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path');
+const i18n=require('../src/report-i18n.cjs');
+const ap=require('../src/audit-process-page.cjs');
+const src=fs.readFileSync(path.resolve(__dirname,'../src/index.js'),'utf8');
+
+test('every GRAAF recommendation title the engine can produce has NL and ES',()=>{
+ const titles=[...src.matchAll(/add\(\{ title: *'([^']+)'/g)].map(m=>m[1]);
+ assert.ok(titles.length>=35,'engine titles found: '+titles.length);
+ for(const t of new Set(titles)){assert.ok(i18n.TITLES[t],'missing translation: '+t);assert.equal(i18n.TITLES[t].length,2);}
+});
+test('fixed report wording is translated; data, URLs, scripts and English stay untouched',()=>{
+ const html='<h2>Why This Page Was Selected</h2><b>The weakest business page of the 7 pages I pre-checked.</b><span class="graaf-count">3 validated recommendations</span><span><b>310</b> words</span><b>1. 🚨 Critical: No H1 Heading Found</b><a href="https://x.example/Why This Page Was Selected">https://x.example/</a><script>var t=">Days 1–7<";</script><b>Days 1–7</b><b>🚨 Duplicate &lt;title&gt; Tags</b>';
+ const nl=i18n.translateHtml(html,'nl'),es=i18n.translateHtml(html,'es');
+ assert.match(nl,/Waarom deze pagina is gekozen/);assert.match(nl,/De zwakste bedrijfspagina van de 7 pagina’s/);assert.match(nl,/3 gevalideerde aanbevelingen/);
+ assert.match(nl,/<b>310<\/b> woorden/);assert.match(nl,/1\. 🚨 Kritiek: geen H1-kop gevonden/);assert.match(nl,/<b>Dag 1–7<\/b>/);assert.match(nl,/Dubbele &lt;title&gt;-tags/);
+ assert.match(nl,/href="https:\/\/x\.example\/Why This Page Was Selected"/,'attributes untouched');assert.match(nl,/var t=">Days 1–7<"/,'scripts untouched');
+ assert.match(es,/Por qué se eligió esta página/);assert.match(es,/3 recomendaciones validadas/);
+ assert.equal(i18n.translateHtml(html,'en'),html);
+});
+test('CEO report and Quick Scan apply the translation; the debug JSON record is not shown to prospects',()=>{
+ assert.match(src,/out=out\.replace\(\/<details><summary>Technical evidence record \\\(admin\\\/debug\\\)<\\\/summary>/);
+ assert.equal((src.match(/require\('\.\/report-i18n\.cjs'\)\.translateHtml\(out,lang\)/g)||[]).length,2);
+});
+test('/audit-process: four languages, everything the audit does, photo, both CTAs, no invented numbers',()=>{
+ for(const lang of ['nl','en-gb','en-us','es']){
+  const h=ap.renderAuditProcessPage(lang);
+  assert.match(h,/<div class="art"><svg/);assert.match(h,/ottmar-francisca\.jpg/);assert.match(h,/calendly\.com\/aioeditors/);assert.match(h,/Tawk_API\.maximize/);
+  assert.match(h,/hreflang="x-default"/);assert.match(h,/prefers-reduced-motion:reduce/);
+  assert.equal((h.match(/class="feat rv"/g)||[]).length,6,lang);assert.equal((h.match(/<div class="dec rv"/g)||[]).length,7,lang);
+  const text=h.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<[^>]+>/g,' ');
+  assert.doesNotMatch(text,/\d+\s?%|€|\$\d/,'no invented numbers or prices');
+ }
+ assert.match(ap.renderAuditProcessPage('nl'),/Interne-linkaudit \+ linkplan/);
+ assert.match(ap.renderAuditProcessPage('es'),/Pre-Write Brief y Growth/);
+ assert.match(ap.renderAuditProcessPage('en-us'),/OPTIMIZE/);assert.match(ap.renderAuditProcessPage('en-gb'),/OPTIMISE/);
+ assert.match(src,/require\('\.\/audit-process-page\.cjs'\)\.renderAuditProcessPage\(lang\)/);
+});
