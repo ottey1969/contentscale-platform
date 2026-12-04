@@ -9,7 +9,7 @@ const SURFACE=':is(form,section,.card,details,fieldset,.kpi,.readable,#progress,
 const OUTSIDE=':not('+SURFACE+'):not('+SURFACE+' *)';
 const TEXT=':is(h1,h2,h3,h4,p,li,label,small,summary,legend,dt,dd,strong,b,em,span,.lead,.muted,.note,.eyebrow,.kicker,footer)';
 const CARD=':is(body,main,.wrap,.container,header+div)>:is(form,section,.card,details,.journey-section)';
-const PRIMARY=':is(button[type=submit],input[type=submit],.btn.big,.btn.primary,button.primary,.growth-next-btn,.cta .btn)';
+const PRIMARY=':is(button[type=submit],input[type=submit],.btn.big,.btn.primary,button.primary,.growth-next-btn,.cta .btn,#intake>button,#reopen>button)';
 const CSS=`@media screen{
 html{background:#050816!important}
 body{background:transparent!important;position:relative;min-height:100vh}
@@ -39,9 +39,20 @@ ${CARD}:nth-child(2){animation-delay:.06s}${CARD}:nth-child(3){animation-delay:.
 :is(button,.btn,input[type=submit]):not(:disabled):active{transform:translateY(0) scale(.97);box-shadow:none}
 :is(button,.btn,input[type=submit]):focus-visible{outline:2px solid #a5b4fc;outline-offset:3px}
 ${PRIMARY}:not(:disabled){background-image:linear-gradient(110deg,transparent 0,transparent 38%,rgba(255,255,255,.34) 50%,transparent 62%,transparent 100%)!important;background-size:250% 100%!important;background-repeat:no-repeat!important;animation:cs-tt-sheen 3.6s ease-in-out infinite}
+.cs-hero{margin:6px 0 22px;animation:cs-tt-rise .6s cubic-bezier(.2,.7,.2,1) both}
+.cs-hero p.cs-hero-badge{display:inline-flex;align-items:center;gap:8px;margin:0 0 12px;padding:6px 14px;border-radius:999px;border:1px solid rgba(165,180,252,.35);background:rgba(99,102,241,.16);color:#e0e7ff!important;font-size:13px;font-weight:700;letter-spacing:.02em}
+.cs-hero-badge span{width:8px;height:8px;border-radius:50%;background:#34d399;box-shadow:0 0 0 0 rgba(52,211,153,.6);animation:cs-tt-ping 2s ease-out infinite}
+@keyframes cs-tt-ping{0%{box-shadow:0 0 0 0 rgba(52,211,153,.6)}80%,100%{box-shadow:0 0 0 10px rgba(52,211,153,0)}}
+.cs-hero p.cs-hero-lead{margin:0 0 18px;font-size:1.08rem;line-height:1.65;color:#c3cdea!important;max-width:62ch}
+.cs-hero-points{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.cs-hero-points li{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;border:1px solid rgba(165,180,252,.18);background:rgba(15,23,42,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#e5eaff!important;font-size:14.5px;font-weight:600;line-height:1.35;transition:transform .2s ease,border-color .2s ease}
+.cs-hero-points li:hover{transform:translateY(-2px);border-color:rgba(165,180,252,.45)}
+.cs-hero-points li span{color:#e5eaff!important}
+.cs-hero-points svg{flex:none;box-sizing:border-box;width:40px;height:40px;padding:9px;border-radius:10px;color:#fff;background:linear-gradient(135deg,#7c3aed,#0891b2);box-shadow:0 6px 18px -6px rgba(124,58,237,.7)}
+:is(#intake,#reopen,#f)>button{font-size:16px!important;font-weight:700!important;padding:13px 26px!important;border-radius:12px!important;min-height:48px;background-color:#4f46e5!important;color:#fff!important;border:0!important;margin-top:8px}
 @keyframes cs-tt-sheen{0%{background-position:160% 0}55%,100%{background-position:-60% 0}}
 }
-@media screen and (prefers-reduced-motion:reduce){.cs-tt-bg::before,.cs-tt-bg::after,.cs-tt-bg i,h1,${CARD},${PRIMARY}{animation:none!important}:is(button,.btn,input[type=submit]):hover{transform:none!important}}
+@media screen and (prefers-reduced-motion:reduce){.cs-hero,.cs-hero-badge span,.cs-tt-bg::before,.cs-tt-bg::after,.cs-tt-bg i,h1,${CARD},${PRIMARY}{animation:none!important}:is(button,.btn,input[type=submit]):hover{transform:none!important}}
 @media print{.cs-tt-bg{display:none!important}}`;
 const STYLE_TAG='<style data-cs-tool-theme="1">'+CSS+'</style>';
 const BG_TAG='<div class="cs-tt-bg" aria-hidden="true"><i></i></div>';
