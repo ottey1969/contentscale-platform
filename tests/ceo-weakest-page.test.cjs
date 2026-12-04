@@ -57,7 +57,7 @@ test('every pre-checked candidate keeps its observed issues for the report',asyn
  assert.equal(byUrl[service].issues.length,0);
 });
 
-const renderSrc=segment('               // Owner 2026-12-04: "we zouden meer moeten tonen','               function _renderOpportunityReportHtml(',9000);
+const renderSrc=segment('               // Owner 2026-12-04: "we zouden meer moeten tonen','               // Owner 2026-12-04: "pagina twee is nog oud"',12000);
 const escSrc=segment('function _opportunityHtmlEscape(','\n               }',800)+'\n}';
 function findings(report){
  const ctx={String,Array,Object};
@@ -89,4 +89,27 @@ test('the renderer places the findings after the GRAAF scan and calls it the wea
  assert.match(src,/graafFullHtml\+siteFindingsHtml\+/);
  assert.match(src,/The weakest business page of the '\+esc\(checkedCount\)\+' pages I pre-checked\./);
  assert.match(src,/const weakestSelection=!!\(r\.page_selection&&r\.page_selection\.strategy==='multi_candidate_weakest_business_page'\);/,'older reports keep their original wording');
+});
+
+// Owner 2026-12-04 (second live report picked a 98/100 page): HTML signals cannot see content quality, so the
+// real deterministic ContentScore engine ranks the candidates; the lowest score wins.
+test('lowest real ContentScore wins over HTML signals; pre-check never logs to scan_log',async()=>{
+ const ctx=fixture(),calls=[];
+ ctx._canonicalContentScoreScan=async(input,opts)=>{calls.push(opts);return {success:true,score:input.url===service?41:input.url===other?77:88};};
+ const sel=await ctx.choose(home,{});
+ assert.equal(sel.selected_url,service,'the healthy-looking service page scores lowest and wins');
+ assert.equal(sel.selected.content_score,41);
+ assert.ok(calls.length>=3&&calls.every(o=>o.skipLog===true));
+ const byUrl=Object.fromEntries(sel.candidates.map(c=>[c.url,c]));
+ assert.equal(byUrl[other].content_score,77);
+});
+test('the paste scanner skips scan_log only for the pre-check flag',()=>{
+ assert.match(src,/if \(pool && scanUrl !== 'pasted-html' && req\.body\.skip_log !== true\) \{/);
+ assert.match(src,/\.\.\.\(opts\.skipLog \? \{skip_log:true\} : \{\}\)/);
+});
+test('findings show the pre-check ContentScore and list low-scoring pages without HTML issues',()=>{
+ const html=findings({report_language:'en',page_selection:{selected:{url:other},candidates:[{url:other,issues:['no_schema'],content_score:40},{url:service,title:'Roof Repair',issues:[],content_score:62},{url:home,title:'Home',issues:[],content_score:95}]}});
+ assert.match(html,/Pre-check ContentScore/);
+ assert.match(html,/62\/100/);
+ assert.doesNotMatch(html,/>Home</,'a strong page without issues is not listed');
 });
