@@ -2092,7 +2092,7 @@ const _badgeInflight = new Map();
 const _badgeOffDomains = new Set(['contentscale.site', 'app.contentscale.site']);
 
 // ── Public sitemap + robots (registered BEFORE express.static so it always wins) ──
-const SITEMAP_PATHS = ['/', '/nl/', '/es/', '/blog', '/tools', '/handleiding', '/seo-audit']; // edit: public pages only, keep gated tools out
+const SITEMAP_PATHS = ['/', '/nl/', '/es/', '/blog', '/tools', '/handleiding', '/seo-audit', '/audit-process/nl', '/audit-process/en-gb', '/audit-process/en-us', '/audit-process/es']; // edit: public pages only, keep gated tools out
 app.get('/sitemap.xml', (req, res) => {
   const base = 'https://app.contentscale.site';
   const today = new Date().toISOString().slice(0, 10);

@@ -126,8 +126,36 @@ function heroArt() {
   return '<svg viewBox="0 0 352 304" role="img" aria-label="20 pages scored, linked and checked in 5 AI systems">' + tiles.join('') + links + ai + '</svg>';
 }
 
+// Owner 2026-12-04: "discoverable voor google?" — indexable, canonical per language, social cards and structured data
+// that only states what the page itself says (a service offered by Ottmar; no ratings, prices or numbers).
+function seoHead(c, lang, url, htmlLang) {
+  const og = { nl: 'nl_NL', 'en-gb': 'en_GB', 'en-us': 'en_US', es: 'es_ES' }[lang] || 'en_US';
+  const img = 'https://app.contentscale.site/blog/images/ottmar-francisca.jpg';
+  const ld = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      { '@type': 'WebPage', '@id': url + '#webpage', url, name: c.title, description: c.sub, inLanguage: htmlLang,
+        isPartOf: { '@type': 'WebSite', name: 'ContentScale', url: 'https://app.contentscale.site/' },
+        breadcrumb: { '@id': url + '#breadcrumb' }, about: { '@id': url + '#service' } },
+      { '@type': 'Service', '@id': url + '#service', name: c.whatH, serviceType: 'SEO and GEO content audit', description: c.sub,
+        provider: { '@id': url + '#ottmar' }, areaServed: 'Worldwide', availableLanguage: ['nl', 'en', 'es'],
+        hasOfferCatalog: { '@type': 'OfferCatalog', name: c.whatH, itemListElement: c.features.map(f => ({ '@type': 'Offer', itemOffered: { '@type': 'Service', name: f[1], description: f[2] } })) } },
+      { '@type': 'Person', '@id': url + '#ottmar', name: c.meName, jobTitle: c.meRole.split(' · ')[0], image: img, knowsLanguage: ['nl', 'en', 'es'],
+        worksFor: { '@type': 'Organization', name: 'ContentScale', url: 'https://contentscale.site/' } },
+      { '@type': 'BreadcrumbList', '@id': url + '#breadcrumb', itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'ContentScale', item: 'https://app.contentscale.site/' },
+        { '@type': 'ListItem', position: 2, name: c.title.split(' · ')[0], item: url }] }
+    ]
+  };
+  return '<meta property="og:type" content="website"><meta property="og:site_name" content="ContentScale"><meta property="og:locale" content="' + og + '">'
+    + '<meta property="og:title" content="' + esc(c.title) + '"><meta property="og:description" content="' + esc(c.sub) + '"><meta property="og:url" content="' + url + '"><meta property="og:image" content="' + img + '">'
+    + '<meta name="twitter:card" content="summary"><meta name="twitter:title" content="' + esc(c.title) + '"><meta name="twitter:description" content="' + esc(c.sub) + '"><meta name="twitter:image" content="' + img + '">'
+    + '<script type="application/ld+json">' + JSON.stringify(ld).replace(/</g, '\\u003c') + '</script>';
+}
+
 function renderAuditProcessPage(lang) {
   const c = copyFor(lang);
+  const url = 'https://app.contentscale.site/audit-process/' + lang;
   const htmlLang = lang === 'en-gb' ? 'en-GB' : (lang === 'en-us' ? 'en-US' : lang);
   const langLink = (code, label) => '<a class="' + (lang === code ? 'on' : '') + '" href="/audit-process/' + code + '"' + (lang === code ? ' aria-current="page"' : '') + '>' + label + '</a>';
   const features = c.features.map((f, i) => '<article class="feat rv" style="--d:' + (i * 0.07).toFixed(2) + 's"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ICONS[f[0]] + '</svg></span><h3>' + esc(f[1]) + '</h3><p>' + esc(f[2]) + '</p></article>').join('');
@@ -165,8 +193,8 @@ section.blk{margin-top:70px}.blk>.eye{display:block}.blk h2{font-size:clamp(26px
   const reveal = '<script>(function(){var els=document.querySelectorAll(".rv");if(!("IntersectionObserver" in window)){els.forEach(function(e){e.classList.add("in")});return}var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add("in");io.unobserve(e.target)}})},{threshold:.15});els.forEach(function(e){io.observe(e)})})();</script>';
   const openChat = "if(window.Tawk_API&&Tawk_API.maximize)Tawk_API.maximize();";
   const h1 = esc(c.h1).replace(/^([^.]+\.)/, '$1<span>').replace(/$/, '</span>');
-  return '<!doctype html><html lang="' + htmlLang + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,follow"><title>' + esc(c.title) + '</title><meta name="description" content="' + esc(c.sub) + '">'
-    + '<link rel="alternate" hreflang="nl" href="https://app.contentscale.site/audit-process/nl"><link rel="alternate" hreflang="en-GB" href="https://app.contentscale.site/audit-process/en-gb"><link rel="alternate" hreflang="en-US" href="https://app.contentscale.site/audit-process/en-us"><link rel="alternate" hreflang="es" href="https://app.contentscale.site/audit-process/es"><link rel="alternate" hreflang="x-default" href="https://app.contentscale.site/audit-process/en-us">'
+  return '<!doctype html><html lang="' + htmlLang + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="index,follow,max-image-preview:large"><title>' + esc(c.title) + '</title><meta name="description" content="' + esc(c.sub) + '">'
+    + '<link rel="canonical" href="' + url + '">' + seoHead(c, lang, url, htmlLang) + '<link rel="alternate" hreflang="nl" href="https://app.contentscale.site/audit-process/nl"><link rel="alternate" hreflang="en-GB" href="https://app.contentscale.site/audit-process/en-gb"><link rel="alternate" hreflang="en-US" href="https://app.contentscale.site/audit-process/en-us"><link rel="alternate" hreflang="es" href="https://app.contentscale.site/audit-process/es"><link rel="alternate" hreflang="x-default" href="https://app.contentscale.site/audit-process/en-us">'
     + '<style>' + css + '</style></head><body><main class="wrap">'
     + '<header class="nav"><div class="logo"><i>CS</i>ContentScale</div><nav class="langs" aria-label="' + esc(c.langs) + '">' + langLink('nl', 'NL') + langLink('en-gb', 'EN-UK') + langLink('en-us', 'EN-US') + langLink('es', 'ES') + '</nav></header>'
     + '<section class="hero"><div><div class="eye">' + esc(c.eyebrow) + '</div><h1>' + h1 + '</h1><p class="sub">' + esc(c.sub) + '</p><div class="ctas"><button type="button" class="btn p" onclick="' + openChat + '">' + esc(c.ctaChat) + ' →</button><a class="btn s" href="https://calendly.com/aioeditors" target="_blank" rel="noopener noreferrer">' + esc(c.ctaCall) + '</a></div></div><div class="art">' + heroArt() + '</div></section>'
