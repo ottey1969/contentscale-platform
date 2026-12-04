@@ -9,7 +9,7 @@ const SURFACE=':is(form,section,.card,details,fieldset,.kpi,.readable,#progress,
 const OUTSIDE=':not('+SURFACE+'):not('+SURFACE+' *)';
 const TEXT=':is(h1,h2,h3,h4,p,li,label,small,summary,legend,dt,dd,strong,b,em,span,.lead,.muted,.note,.eyebrow,.kicker,footer)';
 const CARD=':is(body,main,.wrap,.container,header+div)>:is(form,section,.card,details,.journey-section)';
-const PRIMARY=':is(button[type=submit],input[type=submit],.btn.big,.btn.primary,button.primary,.growth-next-btn,.cta .btn,#intake>button,#reopen>button)';
+const PRIMARY=':is(button[type=submit],input[type=submit],.btn.big,.btn.primary,button.primary,.growth-next-btn,.cta .btn,#intake>button,#reopen>button,#fla-form>button)';
 const CSS=`@media screen{
 html{background:#050816!important}
 body{background:transparent!important;position:relative;min-height:100vh}
@@ -49,7 +49,7 @@ ${PRIMARY}:not(:disabled){background-image:linear-gradient(110deg,transparent 0,
 .cs-hero-points li:hover{transform:translateY(-2px);border-color:rgba(165,180,252,.45)}
 .cs-hero-points li span{color:#e5eaff!important}
 .cs-hero-points svg{flex:none;box-sizing:border-box;width:40px;height:40px;padding:9px;border-radius:10px;color:#fff;background:linear-gradient(135deg,#7c3aed,#0891b2);box-shadow:0 6px 18px -6px rgba(124,58,237,.7)}
-:is(#intake,#reopen,#f)>button{font-size:16px!important;font-weight:700!important;padding:13px 26px!important;border-radius:12px!important;min-height:48px;background-color:#4f46e5!important;color:#fff!important;border:0!important;margin-top:8px}
+:is(#intake,#reopen,#f,#fla-form)>button{font-size:16px!important;font-weight:700!important;padding:13px 26px!important;border-radius:12px!important;min-height:48px;background-color:#4f46e5!important;color:#fff!important;border:0!important;margin-top:8px}
 @keyframes cs-tt-sheen{0%{background-position:160% 0}55%,100%{background-position:-60% 0}}
 }
 @media screen and (prefers-reduced-motion:reduce){.cs-hero,.cs-hero-badge span,.cs-tt-bg::before,.cs-tt-bg::after,.cs-tt-bg i,h1,${CARD},${PRIMARY}{animation:none!important}:is(button,.btn,input[type=submit]):hover{transform:none!important}}
