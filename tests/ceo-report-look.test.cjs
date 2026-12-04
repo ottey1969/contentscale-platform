@@ -9,7 +9,7 @@ const esc=src.slice(a,src.indexOf('\n               }',a))+'\n}';
 const ctx={String,Array,Object,Number,Math,isFinite};vm.runInNewContext(esc+'\n'+src.slice(b,c)+'\nglobalThis.look=_ceoReportLook;',ctx);
 const base='<html><head></head><body><main><section class="hero"><div class="muted">ContentScale · first_contact_opportunity</div><h1>X</h1><div class="muted">u · Generated 2026-12-04T02:05:24.318Z</div></section>'
  +'<section class="box"><h2>Executive Opportunity Summary</h2><div class="grid">g</div></section><section class="box"><h2>Why This Page Was Selected</h2><p>w</p><div class="signal"><b>Why it matters</b><span>m</span></div></section>'
- +'<section class="box"><h2>Page Analysis</h2><table></table></section><section class="box"><h2>Priority Opportunities</h2><p class="muted">The page-level priorities are shown once.</p></section>'
+ +'<section class="box"><h2>Page Analysis</h2><table></table></section><section class="box"><h2>Priority Opportunities</h2><div class="opp"><div><b>Strengthen Real-World Proof</b></div></div></section>'
  +'<details class="graaf-page" open><summary><span class="graaf-count">7 validated recommendations</span></summary></details><section class="box"><h2>Evidence & Limitations</h2><p>e</p></section></main></body></html>';
 const report=(lang,origin='ceo_public')=>({origin,report_language:lang,generated_at:'2026-12-04T02:05:24.318Z',company:{name:'Example Roofing'},summary:{pages_discovered:82},
  graaf:{page_recommendations:[{content_score:54}]},page_selection:{selected:{url:'https://x.example/gutters/'},candidates:[{url:'https://x.example/gutters/',issues:['no_schema']},{url:'https://x.example/roof/',issues:['no_schema','long_title']},{url:'https://x.example/',issues:[],content_score:95}]}});
@@ -19,10 +19,13 @@ test('CEO report: new hero with score ring and real numbers, duplicates removed,
  assert.match(out,/class="csx-hero"/);assert.doesNotMatch(out,/first_contact_opportunity|T02:05:24/);
  assert.match(out,/Gescande pagina/);assert.match(out,/Deze pagina laat veel liggen\./);
  assert.match(out,/data-count="54"/);assert.match(out,/data-count="7"[^>]*>7<\/b><span>verbeterpunten op deze pagina/);
- assert.match(out,/data-count="1"[^>]*>1<\/b><span>andere pagina’s met problemen/);assert.match(out,/data-count="2"[^>]*>2<\/b><span>problemen op die pagina’s/);
+ assert.match(out,/data-count="2"[^>]*>2<\/b><span>andere pagina’s gecontroleerd/);assert.match(out,/data-count="2"[^>]*>2<\/b><span>verbeterpunten op die pagina’s/);
  assert.doesNotMatch(out,/Executive Opportunity Summary|<h2>Page Analysis|<h2>Priority Opportunities|Why it matters/);
  assert.match(out,/<details class="box csx-more"><summary>Bewijs &amp; beperkingen<\/summary><p>e<\/p><\/details>/);
  assert.match(out,/prefers-reduced-motion:reduce/);
+});
+test('Priority Opportunities is removed even when it has items (owner: "image 1 kan eruit")',()=>{
+ assert.doesNotMatch(ctx.look(base,report('en')),/Priority Opportunities|Strengthen Real-World Proof/);
 });
 test('non-CEO reports are untouched; EN/ES copy',()=>{
  assert.equal(ctx.look(base,report('en','standalone')),base);
@@ -31,4 +34,11 @@ test('non-CEO reports are untouched; EN/ES copy',()=>{
 });
 test('the report route applies the look',()=>{
  assert.match(src,/_opportunityClarifyAiVerification\(_ceoReportLook\(_renderOpportunityReportHtml\(report\),report\),report\)/);
+});
+// Owner 2026-12-04: step 2 = you choose your own page; step 3 = what the 20-Page Audit includes.
+test('journey card describes the 20-Page Audit in EN/NL/ES',()=>{
+ const a=src.indexOf('function _opportunityClarifyAiVerification('),b=src.indexOf('function _opportunityInjectAiTeaser(',a);
+ const fn=src.slice(a,b);
+ for(const t of ['you choose your own page','je kiest zelf je pagina','eliges tu propia página','Internal link audit and a linking plan','Google Search Console (optioneel)','Pre-Write Brief y Growth para páginas nuevas o existentes','The chance to get cited in 5 AI systems'])assert.ok(fn.includes(t),t);
+ assert.match(fn,/<div class="csAuditIncl"><b>'\+copy\.incl\+'<\/b><ul>'\+copy\.features\.map/);
 });
