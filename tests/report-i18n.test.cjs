@@ -73,3 +73,14 @@ test('/audit-process is never served stale from a cache (owner: old noindex vers
  assert.match(src.slice(a,b),/res\.set\('Cache-Control','no-cache'\);/);
  assert.doesNotMatch(src.slice(a,b),/max-age=300/);
 });
+// Owner 2026-12-04: promote /audit-process with a card under the scanner on all three homepages.
+test('homepages EN/NL/ES show the 20-Page Audit card under the scanner, in their own language',()=>{
+ for(const [f,u,t] of [['index.html','/audit-process/en-us','See the 20-Page Audit'],['nl/index.html','/audit-process/nl','Bekijk de 20-Page Audit'],['es/index.html','/audit-process/es','Ver la Auditoría de 20 páginas']]){
+  const h=fs.readFileSync(path.resolve(__dirname,'../public/'+f),'utf8');
+  assert.equal(h.split('data-audit-card="1"').length-1,1,f);
+  const i=h.indexOf('data-audit-card="1"');
+  assert.ok(i>h.indexOf('id="quick-singleScanBtn"'),'after the scanner: '+f);
+  const card=h.slice(i,h.indexOf('</div>\n               </div>',i));
+  assert.ok(card.includes('<a href="'+u+'"')&&card.includes(t),f);
+ }
+});
