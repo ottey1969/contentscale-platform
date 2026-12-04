@@ -61,3 +61,20 @@ test('waiting screen says "at least" for partial sitemaps and mentions robots.tx
  for(const t of ['Your sitemap lists at least {n} URLs','Je sitemap bevat minstens {n} URL’s','Tu sitemap contiene al menos {n} URLs','Sitemap gevonden via je robots.txt.'])assert.ok(src.includes(t),t);
  assert.match(src,/out\.push\(tpl\(f\.sitemap_partial\?'sitemapMin':'sitemap'/);
 });
+// Owner 2026-12-04 (Derayah): robots.txt pointed to a sitemap that did not load — report it, never get around it.
+test('a sitemap declared in robots.txt that fails is reported with its HTTP status',async()=>{
+ for(const code of [404,403]){
+  const routes={};const srv=await serve(routes);const base='http://127.0.0.1:'+srv.address().port;
+  routes['/robots.txt']='Sitemap: '+base+'/sitemap_index.xml\n';
+  const orig=srv.listeners('request')[0];srv.removeAllListeners('request');
+  srv.on('request',(q,res)=>{if(q.url==='/sitemap_index.xml'){res.statusCode=code;return res.end('blocked')}orig(q,res)});
+  const seen=[];const d=await load().discover({_ceoProgress:p=>seen.push(JSON.parse(JSON.stringify(p)))},base+'/',20);srv.close();
+  assert.equal(d.sitemap.found,false);
+  assert.deepEqual(JSON.parse(JSON.stringify(d.sitemap.declared_broken)),{url:base+'/sitemap_index.xml',status:code});
+  assert.equal(seen.find(x=>x.stage==='crawling').facts.sitemap_declared_broken.status,code);
+ }
+});
+test('waiting screen explains a broken declared sitemap (EN/NL/ES)',()=>{
+ for(const t of ['but that sitemap does not exist (HTTP 404)','maar die gaf ons een foutmelding (HTTP {c})','pero no respondió a tiempo','ContentScale volgt daarom je navigatie en interne links.'])assert.ok(src.includes(t),t);
+ assert.match(src,/out\.push\(bd\.status===404\?tpl\('broken404'/);
+});

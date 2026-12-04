@@ -26,7 +26,7 @@ test('progress endpoint: only random ids, merges facts, no-store, unknown id is 
 });
 test('server wires progress through discovery, selector and start handler',()=>{
  assert.match(src,/req\._ceoProgress=progressSet;/);assert.match(src,/typeof _ceoProgressSet==='function'\)_ceoProgressSet\(progressId,patch\)/);
- assert.match(src,/progress\(\{stage:'crawling',facts:\{sitemap_found:sitemapFound,sitemap_source:sitemapSource\|\|null,sitemap_partial:sitemapChildTotal>sitemapChildRead,sitemap:_ceoSitemapFacts\(sitemapEntries,origin\)\}\}\)/);
+ assert.match(src,/progress\(\{stage:'crawling',facts:\{sitemap_found:sitemapFound,sitemap_source:sitemapSource\|\|null,sitemap_partial:sitemapChildTotal>sitemapChildRead,sitemap_declared_broken:brokenDeclared,sitemap:_ceoSitemapFacts\(sitemapEntries,origin\)\}\}\)/);
  assert.match(src,/req\._ceoProgress\(\{stage:'selected',facts:\{pages_prechecked:scores\.length/);
 });
 
