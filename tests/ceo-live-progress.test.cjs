@@ -25,7 +25,7 @@ test('progress endpoint: only random ids, merges facts, no-store, unknown id is 
  route({params:{id:'b'.repeat(32)}},res);assert.equal(out.stage,'starting');
 });
 test('server wires progress through discovery, selector and start handler',()=>{
- assert.match(src,/req\._ceoProgress=patch=>_ceoProgressSet\(progressId,patch\);/);
+ assert.match(src,/req\._ceoProgress=progressSet;/);assert.match(src,/typeof _ceoProgressSet==='function'\)_ceoProgressSet\(progressId,patch\)/);
  assert.match(src,/progress\(\{stage:'crawling',facts:\{sitemap_found:sitemapFound,sitemap:_ceoSitemapFacts\(sitemapEntries,origin\)\}\}\)/);
  assert.match(src,/req\._ceoProgress\(\{stage:'selected',facts:\{pages_prechecked:scores\.length/);
 });

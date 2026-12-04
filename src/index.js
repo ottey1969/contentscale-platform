@@ -24907,9 +24907,11 @@ app.post('/api/ceo-report/start',async(req,res)=>{
     const url=normalizedWebsite.url;
     ceoUrl=url;
     const business=String(body.business_name||body.company||'').trim();
-    const progressId=_ceoProgressId(body.progress_id);
-    req._ceoProgress=patch=>_ceoProgressSet(progressId,patch);
-    _ceoProgressSet(progressId,{stage:'discovering',facts:{domain:normalizedWebsite.domain}});
+    // Live progress is optional: the report never depends on it.
+    const progressId=typeof _ceoProgressId==='function'?_ceoProgressId(body.progress_id):'';
+    const progressSet=(patch)=>{if(progressId&&typeof _ceoProgressSet==='function')_ceoProgressSet(progressId,patch);};
+    req._ceoProgress=progressSet;
+    progressSet({stage:'discovering',facts:{domain:normalizedWebsite.domain}});
     const contactName=String(body.contact_name||body.name||'').trim().slice(0,200);
     const email=String(body.contact_email||body.email||'').trim().toLowerCase();
     const updatesOptIn=body.updates_opt_in===true;
@@ -24938,7 +24940,7 @@ app.post('/api/ceo-report/start',async(req,res)=>{
       // Public and Private CEO entries MUST use this exact same selector.
       selection=await _pqsSelectBestScanPage(url,req);
       if(selection&&selection.selected_url)selected=selection.selected_url;
-      _ceoProgressSet(progressId,{stage:'scanning'});
+      progressSet({stage:'scanning'});
     }catch(_e){console.warn('[ceo-report] smart page selection:',_e.message)}
     if(!selection||!selection.selected_url||!_pqsSelectorUrlEligible(selected)||!_audit20SameHost(selected,url)){
       const unavailable=selection||{mode:'page_selection_failed',selected_url:null,reason:'No verified eligible business page could be selected.'};
