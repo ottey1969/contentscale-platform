@@ -32,6 +32,8 @@ const AREAS=[
   counts:[['New accounts today',`SELECT COUNT(*)::int AS n FROM rank_free_accounts WHERE created_at>=date_trunc('day',NOW())`]]},
  {id:'network',name:'Network cockpit',url:'/network/admin',what:'Placements, acquisition, directory and opportunities.',
   counts:[['Placements today',`SELECT COUNT(*)::int AS n FROM network_placements WHERE created_at>=date_trunc('day',NOW())`]]},
+ {id:'tests',name:'Test log',url:'/owner/tests',what:'Incoming-link and microsemantics tests: AI Overview checks, frozen parts, execution and outcome.',
+  counts:[['Tests running',`SELECT COUNT(*)::int AS n FROM growth_tests WHERE status<>'DONE'`]]},
  {id:'firecrawl',name:'Firecrawl usage',url:'/free-growth/admin#firecrawlSection',what:'Remaining credits per key, active key and usage per module.',counts:[]}
 ];
 async function count(pool,sql){
