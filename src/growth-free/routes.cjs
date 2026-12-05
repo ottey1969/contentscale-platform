@@ -30,6 +30,7 @@ const {mergeWritten,viewOf}=require('./written.cjs');
 const {generateGrowthEditorDraft,sourceFacts,styleIssues}=require('../growth-source-grounded-editor.cjs');
 const styleFix=require('../growth-style-fix.cjs');
 const {fetchPublicGrowthHtml}=require('../growth-public-html-reader.cjs');
+const {buildNoRewrite,textFingerprint,pageKey:noRewriteKey}=require('./no-rewrite.cjs');
 const gscExport=require('./gsc-export.cjs');
 const {importSitemap}=require('./sitemap-import.cjs');
 const {trackerSitemapFallback}=require('../tracker-growth-automatic-routes.cjs');
@@ -1244,6 +1245,53 @@ function toolAccessHtml(access){
   return '<li><strong>'+esc(t[name])+'</strong> · '+esc(t[item.status]||t.UNVERIFIED)+target+'</li>';
  }).join('')+'</ul></section>';
 }
+// Improve without rewriting (owner 2026-12-05): the decision first, then what was read, then one action. Data in the
+// block (addresses, link text, paragraphs) is never translated; every sentence is its own text node for the NL/ES layer.
+function noRewriteHtml(s){
+ var n=s&&s.no_rewrite;if(!n||!n.verdict)return '';
+ var L=n.links||{},ok=L.status==='OBSERVED',props=ok?(L.proposals||[]):[],v=n.verdict,h='';
+ var line={KEEP_TEXT_ADD_LINKS:'Keep the text. Add incoming links from these '+props.length+' existing page(s).',
+  KEEP_TEXT_NO_LINK_FOUND:'Keep the text. Leave the page as it is and measure.',KEEP_TEXT_LINKS_UNKNOWN:'Keep the text. Leave the page as it is and measure.',
+  EXPAND_SAME_URL:'The page needs a missing answer: plan the expansion of this same page in Free Pre-Write',
+  NEW_PAGE:'This search needs its own page: make a brief for a new page in Free Pre-Write',
+  UNDECIDED:'Undecided: not enough reliable evidence for a decision.'}[v]||'';
+ h+='<section class="card no-rewrite" id="noRewrite" aria-labelledby="noRewriteTitle"><p class="kicker"><span>Improve without rewriting</span></p>';
+ h+='<h2 id="noRewriteTitle"><span>'+esc(line)+'</span></h2>';
+ if(n.keeps_text)h+='<p class="muted"><span>The research found that this page already fits the search. Changing the text without a reason can do more harm than good.</span></p>';
+ if(ok){
+  h+='<p class="nr-counts"><span>'+esc(L.already_linking.length+' incoming links found in '+L.pages_read+' pages read.')+'</span>'+
+   (L.pages_unavailable?' <span>'+esc(L.pages_unavailable+' page(s) could not be read.')+'</span>':'')+
+   ' <span>'+esc(L.pages_considered+' of '+L.candidates_found+' same-site pages were considered.')+'</span></p>';
+  if(n.keeps_text&&!props.length)h+='<p><span>No new place for a link was found in the pages read.</span></p>';
+ }else if(n.keeps_text)h+='<p><span>Incoming links could not be checked for this page.</span></p>';
+ if(props.length){
+  h+='<ol class="nr-proposals">'+props.map(function(p){
+   return '<li><p><small><span>From</span></small> <a href="'+esc(p.source)+'" target="_blank" rel="noopener" data-no-translate>'+esc(p.source)+'</a></p>'+
+    '<p><small><span>Link text</span></small> <strong data-no-translate>'+esc(p.anchor)+'</strong>'+(p.heading?' <small><span>In the paragraph under</span></small> <em data-no-translate>'+esc(p.heading)+'</em>':'')+'</p>'+
+    '<blockquote>'+esc(p.paragraph)+'</blockquote></li>'}).join('')+'</ol>';
+  h+='<p class="muted"><span>Next: place the links you approve, then check that the text stayed the same.</span></p>';
+ }
+ if(n.prewrite_url){var u=new URL(n.prewrite_url,location.origin);u.searchParams.set('lang',PAGE_LANG);
+  h+='<p><a class="btn" href="'+esc(u.pathname+u.search)+'"><span>Open Free Pre-Write</span></a></p>'}
+ if(n.text&&n.text.sha256){
+  h+='<div class="nr-text"><p><small><span>Text fingerprint taken at the check</span></small> <code data-no-translate>'+esc(String(n.text.sha256).slice(0,16))+'</code></p>'+
+   '<p><button type="button" class="ghost" id="nrTextCheck"><span>Check that the text stayed the same</span></button> <small id="nrTextStatus" role="status"></small></p>'+
+   '<ul id="nrChecks">'+nrChecksHtml(n.text_checks)+'</ul></div>';
+ }
+ if(n.note)h+='<p class="note"><span>'+esc(n.note)+'</span></p>';
+ return h+'</section>';
+}
+function nrChecksHtml(list){
+ return (list||[]).slice().reverse().map(function(c){return '<li><span>'+(c.unchanged?'Text unchanged since the check':'Text changed since the check')+'</span> <small data-no-translate>'+esc(String(c.checked_at||'').slice(0,10))+'</small></li>'}).join('');
+}
+/*noRewriteEnd*/
+function wireNoRewrite(){
+ var b=document.getElementById('nrTextCheck');if(!b)return;
+ b.onclick=async function(){var st=document.getElementById('nrTextStatus');b.disabled=true;st.textContent='';
+  try{var r=await fetch(API+'/text-check'+Q,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});var x=await r.json();
+   if(!x.success)throw Error(x.error||'Check failed');document.getElementById('nrChecks').innerHTML=nrChecksHtml(x.text_checks)}
+  catch(e){st.textContent=e.message}finally{b.disabled=false}};
+}
 function growthBriefHtml(s,d){
  var o=outcomeOf(s,d);
  return '<section class="growth-brief" id="growthOneBrief" aria-label="Result">'+
@@ -1406,6 +1454,7 @@ function render(d){if(langRedirect(d))return;IMPLEMENTATION=d.implementation||{}
  // One next action at a time: what to do now, why, and one button. Done steps close; their result stays one click away.
  var selfOpen=(function(){var dn=selfDone();return selfItems(s.gaps,d).filter(function(x){return !(dn[x.id]||x.auto)}).length})();
  NOW_CTX={d:d,canWrite:canWrite,hasConcepts:hasConcepts,hasGaps:hasGaps,published:published,blocker:blocker,selfOpen:selfOpen};
+ h+=noRewriteHtml(s);
  h+=growthBriefHtml(s,d);
  h+=refineQuestionHtml(d,s);
  h+=toolAccessHtml(d.tool_access);
@@ -1440,6 +1489,7 @@ function render(d){if(langRedirect(d))return;IMPLEMENTATION=d.implementation||{}
  h+=briefSourcesHtml(s,d);h+=ev;
  h+='<details class="research-details" id="data"><summary>Download complete research data (optional)</summary><p>The JSON contains the full research for independent analysis.</p><p><a class="btn ghost" href="'+esc(API+'/report.json'+Q)+'" download>Download JSON</a></p></details>';
  o.innerHTML=h;
+ wireNoRewrite();
  var activeStage=published?'stepPublish':hasConcepts?'stepPrepare':chosen&&!blocker&&canWrite?'stepPrepare':null;document.querySelectorAll('details.journey-section').forEach(function(el){el.open=el.id===activeStage});wireNowBar();updateNow(chosen);loadLive(d);wireAi();wireGsc();wireGaps(s.gaps,s,d);wireCompleteBrief(s.gaps,s,d);wireSideBySide(d.competitors);wirePub(d.gsc);wireTrackerProof();wireSelf();wireGraaf(d);importLegacyDone();
  var ho=document.getElementById('hireOpen');if(ho)ho.onclick=function(){var f=document.getElementById('hf');f.hidden=false;ho.hidden=true;var n=f.querySelector('input[name=name]');if(n)n.focus()};
  document.getElementById('hf').addEventListener('submit',async function(e){e.preventDefault();var f=e.target,st=document.getElementById('hs'),b=f.querySelector('button');if(!f.consent.checked){st.textContent='Please tick the contact box.';return}b.disabled=true;
@@ -1839,6 +1889,8 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
        if(job.sitemap)out.report.sitemap_import={status:job.sitemap.urls.length?'IMPORTED_URL_INVENTORY_ONLY':'SITEMAP_UNAVAILABLE',source:job.sitemap.source||'VISITOR_XML_UPLOAD',file_name:job.sitemap.fileName,urls_found:job.sitemap.totalFound,urls_used:job.sitemap.urls.length,limited:job.sitemap.limited,urls:job.sitemap.urls,note:'Sitemap URLs are site inventory only. No imported page was treated as read, indexed, canonical or verified.'};
       if(chosenQuestion)out.report.customer_question=chosenQuestion;
       const summary=summarizeFreeGrowth(out.report,{url:job.url,query:job.query});
+      // Improve without rewriting (owner 2026-12-05): decision, incoming-link evidence and a text fingerprint; never fails the check.
+      try{summary.no_rewrite=await buildNoRewrite({target:job.url,query:summary.checked&&summary.checked.search_term||job.query,decision:summary.decision,sitemapUrls:job.sitemap?.urls||[],readHtml:engineDeps.fetchLive||fetchPublicGrowthHtml})}catch(e){summary.no_rewrite={status:'UNAVAILABLE'}}
       // The AI systems are asked the best real Google question for the search term, not the bare keyword (owner 2026-11-12).
       try{const loc=out.report.search_discovery&&out.report.search_discovery.search_locale||{};
        const aq=job.prewriteHandoff?{text:job.query,source:'PREWRITE_HANDOFF'}:await aiQuestionForTerm({term:job.query,gl:loc.gl||'us',hl:loc.hl||'en',...(engineDeps.questionFetch?{fetchImpl:engineDeps.questionFetch}:{})});
@@ -2497,6 +2549,23 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
    const publication=publicationOf({...row,...saved});
    res.set('Cache-Control','no-store').json({success:true,report,publication,owner_reports:Object.fromEntries(['en','nl','es'].map(lang=>[lang,ownerReport(report,lang)]))});
   }catch(e){res.status(503).json({success:false,error:'Could not save the report'})}
+ });
+ // Proof that the page text stayed the same since the check (owner 2026-12-05): the page is read again publicly and its
+ // main-text fingerprint compared with the one taken at the check. Every check is kept (at most 20 per result).
+ app.post(apiPath+'/checks/:id/text-check',async(req,res)=>{
+  const row=await load(req,res);if(!row)return;
+  const nr=row.summary&&row.summary.no_rewrite;
+  if(row.status!=='DONE'||!nr||!nr.text||!nr.text.sha256)return res.status(409).json({success:false,error:'No text fingerprint for this check'});
+  if((nr.text_checks||[]).length>=20)return res.status(429).json({success:false,error:'Too many text checks for this result'});
+  try{
+   const live=await (engineDeps.fetchLive||fetchPublicGrowthHtml)(row.url,{redirects:0,limit:1500000});
+   if(!live||live.status!==200||live.truncated||noRewriteKey(live.final_url||row.url)!==noRewriteKey(row.url))
+    return res.status(422).json({success:false,error:'The page could not be read completely'});
+   const fp=textFingerprint(live.html);
+   const entry={checked_at:new Date().toISOString(),sha256:fp.sha256,chars:fp.chars,unchanged:fp.sha256===nr.text.sha256};
+   const checks=await storage.recordNoRewriteTextCheck(pool,row.id,entry);
+   res.set('Cache-Control','no-store').json({success:true,check:entry,text_checks:checks||[entry]});
+  }catch(e){res.status(503).json({success:false,error:'Live verification is currently unavailable'})}
  });
  app.post(apiPath+'/checks/:id/publication/verify',async(req,res)=>{
   const row=await load(req,res);if(!row)return;
