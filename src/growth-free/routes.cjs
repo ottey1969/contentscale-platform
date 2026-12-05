@@ -1255,6 +1255,7 @@ function noRewriteHtml(s){
   KEEP_TEXT_NO_LINK_FOUND:'Keep the text. Leave the page as it is and measure.',KEEP_TEXT_LINKS_UNKNOWN:'Keep the text. Leave the page as it is and measure.',
   IMPROVE_CORE_ANSWERS:'Improve the core answers first: ContentScore '+(n.quality&&n.quality.score)+'/100, below the '+((n.quality&&n.quality.threshold)||70)+' needed to keep the text.',
   QUALITY_NOT_ASSESSED:'No topic is missing, but the quality of the text could not be assessed.',
+  COPIED_TEXT:'Write the text in your own words first: '+Math.round(((n.copy&&n.copy.max_share)||0)*100)+'% of it stands word for word on a ranking page.',
   EXPAND_SAME_URL:'The page needs a missing answer: plan the expansion of this same page in Free Pre-Write',
   NEW_PAGE:'This search needs its own page: make a brief for a new page in Free Pre-Write',
   UNDECIDED:'Undecided: not enough reliable evidence for a decision.'}[v]||'';
@@ -1293,6 +1294,18 @@ function noRewriteHtml(s){
   h+='<div class="nr-text"><p><small><span>Text fingerprint taken at the check</span></small> <code data-no-translate>'+esc(String(n.text.sha256).slice(0,16))+'</code></p>'+
    '<p><button type="button" class="ghost" id="nrTextCheck"><span>Check that the text stayed the same</span></button> <small id="nrTextStatus" role="status"></small></p>'+
    '<ul id="nrChecks">'+nrChecksHtml(n.text_checks)+'</ul></div>';
+ }
+ // Evidence of effort (owner 2026-12-05): only countable signs on the page, and the copy comparison.
+ var e=n.effort;
+ if(e){var it=function(t){return '<li><span>'+esc(t)+'</span></li>'};
+  h+='<details class="nr-effort"'+(n.verdict==='COPIED_TEXT'?' open':'')+'><summary><span>Evidence of effort on the page</span></summary><p class="muted"><span>Google’s quality raters judge the effort behind the main content. These are the countable signs of it on this page.</span></p><ul>'+
+   (e.author&&e.author.found?'<li><span>Author named:</span> <span data-no-translate>'+esc(e.author.name||'')+'</span></li>':it('No author named'))+
+   it('Links to sources on other sites: '+e.external_sources)+
+   it('Own images: '+e.images.own+' · stock photos recognised: '+e.images.stock)+
+   (e.dates&&e.dates.modified?'<li><span>Last updated:</span> <span data-no-translate>'+esc(e.dates.modified)+'</span></li>':e.dates&&e.dates.published?'<li><span>Published:</span> <span data-no-translate>'+esc(e.dates.published)+'</span></li>':it('No date shown'))+
+   it('Interactive parts (calculator, form): '+e.interactive)+
+   (n.copy?it('Compared with '+n.copy.pages_compared+' ranking pages: at most '+Math.round(n.copy.max_share*100)+'% of the text is the same word for word.'):it('Copied text could not be compared with ranking pages.'))+
+   '</ul></details>';
  }
  if(n.note)h+='<p class="note"><span>'+esc(n.note)+'</span></p>';
  return h+'</section>';
@@ -1925,7 +1938,8 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
       const summary=summarizeFreeGrowth(out.report,{url:job.url,query:job.query});
       // Improve without rewriting (owner 2026-12-05): decision, incoming-link evidence and a text fingerprint; never fails the check.
       let noRewriteScan=null;
-      try{summary.no_rewrite=await buildNoRewrite({target:job.url,query:summary.checked&&summary.checked.search_term||job.query,decision:summary.decision,sitemapUrls:job.sitemap?.urls||[],readHtml:engineDeps.fetchLive||fetchPublicGrowthHtml,scan:engineDeps.contentScan||defaultContentScan});
+      try{summary.no_rewrite=await buildNoRewrite({target:job.url,query:summary.checked&&summary.checked.search_term||job.query,decision:summary.decision,sitemapUrls:job.sitemap?.urls||[],readHtml:engineDeps.fetchLive||fetchPublicGrowthHtml,scan:engineDeps.contentScan||defaultContentScan,
+        competitorUrls:(out.report.search_discovery&&out.report.search_discovery.competitor_fetch_log||[]).filter(x=>['READ','USED','READABLE'].includes(x.outcome)).map(x=>x.url)});
        noRewriteScan=summary.no_rewrite.scan_result;delete summary.no_rewrite.scan_result}catch(e){summary.no_rewrite={status:'UNAVAILABLE'}}
       // The AI systems are asked the best real Google question for the search term, not the bare keyword (owner 2026-11-12).
       try{const loc=out.report.search_discovery&&out.report.search_discovery.search_locale||{};

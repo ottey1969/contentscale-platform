@@ -27,6 +27,7 @@ const {parse}=require('parse5');
 const {contentHtml}=require('../growth-wordpress-client-link-audit.cjs');
 const {inspectWordPressPublication}=require('../growth-wordpress-publication.cjs');
 const {automaticSuggestions}=require('../growth-wordpress-links.cjs');
+const {effortSignals,copyOverlap,COPY_THRESHOLD}=require('./effort-evidence.cjs');
 
 const MAX_PAGES=15,MAX_PROPOSALS=5,BATCH=5;
 const NOT_CONTENT=/\.(?:xml|pdf|jpe?g|png|gif|webp|svg|zip|mp4|mp3)$|\/(?:wp-admin|wp-login|wp-json|feed|tag|author|cart|checkout|my-account)(?:\/|$)/i;
@@ -93,16 +94,18 @@ async function inboundLinkEvidence({target,query='',candidates=[],readHtml,maxPa
 // without a score the quality is "not assessed" and the text is never called good.
 const QUALITY_THRESHOLD=70;
 const VERDICT={IMPROVE_EXISTING:'EXPAND_SAME_URL',NEW_DISTINCT_PAGE:'NEW_PAGE',DATA_BLOCKED:'UNDECIDED'};
-function decideNoRewrite({decision,links,quality}){
+function decideNoRewrite({decision,links,quality,copy=null}){
  let verdict=VERDICT[decision];
  if(!verdict){
   const score=Number(quality&&quality.score);
-  if(!quality||!Number.isFinite(score))verdict='QUALITY_NOT_ASSESSED';
+  // Copied text first (owner 2026-12-05: "wie knipt en plakt"): it never keeps its text, whatever the score.
+  if(copy&&Number(copy.max_share)>=COPY_THRESHOLD)verdict='COPIED_TEXT';
+  else if(!quality||!Number.isFinite(score))verdict='QUALITY_NOT_ASSESSED';
   else if(score<QUALITY_THRESHOLD)verdict='IMPROVE_CORE_ANSWERS';
   else verdict=links?.status==='OBSERVED'&&links.proposals.length?'KEEP_TEXT_ADD_LINKS':links?.status==='OBSERVED'?'KEEP_TEXT_NO_LINK_FOUND':'KEEP_TEXT_LINKS_UNKNOWN';
  }
  const first={KEEP_TEXT_ADD_LINKS:'ADD_INCOMING_LINKS',KEEP_TEXT_NO_LINK_FOUND:'LEAVE_AND_MEASURE',KEEP_TEXT_LINKS_UNKNOWN:'LEAVE_AND_MEASURE',
-  IMPROVE_CORE_ANSWERS:'PREWRITE_IMPROVE',QUALITY_NOT_ASSESSED:'RUN_SCAN',
+  IMPROVE_CORE_ANSWERS:'PREWRITE_IMPROVE',COPIED_TEXT:'PREWRITE_IMPROVE',QUALITY_NOT_ASSESSED:'RUN_SCAN',
   EXPAND_SAME_URL:'PREWRITE_EXPAND',NEW_PAGE:'PREWRITE_NEW_PAGE',UNDECIDED:'NONE'}[verdict];
  return {verdict,first_action:first,keeps_text:verdict.startsWith('KEEP_TEXT')};
 }
@@ -118,14 +121,14 @@ function qualityOf(scan){
 
 // Pre-Write, prefilled: the same site, the researched question and (for an expansion) the exact path of this page.
 function prewriteLink({target,query,verdict,lang='en'}){
- if(!['EXPAND_SAME_URL','NEW_PAGE','IMPROVE_CORE_ANSWERS'].includes(verdict))return null;
+ if(!['EXPAND_SAME_URL','NEW_PAGE','IMPROVE_CORE_ANSWERS','COPIED_TEXT'].includes(verdict))return null;
  const u=new URL(target),p=new URLSearchParams({lang:['en','nl','es'].includes(lang)?lang:'en',website:u.origin+'/'});
  if(query)p.set('keyword',String(query).slice(0,300));
  if(verdict!=='NEW_PAGE'&&u.pathname!=='/')p.set('slug',u.pathname.slice(0,120));
  return '/free-pre-write?'+p.toString();
 }
 
-async function buildNoRewrite({target,query,decision,sitemapUrls=[],readHtml,scan=null,lang='en'}){
+async function buildNoRewrite({target,query,decision,sitemapUrls=[],readHtml,scan=null,competitorUrls=[],lang='en'}){
  let targetHtml='',text=null;
  try{
   const r=await readHtml(target,{redirects:0,limit:1500000});
@@ -138,8 +141,19 @@ async function buildNoRewrite({target,query,decision,sitemapUrls=[],readHtml,sca
  let scan_result=null;
  if(!VERDICT[decision]&&typeof scan==='function'){try{scan_result=await scan(target)}catch{scan_result=null}}
  const quality=qualityOf(scan_result);
- const d=decideNoRewrite({decision,links,quality});
- return {...d,target,links,quality,text,text_checks:[],link_checks:[],prewrite_url:prewriteLink({target,query,verdict:d.verdict,lang}),
+ // Effort evidence and copy overlap: the ranking pages the research already read (at most five, read publicly again,
+ // never stored or shown: research only).
+ let effort=null,copy=null;
+ if(targetHtml){
+  try{effort=effortSignals(targetHtml,target)}catch{effort=null}
+  const texts=[];
+  for(const url of [...new Set(competitorUrls)].slice(0,5)){
+   try{const r=await readHtml(url,{redirects:1,limit:1500000});if(r&&r.status===200&&!r.truncated&&r.html)texts.push(mainText(r.html))}catch{}
+  }
+  copy=copyOverlap(mainText(targetHtml),texts);
+ }
+ const d=decideNoRewrite({decision,links,quality,copy});
+ return {...d,target,links,quality,effort,copy,text,text_checks:[],link_checks:[],prewrite_url:prewriteLink({target,query,verdict:d.verdict,lang}),
   scan_result:quality?scan_result:null,note:'No ranking or traffic change is predicted. Nothing was changed on the website.'};
 }
 
