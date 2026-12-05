@@ -30,7 +30,7 @@ const {mergeWritten,viewOf}=require('./written.cjs');
 const {generateGrowthEditorDraft,sourceFacts,styleIssues}=require('../growth-source-grounded-editor.cjs');
 const styleFix=require('../growth-style-fix.cjs');
 const {fetchPublicGrowthHtml}=require('../growth-public-html-reader.cjs');
-const {buildNoRewrite,textFingerprint,pageKey:noRewriteKey}=require('./no-rewrite.cjs');
+const {buildNoRewrite,textFingerprint,pageKey:noRewriteKey,linkLive:noRewriteLinkLive}=require('./no-rewrite.cjs');
 const gscExport=require('./gsc-export.cjs');
 const {importSitemap}=require('./sitemap-import.cjs');
 const {trackerSitemapFallback}=require('../tracker-growth-automatic-routes.cjs');
@@ -1259,16 +1259,19 @@ function noRewriteHtml(s){
  h+='<h2 id="noRewriteTitle"><span>'+esc(line)+'</span></h2>';
  if(n.keeps_text)h+='<p class="muted"><span>The research found that this page already fits the search. Changing the text without a reason can do more harm than good.</span></p>';
  if(ok){
-  h+='<p class="nr-counts"><span>'+esc(L.already_linking.length+' incoming links found in '+L.pages_read+' pages read.')+'</span>'+
-   (L.pages_unavailable?' <span>'+esc(L.pages_unavailable+' page(s) could not be read.')+'</span>':'')+
-   ' <span>'+esc(L.pages_considered+' of '+L.candidates_found+' same-site pages were considered.')+'</span></p>';
+  // The coverage sits with the advice: with zero links found, how much was read decides how much the result is worth.
+  h+='<p class="nr-counts"><strong><span>'+esc(L.already_linking.length?L.already_linking.length+' incoming links found in '+L.pages_read+' pages read.':'No incoming links found in '+L.pages_read+' pages read.')+'</span></strong>'+
+   ' <span>'+esc('We tried to read '+L.pages_considered+' of the '+L.candidates_found+' known pages of this site.')+'</span>'+
+   (L.pages_unavailable?' <span>'+esc(L.pages_unavailable+' could not be read.')+'</span>':'')+'</p>';
   if(n.keeps_text&&!props.length)h+='<p><span>No new place for a link was found in the pages read.</span></p>';
  }else if(n.keeps_text)h+='<p><span>Incoming links could not be checked for this page.</span></p>';
  if(props.length){
-  h+='<ol class="nr-proposals">'+props.map(function(p){
+  h+='<ol class="nr-proposals">'+props.map(function(p,i){
    return '<li><p><small><span>From</span></small> <a href="'+esc(p.source)+'" target="_blank" rel="noopener" data-no-translate>'+esc(p.source)+'</a></p>'+
     '<p><small><span>Link text</span></small> <strong data-no-translate>'+esc(p.anchor)+'</strong>'+(p.heading?' <small><span>In the paragraph under</span></small> <em data-no-translate>'+esc(p.heading)+'</em>':'')+'</p>'+
-    '<blockquote>'+esc(p.paragraph)+'</blockquote></li>'}).join('')+'</ol>';
+    ((p.match_words||[]).length?'<p><small><span>Link text contains these words of the search term:</span></small> <span data-no-translate>'+esc(p.match_words.join(', '))+'</span></p>':'')+
+    '<blockquote>'+esc(p.paragraph)+'</blockquote>'+
+    '<p><button type="button" class="ghost nrLinkCheck" data-i="'+i+'"><span>Check that this link is live</span></button> <small class="nrLinkState" data-i="'+i+'">'+nrLinkState(n.link_checks,i)+'</small></p></li>'}).join('')+'</ol>';
   h+='<p class="muted"><span>Next: place the links you approve, then check that the text stayed the same.</span></p>';
  }
  if(n.prewrite_url){var u=new URL(n.prewrite_url,location.origin);u.searchParams.set('lang',PAGE_LANG);
@@ -1281,11 +1284,23 @@ function noRewriteHtml(s){
  if(n.note)h+='<p class="note"><span>'+esc(n.note)+'</span></p>';
  return h+'</section>';
 }
+// The first successful public check is the date the link was live at the latest; until then the last failed check.
+function nrLinkState(list,i){
+ var mine=(list||[]).filter(function(c){return c.index===i}),live=mine.filter(function(c){return c.live===true})[0],last=mine[mine.length-1];
+ if(live)return '<span>Link live since</span> <span data-no-translate>'+esc(String(live.checked_at).slice(0,10))+'</span>';
+ if(last&&last.live===false)return '<span>Link not found on the page yet</span> <span data-no-translate>'+esc(String(last.checked_at).slice(0,10))+'</span>';
+ return '';
+}
 function nrChecksHtml(list){
  return (list||[]).slice().reverse().map(function(c){return '<li><span>'+(c.unchanged?'Text unchanged since the check':'Text changed since the check')+'</span> <small data-no-translate>'+esc(String(c.checked_at||'').slice(0,10))+'</small></li>'}).join('');
 }
 /*noRewriteEnd*/
 function wireNoRewrite(){
+ document.querySelectorAll('.nrLinkCheck').forEach(function(btn){btn.onclick=async function(){
+  var i=Number(btn.getAttribute('data-i')),st=document.querySelector('.nrLinkState[data-i="'+i+'"]');btn.disabled=true;
+  try{var r=await fetch(API+'/link-check'+Q,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({index:i})});var x=await r.json();
+   if(!x.success)throw Error(x.error||'Check failed');st.innerHTML=nrLinkState(x.link_checks,i)}
+  catch(e){st.textContent=e.message}finally{btn.disabled=false}}});
  var b=document.getElementById('nrTextCheck');if(!b)return;
  b.onclick=async function(){var st=document.getElementById('nrTextStatus');b.disabled=true;st.textContent='';
   try{var r=await fetch(API+'/text-check'+Q,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});var x=await r.json();
@@ -2549,6 +2564,21 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
    const publication=publicationOf({...row,...saved});
    res.set('Cache-Control','no-store').json({success:true,report,publication,owner_reports:Object.fromEntries(['en','nl','es'].map(lang=>[lang,ownerReport(report,lang)]))});
   }catch(e){res.status(503).json({success:false,error:'Could not save the report'})}
+ });
+ // After execution (owner 2026-12-05): does the chosen source page now link to the target? Read publicly; every check is
+ // kept, so the first successful one dates the change at the latest. An unreadable page is not recorded as "not live".
+ app.post(apiPath+'/checks/:id/link-check',async(req,res)=>{
+  const row=await load(req,res);if(!row)return;
+  const nr=row.summary&&row.summary.no_rewrite,i=Number(req.body&&req.body.index);
+  const p=nr&&nr.links&&Array.isArray(nr.links.proposals)?nr.links.proposals[i]:null;
+  if(row.status!=='DONE'||!Number.isInteger(i)||!p)return res.status(409).json({success:false,error:'No such link proposal for this check'});
+  if((nr.link_checks||[]).length>=50)return res.status(429).json({success:false,error:'Too many link checks for this result'});
+  try{
+   const r=await noRewriteLinkLive({source:p.source,target:nr.target||row.url,readHtml:engineDeps.fetchLive||fetchPublicGrowthHtml});
+   if(r.live===null)return res.status(422).json({success:false,error:'The page could not be read completely'});
+   const checks=await storage.recordNoRewriteLinkCheck(pool,row.id,{index:i,source:p.source,checked_at:new Date().toISOString(),live:r.live});
+   res.set('Cache-Control','no-store').json({success:true,live:r.live,link_checks:checks||[]});
+  }catch(e){res.status(503).json({success:false,error:'Live verification is currently unavailable'})}
  });
  // Proof that the page text stayed the same since the check (owner 2026-12-05): the page is read again publicly and its
  // main-text fingerprint compared with the one taken at the check. Every check is kept (at most 20 per result).

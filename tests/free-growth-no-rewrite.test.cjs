@@ -36,6 +36,7 @@ test('incoming link evidence: honest counts, pages already linking (slash-insens
  assert.equal(p.source,'https://example.com/storm-damage/');assert.equal(p.target,T);
  assert.match(p.anchor,/roof repair/i);
  assert.ok(p.paragraph.includes(p.anchor),'the anchor is a phrase of the existing paragraph');
+ assert.deepEqual(p.match_words,['emergency','roof','repair'],'why it fits: the words of the search term in the link text');
  assert.ok(!r.proposals.some(x=>x.source==='https://example.com/already/'),'a page that already links is never proposed');
 });
 
@@ -112,17 +113,20 @@ function renderer(){
 test('result page: the decision first, then the evidence counts, the proposals and one action',()=>{
  const html=renderer()({no_rewrite:{verdict:'KEEP_TEXT_ADD_LINKS',first_action:'ADD_INCOMING_LINKS',keeps_text:true,target:T,
   links:{status:'OBSERVED',pages_considered:15,pages_read:13,pages_unavailable:2,candidates_found:40,already_linking:[],
-   proposals:[{source:'https://example.com/storm-damage/',target:T,anchor:'emergency roof repair',heading:'After a storm',paragraph:'Most homes need emergency roof repair after hail.'}]},
-  text:{sha256:'b'.repeat(64),chars:120},text_checks:[],note:'No ranking or traffic change is predicted. Nothing was changed on the website.'}});
+   proposals:[{source:'https://example.com/storm-damage/',target:T,anchor:'emergency roof repair',heading:'After a storm',paragraph:'Most homes need emergency roof repair after hail.',match_words:['roof','repair']}]},
+  text:{sha256:'b'.repeat(64),chars:120},text_checks:[],link_checks:[{index:0,checked_at:'2026-12-01T00:00:00Z',live:false},{index:0,checked_at:'2026-12-03T00:00:00Z',live:true},{index:0,checked_at:'2026-12-04T00:00:00Z',live:true}],note:'No ranking or traffic change is predicted. Nothing was changed on the website.'}});
  assert.match(html,/id="noRewrite"/);
  assert.match(visible(html),/Keep the text\. Add incoming links from these 1 existing page\(s\)\./);
- assert.match(visible(html),/0 incoming links found in 13 pages read\. 2 page\(s\) could not be read\. 15 of 40 same-site pages were considered\./);
+ assert.match(visible(html),/No incoming links found in 13 pages read\. We tried to read 15 of the 40 known pages of this site\. 2 could not be read\./);
+ assert.match(visible(html),/Link text contains these words of the search term: roof, repair/);
+ assert.match(html,/class="ghost nrLinkCheck" data-i="0"/);
  assert.match(html,/emergency roof repair/);assert.match(html,/After a storm/);
  assert.match(html,/id="nrTextCheck"/);
  assert.doesNotMatch(html,/<a [^>]*href="https:\/\/(?!example\.com)/,'no links to other sites');
  const keep=renderer()({no_rewrite:{verdict:'KEEP_TEXT_NO_LINK_FOUND',first_action:'LEAVE_AND_MEASURE',keeps_text:true,target:T,
   links:{status:'OBSERVED',pages_considered:3,pages_read:3,pages_unavailable:0,candidates_found:3,already_linking:['https://example.com/a/','https://example.com/b/'],proposals:[]},text:null,text_checks:[]}});
- assert.match(visible(keep),/2 incoming links found in 3 pages read\./);assert.match(visible(keep),/No new place for a link was found/);
+ assert.match(visible(keep),/2 incoming links found in 3 pages read\. We tried to read 3 of the 3 known pages of this site\./);
+ assert.doesNotMatch(visible(keep),/could not be read/);assert.match(visible(keep),/No new place for a link was found/);
  const exp=renderer()({no_rewrite:{verdict:'EXPAND_SAME_URL',first_action:'PREWRITE_EXPAND',keeps_text:false,target:T,prewrite_url:'/free-pre-write?lang=en&website=https%3A%2F%2Fexample.com%2F&slug=%2Froof-repair%2F',links:{status:'UNAVAILABLE'},text_checks:[]}});
  assert.match(exp,/href="\/free-pre-write\?lang=nl&amp;website=/,'Pre-Write opens in the language of this page');
  assert.equal(renderer()({}),'','nothing for older checks');
@@ -131,11 +135,13 @@ test('result page: the decision first, then the evidence counts, the proposals a
 test('NL and ES translations exist for every sentence of the block',()=>{
  const rows=JSON.stringify(require('../src/growth-free/ui-texts.cjs'));
  for(const s of ['Improve without rewriting','Keep the text. Add incoming links from these {n} existing page(s).',
-  '{n} incoming links found in {n} pages read.','{n} page(s) could not be read.','{n} of {n} same-site pages were considered.',
+  '{n} incoming links found in {n} pages read.',
   'No new place for a link was found in the pages read.','Check that the text stayed the same','Text unchanged since the check',
   'Text changed since the check','The page needs a missing answer: plan the expansion of this same page in Free Pre-Write',
   'This search needs its own page: make a brief for a new page in Free Pre-Write','Undecided: not enough reliable evidence for a decision.',
-  'Keep the text. Leave the page as it is and measure.','Incoming links could not be checked for this page.'])
+  'Keep the text. Leave the page as it is and measure.','Incoming links could not be checked for this page.',
+  'No incoming links found in {n} pages read.','We tried to read {n} of the {n} known pages of this site.','{n} could not be read.',
+  'Link text contains these words of the search term:','Check that this link is live','Link live since','Link not found on the page yet'])
   assert.ok(rows.includes(JSON.stringify(s).slice(1,-1)),s);
  assert.ok(rows.includes('Verbeteren zonder herschrijven')&&rows.includes('Mejorar sin reescribir'));
 });
@@ -177,5 +183,33 @@ test('PostgreSQL: a real check stores the decision; the text check proves "uncha
  assert.deepEqual(two.text_checks.map(c=>c.unchanged),[true,false],'every check is kept in order');
  const again=(await (await fetch(base+'/api/free-growth/checks/'+id+'?k='+k)).json()).summary.no_rewrite.text_checks;
  assert.equal(again.length,2,'stored with the result');
+ const link=async()=>(await fetch(base+'/api/free-growth/checks/'+id+'/link-check?k='+k,{method:'POST',headers:{'Content-Type':'application/json'},body:'{"index":0}'})).json();
+ const before=await link();assert.equal(before.live,false,'not placed yet');
+ live['https://example.com/storm-damage/']=live['https://example.com/storm-damage/'].replace('emergency roof repair','<a href="'+T+'">emergency roof repair</a>');
+ const after=await link();assert.equal(after.live,true);
+ assert.deepEqual(after.link_checks.map(c=>[c.index,c.live]),[[0,false],[0,true]]);
+ assert.equal((await (await fetch(base+'/api/free-growth/checks/'+id+'/link-check?k='+k,{method:'POST',headers:{'Content-Type':'application/json'},body:'{"index":9}'})).json()).success,false);
  await pool.query('DELETE FROM growth_free_checks WHERE public_id=$1',[id]);
+});
+
+test('rendered live-link history: the first successful check is the "live since" date',()=>{
+ const html=renderer()({no_rewrite:{verdict:'KEEP_TEXT_ADD_LINKS',keeps_text:true,target:T,links:{status:'OBSERVED',pages_considered:1,pages_read:1,pages_unavailable:0,candidates_found:1,already_linking:[],
+  proposals:[{source:'https://example.com/a/',anchor:'roof repair',paragraph:'x roof repair y',match_words:['roof','repair']},{source:'https://example.com/b/',anchor:'roof repair now',paragraph:'roof repair now',match_words:[]}]},
+  link_checks:[{index:0,checked_at:'2026-12-01T00:00:00Z',live:false},{index:0,checked_at:'2026-12-03T00:00:00Z',live:true},{index:0,checked_at:'2026-12-04T00:00:00Z',live:false},{index:1,checked_at:'2026-12-02T00:00:00Z',live:false}],text_checks:[]}});
+ const v=visible(html);
+ assert.match(v,/Link live since 2026-12-03/);assert.match(v,/Link not found on the page yet 2026-12-02/);
+});
+
+test('link check: reads the chosen source page publicly, records live or not, keeps the first live date',async()=>{
+ assert.match(routes,/app\.post\(apiPath\+'\/checks\/:id\/link-check'/);
+ const r=await nr.linkLive({source:'https://example.com/already/',target:T,readHtml});
+ assert.equal(r.live,true);
+ const no=await nr.linkLive({source:'https://example.com/storm-damage/',target:T,readHtml});
+ assert.equal(no.live,false);
+ const err=await nr.linkLive({source:'https://example.com/broken/',target:T,readHtml});
+ assert.equal(err.live,null,'an unreadable page is not "not live"');
+ delete require.cache[require.resolve('../src/growth-free/store.cjs')];
+ const store=require('../src/growth-free/store.cjs'),seen=[];
+ await store.recordNoRewriteLinkCheck({query:async(sql,args)=>{seen.push([String(sql),args]);return {rows:[{checks:[]}]}}},4,{index:0,live:true});
+ assert.match(seen[0][0],/jsonb_set\(summary,'\{no_rewrite,link_checks\}'/);
 });

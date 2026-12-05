@@ -6,6 +6,13 @@
 // [English, Dutch, Spanish]
 const ROWS = [
   // Improve without rewriting (owner 2026-12-05)
+  ["No incoming links found in {n} pages read.", "Geen inkomende links gevonden in {n} gelezen pagina's.", "No se encontraron enlaces entrantes en {n} páginas leídas."],
+  ["We tried to read {n} of the {n} known pages of this site.", "We probeerden {n} van de {n} bekende pagina's van deze site te lezen.", "Intentamos leer {n} de las {n} páginas conocidas de este sitio."],
+  ["{n} could not be read.", "{n} konden niet worden gelezen.", "{n} no se pudieron leer."],
+  ["Link text contains these words of the search term:", "De linktekst bevat deze woorden van de zoekterm:", "El texto del enlace contiene estas palabras de la búsqueda:"],
+  ["Check that this link is live", "Controleer dat deze link live staat", "Comprueba que este enlace está publicado"],
+  ["Link live since", "Link live sinds", "Enlace publicado desde"],
+  ["Link not found on the page yet", "Link nog niet gevonden op de pagina", "Enlace aún no encontrado en la página"],
   ["Improve without rewriting", "Verbeteren zonder herschrijven", "Mejorar sin reescribir"],
   ["Keep the text. Add incoming links from these {n} existing page(s).", "Behoud de tekst. Voeg inkomende links toe vanaf deze {n} bestaande pagina('s).", "Conserva el texto. Añade enlaces entrantes desde estas {n} páginas existentes."],
   ["Keep the text. Leave the page as it is and measure.", "Behoud de tekst. Laat de pagina zoals hij is en meet.", "Conserva el texto. Deja la página como está y mide."],
@@ -14,8 +21,6 @@ const ROWS = [
   ["Undecided: not enough reliable evidence for a decision.", "Onbeslist: niet genoeg betrouwbaar bewijs voor een besluit.", "Sin decidir: no hay pruebas fiables suficientes para una decisión."],
   ["The research found that this page already fits the search. Changing the text without a reason can do more harm than good.", "Uit het onderzoek blijkt dat deze pagina al bij de zoekopdracht past. De tekst zonder reden veranderen kan meer kwaad dan goed doen.", "La investigación muestra que esta página ya encaja con la búsqueda. Cambiar el texto sin motivo puede hacer más mal que bien."],
   ["{n} incoming links found in {n} pages read.", "{n} inkomende links gevonden in {n} gelezen pagina's.", "{n} enlaces entrantes encontrados en {n} páginas leídas."],
-  ["{n} page(s) could not be read.", "{n} pagina('s) konden niet worden gelezen.", "{n} página(s) no se pudieron leer."],
-  ["{n} of {n} same-site pages were considered.", "{n} van {n} pagina's van dezelfde site zijn bekeken.", "Se revisaron {n} de {n} páginas del mismo sitio."],
   ["No new place for a link was found in the pages read.", "In de gelezen pagina's is geen nieuwe plek voor een link gevonden.", "No se encontró un nuevo lugar para un enlace en las páginas leídas."],
   ["Incoming links could not be checked for this page.", "Inkomende links konden voor deze pagina niet worden gecontroleerd.", "No se pudieron comprobar los enlaces entrantes de esta página."],
   ["From", "Vanaf", "Desde"],
