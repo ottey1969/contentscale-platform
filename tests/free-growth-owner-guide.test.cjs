@@ -13,7 +13,10 @@ test('every step has a title, what you do and why, in English, Dutch and Spanish
   for(const x of T[lang][s.k])assert.ok(x.trim().length>3,lang+' '+s.k);
  }
  for(const k of ['guide','step','what','why','prev','show','next','done','close','reopen'])for(const lang of ['nl','es'])assert.notEqual(T[lang][k],T.en[k],lang+' '+k+' is translated');
- assert.equal(T.nl.next,'Volgende →');assert.equal(T.es.show,'Muéstramelo');
+ assert.equal(T.nl.next,'Volgende →');
+ // Owner 2026-12-05: the guide follows the quality gate and the effort / copy check.
+ assert.deepEqual(STEPS.result.slice(0,4).map(s=>s.k),['decision','weak','links','effort'],'in the order of the page');
+ assert.match(T.nl.decision[1],/zonder gekopieerde tekst/);assert.match(T.nl.effort[2],/30%/);assert.match(T.es.weak[0],/respuestas clave/);assert.equal(T.es.show,'Muéstramelo');
 });
 
 test('the guide is one self-contained block, excluded from the page translator, with no closing tag inside its data',()=>{
