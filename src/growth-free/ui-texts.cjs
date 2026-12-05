@@ -22,7 +22,7 @@ const ROWS = [
   ["Link text", "Linktekst", "Texto del enlace"],
   ["In the paragraph under", "In de alinea onder", "En el párrafo bajo"],
   ["Next: place the links you approve, then check that the text stayed the same.", "Volgende stap: plaats de links die je goedkeurt en controleer daarna dat de tekst gelijk is gebleven.", "Siguiente paso: coloca los enlaces que apruebes y comprueba después que el texto sigue igual."],
-  ["Open Free Pre-Write", "Open Free Pre-Write", "Abrir Free Pre-Write"],
+  ["Open Free Pre-Write", "Naar Free Pre-Write", "Abrir Free Pre-Write"],
   ["Text fingerprint taken at the check", "Vingerafdruk van de tekst bij de check", "Huella del texto en la comprobación"],
   ["Check that the text stayed the same", "Controleer dat de tekst gelijk is gebleven", "Comprueba que el texto sigue igual"],
   ["Text unchanged since the check", "Tekst ongewijzigd sinds de check", "Texto sin cambios desde la comprobación"],
