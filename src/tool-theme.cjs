@@ -5,7 +5,7 @@
 // light text outside the cards, glowing cards that rise in, and animated buttons. Screen only: printing stays as it was.
 const TOOL_PATH=/^\/(?:free-growth|free-pre-write|rank-tracker|free-link-audit|wp-connect|gsc|owner)(?:\/|$)/i;
 // Elements that draw their own (light or dark) surface: text inside them keeps the page's own colours.
-const SURFACE=':is(form,section,.card,details,fieldset,.kpi,.readable,#progress,.steps>*,.journey-section,.growth-brief,.free-ai-input,table,.blk,.cards,[role=tabpanel],.not-passed,.err,dialog)';
+const SURFACE=':is(#ownerGuide,form,section,.card,details,fieldset,.kpi,.readable,#progress,.steps>*,.journey-section,.growth-brief,.free-ai-input,table,.blk,.cards,[role=tabpanel],.not-passed,.err,dialog)';
 const OUTSIDE=':not('+SURFACE+'):not('+SURFACE+' *)';
 const TEXT=':is(h1,h2,h3,h4,p,li,label,small,summary,legend,dt,dd,strong,b,em,span,.lead,.muted,.note,.eyebrow,.kicker,footer)';
 const CARD=':is(body,main,.wrap,.container,header+div)>:is(form,section,.card,details,.journey-section)';
