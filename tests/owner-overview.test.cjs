@@ -25,7 +25,7 @@ test('signed in: every admin area is linked, with today\'s numbers; a missing ta
  const a=app(pool,{firecrawl});
  const page=await request(a).get('/owner').set('Cookie',cookie()).expect(200);
  for(const [name,url] of [['Admin dashboard','/admin'],['Free Growth admin','/free-growth/admin'],['GSC reports','/gsc'],['Quick Scan','/quick-scan/admin'],
-  ['CEO reports','/ceo'],['Tracker Pre-Write','/admin'],['Network cockpit','/network/admin'],['Firecrawl usage','/free-growth/admin#firecrawlSection'],['Free Pre-Write','/free-pre-write'],['Free Rank Tracker','/rank-tracker/admin']]){
+  ['CEO reports','/ceo'],['Tracker Pre-Write','/admin'],['Network cockpit','/network/admin'],['Firecrawl usage','/free-growth/admin#firecrawlSection'],['Free Pre-Write','/free-pre-write'],['Free Rank Tracker','/rank-tracker/admin'],['Test log','/owner/tests']]){
   assert.match(page.text,new RegExp('<h2>'+name+'</h2>'),name);assert.ok(page.text.includes('href="'+url+'"'),url);
  }
  const js=page.text.match(/<script>([\s\S]*?)<\/script>/)[1];assert.doesNotThrow(()=>new Function(js));

@@ -63600,6 +63600,8 @@ require('./leaderboard-confirm.cjs').registerLeaderboardConfirm(app, pool);
 require('./owner-overview.cjs').registerOwnerOverview(app, pool, {
   firecrawl: () => require('./firecrawl-owner-dashboard.cjs').dashboard({ manager: require('./firecrawl-manager.cjs').firecrawlManager })
 });
+// Test log (owner 2026-12-05): incoming-link and microsemantics tests with AI Overview checks.
+require('./growth-tests/routes.cjs').registerGrowthTests(app, pool);
 // Free internal link audit, the public entry to WP Connect (owner 2026-12-03).
 require('./free-link-audit.cjs').registerFreeLinkAudit(app, pool);
 require('./free-prewrite.cjs').registerFreePrewrite(app, pool, {
