@@ -66,17 +66,19 @@ const T={
   proof:['Pruebas e historial','Todo lo registrado para esta página: punto de partida, implementación, verificación.','Esto es lo que enseñas a un cliente: qué cambió y qué se midió después.']}
 };
 const CSS=`#ownerGuide{position:fixed;left:18px;bottom:18px;z-index:2147483000;width:min(360px,calc(100vw - 36px));font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a}
-#ownerGuide .og-card{background:#fff;border:1px solid #c7d2fe;border-radius:16px;box-shadow:0 22px 60px -18px rgba(15,23,42,.45);padding:16px 16px 14px;animation:og-in .25s ease-out}
+#ownerGuide .og-card{pointer-events:none;background:#fff;border:1px solid #c7d2fe;border-radius:16px;box-shadow:0 22px 60px -18px rgba(15,23,42,.45);padding:16px 16px 14px;animation:og-in .25s ease-out}
 #ownerGuide .og-top{display:flex;align-items:center;gap:8px;margin-bottom:6px}#ownerGuide .og-badge{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#4338ca;background:#eef2ff;border-radius:999px;padding:3px 10px}
 #ownerGuide .og-count{font-size:12px;color:#64748b}#ownerGuide .og-x{margin-left:auto;border:0;background:none;font-size:20px;line-height:1;cursor:pointer;color:#64748b;padding:2px 6px}
 #ownerGuide h3{margin:4px 0 8px;font-size:16px}#ownerGuide p{margin:0 0 8px}#ownerGuide .og-k{display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#64748b}
 #ownerGuide .og-bar{height:4px;background:#e2e8f0;border-radius:4px;margin:8px 0 12px;overflow:hidden}#ownerGuide .og-bar i{display:block;height:100%;background:linear-gradient(90deg,#4f46e5,#0891b2);transition:width .3s}
-#ownerGuide .og-btns{display:flex;gap:8px;flex-wrap:wrap}#ownerGuide button.og-b{border:1px solid #cbd5e1;background:#fff;color:#0f172a;border-radius:10px;padding:8px 12px;font:inherit;font-weight:600;cursor:pointer}
+#ownerGuide .og-btns{display:flex;gap:8px;flex-wrap:wrap}#ownerGuide button{pointer-events:auto}body.og-room{padding-bottom:340px!important}#ownerGuide button.og-b{border:1px solid #cbd5e1;background:#fff;color:#0f172a;border-radius:10px;padding:8px 12px;font:inherit;font-weight:600;cursor:pointer}
 #ownerGuide button.og-b.og-main{background:#4f46e5;border-color:#4f46e5;color:#fff;margin-left:auto}#ownerGuide button.og-b:disabled{opacity:.45;cursor:default}
 #ownerGuide .og-pill{border:0;border-radius:999px;background:#4f46e5;color:#fff;font:inherit;font-weight:700;padding:10px 16px;cursor:pointer;box-shadow:0 12px 30px -10px rgba(79,70,229,.7)}
 .og-focus{outline:3px solid #6366f1!important;outline-offset:6px;border-radius:10px;animation:og-pulse 1.2s ease-out 2}
 @keyframes og-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}@keyframes og-pulse{0%{box-shadow:0 0 0 0 rgba(99,102,241,.55)}100%{box-shadow:0 0 0 18px rgba(99,102,241,0)}}
 @media (prefers-reduced-motion:reduce){#ownerGuide .og-card,.og-focus{animation:none}}@media print{#ownerGuide{display:none}}`;
+// The panel never blocks the page: only its buttons take clicks (text lets clicks through), and while it is open the
+// page gets room at the bottom so its last controls can scroll above the panel.
 // Runs in the page. Everything visible is set with textContent; no page text is read into HTML.
 function client(cfg){
  var steps=cfg.steps,t=cfg.t,key='cs-owner-guide:'+cfg.page+':'+location.pathname;
@@ -92,7 +94,7 @@ function client(cfg){
   target.classList.add('og-focus');setTimeout(function(){target.classList.remove('og-focus')},2600);
  }
  function render(){
-  root.textContent='';var list=live();
+  root.textContent='';var list=live();document.body.classList.toggle('og-room',!!(open&&list.length));
   if(!open||!list.length){var pill=el('button','og-pill',t.guide);pill.type='button';pill.setAttribute('aria-label',t.reopen);
    pill.onclick=function(){open=true;store.set({pos:pos,open:true});render()};root.appendChild(pill);return}
   var i=Math.max(0,list.findIndex(function(s){return s.k===pos}));var s=list[i],txt=t[s.k];
