@@ -99,7 +99,7 @@ test('buildNoRewrite: one object with decision, evidence, text fingerprint and n
 });
 
 test('the check stores the decision with the summary, and a failure never fails the check',()=>{
- assert.match(routes,/try\{summary\.no_rewrite=await buildNoRewrite\(\{target:job\.url,query:summary\.checked&&summary\.checked\.search_term\|\|job\.query,decision:summary\.decision,sitemapUrls:job\.sitemap\?\.urls\|\|\[\],readHtml:engineDeps\.fetchLive\|\|fetchPublicGrowthHtml,scan:engineDeps\.contentScan\|\|defaultContentScan\}\);/);
+ assert.match(routes,/try\{summary\.no_rewrite=await buildNoRewrite\(\{target:job\.url,query:summary\.checked&&summary\.checked\.search_term\|\|job\.query,decision:summary\.decision,sitemapUrls:job\.sitemap\?\.urls\|\|\[\],readHtml:engineDeps\.fetchLive\|\|fetchPublicGrowthHtml,scan:engineDeps\.contentScan\|\|defaultContentScan,/);
  assert.match(routes,/catch\(e\)\{summary\.no_rewrite=\{status:'UNAVAILABLE'\}\}/);
  assert.match(routes,/delete summary\.no_rewrite\.scan_result/,'the raw scan is not stored twice');
  assert.match(routes,/if\(noRewriteScan\)await storage\.appendContentScore\(pool,\{checkId:job\.id,result:noRewriteScan\}\)/,'and becomes the first GRAAF measurement');

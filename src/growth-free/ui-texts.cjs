@@ -6,6 +6,19 @@
 // [English, Dutch, Spanish]
 const ROWS = [
   // Improve without rewriting (owner 2026-12-05)
+  ["Write the text in your own words first: {n}% of it stands word for word on a ranking page.", "Schrijf de tekst eerst in eigen woorden: {n}% ervan staat woordelijk op een rankende pagina.", "Escribe primero el texto con tus propias palabras: el {n}% aparece palabra por palabra en una página que posiciona."],
+  ["Evidence of effort on the page", "Bewijs van moeite op de pagina", "Pruebas de esfuerzo en la página"],
+  ["Author named:", "Auteur genoemd:", "Autor indicado:"],
+  ["No author named", "Geen auteur genoemd", "No se indica autor"],
+  ["Links to sources on other sites: {n}", "Links naar bronnen op andere sites: {n}", "Enlaces a fuentes en otros sitios: {n}"],
+  ["Own images: {n} · stock photos recognised: {n}", "Eigen afbeeldingen: {n} · stockfoto's herkend: {n}", "Imágenes propias: {n} · fotos de stock reconocidas: {n}"],
+  ["Last updated:", "Laatst bijgewerkt:", "Última actualización:"],
+  ["Published:", "Gepubliceerd:", "Publicado:"],
+  ["No date shown", "Geen datum zichtbaar", "No se muestra fecha"],
+  ["Interactive parts (calculator, form): {n}", "Interactieve onderdelen (rekentool, formulier): {n}", "Partes interactivas (calculadora, formulario): {n}"],
+  ["Compared with {n} ranking pages: at most {n}% of the text is the same word for word.", "Vergeleken met {n} rankende pagina's: maximaal {n}% van de tekst is woordelijk gelijk.", "Comparado con {n} páginas que posicionan: como máximo el {n}% del texto es idéntico palabra por palabra."],
+  ["Copied text could not be compared with ranking pages.", "Gekopieerde tekst kon niet met rankende pagina's worden vergeleken.", "No se pudo comparar el texto copiado con páginas que posicionan."],
+  ["Google’s quality raters judge the effort behind the main content. These are the countable signs of it on this page.", "De kwaliteitsbeoordelaars van Google beoordelen de moeite achter de hoofdinhoud. Dit zijn de telbare tekenen daarvan op deze pagina.", "Los evaluadores de calidad de Google valoran el esfuerzo detrás del contenido principal. Estas son sus señales contables en esta página."],
   ["ContentScore {n}/{n}. From {n} the text can stay.", "ContentScore {n}/{n}. Vanaf {n} kan de tekst blijven.", "ContentScore {n}/{n}. Desde {n} el texto puede quedarse."],
   ["Improve the core answers first: ContentScore {n}/{n}, below the {n} needed to keep the text.", "Verbeter eerst de kernantwoorden: ContentScore {n}/{n}, onder de {n} die nodig is om de tekst te behouden.", "Mejora primero las respuestas clave: ContentScore {n}/{n}, por debajo de los {n} necesarios para conservar el texto."],
   ["No topic is missing compared with the ranking pages, but the text itself scores too low. Make the core answers precise: which product or service, which property, which value and under which conditions.", "Er ontbreekt geen onderwerp vergeleken met de rankende pagina's, maar de tekst zelf scoort te laag. Maak de kernantwoorden precies: welk product of welke dienst, welke eigenschap, welke waarde en onder welke voorwaarden.", "No falta ningún tema frente a las páginas que posicionan, pero el texto en sí puntúa demasiado bajo. Haz precisas las respuestas clave: qué producto o servicio, qué característica, qué valor y en qué condiciones."],
