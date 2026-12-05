@@ -264,7 +264,17 @@ const stepTexts = {
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const credentials = req => /^Bearer ([a-f0-9]{64})$/.exec(req.get('authorization') || '')?.[1];
 
-function page(lang, result) {
+// Prefill from Free Growth (owner 2026-12-05): the site, the researched question and, for an expansion, the exact path.
+// Only an http(s) site address, at most 300 characters of question and a path starting with "/" are accepted.
+function prefillOf(query = {}) {
+  const one = value => (Array.isArray(value) ? value[0] : value);
+  let website = String(one(query.website) || '').trim().slice(0, 500);
+  try { const u = new URL(website); website = /^https?:$/.test(u.protocol) && !u.username && !u.password ? u.href : ''; } catch { website = ''; }
+  const keyword = String(one(query.keyword) || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 300);
+  const slug = String(one(query.slug) || '').trim();
+  return { website, keyword, slug: /^\/[^\s<>"']{0,119}$/.test(slug) ? slug : '' };
+}
+function page(lang, result, prefill = {}) {
   const t = texts[lang];
   const labels = intentLabels[lang];
   const seed = seedTexts[lang];
@@ -300,9 +310,9 @@ function page(lang, result) {
       <button id="publish" type="button">${t[15]}</button> <button id="verify" type="button">${t[16]}</button><p class="workflow-status" id="publish-status" role="status" hidden></p><p class="workflow-status" id="verify-status" role="status" hidden></p></section>
     <form id="intent-adjust" hidden><h2>${w.correct}</h2><p class="note">${w.correctWhy}</p><p id="intent-current" class="current-intent" role="status"></p><label>${seed.edit}<input name="refined-seed" maxlength="300" required></label><p id="seed-original" class="note" hidden></p><div id="seed-suggestions" hidden></div><p class="note">${seed.refresh}</p><fieldset id="same-seed-adjustments">${intent}${priceInput}${aiFields(lang)}</fieldset><button type="submit">${labels[0]}</button> <button type="button" id="repair-pricing" hidden>${price[2]}</button></form>
     <section id="history" hidden><h2>${t[10]}</h2><div id="entries"></div><details><summary>${t[0]}</summary><pre id="research"></pre></details></section>` :
-    `<p id="availability" class="note" role="status"></p><form id="intake"><label>${t[1]}<input name="website" type="url" placeholder="https://" maxlength="500" required></label>
-    <label>${t[2]}<input name="keyword" maxlength="300" required></label>
-    <label>${slugTexts[lang][0]}<input name="slug" maxlength="120" placeholder="/seo-checker/" autocomplete="off"></label><p class="note">${slugTexts[lang][1]}</p>
+    `<p id="availability" class="note" role="status"></p><form id="intake"><label>${t[1]}<input name="website" type="url" placeholder="https://" maxlength="500" required value="${esc(prefill.website)}"></label>
+    <label>${t[2]}<input name="keyword" maxlength="300" required value="${esc(prefill.keyword)}"></label>
+    <label>${slugTexts[lang][0]}<input name="slug" maxlength="120" placeholder="/seo-checker/" autocomplete="off" value="${esc(prefill.slug)}"></label><p class="note">${slugTexts[lang][1]}</p>
     <label>${limitTexts[lang][0]}<input name="email" type="email" maxlength="200" autocomplete="email" required></label><p class="note">${limitTexts[lang][1]}</p>
     <label>${t[3]}<input name="country" value="${{en:'US',nl:'NL',es:'ES'}[lang]}" pattern="[A-Za-z]{2}" maxlength="2" required></label>
     ${priceInput}${aiFields(lang)}<button type="submit">${t[4]}</button></form><p id="status" role="status"></p>
@@ -445,7 +455,7 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
   };
   app.use([ROOT, API], privateHeaders);
   for (const path of [ROOT, ROOT + '/r']) {
-    app.get(path, (req, res) => res.type('html').send(page(Object.hasOwn(texts, req.query.lang) ? req.query.lang : 'en', path.endsWith('/r'))));
+    app.get(path, (req, res) => res.type('html').send(page(Object.hasOwn(texts, req.query.lang) ? req.query.lang : 'en', path.endsWith('/r'), prefillOf(req.query))));
   }
 
   async function lookup(req) {
@@ -745,4 +755,4 @@ async function recordWordPressApproval(pool,{id,key,snapshot,report}) {
   return result.rows[0] || null;
 }
 
-module.exports = { marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug };
+module.exports = { prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug };
