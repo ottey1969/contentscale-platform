@@ -1253,12 +1253,24 @@ function noRewriteHtml(s){
  var L=n.links||{},ok=L.status==='OBSERVED',props=ok?(L.proposals||[]):[],v=n.verdict,h='';
  var line={KEEP_TEXT_ADD_LINKS:'Keep the text. Add incoming links from these '+props.length+' existing page(s).',
   KEEP_TEXT_NO_LINK_FOUND:'Keep the text. Leave the page as it is and measure.',KEEP_TEXT_LINKS_UNKNOWN:'Keep the text. Leave the page as it is and measure.',
+  IMPROVE_CORE_ANSWERS:'Improve the core answers first: ContentScore '+(n.quality&&n.quality.score)+'/100, below the '+((n.quality&&n.quality.threshold)||70)+' needed to keep the text.',
+  QUALITY_NOT_ASSESSED:'No topic is missing, but the quality of the text could not be assessed.',
   EXPAND_SAME_URL:'The page needs a missing answer: plan the expansion of this same page in Free Pre-Write',
   NEW_PAGE:'This search needs its own page: make a brief for a new page in Free Pre-Write',
   UNDECIDED:'Undecided: not enough reliable evidence for a decision.'}[v]||'';
  h+='<section class="card no-rewrite" id="noRewrite" aria-labelledby="noRewriteTitle"><p class="kicker"><span>Improve without rewriting</span></p>';
  h+='<h2 id="noRewriteTitle"><span>'+esc(line)+'</span></h2>';
  if(n.keeps_text)h+='<p class="muted"><span>The research found that this page already fits the search. Changing the text without a reason can do more harm than good.</span></p>';
+ var q=n.quality;
+ if(n.keeps_text&&q)h+='<p class="muted"><span>'+esc('ContentScore '+q.score+'/100. From '+(q.threshold||70)+' the text can stay.')+'</span></p>';
+ if(v==='IMPROVE_CORE_ANSWERS'){
+  h+='<p class="muted"><span>No topic is missing compared with the ranking pages, but the text itself scores too low. Make the core answers precise: which product or service, which property, which value and under which conditions.</span></p>';
+  if(q&&(q.weakest||[]).length)h+='<p><small><span>Weakest points from the scan:</span></small></p><ul class="nr-weakest">'+q.weakest.map(function(w){return '<li><strong data-no-translate>'+esc(w.title)+'</strong>'+(w.description?' <small data-no-translate>'+esc(w.description)+'</small>':'')+'</li>'}).join('')+'</ul>';
+ }
+ if(v==='QUALITY_NOT_ASSESSED')h+='<p><a href="#graafGrowth"><span>'+esc('Run the ContentScore scan on this page: from '+((q&&q.threshold)||70)+'/100 the text can stay.')+'</span></a></p>';
+ // The first action comes before the second (links), so Pre-Write sits directly under the decision.
+ if(n.prewrite_url){var u=new URL(n.prewrite_url,location.origin);u.searchParams.set('lang',PAGE_LANG);
+  h+='<p><a class="btn" href="'+esc(u.pathname+u.search)+'"><span>'+(v==='IMPROVE_CORE_ANSWERS'?'Improve the core answers in Free Pre-Write':'Open Free Pre-Write')+'</span></a></p>'}
  if(ok){
   // The coverage sits with the advice: with zero links found, how much was read decides how much the result is worth.
   h+='<p class="nr-counts"><strong><span>'+esc(L.already_linking.length?L.already_linking.length+' incoming links found in '+L.pages_read+' pages read.':'No incoming links found in '+L.pages_read+' pages read.')+'</span></strong>'+
@@ -1267,17 +1279,17 @@ function noRewriteHtml(s){
   if(n.keeps_text&&!props.length)h+='<p><span>No new place for a link was found in the pages read.</span></p>';
  }else if(n.keeps_text)h+='<p><span>Incoming links could not be checked for this page.</span></p>';
  if(props.length){
+  if(!n.keeps_text)h+='<h3><span>After that: incoming links</span></h3>';
   h+='<ol class="nr-proposals">'+props.map(function(p,i){
    return '<li><p><small><span>From</span></small> <a href="'+esc(p.source)+'" target="_blank" rel="noopener" data-no-translate>'+esc(p.source)+'</a></p>'+
     '<p><small><span>Link text</span></small> <strong data-no-translate>'+esc(p.anchor)+'</strong>'+(p.heading?' <small><span>In the paragraph under</span></small> <em data-no-translate>'+esc(p.heading)+'</em>':'')+'</p>'+
     ((p.match_words||[]).length?'<p><small><span>Link text contains these words of the search term:</span></small> <span data-no-translate>'+esc(p.match_words.join(', '))+'</span></p>':'')+
     '<blockquote>'+esc(p.paragraph)+'</blockquote>'+
     '<p><button type="button" class="ghost nrLinkCheck" data-i="'+i+'"><span>Check that this link is live</span></button> <small class="nrLinkState" data-i="'+i+'">'+nrLinkState(n.link_checks,i)+'</small></p></li>'}).join('')+'</ol>';
-  h+='<p class="muted"><span>Next: place the links you approve, then check that the text stayed the same.</span></p>';
+  if(n.keeps_text)h+='<p class="muted"><span>Next: place the links you approve, then check that the text stayed the same.</span></p>';
  }
- if(n.prewrite_url){var u=new URL(n.prewrite_url,location.origin);u.searchParams.set('lang',PAGE_LANG);
-  h+='<p><a class="btn" href="'+esc(u.pathname+u.search)+'"><span>Open Free Pre-Write</span></a></p>'}
- if(n.text&&n.text.sha256){
+ // The text proof belongs to "keep the text"; when the core answers must improve, the text is meant to change.
+ if(n.keeps_text&&n.text&&n.text.sha256){
   h+='<div class="nr-text"><p><small><span>Text fingerprint taken at the check</span></small> <code data-no-translate>'+esc(String(n.text.sha256).slice(0,16))+'</code></p>'+
    '<p><button type="button" class="ghost" id="nrTextCheck"><span>Check that the text stayed the same</span></button> <small id="nrTextStatus" role="status"></small></p>'+
    '<ul id="nrChecks">'+nrChecksHtml(n.text_checks)+'</ul></div>';
@@ -1845,6 +1857,12 @@ function competitorsOf(report,gaps){
  return {pages,side_by_side:pairs,missing:pages.reduce((n,p)=>n+p.headings.filter(h=>h.status==='MISSING').length,0),your_headings:ownHeadings.slice(0,20),coverage};
 }
 
+// The GRAAF ContentScore of the server itself (the same /api/scan as the Quick Scan), validated like a saved scan.
+async function defaultContentScan(url){
+ const r=await fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/scan',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({url}),signal:AbortSignal.timeout(90000)});
+ return require('../gsc-report/contentscore.cjs').scanResult(await r.json(),url);
+}
 function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGrowthResearch,engineDeps={},basePath='/free-growth',apiPath='/api/free-growth',fetchImpl=global.fetch,storage=store,sendEmail=null,rankHandoff=null,ensureTrackerCaseSchema}={}){
  // Every message to a visitor in the visitor's language (owner 2026-11-12: "Spanish is Spanish"): the check's language,
  // else the language the request names, else the browser's.
@@ -1906,7 +1924,9 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
       if(chosenQuestion)out.report.customer_question=chosenQuestion;
       const summary=summarizeFreeGrowth(out.report,{url:job.url,query:job.query});
       // Improve without rewriting (owner 2026-12-05): decision, incoming-link evidence and a text fingerprint; never fails the check.
-      try{summary.no_rewrite=await buildNoRewrite({target:job.url,query:summary.checked&&summary.checked.search_term||job.query,decision:summary.decision,sitemapUrls:job.sitemap?.urls||[],readHtml:engineDeps.fetchLive||fetchPublicGrowthHtml})}catch(e){summary.no_rewrite={status:'UNAVAILABLE'}}
+      let noRewriteScan=null;
+      try{summary.no_rewrite=await buildNoRewrite({target:job.url,query:summary.checked&&summary.checked.search_term||job.query,decision:summary.decision,sitemapUrls:job.sitemap?.urls||[],readHtml:engineDeps.fetchLive||fetchPublicGrowthHtml,scan:engineDeps.contentScan||defaultContentScan});
+       noRewriteScan=summary.no_rewrite.scan_result;delete summary.no_rewrite.scan_result}catch(e){summary.no_rewrite={status:'UNAVAILABLE'}}
       // The AI systems are asked the best real Google question for the search term, not the bare keyword (owner 2026-11-12).
       try{const loc=out.report.search_discovery&&out.report.search_discovery.search_locale||{};
        const aq=job.prewriteHandoff?{text:job.query,source:'PREWRITE_HANDOFF'}:await aiQuestionForTerm({term:job.query,gl:loc.gl||'us',hl:loc.hl||'en',...(engineDeps.questionFetch?{fetchImpl:engineDeps.questionFetch}:{})});
@@ -1924,6 +1944,8 @@ function registerFreeGrowth(app,pool,{config=freeGrowthConfig(),engine=runFreeGr
        out.report.automatic_ai_answers={gemini:{status:auto.status,source:auto.source||null,model:auto.model||null},note:'Only connected providers count as checked. Gemini Google Search grounding is not a Google AI Overview. Other engines are unchecked until their own answers are provided.'};
       }
       await storage.setStatus(pool,job.id,{status:'DONE',decision:summary.decision,summary,report:out.report});
+      // The scan that decided "keep the text" is also the first GRAAF measurement of this check.
+      if(noRewriteScan)await storage.appendContentScore(pool,{checkId:job.id,result:noRewriteScan}).catch(()=>{});
      }
     }catch(e){
      console.warn('[free-growth] check failed',String(e&&e.code||e&&e.message||'unknown').slice(0,80));
