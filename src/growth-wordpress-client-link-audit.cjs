@@ -104,4 +104,4 @@ async function auditCustomerLinks({site,priority,tier,inventory=readLiveWordPres
    ...page,incoming_from_audited_pages:checked.filter(source=>source.outgoing.includes(page.url)).map(source=>source.url)
   }))};
 }
-module.exports = {PACKAGES,auditCustomerLinks};
+module.exports = {PACKAGES,auditCustomerLinks,contentHtml};

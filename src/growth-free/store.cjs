@@ -441,4 +441,18 @@ async function appendContentScore(pool,{checkId,result}){
  const row=(await pool.query(`UPDATE growth_free_checks SET contentscore_history=COALESCE(contentscore_history,'[]'::jsonb)||jsonb_build_array($2::jsonb) WHERE id=$1 AND status='DONE' RETURNING contentscore_history`,[checkId,JSON.stringify(result)])).rows[0];
  return row?row.contentscore_history:null;
 }
-module.exports={recordImplementationReport,recordPublicationVerification,appendContentScore,treatedQuestions,saveImplementation,latestDoneFor,answerUsedForOtherQuery,importAiAnswersFromCheck,writesToday,saveSelection,setPublication,dueReminders,claimReminder,markReminder,optOutReminder,saveGscUpload,listGscUploads,claimWriting,releaseWriting,recordWriting,saveAiAnswer,listAiAnswers,listAiAnswerObservations,createInvite,getInvite,consumeInvite,refundInvite,listInvites,revokeInvite,inviteStatus,ensureTables,usage,recentResult,createCheck,setStatus,getCheck,createHireRequest,listLeads,forgetEmail,hashIp,sameKey};
+// Improve without rewriting: one more public text check, kept with the summary of the check.
+async function recordNoRewriteTextCheck(pool,id,entry){
+ const r=await pool.query(`UPDATE growth_free_checks SET summary=jsonb_set(summary,'{no_rewrite,text_checks}',
+   COALESCE(summary#>'{no_rewrite,text_checks}','[]'::jsonb)||$2::jsonb) WHERE id=$1 AND summary ? 'no_rewrite'
+   RETURNING summary#>'{no_rewrite,text_checks}' AS checks`,[id,JSON.stringify([entry])]);
+ return r.rows[0]?r.rows[0].checks:null;
+}
+
+async function recordNoRewriteLinkCheck(pool,id,entry){
+ const r=await pool.query(`UPDATE growth_free_checks SET summary=jsonb_set(summary,'{no_rewrite,link_checks}',
+   COALESCE(summary#>'{no_rewrite,link_checks}','[]'::jsonb)||$2::jsonb) WHERE id=$1 AND summary ? 'no_rewrite'
+   RETURNING summary#>'{no_rewrite,link_checks}' AS checks`,[id,JSON.stringify([entry])]);
+ return r.rows[0]?r.rows[0].checks:null;
+}
+module.exports={recordNoRewriteLinkCheck,recordNoRewriteTextCheck,recordImplementationReport,recordPublicationVerification,appendContentScore,treatedQuestions,saveImplementation,latestDoneFor,answerUsedForOtherQuery,importAiAnswersFromCheck,writesToday,saveSelection,setPublication,dueReminders,claimReminder,markReminder,optOutReminder,saveGscUpload,listGscUploads,claimWriting,releaseWriting,recordWriting,saveAiAnswer,listAiAnswers,listAiAnswerObservations,createInvite,getInvite,consumeInvite,refundInvite,listInvites,revokeInvite,inviteStatus,ensureTables,usage,recentResult,createCheck,setStatus,getCheck,createHireRequest,listLeads,forgetEmail,hashIp,sameKey};

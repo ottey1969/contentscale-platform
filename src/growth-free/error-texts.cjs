@@ -3,6 +3,11 @@
 // English"). The server writes them in English; this table gives the same message in the visitor's language. Messages
 // only the owner sees (admin) stay in English. Unknown messages stay as they are.
 const EXACT = {
+  "No such link proposal for this check": { nl: "Dit linkvoorstel bestaat niet voor deze check", es: "Esta propuesta de enlace no existe para esta comprobación" },
+  "Too many link checks for this result": { nl: "Te veel linkcontroles voor dit resultaat", es: "Demasiadas comprobaciones de enlaces para este resultado" },
+  "No text fingerprint for this check": { nl: "Geen tekstvingerafdruk voor deze check", es: "No hay huella del texto para esta comprobación" },
+  "The page could not be read completely": { nl: "De pagina kon niet volledig worden gelezen", es: "No se pudo leer la página por completo" },
+  "Too many text checks for this result": { nl: "Te veel tekstcontroles voor dit resultaat", es: "Demasiadas comprobaciones de texto para este resultado" },
   'Choose the AI system you used': { nl: 'Kies het AI-systeem dat je gebruikte', es: 'Elige el sistema de IA que usaste' },
   'Choose the Search Console export (ZIP or CSV) first.': { nl: 'Kies eerst de Search Console-export (ZIP of CSV).', es: 'Elige primero la exportación de Search Console (ZIP o CSV).' },
   'Choose the language from the list, for example Dutch.': { nl: 'Kies de taal uit de lijst, bijvoorbeeld Nederlands.', es: 'Elige el idioma de la lista, por ejemplo español.' },
