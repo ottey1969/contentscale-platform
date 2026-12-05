@@ -39,12 +39,17 @@ test('browser: steps, "Show me", next and close; parts that are not on the page 
  await card.waitFor();
  assert.match(await card.innerText(),/Stap 1 van 3/,'query, market and Search Console are not on this page: skipped');
  assert.match(await card.innerText(),/De pagina/);
+ // The panel never blocks the page (owner e2e: the guide covered "Sign out"): text lets clicks through, the page gets room.
+ assert.equal(await page.$eval('#ownerGuide .og-card',e=>getComputedStyle(e).pointerEvents),'none');
+ assert.equal(await page.$eval('#ownerGuide .og-main',e=>getComputedStyle(e).pointerEvents),'auto');
+ assert.equal(await page.$eval('body',b=>b.classList.contains('og-room')),true);
  await page.click('#ownerGuide .og-main');
  assert.match(await card.innerText(),/Stap 2 van 3[\s\S]*Extra bewijs/);
  assert.equal(await page.$eval('#freeExtraSources',d=>d.open),true,'Next opens the part it explains');
  assert.equal(await page.$eval('#freeExtraSources',d=>d.classList.contains('og-focus')),true);
  await page.click('#ownerGuide .og-x');
  assert.equal(await page.locator('#ownerGuide .og-pill').innerText(),'Gids');
+ assert.equal(await page.$eval('body',b=>b.classList.contains('og-room')),false,'closed: no extra room');
  await page.click('#ownerGuide .og-pill');
  assert.match(await card.innerText(),/Stap 2 van 3/,'reopens where you left it');
  await page.click('#ownerGuide .og-main');await page.click('#ownerGuide .og-main');
