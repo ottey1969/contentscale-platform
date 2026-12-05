@@ -449,4 +449,10 @@ async function recordNoRewriteTextCheck(pool,id,entry){
  return r.rows[0]?r.rows[0].checks:null;
 }
 
-module.exports={recordNoRewriteTextCheck,recordImplementationReport,recordPublicationVerification,appendContentScore,treatedQuestions,saveImplementation,latestDoneFor,answerUsedForOtherQuery,importAiAnswersFromCheck,writesToday,saveSelection,setPublication,dueReminders,claimReminder,markReminder,optOutReminder,saveGscUpload,listGscUploads,claimWriting,releaseWriting,recordWriting,saveAiAnswer,listAiAnswers,listAiAnswerObservations,createInvite,getInvite,consumeInvite,refundInvite,listInvites,revokeInvite,inviteStatus,ensureTables,usage,recentResult,createCheck,setStatus,getCheck,createHireRequest,listLeads,forgetEmail,hashIp,sameKey};
+async function recordNoRewriteLinkCheck(pool,id,entry){
+ const r=await pool.query(`UPDATE growth_free_checks SET summary=jsonb_set(summary,'{no_rewrite,link_checks}',
+   COALESCE(summary#>'{no_rewrite,link_checks}','[]'::jsonb)||$2::jsonb) WHERE id=$1 AND summary ? 'no_rewrite'
+   RETURNING summary#>'{no_rewrite,link_checks}' AS checks`,[id,JSON.stringify([entry])]);
+ return r.rows[0]?r.rows[0].checks:null;
+}
+module.exports={recordNoRewriteLinkCheck,recordNoRewriteTextCheck,recordImplementationReport,recordPublicationVerification,appendContentScore,treatedQuestions,saveImplementation,latestDoneFor,answerUsedForOtherQuery,importAiAnswersFromCheck,writesToday,saveSelection,setPublication,dueReminders,claimReminder,markReminder,optOutReminder,saveGscUpload,listGscUploads,claimWriting,releaseWriting,recordWriting,saveAiAnswer,listAiAnswers,listAiAnswerObservations,createInvite,getInvite,consumeInvite,refundInvite,listInvites,revokeInvite,inviteStatus,ensureTables,usage,recentResult,createCheck,setStatus,getCheck,createHireRequest,listLeads,forgetEmail,hashIp,sameKey};

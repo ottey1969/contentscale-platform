@@ -1,5 +1,22 @@
 'use strict';
 // "Improve without rewriting" (owner 2026-12-05): one decision per page, its evidence and one measurable first action.
+// Why a proposal fits: the words of the search term that the link text contains (in the order of the search term).
+function matchWords(query,anchor){
+ const words=t=>String(t||'').toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').match(/[\p{L}\p{N}]+/gu)||[];
+ const inAnchor=new Set(words(anchor));
+ return [...new Set(words(query).filter(w=>w.length>=3&&inAnchor.has(w)))];
+}
+
+// After execution: does the source page now link to the target in its main content? null when it could not be read.
+async function linkLive({source,target,readHtml}){
+ try{
+  const r=await readHtml(source,{redirects:0,limit:1500000});
+  if(!r||r.status!==200||r.truncated||pageKey(r.final_url||source)!==pageKey(source))return {live:null};
+  const goal=pageKey(target);
+  return {live:inspectWordPressPublication(contentHtml(String(r.html||'')),source).outgoing_internal_links.some(h=>pageKey(h)===goal)};
+ }catch{return {live:null}}
+}
+
 // The research decision decides whether the text stays; when it stays, the first action is incoming internal links from
 // existing pages of the same site (the WP Connect / link audit logic, unchanged). Everything shown comes from what was
 // read: how many pages were considered, read and not readable, which already link, and where a link fits in a paragraph
@@ -65,7 +82,8 @@ async function inboundLinkEvidence({target,query='',candidates=[],readHtml,maxPa
  }
  const checked=pages.filter(p=>p.status==='checked');
  const proposals=automaticSuggestions(checked.filter(p=>!p.links_to_target),target,query,limit,{client:true})
-  .map(p=>({source:p.source,target:p.target,anchor:p.anchor,heading:p.heading||null,paragraph:String(p.paragraph||'').slice(0,600)}));
+  .map(p=>({source:p.source,target:p.target,anchor:p.anchor,heading:p.heading||null,paragraph:String(p.paragraph||'').slice(0,600),
+   match_words:matchWords(query,p.anchor)}));
  return {status:'OBSERVED',pages_considered:urls.length,candidates_found:candidates.length,pages_read:checked.length,
   pages_unavailable:urls.length-checked.length,already_linking:checked.filter(p=>p.links_to_target).map(p=>p.url),proposals};
 }
@@ -99,8 +117,8 @@ async function buildNoRewrite({target,query,decision,sitemapUrls=[],readHtml,lan
  try{links=await inboundLinkEvidence({target,query,candidates:candidatePages(target,{sitemapUrls,targetHtml}),readHtml})}
  catch{links={status:'UNAVAILABLE'}}
  const d=decideNoRewrite({decision,links});
- return {...d,target,links,text,text_checks:[],prewrite_url:prewriteLink({target,query,verdict:d.verdict,lang}),
+ return {...d,target,links,text,text_checks:[],link_checks:[],prewrite_url:prewriteLink({target,query,verdict:d.verdict,lang}),
   note:'No ranking or traffic change is predicted. Nothing was changed on the website.'};
 }
 
-module.exports={buildNoRewrite,inboundLinkEvidence,candidatePages,decideNoRewrite,textFingerprint,mainText,prewriteLink,pageKey,MAX_PAGES,MAX_PROPOSALS};
+module.exports={linkLive,matchWords,buildNoRewrite,inboundLinkEvidence,candidatePages,decideNoRewrite,textFingerprint,mainText,prewriteLink,pageKey,MAX_PAGES,MAX_PROPOSALS};
