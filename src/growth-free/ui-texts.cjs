@@ -6,6 +6,14 @@
 // [English, Dutch, Spanish]
 const ROWS = [
   // Improve without rewriting (owner 2026-12-05)
+  ["ContentScore {n}/{n}. From {n} the text can stay.", "ContentScore {n}/{n}. Vanaf {n} kan de tekst blijven.", "ContentScore {n}/{n}. Desde {n} el texto puede quedarse."],
+  ["Improve the core answers first: ContentScore {n}/{n}, below the {n} needed to keep the text.", "Verbeter eerst de kernantwoorden: ContentScore {n}/{n}, onder de {n} die nodig is om de tekst te behouden.", "Mejora primero las respuestas clave: ContentScore {n}/{n}, por debajo de los {n} necesarios para conservar el texto."],
+  ["No topic is missing compared with the ranking pages, but the text itself scores too low. Make the core answers precise: which product or service, which property, which value and under which conditions.", "Er ontbreekt geen onderwerp vergeleken met de rankende pagina's, maar de tekst zelf scoort te laag. Maak de kernantwoorden precies: welk product of welke dienst, welke eigenschap, welke waarde en onder welke voorwaarden.", "No falta ningún tema frente a las páginas que posicionan, pero el texto en sí puntúa demasiado bajo. Haz precisas las respuestas clave: qué producto o servicio, qué característica, qué valor y en qué condiciones."],
+  ["Weakest points from the scan:", "Zwakste punten uit de scan:", "Puntos más débiles del análisis:"],
+  ["After that: incoming links", "Daarna: inkomende links", "Después: enlaces entrantes"],
+  ["No topic is missing, but the quality of the text could not be assessed.", "Er ontbreekt geen onderwerp, maar de kwaliteit van de tekst kon niet worden beoordeeld.", "No falta ningún tema, pero no se pudo evaluar la calidad del texto."],
+  ["Run the ContentScore scan on this page: from {n}/{n} the text can stay.", "Doe de ContentScore-scan op deze pagina: vanaf {n}/{n} kan de tekst blijven.", "Haz el análisis ContentScore de esta página: desde {n}/{n} el texto puede quedarse."],
+  ["Improve the core answers in Free Pre-Write", "Verbeter de kernantwoorden in Free Pre-Write", "Mejora las respuestas clave en Free Pre-Write"],
   ["No incoming links found in {n} pages read.", "Geen inkomende links gevonden in {n} gelezen pagina's.", "No se encontraron enlaces entrantes en {n} páginas leídas."],
   ["We tried to read {n} of the {n} known pages of this site.", "We probeerden {n} van de {n} bekende pagina's van deze site te lezen.", "Intentamos leer {n} de las {n} páginas conocidas de este sitio."],
   ["{n} could not be read.", "{n} konden niet worden gelezen.", "{n} no se pudieron leer."],

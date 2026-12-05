@@ -88,26 +88,44 @@ async function inboundLinkEvidence({target,query='',candidates=[],readHtml,maxPa
   pages_unavailable:urls.length-checked.length,already_linking:checked.filter(p=>p.links_to_target).map(p=>p.url),proposals};
 }
 
-// The research decision decides whether the text stays; this layer never overrules it.
+// The research decision decides whether the text CAN stay; this layer never overrules it. Owner 2026-12-05: Free Growth
+// is public, so "keep the text" also needs a ContentScore of at least 70/100. Below it the core answers come first;
+// without a score the quality is "not assessed" and the text is never called good.
+const QUALITY_THRESHOLD=70;
 const VERDICT={IMPROVE_EXISTING:'EXPAND_SAME_URL',NEW_DISTINCT_PAGE:'NEW_PAGE',DATA_BLOCKED:'UNDECIDED'};
-function decideNoRewrite({decision,links}){
- const verdict=VERDICT[decision]||(links?.status==='OBSERVED'&&links.proposals.length?'KEEP_TEXT_ADD_LINKS':
-  links?.status==='OBSERVED'?'KEEP_TEXT_NO_LINK_FOUND':'KEEP_TEXT_LINKS_UNKNOWN');
+function decideNoRewrite({decision,links,quality}){
+ let verdict=VERDICT[decision];
+ if(!verdict){
+  const score=Number(quality&&quality.score);
+  if(!quality||!Number.isFinite(score))verdict='QUALITY_NOT_ASSESSED';
+  else if(score<QUALITY_THRESHOLD)verdict='IMPROVE_CORE_ANSWERS';
+  else verdict=links?.status==='OBSERVED'&&links.proposals.length?'KEEP_TEXT_ADD_LINKS':links?.status==='OBSERVED'?'KEEP_TEXT_NO_LINK_FOUND':'KEEP_TEXT_LINKS_UNKNOWN';
+ }
  const first={KEEP_TEXT_ADD_LINKS:'ADD_INCOMING_LINKS',KEEP_TEXT_NO_LINK_FOUND:'LEAVE_AND_MEASURE',KEEP_TEXT_LINKS_UNKNOWN:'LEAVE_AND_MEASURE',
+  IMPROVE_CORE_ANSWERS:'PREWRITE_IMPROVE',QUALITY_NOT_ASSESSED:'RUN_SCAN',
   EXPAND_SAME_URL:'PREWRITE_EXPAND',NEW_PAGE:'PREWRITE_NEW_PAGE',UNDECIDED:'NONE'}[verdict];
  return {verdict,first_action:first,keeps_text:verdict.startsWith('KEEP_TEXT')};
+}
+// The scan result as evidence: score, threshold and the three most serious findings (most serious first).
+const RANK={critical:0,high:1,medium:2,low:3};
+function qualityOf(scan){
+ if(!scan||!Number.isFinite(Number(scan.score)))return null;
+ const recs=(Array.isArray(scan.recommendations)?scan.recommendations:[]).map((r,i)=>({r,i}))
+  .sort((a,b)=>(RANK[String(a.r.priority||'').toLowerCase()]??4)-(RANK[String(b.r.priority||'').toLowerCase()]??4)||a.i-b.i)
+  .slice(0,3).map(({r})=>({title:String(r.title||'').slice(0,160),description:String(r.description||'').slice(0,300)}));
+ return {score:Number(scan.score),threshold:QUALITY_THRESHOLD,scanned_at:scan.scanned_at||null,weakest:recs};
 }
 
 // Pre-Write, prefilled: the same site, the researched question and (for an expansion) the exact path of this page.
 function prewriteLink({target,query,verdict,lang='en'}){
- if(!['EXPAND_SAME_URL','NEW_PAGE'].includes(verdict))return null;
+ if(!['EXPAND_SAME_URL','NEW_PAGE','IMPROVE_CORE_ANSWERS'].includes(verdict))return null;
  const u=new URL(target),p=new URLSearchParams({lang:['en','nl','es'].includes(lang)?lang:'en',website:u.origin+'/'});
  if(query)p.set('keyword',String(query).slice(0,300));
- if(verdict==='EXPAND_SAME_URL'&&u.pathname!=='/')p.set('slug',u.pathname.slice(0,120));
+ if(verdict!=='NEW_PAGE'&&u.pathname!=='/')p.set('slug',u.pathname.slice(0,120));
  return '/free-pre-write?'+p.toString();
 }
 
-async function buildNoRewrite({target,query,decision,sitemapUrls=[],readHtml,lang='en'}){
+async function buildNoRewrite({target,query,decision,sitemapUrls=[],readHtml,scan=null,lang='en'}){
  let targetHtml='',text=null;
  try{
   const r=await readHtml(target,{redirects:0,limit:1500000});
@@ -116,9 +134,13 @@ async function buildNoRewrite({target,query,decision,sitemapUrls=[],readHtml,lan
  let links;
  try{links=await inboundLinkEvidence({target,query,candidates:candidatePages(target,{sitemapUrls,targetHtml}),readHtml})}
  catch{links={status:'UNAVAILABLE'}}
- const d=decideNoRewrite({decision,links});
- return {...d,target,links,text,text_checks:[],link_checks:[],prewrite_url:prewriteLink({target,query,verdict:d.verdict,lang}),
-  note:'No ranking or traffic change is predicted. Nothing was changed on the website.'};
+ // The GRAAF ContentScore runs only when the research says the text can stay (it decides whether it really can).
+ let scan_result=null;
+ if(!VERDICT[decision]&&typeof scan==='function'){try{scan_result=await scan(target)}catch{scan_result=null}}
+ const quality=qualityOf(scan_result);
+ const d=decideNoRewrite({decision,links,quality});
+ return {...d,target,links,quality,text,text_checks:[],link_checks:[],prewrite_url:prewriteLink({target,query,verdict:d.verdict,lang}),
+  scan_result:quality?scan_result:null,note:'No ranking or traffic change is predicted. Nothing was changed on the website.'};
 }
 
-module.exports={linkLive,matchWords,buildNoRewrite,inboundLinkEvidence,candidatePages,decideNoRewrite,textFingerprint,mainText,prewriteLink,pageKey,MAX_PAGES,MAX_PROPOSALS};
+module.exports={QUALITY_THRESHOLD,qualityOf,linkLive,matchWords,buildNoRewrite,inboundLinkEvidence,candidatePages,decideNoRewrite,textFingerprint,mainText,prewriteLink,pageKey,MAX_PAGES,MAX_PROPOSALS};

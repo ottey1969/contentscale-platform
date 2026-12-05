@@ -50,10 +50,14 @@ test('at most 15 pages are read and at most 5 proposals are shown',async()=>{
 });
 
 test('the research decision decides whether the text stays; links never overrule it',()=>{
- const found={status:'OBSERVED',proposals:[{}]},none={status:'OBSERVED',proposals:[]};
- assert.deepEqual(nr.decideNoRewrite({decision:'NO_CHANGE',links:found}),{verdict:'KEEP_TEXT_ADD_LINKS',first_action:'ADD_INCOMING_LINKS',keeps_text:true});
- assert.equal(nr.decideNoRewrite({decision:'NO_CHANGE',links:none}).verdict,'KEEP_TEXT_NO_LINK_FOUND');
- assert.equal(nr.decideNoRewrite({decision:'NO_CHANGE',links:{status:'UNAVAILABLE'}}).verdict,'KEEP_TEXT_LINKS_UNKNOWN');
+ const found={status:'OBSERVED',proposals:[{}]},none={status:'OBSERVED',proposals:[]},good={score:70},weak={score:69};
+ assert.deepEqual(nr.decideNoRewrite({decision:'NO_CHANGE',links:found,quality:good}),{verdict:'KEEP_TEXT_ADD_LINKS',first_action:'ADD_INCOMING_LINKS',keeps_text:true});
+ assert.equal(nr.decideNoRewrite({decision:'NO_CHANGE',links:none,quality:good}).verdict,'KEEP_TEXT_NO_LINK_FOUND');
+ assert.equal(nr.decideNoRewrite({decision:'NO_CHANGE',links:{status:'UNAVAILABLE'},quality:good}).verdict,'KEEP_TEXT_LINKS_UNKNOWN');
+ // Owner 2026-12-05: a public tool must not tell a weak page to keep its text. "Keep the text" needs ContentScore >= 70.
+ assert.equal(nr.QUALITY_THRESHOLD,70);
+ assert.deepEqual(nr.decideNoRewrite({decision:'NO_CHANGE',links:found,quality:weak}),{verdict:'IMPROVE_CORE_ANSWERS',first_action:'PREWRITE_IMPROVE',keeps_text:false});
+ assert.deepEqual(nr.decideNoRewrite({decision:'NO_CHANGE',links:found,quality:null}),{verdict:'QUALITY_NOT_ASSESSED',first_action:'RUN_SCAN',keeps_text:false});
  assert.deepEqual(nr.decideNoRewrite({decision:'IMPROVE_EXISTING',links:found}),{verdict:'EXPAND_SAME_URL',first_action:'PREWRITE_EXPAND',keeps_text:false});
  assert.equal(nr.decideNoRewrite({decision:'NEW_DISTINCT_PAGE',links:found}).first_action,'PREWRITE_NEW_PAGE');
  assert.deepEqual(nr.decideNoRewrite({decision:'DATA_BLOCKED',links:found}),{verdict:'UNDECIDED',first_action:'NONE',keeps_text:false});
@@ -73,19 +77,32 @@ test('Pre-Write link: expansion keeps the exact path, a new page does not, other
  const n=new URL(nr.prewriteLink({target:T,query:'q',verdict:'NEW_PAGE'}),'https://app.test');
  assert.equal(n.searchParams.get('slug'),null);
  assert.equal(nr.prewriteLink({target:T,query:'q',verdict:'KEEP_TEXT_ADD_LINKS'}),null);
+ assert.equal(new URL(nr.prewriteLink({target:T,query:'q',verdict:'IMPROVE_CORE_ANSWERS'}),'https://app.test').searchParams.get('slug'),'/roof-repair/');
 });
 
 test('buildNoRewrite: one object with decision, evidence, text fingerprint and no promise',async()=>{
- const r=await nr.buildNoRewrite({target:T,query:'emergency roof repair',decision:'NO_CHANGE',sitemapUrls:['https://example.com/broken/','https://example.com/blog/gutters/'],readHtml});
+ const scanned=[];const scan=async u=>{scanned.push(u);return {url:u,score:82,quality:'good',scanned_at:'2026-12-05T00:00:00Z',recommendations:[{title:'Add a source',priority:'low',description:'d'}]}};
+ const r=await nr.buildNoRewrite({target:T,query:'emergency roof repair',decision:'NO_CHANGE',sitemapUrls:['https://example.com/broken/','https://example.com/blog/gutters/'],readHtml,scan});
+ assert.deepEqual(scanned,[T]);assert.equal(r.quality.score,82);assert.equal(r.quality.threshold,70);assert.equal(r.scan_result.score,82,'the scan is also kept for the GRAAF history');
  assert.equal(r.verdict,'KEEP_TEXT_ADD_LINKS');assert.equal(r.links.proposals[0].source,'https://example.com/storm-damage/');
  assert.equal(r.links.pages_unavailable,1);assert.match(r.text.sha256,/^[0-9a-f]{64}$/);assert.deepEqual(r.text_checks,[]);
  assert.match(r.note,/No ranking or traffic change is predicted/);
- const down=await nr.buildNoRewrite({target:T,query:'q',decision:'NO_CHANGE',readHtml:async()=>{throw Error('x')}});
- assert.equal(down.text,null);assert.equal(down.links.pages_considered,0);
+ const down=await nr.buildNoRewrite({target:T,query:'q',decision:'NO_CHANGE',readHtml:async()=>{throw Error('x')},scan:async()=>{throw Error('scan down')}});
+ assert.equal(down.text,null);assert.equal(down.links.pages_considered,0);assert.equal(down.verdict,'QUALITY_NOT_ASSESSED');assert.equal(down.quality,null);
+ const weak=await nr.buildNoRewrite({target:T,query:'emergency roof repair',decision:'NO_CHANGE',readHtml,scan:async u=>({url:u,score:41,scanned_at:'2026-12-05T00:00:00Z',
+  recommendations:[{title:'Low',priority:'low',description:'a'},{title:'Vague claims',priority:'high',description:'b'},{title:'No sources',priority:'critical',description:'c'},{title:'Mid',priority:'medium',description:'e'},{title:'Mid2',priority:'medium',description:'f'}]})});
+ assert.equal(weak.verdict,'IMPROVE_CORE_ANSWERS');assert.equal(weak.keeps_text,false);
+ assert.deepEqual(weak.quality.weakest.map(x=>x.title),['No sources','Vague claims','Mid'],'the three most serious findings, most serious first');
+ assert.match(weak.prewrite_url,/slug=%2Froof-repair%2F/);
+ let asked=0;await nr.buildNoRewrite({target:T,query:'q',decision:'IMPROVE_EXISTING',readHtml,scan:async()=>{asked++;return null}});
+ assert.equal(asked,0,'the scan only runs when the text could stay');
 });
 
 test('the check stores the decision with the summary, and a failure never fails the check',()=>{
- assert.match(routes,/try\{summary\.no_rewrite=await buildNoRewrite\(\{target:job\.url,query:summary\.checked&&summary\.checked\.search_term\|\|job\.query,decision:summary\.decision,sitemapUrls:job\.sitemap\?\.urls\|\|\[\],readHtml:engineDeps\.fetchLive\|\|fetchPublicGrowthHtml\}\)\}catch\(e\)\{summary\.no_rewrite=\{status:'UNAVAILABLE'\}\}/);
+ assert.match(routes,/try\{summary\.no_rewrite=await buildNoRewrite\(\{target:job\.url,query:summary\.checked&&summary\.checked\.search_term\|\|job\.query,decision:summary\.decision,sitemapUrls:job\.sitemap\?\.urls\|\|\[\],readHtml:engineDeps\.fetchLive\|\|fetchPublicGrowthHtml,scan:engineDeps\.contentScan\|\|defaultContentScan\}\);/);
+ assert.match(routes,/catch\(e\)\{summary\.no_rewrite=\{status:'UNAVAILABLE'\}\}/);
+ assert.match(routes,/delete summary\.no_rewrite\.scan_result/,'the raw scan is not stored twice');
+ assert.match(routes,/if\(noRewriteScan\)await storage\.appendContentScore\(pool,\{checkId:job\.id,result:noRewriteScan\}\)/,'and becomes the first GRAAF measurement');
  const at=routes.indexOf('summary.no_rewrite=await buildNoRewrite'),done=routes.indexOf("await storage.setStatus(pool,job.id,{status:'DONE',decision:summary.decision,summary,report:out.report})");
  assert.ok(at>0&&at<done,'computed before the result is stored');
 });
@@ -114,12 +131,23 @@ test('result page: the decision first, then the evidence counts, the proposals a
  const html=renderer()({no_rewrite:{verdict:'KEEP_TEXT_ADD_LINKS',first_action:'ADD_INCOMING_LINKS',keeps_text:true,target:T,
   links:{status:'OBSERVED',pages_considered:15,pages_read:13,pages_unavailable:2,candidates_found:40,already_linking:[],
    proposals:[{source:'https://example.com/storm-damage/',target:T,anchor:'emergency roof repair',heading:'After a storm',paragraph:'Most homes need emergency roof repair after hail.',match_words:['roof','repair']}]},
-  text:{sha256:'b'.repeat(64),chars:120},text_checks:[],link_checks:[{index:0,checked_at:'2026-12-01T00:00:00Z',live:false},{index:0,checked_at:'2026-12-03T00:00:00Z',live:true},{index:0,checked_at:'2026-12-04T00:00:00Z',live:true}],note:'No ranking or traffic change is predicted. Nothing was changed on the website.'}});
+  quality:{score:78,threshold:70,scanned_at:'2026-12-05T00:00:00Z',weakest:[]},text:{sha256:'b'.repeat(64),chars:120},text_checks:[],link_checks:[{index:0,checked_at:'2026-12-01T00:00:00Z',live:false},{index:0,checked_at:'2026-12-03T00:00:00Z',live:true},{index:0,checked_at:'2026-12-04T00:00:00Z',live:true}],note:'No ranking or traffic change is predicted. Nothing was changed on the website.'}});
  assert.match(html,/id="noRewrite"/);
  assert.match(visible(html),/Keep the text\. Add incoming links from these 1 existing page\(s\)\./);
  assert.match(visible(html),/No incoming links found in 13 pages read\. We tried to read 15 of the 40 known pages of this site\. 2 could not be read\./);
  assert.match(visible(html),/Link text contains these words of the search term: roof, repair/);
  assert.match(html,/class="ghost nrLinkCheck" data-i="0"/);
+ assert.match(visible(html),/ContentScore 78\/100\. From 70 the text can stay\./);
+ const weakHtml=renderer()({no_rewrite:{verdict:'IMPROVE_CORE_ANSWERS',keeps_text:false,target:T,prewrite_url:'/free-pre-write?lang=en&slug=%2Froof-repair%2F',
+  quality:{score:41,threshold:70,weakest:[{title:'No sources',description:'Add sources'}]},links:{status:'OBSERVED',pages_considered:2,pages_read:2,pages_unavailable:0,candidates_found:2,already_linking:[],
+  proposals:[{source:'https://example.com/a/',anchor:'roof repair',paragraph:'roof repair',match_words:['roof']}]},text_checks:[]}});
+ const wv=visible(weakHtml);
+ assert.match(wv,/Improve the core answers first: ContentScore 41\/100, below the 70 needed to keep the text\./);
+ assert.match(wv,/Weakest points from the scan:.*No sources/);
+ assert.match(wv,/After that: incoming links/);assert.doesNotMatch(weakHtml,/id="nrTextCheck"/,'no text proof when the text is meant to change');assert.doesNotMatch(wv,/The research found that this page already fits/);
+ assert.match(weakHtml,/href="\/free-pre-write\?lang=nl&amp;slug=/);
+ const na=visible(renderer()({no_rewrite:{verdict:'QUALITY_NOT_ASSESSED',keeps_text:false,target:T,quality:null,links:{status:'UNAVAILABLE'},text_checks:[]}}));
+ assert.match(na,/No topic is missing, but the quality of the text could not be assessed\./);assert.match(na,/Run the ContentScore scan on this page: from 70\/100 the text can stay\./);
  assert.match(html,/emergency roof repair/);assert.match(html,/After a storm/);
  assert.match(html,/id="nrTextCheck"/);
  assert.doesNotMatch(html,/<a [^>]*href="https:\/\/(?!example\.com)/,'no links to other sites');
@@ -141,7 +169,11 @@ test('NL and ES translations exist for every sentence of the block',()=>{
   'This search needs its own page: make a brief for a new page in Free Pre-Write','Undecided: not enough reliable evidence for a decision.',
   'Keep the text. Leave the page as it is and measure.','Incoming links could not be checked for this page.',
   'No incoming links found in {n} pages read.','We tried to read {n} of the {n} known pages of this site.','{n} could not be read.',
-  'Link text contains these words of the search term:','Check that this link is live','Link live since','Link not found on the page yet'])
+  'Link text contains these words of the search term:','Check that this link is live','Link live since','Link not found on the page yet',
+  'ContentScore {n}/{n}. From {n} the text can stay.','Improve the core answers first: ContentScore {n}/{n}, below the {n} needed to keep the text.',
+  'No topic is missing compared with the ranking pages, but the text itself scores too low. Make the core answers precise: which product or service, which property, which value and under which conditions.',
+  'Weakest points from the scan:','After that: incoming links','No topic is missing, but the quality of the text could not be assessed.',
+  'Run the ContentScore scan on this page: from {n}/{n} the text can stay.','Improve the core answers in Free Pre-Write'])
   assert.ok(rows.includes(JSON.stringify(s).slice(1,-1)),s);
  assert.ok(rows.includes('Verbeteren zonder herschrijven')&&rows.includes('Mejorar sin reescribir'));
 });
@@ -166,7 +198,7 @@ test('PostgreSQL: a real check stores the decision; the text check proves "uncha
  const a=express();a.use(express.json());
  registerFreeGrowth(a,pool,{config:{...freeGrowthConfig({GROWTH_FREE_ACCESS_KEYS:'nr-key-12345'}),perIp:50,daily:50,perEmail:50,adminKey:'synthetic-owner-admin-key-nr'},
   engine:async()=>({statusCode:200,report:{editorial_decision_gate:{decision:'NO_CHANGE',focus_query:'emergency roof repair'},search_discovery:{}}}),
-  engineDeps:{fetchLive,questionFetch:async()=>({ok:false,json:async()=>({})}),answerFetch:async()=>({ok:false,json:async()=>({})})}});
+  engineDeps:{fetchLive,contentScan:async u=>({url:u,score:82,quality:'good',scanned_at:new Date().toISOString(),recommendations:[]}),questionFetch:async()=>({ok:false,json:async()=>({})}),answerFetch:async()=>({ok:false,json:async()=>({})})}});
  const srv=a.listen(0);t.after(()=>srv.close());const base='http://127.0.0.1:'+srv.address().port;
  const r=await (await fetch(base+'/api/free-growth/admin/run',{method:'POST',headers:{'Content-Type':'application/json','x-admin-key':'synthetic-owner-admin-key-nr'},
   body:JSON.stringify({url:T,query:'emergency roof repair'})})).json();
@@ -176,6 +208,8 @@ test('PostgreSQL: a real check stores the decision; the text check proves "uncha
  assert.equal(d.status,'DONE',JSON.stringify(d).slice(0,300));
  const n=d.summary.no_rewrite;
  assert.equal(n.verdict,'KEEP_TEXT_ADD_LINKS');assert.equal(n.links.proposals[0].source,'https://example.com/storm-damage/');assert.match(n.text.sha256,/^[0-9a-f]{64}$/);
+ assert.equal(n.quality.score,82);assert.equal(n.scan_result,undefined,'the raw scan is not in the summary');
+ assert.equal(d.contentscore_history.length,1,'the deciding scan is the first GRAAF measurement');assert.equal(d.contentscore_history[0].score,82);
  const check=async()=>(await fetch(base+'/api/free-growth/checks/'+id+'/text-check?k='+k,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).json();
  const one=await check();assert.equal(one.success,true);assert.equal(one.check.unchanged,true);
  live[T]=live[T].replace('storm damage fast','hail damage fast');
