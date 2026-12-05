@@ -10,7 +10,7 @@ const STEPS={
   {target:'#freeExtraSources',k:'extra'},{target:'#freeGscSection,#noGsc',k:'gsc'},{target:'#freePrimaryRun,#f button[type=submit]',k:'start'}
  ],
  result:[
-  {target:'#noRewrite',k:'decision'},{target:'#noRewrite .nr-proposals',k:'links'},{target:'#nrTextCheck',k:'text'},
+  {target:'#noRewrite',k:'decision'},{target:'#noRewrite .nr-weakest',k:'weak'},{target:'#noRewrite .nr-proposals',k:'links'},{target:'#noRewrite .nr-effort',k:'effort'},{target:'#nrTextCheck',k:'text'},
   {target:'#growthOneBrief',k:'brief'},{target:'#freeAiResearch',k:'ai'},{target:'#stepReview',k:'choose'},
   {target:'#briefExport',k:'write'},{target:'#stepPublish',k:'publish'},{target:'#freeProofHistory',k:'proof'}
  ]
@@ -23,7 +23,9 @@ const T={
   extra:['Extra evidence (optional)','Add AI answers, a Search Console export or the sitemap.','With the sitemap the check can also look for incoming links from your other pages; Search Console shows real search terms.'],
   gsc:['Search Console','Upload the export filtered on exactly this page, or tick that you have none.','Only an export for exactly this page counts as evidence.'],
   start:['Start','Start the check. As the owner it does not count towards any limit.','The result opens on its own page; this guide continues there.'],
-  decision:['Decision: improve without rewriting','Read the decision first: keep the text (only with a ContentScore of 70 or more), improve the core answers, expand this page or make a new page. Then look at how many pages were read.','With zero links found, the coverage decides how much the advice is worth.'],
+  decision:['Decision: improve without rewriting','Read the decision first: keep the text (only with a ContentScore of 70 or more and no copied text), write it in your own words, improve the core answers, expand this page or make a new page. Then look at how many pages were read.','With zero links found, the coverage decides how much the advice is worth.'],
+  weak:['Improve the core answers','The page scores below 70: start with the weakest points from the scan, then open Free Pre-Write for this same page.','Links to a weak page send visitors to text that does not convince yet; the text comes first.'],
+  effort:['Evidence of effort','Check the countable signs: author, sources, own images, date, interactive parts and how much text is copied from ranking pages.','Google\'s quality raters judge the effort behind the main content; from 30% copied text the page never keeps its text.'],
   links:['Place incoming links','Approve the proposals that fit, place them (WP Connect), then click "Check that this link is live" for each link.','The first successful check records when the change was live at the latest: the start of the measurement.'],
   text:['Prove the text stayed the same','After placing the links, click "Check that the text stayed the same".','It shows that only the links changed, not the text of the page.'],
   brief:['The research result','What Google shows for this search and what the ranking pages explain.','This is the basis under the decision.'],
@@ -39,7 +41,9 @@ const T={
   extra:['Extra bewijs (optioneel)','Voeg AI-antwoorden, een Search Console-export of de sitemap toe.','Met de sitemap zoekt de check ook naar inkomende links vanaf je andere pagina\'s; Search Console laat echte zoektermen zien.'],
   gsc:['Search Console','Upload de export gefilterd op precies deze pagina, of vink aan dat je die niet hebt.','Alleen een export voor precies deze pagina telt als bewijs.'],
   start:['Start','Start de check. Als owner telt hij niet mee voor een limiet.','Het resultaat opent op een eigen pagina; de gids gaat daar verder.'],
-  decision:['Besluit: verbeteren zonder herschrijven','Lees eerst het besluit: tekst behouden (alleen bij een ContentScore van 70 of hoger), kernantwoorden verbeteren, deze pagina uitbreiden of een nieuwe pagina maken. Kijk daarna hoeveel pagina\'s zijn gelezen.','Bij nul gevonden links bepaalt de dekking hoeveel het advies waard is.'],
+  decision:['Besluit: verbeteren zonder herschrijven','Lees eerst het besluit: tekst behouden (alleen bij een ContentScore van 70 of hoger en zonder gekopieerde tekst), in eigen woorden schrijven, kernantwoorden verbeteren, deze pagina uitbreiden of een nieuwe pagina maken. Kijk daarna hoeveel pagina\'s zijn gelezen.','Bij nul gevonden links bepaalt de dekking hoeveel het advies waard is.'],
+  weak:['Kernantwoorden verbeteren','De pagina scoort onder de 70: begin bij de zwakste punten uit de scan en open daarna Free Pre-Write voor deze zelfde pagina.','Links naar een zwakke pagina sturen bezoekers naar tekst die nog niet overtuigt; eerst de tekst.'],
+  effort:['Bewijs van moeite','Bekijk de telbare tekenen: auteur, bronnen, eigen afbeeldingen, datum, interactieve onderdelen en hoeveel tekst van rankende pagina\'s is gekopieerd.','De kwaliteitsbeoordelaars van Google wegen de moeite achter de hoofdinhoud; vanaf 30% gekopieerde tekst blijft de tekst nooit staan.'],
   links:['Inkomende links plaatsen','Keur de voorstellen goed die passen, plaats ze (WP Connect) en klik daarna per link op "Controleer dat deze link live staat".','De eerste geslaagde controle legt vast wanneer de wijziging uiterlijk live stond: het begin van de meting.'],
   text:['Bewijzen dat de tekst gelijk bleef','Klik na het plaatsen van de links op "Controleer dat de tekst gelijk is gebleven".','Zo laat je zien dat alleen de links veranderden en niet de tekst van de pagina.'],
   brief:['Het onderzoeksresultaat','Wat Google voor deze zoekopdracht laat zien en wat de rankende pagina\'s uitleggen.','Dit is de basis onder het besluit.'],
@@ -55,7 +59,9 @@ const T={
   extra:['Pruebas adicionales (opcional)','Añade respuestas de IA, una exportación de Search Console o el sitemap.','Con el sitemap la comprobación también busca enlaces entrantes desde tus otras páginas; Search Console muestra búsquedas reales.'],
   gsc:['Search Console','Sube la exportación filtrada exactamente por esta página, o marca que no la tienes.','Solo cuenta como prueba una exportación de exactamente esta página.'],
   start:['Empezar','Inicia la comprobación. Como propietario no cuenta para ningún límite.','El resultado se abre en su propia página; la guía sigue allí.'],
-  decision:['Decisión: mejorar sin reescribir','Lee primero la decisión: conservar el texto (solo con un ContentScore de 70 o más), mejorar las respuestas clave, ampliar esta página o crear una nueva. Luego mira cuántas páginas se leyeron.','Si no se encontró ningún enlace, la cobertura decide cuánto vale el consejo.'],
+  decision:['Decisión: mejorar sin reescribir','Lee primero la decisión: conservar el texto (solo con un ContentScore de 70 o más y sin texto copiado), escribirlo con tus palabras, mejorar las respuestas clave, ampliar esta página o crear una nueva. Luego mira cuántas páginas se leyeron.','Si no se encontró ningún enlace, la cobertura decide cuánto vale el consejo.'],
+  weak:['Mejorar las respuestas clave','La página puntúa por debajo de 70: empieza por los puntos más débiles del análisis y luego abre Free Pre-Write para esta misma página.','Los enlaces a una página débil llevan a visitantes a un texto que aún no convence; primero el texto.'],
+  effort:['Pruebas de esfuerzo','Revisa las señales contables: autor, fuentes, imágenes propias, fecha, partes interactivas y cuánto texto está copiado de páginas que posicionan.','Los evaluadores de calidad de Google valoran el esfuerzo detrás del contenido principal; desde un 30% de texto copiado la página nunca conserva su texto.'],
   links:['Colocar enlaces entrantes','Aprueba las propuestas que encajan, colócalas (WP Connect) y después pulsa "Comprueba que este enlace está publicado" en cada enlace.','La primera comprobación correcta registra cuándo estaba publicado el cambio como muy tarde: el inicio de la medición.'],
   text:['Probar que el texto no cambió','Después de colocar los enlaces, pulsa "Comprueba que el texto sigue igual".','Así demuestras que solo cambiaron los enlaces y no el texto de la página.'],
   brief:['El resultado de la investigación','Lo que Google muestra para esta búsqueda y lo que explican las páginas que posicionan.','Es la base de la decisión.'],
