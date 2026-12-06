@@ -36,6 +36,8 @@ const RULES=Object.freeze({BASELINE_DAYS:14,FOLLOW_UP_DAYS:42,CHECK_EVERY_DAYS:3
  // Practical importance chosen beforehand (difference in exact-page citations per valid check), not significance.
  ASSOCIATION_POINTS:0.15});
 const STEP=RULES.CHECK_EVERY_DAYS*DAY;
+// Positions (Serper.dev) every other day over the whole test, for the chart per page (owner 2026-12-06).
+const RANK_EVERY_MS=2*DAY;
 // Device (owner 2026-12-06): one device, or both. With both, every check runs on mobile and on desktop and the outcome is
 // worked out per device; the overall result only stands when both devices agree.
 const DEVICE_CHOICES=['mobile','desktop','both'];
@@ -261,4 +263,4 @@ function validateTest(body){
 }
 
 module.exports={RULES,TYPES,FROZEN,PART_LABEL,fingerprint,guardPrint,changedParts,coreAnswerState,contentLinks,linksTo,citation,windows,slotAt,
- plannedSlots,slotResults,counts,guardCoverage,execution,outcome,validateTest,coreAnswerIssue,DEVICE_CHOICES,devicesOf,combinedOutcome,organicPosition,pageKey,DAY,STEP};
+ plannedSlots,slotResults,counts,guardCoverage,execution,outcome,validateTest,coreAnswerIssue,DEVICE_CHOICES,devicesOf,combinedOutcome,organicPosition,pageKey,DAY,STEP,RANK_EVERY_MS};

@@ -38,8 +38,9 @@ async function ensure(pool){
   // DataForSEO queue (owner 2026-12-06): a check is posted (QUEUED, task_id, cost) and read in a later pass.
   'ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS task_id TEXT','ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS cost NUMERIC',
   `CREATE TABLE IF NOT EXISTS growth_test_ranks(id BIGSERIAL PRIMARY KEY,test_id BIGINT NOT NULL REFERENCES growth_tests(id),page_id BIGINT NOT NULL REFERENCES growth_test_pages(id),
-   phase TEXT NOT NULL,slot INT NOT NULL,checked_at TIMESTAMPTZ NOT NULL,status TEXT NOT NULL,position INT,depth INT,error TEXT)`,
-  'CREATE UNIQUE INDEX IF NOT EXISTS growth_test_ranks_slot ON growth_test_ranks(page_id,phase,slot)',
+   phase TEXT NOT NULL,day INT NOT NULL,checked_at TIMESTAMPTZ NOT NULL,status TEXT NOT NULL,position INT,depth INT,error TEXT)`,
+  // Positions every other day over the whole test (owner 2026-12-06), for the chart per page.
+  'CREATE UNIQUE INDEX IF NOT EXISTS growth_test_ranks_day ON growth_test_ranks(page_id,day)',
   'UPDATE growth_test_checks c SET device=t.device FROM growth_tests t WHERE c.test_id=t.id AND c.device IS NULL',
   'DROP INDEX IF EXISTS growth_test_checks_slot',
   'CREATE UNIQUE INDEX IF NOT EXISTS growth_test_checks_slot_device ON growth_test_checks(page_id,phase,slot,device,attempt)',
@@ -159,14 +160,16 @@ async function runTest(pool,test,{now=new Date(),readHtml=fetchPublicGrowthHtml,
      else await client.query("UPDATE growth_test_checks SET status='FAILED',error=$2 WHERE id=$1",[claim.rows[0].id,sub.error||'check failed']);
     }else{let r;try{r=await aio(q)}catch(e){r={status:'FAILED',error:'check failed'}}await finish(claim.rows[0].id,r,p)}
    }
-   // b. Position up to 100, once per page per slot (Serper.dev, no device choice).
-   if(rank)for(const p of pages){
-    const has=(await client.query('SELECT 1 FROM growth_test_ranks WHERE page_id=$1 AND phase=$2 AND slot=$3',[p.id,cur.phase,cur.slot])).rows.length;if(has)continue;
-    const rr=await rank({query:p.query,country:test.country,language:test.language}).catch(()=>({status:'FAILED',error:'rank check failed'}));
-    await client.query(`INSERT INTO growth_test_ranks(test_id,page_id,phase,slot,checked_at,status,position,depth,error) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (page_id,phase,slot) DO NOTHING`,
-     [test.id,p.id,cur.phase,cur.slot,now,rr.status==='OK'?'OK':'FAILED',rr.status==='OK'?R.organicPosition(rr.organic,p.url):null,rr.status==='OK'?rr.depth:null,rr.error||null]);
-   }
   }
+  // b. Position up to 100 every other day over the whole test, also between the phases (Serper.dev, no device choice).
+  // Stops when the test cannot give an outcome any more (frozen part changed, early or reverted change) and after 120 days.
+  if(rank&&cur.phase!=='DONE'&&!test.guard_broken&&!test.early_change&&!test.change_reverted&&t-Date.parse(test.started_at)<120*R.DAY){const day=Math.floor((t-Date.parse(test.started_at))/R.RANK_EVERY_MS);
+   for(const p of pages){
+    const has=(await client.query('SELECT 1 FROM growth_test_ranks WHERE page_id=$1 AND day=$2',[p.id,day])).rows.length;if(has)continue;
+    const rr=await rank({query:p.query,country:test.country,language:test.language}).catch(()=>({status:'FAILED',error:'rank check failed'}));
+    await client.query(`INSERT INTO growth_test_ranks(test_id,page_id,phase,day,checked_at,status,position,depth,error) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (page_id,day) DO NOTHING`,
+     [test.id,p.id,cur.phase,day,now,rr.status==='OK'?'OK':'FAILED',rr.status==='OK'?R.organicPosition(rr.organic,p.url):null,rr.status==='OK'?rr.depth:null,rr.error||null]);
+   }}
   if(cur.phase==='DONE'&&test.status!=='DONE')test=(await client.query("UPDATE growth_tests SET status='DONE' WHERE id=$1 RETURNING *",[test.id])).rows[0];
   return test;
  }finally{
@@ -180,7 +183,7 @@ async function summary(pool,test,now=new Date()){
  const checks=(await pool.query(`SELECT page_id,phase,slot,device,attempt,checked_at,status,aio_present,aio_state,cited_exact,cited_domain_other_page,cited_site,token_status,error,organic_position
   FROM growth_test_checks WHERE test_id=$1 ORDER BY checked_at,attempt`,[test.id])).rows;
  const guards=(await pool.query('SELECT page_id,phase,slot,checked_at,ok,changed,status FROM growth_test_guards WHERE test_id=$1 ORDER BY checked_at',[test.id])).rows;
- const ranks=(await pool.query('SELECT page_id,phase,slot,status,position,depth FROM growth_test_ranks WHERE test_id=$1',[test.id])).rows;
+ const ranks=(await pool.query('SELECT page_id,phase,day,checked_at,status,position,depth FROM growth_test_ranks WHERE test_id=$1 ORDER BY checked_at',[test.id])).rows;
  const queued=(await pool.query("SELECT COUNT(*)::int AS n FROM growth_test_checks WHERE test_id=$1 AND status='QUEUED'",[test.id])).rows[0].n;
  const coverage=R.guardCoverage(guards,pages,test,now.getTime()),w=R.windows(test);
  // Per device: its own counts and outcome; the overall outcome needs both devices to agree.
@@ -191,7 +194,8 @@ async function summary(pool,test,now=new Date()){
   gsc_property:test.gsc_property,status:test.status,started_at:test.started_at,change_published_at:test.change_published_at,change_live_at:test.change_live_at,
   verification:test.verification,early_change:test.early_change,change_reverted:test.change_reverted,guard_broken:test.guard_broken,
   baseline_ends_at:new Date(w.baseline.planned_end).toISOString()},
-  pages,counts:c,by_device,queued,guard_coverage:coverage,execution:R.execution(test,now),outcome:R.combinedOutcome(by_device),rules:R.RULES,checks};
+  pages,counts:c,by_device,queued,ranks:ranks.map(r=>({page_id:r.page_id,at:r.checked_at,status:r.status,position:r.position,phase:r.phase})),
+  milestones:{started_at:test.started_at,baseline_end:new Date(w.baseline.end).toISOString(),published_at:test.change_published_at,live_at:test.change_live_at,end:w.follow_up?new Date(w.follow_up.end).toISOString():null},guard_coverage:coverage,execution:R.execution(test,now),outcome:R.combinedOutcome(by_device),rules:R.RULES,checks};
 }
 
 const PAGE=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
@@ -253,6 +257,26 @@ function client(){
    var g=p.gsc||{},m=function(v){return v.clicks+' clicks · '+v.impressions+' impr. · pos '+(v.position==null?'—':v.position)};
    var f=function(x,k){return !x?'not final yet':x[k]?m(x[k]):(k==='query'?'no row (unknown)':'no data')};
    r.appendChild(el('td',null,f(g.before,'page')+' → '+f(g.after,'page')));r.appendChild(el('td',null,f(g.before,'query')+' → '+f(g.after,'query')));t.appendChild(r)});pg.appendChild(t);box.appendChild(pg);
+  // Position chart per page: Google position up to 100 every other day over the whole test (Serper.dev).
+  if(s.ranks&&s.ranks.length){var ch=el('div',{class:'card'});ch.appendChild(el('h3',null,'Google position per page (every other day, top 100)'));
+   ch.appendChild(el('p',{class:'muted'},'Higher in the chart is better. A hollow dot at the bottom: not in the top 100. Dashed line: end of the baseline; green line: change verified live.'));
+   var NS='http://www.w3.org/2000/svg',W=560,H=170,L=34,B=24,T=8,Rr=10,m=s.milestones;
+   var t0=Date.parse(m.started_at),t1=Math.max(Date.parse(m.end||0)||0,Date.now(),Date.parse(s.ranks[s.ranks.length-1].at));
+   var X=function(t){return L+(t-t0)/Math.max(1,t1-t0)*(W-L-Rr)},Y=function(p){return T+(Math.min(p,105)-1)/104*(H-T-B)};
+   var mk=function(n,a){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);return e};
+   s.pages.forEach(function(p){var pts=s.ranks.filter(function(r){return String(r.page_id)===String(p.id)&&r.status==='OK'});if(!pts.length)return;
+    ch.appendChild(el('p',null,(p.role==='TREATED'?'Test page: ':'Comparison page: ')+p.url+' — “'+p.query+'”'));
+    var svg=mk('svg',{viewBox:'0 0 '+W+' '+H,width:'100%',role:'img','aria-label':'Google position over time for '+p.url});
+    [1,10,20,50,100].forEach(function(v){svg.appendChild(mk('line',{x1:L,x2:W-Rr,y1:Y(v),y2:Y(v),stroke:'#334155','stroke-width':'1'}));var tx=mk('text',{x:L-6,y:Y(v)+4,'text-anchor':'end','font-size':'10',fill:'#94a3b8'});tx.textContent='#'+v;svg.appendChild(tx)});
+    [[m.baseline_end,'#f59e0b','4 3'],[m.live_at,'#10b981','']].forEach(function(z){if(!z[0])return;var x=X(Date.parse(z[0]));svg.appendChild(mk('line',{x1:x,x2:x,y1:T,y2:H-B,stroke:z[1],'stroke-width':'1.5','stroke-dasharray':z[2]}))});
+    var d='';pts.forEach(function(r){if(r.position==null)return;d+=(d?'L':'M')+X(Date.parse(r.at)).toFixed(1)+' '+Y(r.position).toFixed(1)});
+    if(d)svg.appendChild(mk('path',{d:d,fill:'none',stroke:p.role==='TREATED'?'#818cf8':'#94a3b8','stroke-width':'2'}));
+    pts.forEach(function(r){var miss=r.position==null;var c=mk('circle',{cx:X(Date.parse(r.at)),cy:miss?Y(105):Y(r.position),r:'3',fill:miss?'none':(p.role==='TREATED'?'#818cf8':'#94a3b8'),stroke:p.role==='TREATED'?'#818cf8':'#94a3b8'});
+     var tt=mk('title',{});tt.textContent=String(r.at).slice(0,10)+': '+(miss?'not in the top 100':'#'+r.position);c.appendChild(tt);svg.appendChild(c)});
+    var a=mk('text',{x:L,y:H-6,'font-size':'10',fill:'#94a3b8'});a.textContent=day(m.started_at);svg.appendChild(a);
+    var z=mk('text',{x:W-Rr,y:H-6,'font-size':'10',fill:'#94a3b8','text-anchor':'end'});z.textContent=day(new Date(t1).toISOString());svg.appendChild(z);
+    ch.appendChild(svg)});
+   box.appendChild(ch)}
   // Why these pages (planned tests) and, for microsemantics, the new core answer per test page before publication.
   var why=el('div',{class:'card'});why.appendChild(el('h3',null,'Why these pages'));var any=false;
   s.pages.forEach(function(p){var w=p.why;var row=el('div',{style:'border-top:1px solid #334155;padding:8px 0'});
