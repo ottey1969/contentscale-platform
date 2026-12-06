@@ -1,0 +1,183 @@
+'use strict';
+// Owner 2026-12-06: the test planner. Fully automatic test plans for a whole site, with the reason for every choice;
+// never a page twice; one test per topic cluster at a time; a draw decides the test page; the owner can switch the type.
+const test=require('node:test'),assert=require('node:assert/strict');
+const P=require('../src/growth-tests/planner.cjs');
+const R=require('../src/growth-tests/rules.cjs');
+
+const O='https://site.test';
+const filler=n=>Array.from({length:n},(_,i)=>'Practical detail number '+i+' explains the work, the planning and the materials for a normal house.').join(' ');
+const page=({title,h1,answer='This guide explains in plain words what the work involves, what it costs and when you should call a professional for help.',body=filler(30),links=[]})=>
+ `<!doctype html><html><head><title>${title}</title></head><body><nav><a href="/">Home</a></nav><main><article><h1>${h1}</h1><p>${answer}</p><p>${body}</p>`+
+ links.map(l=>`<p>Read <a href="${l}">more here</a>.</p>`).join('')+`</article></main></body></html>`;
+const GARDEN=['/garden-design-ideas/','/garden-lighting-ideas/','/garden-fence-ideas/','/garden-path-ideas/','/garden-pond-ideas/'];
+function site(){
+ const pages={
+  '/':page({title:'Home',h1:'Welcome home services'}),
+  '/contact/':page({title:'Contact',h1:'Contact us today'}),
+  '/case-study-roofing/':page({title:'Case study',h1:'Case study roofing project'}),
+  '/diensten/':page({title:'Diensten',h1:'All our services here'}),
+  '/es/techo/':page({title:'Techo',h1:'Reparación de techo precio'}),
+  '/broken/':null,
+  '/roof-repair-cost/':page({title:'Roof repair cost',h1:'Roof repair cost guide'}),
+  '/roof-leak-repair/':page({title:'Roof leak repair',h1:'Roof leak repair guide'}),
+  '/roof-replacement-cost/':page({title:'Roof replacement cost',h1:'Roof replacement cost guide'}),
+  '/roof-inspection-checklist/':page({title:'Roof inspection checklist',h1:'Roof inspection checklist guide'}),
+  // Thin pages: no test candidates (too little text), but natural linking pages; they already link to the garden pages.
+  '/tips-a/':page({title:'Tips A',h1:'Tips from the team',body:'Our notes on roof repair cost, then roof leak repair, then roof replacement cost and finally roof inspection checklist for owners.',links:GARDEN}),
+  '/tips-b/':page({title:'Tips B',h1:'More tips from us',body:'A short word about roof repair cost; also roof leak repair; also roof replacement cost; also roof inspection checklist.',links:GARDEN}),
+  '/tips-c/':page({title:'Tips C',h1:'Seasonal tips list',body:'Spring is the time to plan.',links:GARDEN}),
+  '/tips-d/':page({title:'Tips D',h1:'Winter tips list',body:'Winter needs care.',links:GARDEN}),
+ };
+ for(const g of GARDEN){const w=g.replace(/\//g,'').split('-');pages[g]=page({title:w.join(' '),h1:w.join(' ')+' plan'})}
+ return pages;
+}
+function readers(pages,{noAio=['garden pond ideas plan'],rank={}}={}){
+ const calls=[];
+ return {calls,
+  inventory:async({kind,page:n})=>({items:kind==='pages'&&n===1?Object.keys(pages).map(u=>({url:O+u})):[],may_have_next_page:false}),
+  readHtml:async url=>{const h=pages[new URL(url).pathname];return h?{status:200,final_url:url,html:h,truncated:false}:{status:404,final_url:url,html:'',truncated:false}},
+  aio:async({query})=>{calls.push(query);return {status:'OK',aio_present:!noAio.includes(query),aio_state:'NO_AIO',references:[],organic:rank[query]?[rank[query]]:[]}}};
+}
+const plan=(pages,extra={})=>{const r=readers(pages,extra.readerOpts);return P.planSite({site:O,country:'nl',language:'nl',device:'mobile',draw:()=>0,...r,...extra}).then(x=>({...x,calls:r.calls}))};
+
+test('exclusions: homepage, contact, case study, hub, other market, unreadable, too little text, each with its reason',async()=>{
+ const r=await plan(site());
+ const reason=u=>(r.excluded.find(x=>x.url===O+u)||{}).reason||'';
+ assert.match(reason('/'),/Homepage/);assert.match(reason('/contact/'),/Contact, legal/);assert.match(reason('/case-study-roofing/'),/Case study: protected/);
+ assert.match(reason('/diensten/'),/Overview page/);assert.match(reason('/es/techo/'),/Another market \(es\)/);assert.match(reason('/broken/'),/could not be read/);
+ assert.match(reason('/tips-c/'),/Too little text/);
+ assert.match(reason('/garden-pond-ideas/'),/No AI Overview for “garden pond ideas plan”/);
+});
+
+test('plan: clusters by topic, one test each, the type explained, a draw per pair, linking pages with the place for the link',async()=>{
+ const r=await plan(site(),{readerOpts:{rank:{'roof repair cost guide':O+'/roof-repair-cost/'}}});
+ assert.equal(r.tests.length,2);
+ const roof=r.tests.find(t=>/roof/.test(t.cluster)),garden=r.tests.find(t=>/garden/.test(t.cluster));
+ assert.equal(roof.type,'INCOMING_LINKS');assert.match(roof.type_why,/4 of 4 pages have 3 or fewer internal links/);
+ assert.equal(garden.type,'MICROSEMANTICS',/garden pages already get links from 4 pages/);assert.match(garden.type_why,/already have internal links/);
+ assert.equal(roof.pages.filter(p=>p.role==='TREATED').length,2);assert.equal(roof.pages.filter(p=>p.role==='CONTROL').length,2);
+ for(const p of roof.pages){assert.ok(p.why.some(w=>/AI Overview seen/.test(w)));assert.match(p.draw,/^Draw tails: this page became the/);assert.match(p.query_source,/from the H1/)}
+ assert.ok(roof.pages.find(p=>p.url===O+'/roof-repair-cost/').why.includes('now #1 in Google for this question'));
+ for(const p of roof.pages.filter(p=>p.role==='TREATED')){assert.ok(p.sources.length>=1);
+  for(const s of p.source_detail){assert.ok(['/tips-a/','/tips-b/'].includes(new URL(s.url).pathname));assert.match(s.why,/does not link to the page yet/);assert.ok(s.paragraph.includes(s.anchor))}}
+ for(const p of garden.pages.filter(p=>p.role==='TREATED'))assert.match(p.core_before,/This guide explains in plain words/);
+ // Never a page twice: test pages, comparison pages and linking pages are all different across the plan.
+ const all=r.tests.flatMap(t=>t.pages.flatMap(p=>[p.url,...(p.sources||[])]));
+ const own=r.tests.flatMap(t=>t.pages.map(p=>p.url));assert.equal(new Set(own).size,own.length);
+ for(const t of r.tests)for(const p of t.pages)for(const s of p.sources||[])assert.ok(!own.includes(s));
+ assert.ok(all.length>=8);assert.equal(r.pages_in_tests,8);assert.equal(r.estimated_searches,8*P.LIMITS.SEARCHES_PER_PAGE+r.aio_checked*2);
+});
+
+test('the owner can switch the type of a cluster; the AI Overview checks of the earlier plan are reused',async()=>{
+ const first=await plan(site());
+ const roof=first.tests.find(t=>/roof/.test(t.cluster));
+ const again=await plan(site(),{overrides:{[roof.cluster_key]:'MICROSEMANTICS'},aioCache:new Map(first.aio_cache)});
+ const t=again.tests.find(x=>x.cluster_key===roof.cluster_key);
+ assert.equal(t.type,'MICROSEMANTICS');assert.equal(t.type_why,'Chosen by the owner');
+ assert.equal(again.calls.length,0,'no new searches for questions already checked');
+});
+
+test('register: a page in a running test is never planned again; its cluster waits; same type never twice',async()=>{
+ const reg=P.buildRegister([{name:'Links A',type:'INCOMING_LINKS',status:'RUNNING',url:O+'/roof-leak-repair/',role:'TREATED',sources:[O+'/tips-a/']},
+  {name:'Old',type:'MICROSEMANTICS',status:'DONE',url:O+'/garden-design-ideas/',role:'TREATED',sources:[]}]);
+ const r=await plan(site(),{register:reg});
+ const reason=u=>(r.excluded.find(x=>x.url===O+u)||{}).reason||'';
+ assert.match(reason('/roof-leak-repair/'),/Already in a running test \(“Links A”\)/);
+ assert.ok(r.skipped.some(x=>/roof/.test(x.cluster)&&/already running in this cluster/.test(x.reason)));
+ assert.ok(r.reserve.some(x=>x.url===O+'/roof-repair-cost/'&&/Waits until the running test/.test(x.reason)));
+ assert.match(reason('/garden-design-ideas/'),/Already had a microsemantics test/);
+ assert.equal(P.exclusion({url:O+'/tips-a/',readable:true,words:900,h1:'Tips'},{origin:O,language:'nl',register:reg}),'Linking page in the running test “Links A”');
+ assert.equal(P.exclusion({url:O+'/garden-design-ideas/',readable:true,words:900,h1:'Garden'},{origin:O,language:'nl',register:reg,type:'INCOMING_LINKS'}),null,'the other test type is allowed after the first is done');
+});
+
+test('pairs: never two pages that link to each other; the draw is recorded',()=>{
+ const mk=(u,links=[],incoming=0)=>({url:O+u,query:u,incoming,words:900,linkSet:new Set(links.map(l=>R.pageKey(O+l)))});
+ const {pairs,reserve}=P.pairs([mk('/a',['/b']),mk('/b'),mk('/c'),mk('/d')],{draw:()=>1});
+ assert.equal(pairs.length,2);
+ for(const p of pairs)assert.ok(!(new URL(p.treated.url).pathname==='/a'&&new URL(p.control.url).pathname==='/b')&&!(new URL(p.treated.url).pathname==='/b'&&new URL(p.control.url).pathname==='/a'));
+ assert.equal(pairs[0].draw,1);assert.equal(reserve.length,0);
+});
+
+test('Search Console: an uploaded “Pages” export, Dutch or English headers; a protected site is refused',async()=>{
+ const g=P.gscFromCsv('Top pagina\'s,Klikken,Vertoningen,CTR,Positie\nhttps://site.test/roof-repair-cost/,0,"1,240",0%,"23,4"\nhttps://site.test/x,1,10,10%,5');
+ assert.equal(g.pages.get(R.pageKey(O+'/roof-repair-cost')).impressions,1240);assert.equal(g.pages.get(R.pageKey(O+'/roof-repair-cost')).position,23.4);
+ assert.throws(()=>P.gscFromCsv('a,b\n1,2'),/GSC_CSV_COLUMNS/);
+ const q=P.gscFromRows([{query:'roof repair price',url:O+'/roof-repair-cost/',impressions:50,clicks:0,position:31},{query:'roof cost',url:O+'/roof-repair-cost/',impressions:5,clicks:0,position:40}]);
+ assert.deepEqual(P.questionOf({url:O+'/roof-repair-cost/',h1:'Roof repair cost guide'},q),{query:'roof repair price',source:'Search Console: most impressions for this page'});
+ await assert.rejects(P.planSite({site:'https://www.perfectroofingteam.com',country:'us',language:'en',device:'mobile',...readers({})}),/PROTECTED_SITE/);
+});
+
+// ---- End to end with Postgres: plan in the background, create from the plan, register, planned microsemantics. ----
+const DB=process.env.GROWTH_E2E_DATABASE_URL||'';
+const express=require('express');
+const request=require('supertest');
+const {sign}=require('../src/owner-session.cjs');
+const KEY='growth-tests-secret-0123456789';
+const cookie=()=>{const exp=Date.now()+3600000;return 'gf_admin='+exp+'.'+sign(KEY,String(exp))};
+
+test('planner end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not set'},async t=>{
+ const {Pool}=require('pg');const pool=new Pool({connectionString:DB});
+ t.after(()=>pool.end());
+ for(const x of ['growth_test_guards','growth_test_checks','growth_test_pages','growth_tests','growth_test_plans'])await pool.query('DROP TABLE IF EXISTS '+x);
+ const {registerGrowthTests}=require('../src/growth-tests/routes.cjs');
+ const pages=site(),r=readers(pages);
+ const app=express();app.use(express.json({limit:'4mb'}));
+ registerGrowthTests(app,pool,{adminKey:KEY,readHtml:r.readHtml,aio:r.aio,inventoryReader:r.inventory,schedule:false});
+ const api=(m,u,b)=>{const q=request(app)[m]('/api/owner/tests'+u).set('Cookie',cookie());return b?q.send(b):q};
+ const waitPlan=async id=>{for(let i=0;i<100;i++){const p=(await api('get','/plans/'+id)).body.plan;if(p.status!=='RUNNING')return p;await new Promise(x=>setTimeout(x,50))}throw Error('plan did not finish')};
+
+ await t.test('owner only',async()=>{
+  await request(app).post('/api/owner/tests/plans').send({site:O}).expect(404);
+  await request(app).get('/api/owner/tests/plans').expect(404);
+ });
+ let plan;
+ await t.test('a plan runs in the background and explains every choice',async()=>{
+  assert.ok((await api('post','/plans',{site:'http://x.test',country:'nl',language:'nl',device:'mobile'}).expect(400)).body.issues.includes('site: an https address'));
+  assert.match((await api('post','/plans',{site:'https://perfectroofingteam.com',country:'us',language:'en',device:'mobile'}).expect(400)).body.issues[0],/protected baseline/);
+  const id=(await api('post','/plans',{site:O,country:'nl',language:'nl',device:'mobile'}).expect(200)).body.id;
+  plan=await waitPlan(id);
+  assert.equal(plan.status,'DONE');assert.equal(plan.result.tests.length,2);assert.equal(plan.result.gsc,'none');
+  assert.equal(plan.result.aio_cache,undefined,'internal cache stays on the server');
+ });
+ let created;
+ await t.test('create from the plan: the reasons are stored; never twice',async()=>{
+  const i=plan.result.tests.findIndex(x=>x.type==='INCOMING_LINKS');
+  const first=plan.result.tests[i].pages[0];
+  created=(await api('post','/plans/'+plan.id+'/create',{index:i,queries:{[first.url]:'what does a roof inspection cost'}}).expect(200)).body.id;
+  await api('post','/plans/'+plan.id+'/create',{index:i}).expect(409);
+  const s=(await api('get','/'+created).expect(200)).body;
+  const tp=s.pages.find(p=>p.role==='TREATED');
+  const edited=s.pages.find(p=>p.url===first.url);assert.equal(edited.query,'what does a roof inspection cost');assert.match(edited.why.query_source,/corrected by the owner/);
+  assert.ok(tp.why.reasons.some(w=>/AI Overview seen/.test(w)));assert.match(tp.why.draw,/Draw/);assert.ok(tp.why.sources.length>=1);
+  assert.equal((await pool.query('SELECT plan_id FROM growth_tests WHERE id=$1',[created])).rows[0].plan_id,String(plan.id));
+ });
+ await t.test('register: pages and linking pages of a running test are refused for a new test, also when made by hand',async()=>{
+  const s=(await api('get','/'+created).expect(200)).body;const tp=s.pages.find(p=>p.role==='TREATED'),cp=s.pages.find(p=>p.role==='CONTROL');
+  const other=s.pages.filter(p=>p.role==='TREATED')[1];
+  const res=await api('post','',{type:'INCOMING_LINKS',name:'Manual',country:'nl',language:'nl',device:'mobile',pages:[
+   {url:tp.url,role:'TREATED',query:'other question one',sources:[O+'/tips-c/']},{url:O+'/garden-path-ideas/',role:'CONTROL',query:'other question two'}]}).expect(400);
+  assert.match(res.body.issues.join(' '),/is already in the running test/);
+  const src=await api('post','',{type:'MICROSEMANTICS',name:'Manual 2',country:'nl',language:'nl',device:'mobile',pages:[
+   {url:O+'/garden-path-ideas/',role:'TREATED',query:'q one two',core_before:'This guide explains in plain words what the work involves, what it costs and when you should call a professional for help.'},
+   {url:other.sources[0],role:'CONTROL',query:'q three four'}]}).expect(400);
+  assert.match(src.body.issues.join(' '),/is already in the running test/);
+  assert.ok(cp);
+  // A new plan leaves the running cluster alone and never proposes its pages again.
+  const p2=await waitPlan((await api('post','/plans',{site:O,country:'nl',language:'nl',device:'mobile',from_plan:plan.id}).expect(200)).body.id);
+  const own=new Set(s.pages.flatMap(p=>[p.url,...(p.sources||[])]));
+  for(const x of p2.result.tests)for(const p of x.pages){assert.ok(!own.has(p.url));for(const u of p.sources||[])assert.ok(!own.has(u))}
+  assert.ok(p2.result.skipped.some(x=>/already running in this cluster/.test(x.reason)));
+ });
+ await t.test('planned microsemantics: the new core answer is added later and required before publication',async()=>{
+  const i=plan.result.tests.findIndex(x=>x.type==='MICROSEMANTICS');
+  const id=(await api('post','/plans/'+plan.id+'/create',{index:i}).expect(200)).body.id;
+  let s=(await api('get','/'+id).expect(200)).body;const tp=s.pages.find(p=>p.role==='TREATED');
+  assert.equal(tp.core_after,null);
+  assert.match((await api('post','/'+id+'/published').expect(409)).body.error,/Add the new core answer first/);
+  await api('post','/'+id+'/core-answer',{page_id:tp.id,core_after:tp.core_before}).expect(400);
+  await api('post','/'+id+'/core-answer',{page_id:tp.id,core_after:'Practical detail number 3'}).expect(400);
+  await api('post','/'+id+'/core-answer',{page_id:tp.id,core_after:'A garden plan in Lodi costs 500 to 2,000 euro, depending on size, materials and whether you do the work yourself.'}).expect(200);
+  s=(await api('get','/'+id).expect(200)).body;assert.match(s.pages.find(p=>p.id===tp.id).core_after,/Lodi/);
+ });
+});

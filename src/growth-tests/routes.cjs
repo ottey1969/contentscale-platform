@@ -1,6 +1,7 @@
 'use strict';
 // Test log (owner only): /owner/tests and /api/owner/tests. See rules.cjs for the measurement rules.
 const R=require('./rules.cjs');
+const P=require('./planner.cjs');
 const {checkAiOverview}=require('./aio.cjs');
 const {fetchPublicGrowthHtml}=require('../growth-public-html-reader.cjs');
 const {ownerSessionValid,adminKeyOf}=require('../owner-session.cjs');
@@ -24,9 +25,13 @@ async function ensure(pool){
  for(const sql of [
   'ALTER TABLE growth_tests ADD COLUMN IF NOT EXISTS early_change JSONB','ALTER TABLE growth_tests ADD COLUMN IF NOT EXISTS change_reverted JSONB',
   'ALTER TABLE growth_test_pages ADD COLUMN IF NOT EXISTS baseline JSONB',
+  // Test planner (owner 2026-12-06): the reasons behind every planned page, and the plans themselves.
+  'ALTER TABLE growth_test_pages ADD COLUMN IF NOT EXISTS why JSONB','ALTER TABLE growth_tests ADD COLUMN IF NOT EXISTS plan_id BIGINT',
+  `CREATE TABLE IF NOT EXISTS growth_test_plans(id BIGSERIAL PRIMARY KEY,site TEXT NOT NULL,params JSONB NOT NULL,status TEXT NOT NULL,progress JSONB,
+   result JSONB,error TEXT,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
   'ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS slot INT','ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS attempt INT',
   'ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS aio_state TEXT','ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS cited_site BOOLEAN',
-  'ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS provider JSONB','ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS token_status TEXT',
+  'ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS provider JSONB','ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS organic_position INT','ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS token_status TEXT',
   'ALTER TABLE growth_test_guards ADD COLUMN IF NOT EXISTS phase TEXT','ALTER TABLE growth_test_guards ADD COLUMN IF NOT EXISTS slot INT',
   'CREATE UNIQUE INDEX IF NOT EXISTS growth_test_checks_slot ON growth_test_checks(page_id,phase,slot,attempt)',
   'CREATE UNIQUE INDEX IF NOT EXISTS growth_test_guards_slot ON growth_test_guards(page_id,phase,slot)',
@@ -48,7 +53,7 @@ async function changeState(test,page,html,read){
 }
 const changeIn=(st,page)=>{if(!st)return null;
  if(st.sources){const s=Object.entries(st.sources).find(([,v])=>v===true);return s?{url:s[0],what:'a link to '+page.url}:null}
- return st.core.after_found?{url:page.url,what:'the new core answer'}:null};
+ return st.core.after_found?{url:page.url,what:'the new core answer'}:!st.core.before_found?{url:page.url,what:'the old core answer is gone'}:null};
 const changeGone=(st,page)=>{if(!st)return null;
  if(st.sources){const s=Object.entries(st.sources).find(([,v])=>v===false);return s?{url:s[0],what:'the link to '+page.url+' is gone'}:null}
  return !st.core.after_found?{url:page.url,what:'the new core answer is gone'}:st.core.before_found?{url:page.url,what:'the old core answer is back'}:null};
@@ -119,9 +124,9 @@ async function runTest(pool,test,{now=new Date(),readHtml=fetchPublicGrowthHtml,
    budget.left--;
    let r;try{r=await aio({query:p.query,country:test.country,language:test.language,device:test.device})}catch(e){r={status:'FAILED',error:'check failed'}}
    const c=r.status==='OK'&&r.aio_state==='AIO_WITH_SOURCES'?R.citation(r.references,p.url):{cited_exact:null,cited_domain_other_page:null,cited_site:null};
-   await client.query(`UPDATE growth_test_checks SET status=$2,aio_present=$3,aio_state=$4,cited_exact=$5,cited_domain_other_page=$6,cited_site=$7,refs=$8,provider=$9,token_status=$10,error=$11 WHERE id=$1`,
+   await client.query(`UPDATE growth_test_checks SET status=$2,aio_present=$3,aio_state=$4,cited_exact=$5,cited_domain_other_page=$6,cited_site=$7,refs=$8,provider=$9,token_status=$10,error=$11,organic_position=$12 WHERE id=$1`,
     [claim.rows[0].id,r.status==='OK'?'OK':'FAILED',r.status==='OK'?!!r.aio_present:null,r.status==='OK'?r.aio_state:null,c.cited_exact,c.cited_domain_other_page,c.cited_site,
-     JSON.stringify(r.references||[]),r.provider?JSON.stringify(r.provider):null,r.token_status||null,r.error||null]);
+     JSON.stringify(r.references||[]),r.provider?JSON.stringify(r.provider):null,r.token_status||null,r.error||null,r.status==='OK'?R.organicPosition(r.organic,p.url):null]);
   }
   if(cur.phase==='DONE'&&test.status!=='DONE')test=(await client.query("UPDATE growth_tests SET status='DONE' WHERE id=$1 RETURNING *",[test.id])).rows[0];
   return test;
@@ -132,8 +137,8 @@ async function runTest(pool,test,{now=new Date(),readHtml=fetchPublicGrowthHtml,
 }
 
 async function summary(pool,test,now=new Date()){
- const pages=(await pool.query('SELECT id,url,role,query,sources,core_before,core_after,baseline,gsc FROM growth_test_pages WHERE test_id=$1 ORDER BY id',[test.id])).rows;
- const checks=(await pool.query(`SELECT page_id,phase,slot,attempt,checked_at,status,aio_present,aio_state,cited_exact,cited_domain_other_page,cited_site,token_status,error
+ const pages=(await pool.query('SELECT id,url,role,query,sources,core_before,core_after,baseline,gsc,why FROM growth_test_pages WHERE test_id=$1 ORDER BY id',[test.id])).rows;
+ const checks=(await pool.query(`SELECT page_id,phase,slot,attempt,checked_at,status,aio_present,aio_state,cited_exact,cited_domain_other_page,cited_site,token_status,error,organic_position
   FROM growth_test_checks WHERE test_id=$1 ORDER BY checked_at,attempt`,[test.id])).rows;
  const guards=(await pool.query('SELECT page_id,phase,slot,checked_at,ok,changed,status FROM growth_test_guards WHERE test_id=$1 ORDER BY checked_at',[test.id])).rows;
  const c=R.counts(checks,pages,test,now.getTime()),coverage=R.guardCoverage(guards,pages,test,now.getTime()),w=R.windows(test);
@@ -166,8 +171,8 @@ function client(){
  // Primary measure: exact-page citations per check with known sources. Diagnosis: AI Overviews per valid check and
  // exact-page citations per AI Overview with sources. Failed, missed and unknown are shown, never hidden.
  function cells(x){return [x.planned,x.done,x.failed+' ('+x.failed_attempts+' attempts)',x.missed,x.valid,x.overviews+' ('+pct(x.overviews,x.valid)+')',x.sources_unknown,
-  x.cited_exact+' of '+x.known+' ('+pct(x.cited_exact,x.known)+')',x.cited_exact+' of '+(x.overviews-x.sources_unknown)+' ('+pct(x.cited_exact,x.overviews-x.sources_unknown)+')',x.cited_domain_other_page,x.cited_site]}
- var HEAD=['Planned','Done','Failed slots (failed attempts)','Missed','Valid','AI Overviews (per valid)','Sources unknown','Exact page per check (primary)','Exact page per AI Overview','Other page of the site','Site at all'];
+  x.cited_exact+' of '+x.known+' ('+pct(x.cited_exact,x.known)+')',x.cited_exact+' of '+(x.overviews-x.sources_unknown)+' ('+pct(x.cited_exact,x.overviews-x.sources_unknown)+')',x.cited_domain_other_page,x.cited_site,x.in_top10+' of '+x.valid]}
+ var HEAD=['Planned','Done','Failed slots (failed attempts)','Missed','Valid','AI Overviews (per valid)','Sources unknown','Exact page per check (primary)','Exact page per AI Overview','Other page of the site','Site at all','Page in top 10 (organic)'];
  function countsTable(c){var t=el('table');var h=el('tr');['Group','Phase'].concat(HEAD).forEach(function(x){h.appendChild(el('th',null,x))});t.appendChild(h);
   [['TREATED','Test pages'],['CONTROL','Comparison pages']].forEach(function(g){[['BASELINE','Baseline'],['FOLLOW_UP','Follow-up']].forEach(function(p){var r=el('tr');
    [g[1],p[1]].concat(cells(c[g[0]][p[0]])).forEach(function(v){r.appendChild(el('td',null,String(v)))});t.appendChild(r)})});return t}
@@ -198,11 +203,68 @@ function client(){
    var g=p.gsc||{},m=function(v){return v.clicks+' clicks · '+v.impressions+' impr. · pos '+(v.position==null?'—':v.position)};
    var f=function(x,k){return !x?'not final yet':x[k]?m(x[k]):(k==='query'?'no row (unknown)':'no data')};
    r.appendChild(el('td',null,f(g.before,'page')+' → '+f(g.after,'page')));r.appendChild(el('td',null,f(g.before,'query')+' → '+f(g.after,'query')));t.appendChild(r)});pg.appendChild(t);box.appendChild(pg);
+  // Why these pages (planned tests) and, for microsemantics, the new core answer per test page before publication.
+  var why=el('div',{class:'card'});why.appendChild(el('h3',null,'Why these pages'));var any=false;
+  s.pages.forEach(function(p){var w=p.why;var row=el('div',{style:'border-top:1px solid #334155;padding:8px 0'});
+   row.appendChild(el('strong',null,(p.role==='TREATED'?'Test page':'Comparison page')+': '+p.url));
+   row.appendChild(el('p',{class:'muted'},'Question: “'+p.query+'”'+(w&&w.query_source?' — '+w.query_source:'')));
+   if(w){any=true;if(w.reasons)row.appendChild(el('p',null,w.reasons.join(' · ')));if(w.draw)row.appendChild(el('p',{class:'muted'},w.draw));
+    (w.sources||[]).forEach(function(x){row.appendChild(el('p',{class:'muted'},'Link from '+x.url+' on “'+x.anchor+'”: '+x.why))})}
+   if(s.test.type==='MICROSEMANTICS'&&p.role==='TREATED'){any=true;
+    row.appendChild(el('p',{class:'muted'},'Current core answer: “'+(p.core_before||'')+'”'));
+    if(p.core_after)row.appendChild(el('p',null,'New core answer: “'+p.core_after+'”'));
+    else if(!s.test.change_published_at){var ta=el('textarea',{rows:'3',placeholder:'The new core answer (entity, relation, value, conditions explicit)'});var sv=el('button',{type:'button'},'Save new core answer');
+     sv.onclick=async function(){sv.disabled=true;try{await api('/'+id+'/core-answer',{method:'POST',body:JSON.stringify({page_id:p.id,core_after:ta.value})});show(id)}catch(e){alert(e.message)}finally{sv.disabled=false}};
+     row.appendChild(ta);row.appendChild(sv)}}
+   why.appendChild(row)});
+  if(any)box.insertBefore(why,box.children[1]);
   return box;
  }
  async function show(id){app.textContent='Loading…';try{app.textContent='';app.appendChild(await detail(id));var back=el('a',{href:'/owner/tests'},'← All tests');app.insertBefore(back,app.firstChild)}catch(e){app.textContent=e.message}}
+ var TYPE=function(t){return t==='INCOMING_LINKS'?'Link test':'Microsemantics test'};
+ async function plannerCard(){
+  var f=el('div',{class:'card'});f.appendChild(el('h2',null,'Plan tests automatically'));
+  f.appendChild(el('p',{class:'muted'},'Reads every page of the site, leaves out what cannot be tested (with the reason), groups pages by topic, checks once whether Google shows an AI Overview for each question, pairs similar pages and lets a draw decide the test page. Pages already in a test are never used twice.'));
+  var v={};[['site','https://nl.contentscale.site'],['country','nl'],['language','nl'],['device','mobile'],['gsc_property','optional, e.g. sc-domain:contentscale.site']].forEach(function(x){
+   var l=el('label',null,x[0]);var i=x[0]==='device'?el('select'):el('input',{placeholder:x[1]});if(x[0]==='device'){['mobile','desktop'].forEach(function(o){i.appendChild(el('option',{value:o},o))})}else if(x[0]!=='gsc_property')i.value=x[1];v[x[0]]=i;l.appendChild(i);f.appendChild(l)});
+  var fl=el('label',null,'Search Console export (optional): the “Pages” CSV');var file=el('input',{type:'file',accept:'.csv,text/csv'});fl.appendChild(file);f.appendChild(fl);
+  var go=el('button',{type:'button'},'Plan tests'),msg=el('p',{class:'muted',role:'status'});
+  go.onclick=async function(){go.disabled=true;msg.textContent='Starting…';try{var b={};for(var k in v)b[k]=v[k].value.trim();if(!b.gsc_property)delete b.gsc_property;
+   if(file.files[0])b.gsc_csv=await file.files[0].text();var r=await api('/plans',{method:'POST',body:JSON.stringify(b)});location.hash='plan-'+r.id;showPlan(r.id)}catch(e){msg.textContent=e.message}finally{go.disabled=false}};
+  f.appendChild(go);f.appendChild(msg);
+  try{var pl=await api('/plans');if(pl.plans.length){f.appendChild(el('h3',null,'Earlier plans'));pl.plans.forEach(function(p){var a=el('a',{href:'#plan-'+p.id},'Plan '+p.id+' · '+p.site+' · '+p.status.toLowerCase()+' · '+String(p.created_at).slice(0,16).replace('T',' '));a.onclick=function(e){e.preventDefault();location.hash='plan-'+p.id;showPlan(p.id)};var q=el('p');q.appendChild(a);f.appendChild(q)})}}catch(e){}
+  return f;
+ }
+ async function showPlan(id){
+  var d=(await api('/plans/'+id)).plan;app.textContent='';var back=el('a',{href:'/owner/tests'},'← All tests');app.appendChild(back);
+  if(d.status==='RUNNING'){var pr=d.progress||{};app.appendChild(el('p',{class:'card'},'Planning '+d.site+'… '+(pr.step==='read'?'reading pages '+pr.done+' of '+pr.total:pr.step==='aio'?'checking AI Overviews '+pr.done+' of '+pr.total:'starting')));setTimeout(function(){if(location.hash==='#plan-'+id)showPlan(id)},2500);return}
+  if(d.status==='FAILED'){app.appendChild(el('p',{class:'card'},d.error||'The plan could not be made'));return}
+  var r=d.result,head=el('div',{class:'card'});head.appendChild(el('h2',null,'Plan '+d.id+' · '+d.site));
+  head.appendChild(el('p',{class:'muted'},r.read+' pages found, '+r.readable+' readable'+(r.inventory_incomplete?' (page list possibly incomplete)':'')+' · '+r.clusters.length+' topic clusters · Search Console: '+r.gsc+' · AI Overview checked for '+r.aio_checked+' questions'));
+  head.appendChild(el('p',null,r.tests.length+' tests proposed with '+r.pages_in_tests+' pages · about '+r.estimated_searches+' SerpApi searches in total (8 weeks)'));
+  app.appendChild(head);
+  r.tests.forEach(function(t,i){var c=el('div',{class:'card'});c.appendChild(el('h3',null,TYPE(t.type)+' · cluster “'+t.cluster+'”'));
+   c.appendChild(el('p',{class:'muted'},'Why this test type: '+t.type_why+' · about '+t.estimated_searches+' searches'));
+   var tb=el('table');var h=el('tr');['Role','Page','Question','Why'].forEach(function(x){h.appendChild(el('th',null,x))});tb.appendChild(h);
+   t.pages.forEach(function(p){var row=el('tr');row.appendChild(el('td',null,p.role==='TREATED'?'Test':'Comparison'));row.appendChild(el('td',null,p.url));
+    var qc=el('td'),qi=el('input',{value:p.query,'aria-label':'Question for '+p.url});qi.dataset.url=p.url;qc.appendChild(qi);qc.appendChild(el('div',{class:'muted'},p.query_source));row.appendChild(qc);var w=el('td');w.appendChild(el('div',null,p.why.join(' · ')));w.appendChild(el('div',{class:'muted'},p.draw));
+    (p.source_detail||[]).forEach(function(x){w.appendChild(el('div',{class:'muted'},'Link from '+x.url+' on “'+x.anchor+'”'))});
+    if(p.core_before)w.appendChild(el('div',{class:'muted'},'Core answer to improve: “'+p.core_before.slice(0,200)+'”'));row.appendChild(w);tb.appendChild(row)});
+   c.appendChild(tb);
+   if(t.created_test_id){var a=el('a',{href:'#'+t.created_test_id},'Test created: open it');a.onclick=function(e){e.preventDefault();location.hash=t.created_test_id;show(t.created_test_id)};c.appendChild(a)}
+   else{var mk=el('button',{type:'button'},'Create this test'),ot=el('button',{type:'button'},'Use a '+TYPE(t.other_type).toLowerCase()+' for this cluster'),m=el('p',{class:'muted',role:'status'});
+    mk.onclick=async function(){mk.disabled=true;m.textContent='Reading pages and checking the starting situation…';try{var qs={};c.querySelectorAll('input[data-url]').forEach(function(x){qs[x.dataset.url]=x.value});var x=await api('/plans/'+id+'/create',{method:'POST',body:JSON.stringify({index:i,queries:qs})});location.hash=x.id;show(x.id)}catch(e){m.textContent=e.message}finally{mk.disabled=false}};
+    ot.onclick=async function(){ot.disabled=true;try{var o=Object.assign({},d.params.overrides||{});o[t.cluster_key]=t.other_type;var b={site:d.params.site,country:d.params.country,language:d.params.language,device:d.params.device,overrides:o,from_plan:d.id};
+     if(d.params.gsc_property)b.gsc_property=d.params.gsc_property;var x=await api('/plans',{method:'POST',body:JSON.stringify(b)});location.hash='plan-'+x.id;showPlan(x.id)}catch(e){m.textContent=e.message}finally{ot.disabled=false}};
+    c.appendChild(mk);c.appendChild(ot);c.appendChild(m)}
+   if(t.type==='MICROSEMANTICS')c.appendChild(el('p',{class:'muted'},'After the 14-day baseline, add the new core answer per test page (from Pre-Write) in the test, then publish and report it.'));
+   app.appendChild(c)});
+  var lists=[['Clusters without a test',r.skipped.map(function(x){return x.cluster+' — '+x.reason})],['Reserve (can go in a later round)',r.reserve.map(function(x){return x.url+' — '+x.reason})],['Left out',r.excluded.map(function(x){return x.url+' — '+x.reason})]];
+  lists.forEach(function(l){if(!l[1].length)return;var dt=el('details',{class:'card'});dt.appendChild(el('summary',null,l[0]+' ('+l[1].length+')'));l[1].forEach(function(x){dt.appendChild(el('p',{class:'muted'},x))});app.appendChild(dt)});
+ }
  async function list(){
   var d=await api('');app.textContent='';
+  app.appendChild(await plannerCard());
   var c=el('div',{class:'card'});c.appendChild(el('h2',null,'Tests'));
   if(!d.tests.length)c.appendChild(el('p',{class:'muted'},'No tests yet.'));
   d.tests.forEach(function(t){var a=el('a',{href:'#'+t.id},t.name+' · '+(t.type==='INCOMING_LINKS'?'incoming links':'microsemantics')+' · '+t.status.toLowerCase());a.onclick=function(e){e.preventDefault();location.hash=t.id;show(t.id)};var p=el('p');p.appendChild(a);c.appendChild(p)});
@@ -215,10 +277,13 @@ function client(){
   go.onclick=async function(){go.disabled=true;msg.textContent='Reading pages…';try{var body={};for(var k in vals)body[k]=vals[k].value;body.pages=JSON.parse(body.pages||'[]');var r=await api('',{method:'POST',body:JSON.stringify(body)});location.hash=r.id;show(r.id)}catch(e){msg.textContent=e.message}finally{go.disabled=false}};
   f.appendChild(go);f.appendChild(msg);app.appendChild(f);
  }
- if(/^#\d+$/.test(location.hash))show(location.hash.slice(1));else list().catch(function(e){app.textContent=e.message});
+ if(/^#plan-\d+$/.test(location.hash))showPlan(location.hash.slice(6)).catch(function(e){app.textContent=e.message});
+ else if(/^#\d+$/.test(location.hash))show(location.hash.slice(1));else list().catch(function(e){app.textContent=e.message});
 }
 
 function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml=fetchPublicGrowthHtml,aio=checkAiOverview,
+ inventoryReader=require('../growth-wordpress-inventory.cjs').readLiveWordPressInventory,
+ gscRowsReader=(property,token)=>require('../gsc-client.js').getQueryPages(property,{days:90},token),
  gscTokenProvider=()=>require('../tracker-growth-gsc-direct.cjs').gscToken(),gscReader,now=()=>new Date(),schedule=true}={}){
  const headers=res=>res.set('Cache-Control','private, no-store').set('X-Robots-Tag','noindex').set('Referrer-Policy','no-referrer').set('Content-Security-Policy',"frame-ancestors 'none'");
  const owner=(req,res,next)=>{headers(res);if(!ownerSessionValid(req,adminKey))return res.status(404).json({success:false,error:'Not found'});next()};
@@ -228,21 +293,32 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
  app.get('/owner/tests.js',(req,res)=>{headers(res);if(!ownerSessionValid(req,adminKey))return res.status(404).end();res.type('js').send('('+client.toString()+')()')});
  app.get('/api/owner/tests',owner,async(req,res)=>{await ready;
   const rows=(await pool.query('SELECT id,type,name,status,started_at,change_live_at FROM growth_tests ORDER BY id DESC LIMIT 100')).rows;res.json({success:true,tests:rows})});
- app.post('/api/owner/tests',owner,async(req,res)=>{await ready;try{
-  const body=req.body||{},issues=R.validateTest(body);
+
+ // Pages of all stored tests, for the register (no page twice in running tests, never the same test type twice).
+ const registerRows=async()=>(await pool.query(`SELECT t.name,t.type,t.status,p.url,p.role,p.sources FROM growth_tests t JOIN growth_test_pages p ON p.test_id=t.id`)).rows;
+ // Creates one test after checking it completely. Returns [status, body].
+ async function createTest(body,{planId=null}={}){
+  const issues=R.validateTest(body);
   if(!issues.length&&body.gsc_property&&!gsc.propertyForSite(body.gsc_property,new URL(body.pages[0].url).origin))issues.push('gsc_property: not a property of this site');
-  if(issues.length)return res.status(400).json({success:false,issues});
+  if(issues.length)return [400,{success:false,issues}];
+  // A page is never in two running tests (as test, comparison or linking page) and never gets the same test type twice.
+  const reg=P.buildRegister(await registerRows());
+  for(const p of body.pages){
+   for(const u of [p.url,...(p.role==='TREATED'?(p.sources||[]):[])]){const e=reg.get(R.pageKey(u));
+    if(e&&e.running)issues.push(u+' is already in the running test “'+e.running+'”')}
+   const e=reg.get(R.pageKey(p.url));if(e&&e.done.includes(body.type))issues.push(p.url+' already had this type of test')}
+  if(issues.length)return [400,{success:false,issues:[...new Set(issues)]}];
   // The starting situation: every page fully readable, the change not there yet. A link that already exists or a new
   // answer that is already on the page cannot be measured as a change.
   const prints=[],baselines=[],problems=[];
   for(const p of body.pages){
    const r=await readHtml(p.url,{redirects:0,limit:1500000}).catch(()=>null);
-   if(!readable(r))return res.status(422).json({success:false,issues:['page could not be read completely: '+p.url]});
+   if(!readable(r))return [422,{success:false,issues:['page could not be read completely: '+p.url]}];
    const page={...p,sources:p.role==='TREATED'?(p.sources||[]):[]};
    let base=null;
    if(p.role==='TREATED'&&body.type==='INCOMING_LINKS'){base={sources:{}};
     for(const s of page.sources){const x=await readHtml(s,{redirects:0,limit:1500000}).catch(()=>null);
-     if(!readable(x))return res.status(422).json({success:false,issues:['linking page could not be read completely: '+s]});
+     if(!readable(x))return [422,{success:false,issues:['linking page could not be read completely: '+s]}];
      base.sources[s]=R.linksTo(x.html,s,p.url);
      if(base.sources[s])problems.push(s+' already links to '+p.url+': choose a page that does not link yet')}}
    if(p.role==='TREATED'&&body.type==='MICROSEMANTICS'){base={core:R.coreAnswerState(r.html,{before:p.core_before,after:p.core_after})};
@@ -250,26 +326,114 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
     if(base.core.after_found)problems.push('the new core answer is already on '+p.url)}
    prints.push(R.guardPrint(r.html,page,body.type));baselines.push(base&&{...base,read_at:now().toISOString()});
   }
-  if(problems.length)return res.status(400).json({success:false,issues:problems});
+  if(problems.length)return [400,{success:false,issues:problems}];
   const db=await pool.connect();let t;
   try{
    await db.query('BEGIN');
-   t=(await db.query(`INSERT INTO growth_tests(type,name,cluster,country,language,device,gsc_property,started_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-    [body.type,String(body.name).trim().slice(0,160),String(body.cluster||'').trim().slice(0,160)||null,body.country,body.language,body.device,body.gsc_property||null,now()])).rows[0];
+   t=(await db.query(`INSERT INTO growth_tests(type,name,cluster,country,language,device,gsc_property,started_at,plan_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+    [body.type,String(body.name).trim().slice(0,160),String(body.cluster||'').trim().slice(0,160)||null,body.country,body.language,body.device,body.gsc_property||null,now(),planId])).rows[0];
    for(let i=0;i<body.pages.length;i++){const p=body.pages[i];
-    await db.query('INSERT INTO growth_test_pages(test_id,url,role,query,sources,core_before,core_after,fingerprint,baseline) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-     [t.id,p.url,p.role,String(p.query).trim().slice(0,300),JSON.stringify(p.role==='TREATED'?(p.sources||[]):[]),p.core_before||null,p.core_after||null,JSON.stringify(prints[i]),baselines[i]?JSON.stringify(baselines[i]):null])}
+    await db.query('INSERT INTO growth_test_pages(test_id,url,role,query,sources,core_before,core_after,fingerprint,baseline,why) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+     [t.id,p.url,p.role,String(p.query).trim().slice(0,300),JSON.stringify(p.role==='TREATED'?(p.sources||[]):[]),p.core_before||null,p.core_after||null,JSON.stringify(prints[i]),
+      baselines[i]?JSON.stringify(baselines[i]):null,p.why?JSON.stringify(p.why):null])}
    await db.query('COMMIT');
   }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e}finally{db.release()}
-  res.json({success:true,id:Number(t.id)});
+  return [200,{success:true,id:Number(t.id)}];
+ }
+ app.post('/api/owner/tests',owner,async(req,res)=>{await ready;
+  try{const [code,out]=await createTest(req.body||{});res.status(code).json(out)}catch(e){res.status(503).json({success:false,error:'Temporarily unavailable'})}});
+ // ---- Test planner (owner 2026-12-06): plan the tests of a whole site, with the reasons. Runs in the background. ----
+ const planReaders={inventory:inventoryReader,readHtml,aio,gscRows:gscRowsReader,gscTokenProvider};
+ app.get('/api/owner/tests/plans',owner,async(req,res)=>{await ready;
+  const rows=(await pool.query('SELECT id,site,status,progress,error,created_at FROM growth_test_plans ORDER BY id DESC LIMIT 20')).rows;res.json({success:true,plans:rows})});
+ app.post('/api/owner/tests/plans',owner,async(req,res)=>{await ready;try{
+  const b=req.body||{},issues=[];let site;
+  try{site=new URL(b.site);if(site.protocol!=='https:')throw 0}catch{issues.push('site: an https address')}
+  if(!/^[a-z]{2}$/.test(b.country||''))issues.push('country');if(!/^[a-z]{2}$/.test(b.language||''))issues.push('language');
+  if(!['desktop','mobile'].includes(b.device))issues.push('device');
+  if(b.gsc_property&&site&&!gsc.propertyForSite(b.gsc_property,site.origin))issues.push('gsc_property: not a property of this site');
+  if(b.gsc_csv&&String(b.gsc_csv).length>3000000)issues.push('gsc_csv: too large');
+  let gscData=null;
+  if(!issues.length&&b.gsc_csv){try{gscData=P.gscFromCsv(b.gsc_csv)}catch{issues.push('gsc_csv: a Search Console “Pages” export (CSV) with the columns page and impressions')}}
+  if(issues.length)return res.status(400).json({success:false,issues});
+  if(site&&/perfectroofingteam\.com$/i.test(site.hostname))return res.status(400).json({success:false,issues:['Perfect Roofing Team is the protected baseline: it is never a test site']});
+  const params={site:site.origin,country:b.country,language:b.language,device:b.device,gsc_property:b.gsc_property||null,gsc:b.gsc_csv?'uploaded':b.gsc_property?'connected':'none',
+   overrides:b.overrides&&typeof b.overrides==='object'?Object.fromEntries(Object.entries(b.overrides).filter(([,v])=>R.TYPES.includes(v)).slice(0,50)):{},from_plan:Number(b.from_plan)||null};
+  const plan=(await pool.query("INSERT INTO growth_test_plans(site,params,status,progress) VALUES($1,$2,'RUNNING',$3) RETURNING id",[params.site,params,{step:'start'}])).rows[0];
+  setImmediate(()=>runPlan(Number(plan.id),params,gscData).catch(()=>{}));
+  res.json({success:true,id:Number(plan.id)});
+ }catch(e){res.status(503).json({success:false,error:'Temporarily unavailable'})}});
+ async function runPlan(id,params,gscData){
+  const set=(status,fields)=>pool.query('UPDATE growth_test_plans SET status=$2,progress=COALESCE($3,progress),result=COALESCE($4,result),error=$5 WHERE id=$1',
+   [id,status,fields.progress||null,fields.result||null,fields.error||null]);
+  try{
+   let gscNote=params.gsc;
+   if(!gscData&&params.gsc_property){
+    try{const token=await planReaders.gscTokenProvider();if(!token)throw 0;gscData=P.gscFromRows(await planReaders.gscRows(params.gsc_property,token))}
+    catch{gscNote='connection failed';gscData=null}
+   }
+   const rows=await registerRows();const register=P.buildRegister(rows);
+   const runningClusterUrls=new Set(rows.filter(r=>r.status!=='DONE').map(r=>R.pageKey(r.url)));
+   let aioCache=new Map();
+   if(params.from_plan){const prev=(await pool.query('SELECT result FROM growth_test_plans WHERE id=$1',[params.from_plan])).rows[0];
+    if(prev&&prev.result&&Array.isArray(prev.result.aio_cache))aioCache=new Map(prev.result.aio_cache)}
+   let last=0;
+   const result=await P.planSite({site:params.site,country:params.country,language:params.language,device:params.device,gsc:gscData,register,runningClusterUrls,
+    overrides:params.overrides,aioCache,inventory:planReaders.inventory,readHtml:planReaders.readHtml,aio:planReaders.aio,now:now(),
+    progress:pr=>{const t=Date.now();if(t-last>1500){last=t;pool.query('UPDATE growth_test_plans SET progress=$2 WHERE id=$1',[id,pr]).catch(()=>{})}}});
+   result.gsc=gscNote;
+   await set('DONE',{result,progress:{step:'done'}});
+  }catch(e){
+   const msg={PROTECTED_SITE:'Perfect Roofing Team is the protected baseline',INVENTORY_EMPTY:'No pages found: the site’s WordPress page list could not be read'}[e&&e.message]||'The plan could not be made';
+   await set('FAILED',{error:msg}).catch(()=>{});
+  }
+ }
+ app.get('/api/owner/tests/plans/:id',owner,async(req,res)=>{await ready;
+  const p=(await pool.query('SELECT * FROM growth_test_plans WHERE id=$1',[Number(req.params.id)])).rows[0];
+  if(!p)return res.status(404).json({success:false,error:'Not found'});
+  const {aio_cache,...result}=p.result||{};
+  res.json({success:true,plan:{id:Number(p.id),site:p.site,params:p.params,status:p.status,progress:p.progress,error:p.error,result:p.result?result:null}})});
+ // Creates one proposed test of a plan. Every check of a normal test runs again (register, starting situation).
+ app.post('/api/owner/tests/plans/:id/create',owner,async(req,res)=>{await ready;try{
+  const p=(await pool.query('SELECT * FROM growth_test_plans WHERE id=$1',[Number(req.params.id)])).rows[0];
+  const i=Number((req.body||{}).index);
+  if(!p||p.status!=='DONE'||!p.result||!Array.isArray(p.result.tests)||!p.result.tests[i])return res.status(404).json({success:false,error:'Not found'});
+  const t=p.result.tests[i];
+  // The owner may correct a question before the test starts (a question taken from an H1 is not always what people search).
+  const edits=(req.body||{}).queries&&typeof (req.body||{}).queries==='object'?req.body.queries:{};
+  const queryOf=x=>{const e=String(edits[x.url]||'').replace(/\s+/g,' ').trim().slice(0,300);return e&&e.toLowerCase()!==String(x.query).toLowerCase()?{query:e,query_source:'corrected by the owner (AI Overview not checked yet)'}:{query:x.query,query_source:x.query_source}};
+  if(t.created_test_id)return res.status(409).json({success:false,error:'This test was already created',id:t.created_test_id});
+  const body={type:t.type,name:t.name,cluster:t.cluster,country:t.country,language:t.language,device:t.device,gsc_property:p.params.gsc_property||undefined,
+   pages:t.pages.map(x=>({url:x.url,role:x.role,query:queryOf(x).query,sources:x.sources,core_before:x.core_before,
+    why:{reasons:x.why,draw:x.draw,query_source:queryOf(x).query_source,sources:x.source_detail||[],type_why:t.type_why,plan_id:Number(p.id)}}))};
+  const [code,out]=await createTest(body,{planId:Number(p.id)});
+  if(code===200)await pool.query(`UPDATE growth_test_plans SET result=jsonb_set(result,$2,$3::jsonb) WHERE id=$1`,[p.id,['tests',String(i),'created_test_id'],JSON.stringify(out.id)]);
+  res.status(code).json(out);
  }catch(e){res.status(503).json({success:false,error:'Temporarily unavailable'})}});
  const byId=fn=>[owner,async(req,res)=>{await ready;const t=await load(Number(req.params.id));if(!t)return res.status(404).json({success:false,error:'Not found'});
   try{await fn(t,req,res)}catch(e){res.status(503).json({success:false,error:'Temporarily unavailable'})}}];
  app.get('/api/owner/tests/:id',...byId(async(t,req,res)=>res.json({success:true,...await summary(pool,t,now())})));
  app.post('/api/owner/tests/:id/run',...byId(async(t,req,res)=>{const x=await runTest(pool,t,{now:now(),readHtml,aio});res.json({success:true,...await summary(pool,x,now())})}));
  app.post('/api/owner/tests/:id/published',...byId(async(t,req,res)=>{
+  if(t.type==='MICROSEMANTICS'&&!t.change_published_at){
+   const missing=(await pool.query("SELECT url FROM growth_test_pages WHERE test_id=$1 AND role='TREATED' AND (core_after IS NULL OR core_after='')",[t.id])).rows;
+   if(missing.length)return res.status(409).json({success:false,error:'Add the new core answer first for: '+missing.map(x=>x.url).join(', ')})}
   if(!t.change_published_at)t=(await pool.query('UPDATE growth_tests SET change_published_at=$2 WHERE id=$1 RETURNING *',[t.id,now()])).rows[0];
   const x=await runTest(pool,t,{now:now(),readHtml,aio});res.json({success:true,...await summary(pool,x,now())})}));
+ // The new core answer of a planned microsemantics test, before publication: different from the current answer and not
+ // on the page yet. It is what the verification looks for later.
+ app.post('/api/owner/tests/:id/core-answer',...byId(async(t,req,res)=>{
+  if(t.type!=='MICROSEMANTICS')return res.status(409).json({success:false,error:'Only for microsemantics tests'});
+  if(t.change_published_at)return res.status(409).json({success:false,error:'The change was already reported as published'});
+  const p=(await pool.query("SELECT * FROM growth_test_pages WHERE id=$1 AND test_id=$2 AND role='TREATED'",[Number((req.body||{}).page_id),t.id])).rows[0];
+  if(!p)return res.status(404).json({success:false,error:'Not found'});
+  const after=String((req.body||{}).core_after||'').replace(/\s+/g,' ').trim().slice(0,1200);
+  if(R.coreAnswerIssue(p.core_before,after))return res.status(400).json({success:false,error:'The new core answer must differ from the current one and may not contain it'});
+  const r=await readHtml(p.url,{redirects:0,limit:1500000}).catch(()=>null);
+  if(!readable(r))return res.status(422).json({success:false,error:'page could not be read completely: '+p.url});
+  if(R.coreAnswerState(r.html,{before:p.core_before,after}).after_found)return res.status(400).json({success:false,error:'The new core answer is already on the page'});
+  await pool.query('UPDATE growth_test_pages SET core_after=$2 WHERE id=$1',[p.id,after]);
+  res.json({success:true,...await summary(pool,t,now())})}));
  app.post('/api/owner/tests/:id/gsc',...byId(async(t,req,res)=>{
   if(!t.change_live_at)return res.status(409).json({success:false,error:'The change is not verified live yet'});
   if(!t.gsc_property)return res.status(409).json({success:false,error:'No Search Console property for this test'});
