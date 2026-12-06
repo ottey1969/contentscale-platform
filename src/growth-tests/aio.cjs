@@ -17,7 +17,9 @@ const countryName=code=>{try{const c=String(code||'').toUpperCase();if(!/^[A-Z]{
 
 async function call(fetchImpl,env,path,body){
  const r=await fetchImpl(API+path,{method:body?'POST':'GET',headers:{Authorization:auth(env),'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(45000)});
- if(!r.ok)throw Object.assign(new Error('DataForSEO HTTP '+r.status),{status:r.status});
+ // An error answer carries DataForSEO's own reason (e.g. 40104 "Please verify your account"): show it, not just the HTTP code.
+ if(!r.ok){let why='';try{const e=await r.json();why=e&&e.status_message?': '+String(e.status_message).slice(0,160)+(e.status_code?' ('+e.status_code+')':''):''}catch{}
+  throw Object.assign(new Error('DataForSEO HTTP '+r.status+why),{status:r.status})}
  const d=await r.json();
  if(!d||d.status_code!==20000)throw Error('DataForSEO: '+String(d&&d.status_message||'no answer').slice(0,160));
  return d;
