@@ -15,6 +15,8 @@ async function getJson(fetchImpl,url){
  return r.json();
 }
 function serpUrl(env,params){return 'https://serpapi.com/search.json?'+new URLSearchParams({...params,api_key:env.SERPAPI_COM_KEY}).toString()}
+// The organic results in the same answer (no extra search): where the page itself ranks, when it is in the list.
+const organicOf=data=>(Array.isArray(data&&data.organic_results)?data.organic_results:[]).map(r=>r&&r.link).filter(x=>typeof x==='string').slice(0,100);
 const linksOf=aio=>aio.references.map(r=>r&&(r.link||r.url)).filter(x=>typeof x==='string').slice(0,200);
 
 async function checkAiOverview({query,country,language,device},{env=process.env,fetchImpl=global.fetch}={}){
@@ -27,21 +29,21 @@ async function checkAiOverview({query,country,language,device},{env=process.env,
  const provider={id:meta.id||null,gl:params.gl||gl,hl:params.hl||language,device:params.device||device,location_used:params.location_used||null};
  if(!data||typeof data!=='object')return {status:'FAILED',error:'Empty answer',provider};
  if(data.error){
-  if(NO_RESULTS.test(String(data.error)))return {status:'OK',aio_present:false,aio_state:'NO_AIO',references:[],provider,token_status:null};
+  if(NO_RESULTS.test(String(data.error)))return {status:'OK',aio_present:false,aio_state:'NO_AIO',references:[],organic:[],provider,token_status:null};
   return {status:'FAILED',error:String(data.error).slice(0,200),provider};
  }
  if(meta.status&&meta.status!=='Success')return {status:'FAILED',error:'Search status: '+String(meta.status).slice(0,60),provider};
- const aio=data.ai_overview;
- if(!aio)return {status:'OK',aio_present:false,aio_state:'NO_AIO',references:[],provider,token_status:null};
- if(Array.isArray(aio.references))return {status:'OK',aio_present:true,aio_state:'AIO_WITH_SOURCES',references:linksOf(aio),provider,token_status:null};
+ const aio=data.ai_overview,organic=organicOf(data);
+ if(!aio)return {status:'OK',aio_present:false,aio_state:'NO_AIO',references:[],organic,provider,token_status:null};
+ if(Array.isArray(aio.references))return {status:'OK',aio_present:true,aio_state:'AIO_WITH_SOURCES',references:linksOf(aio),organic,provider,token_status:null};
  if(aio.page_token){
   try{
    const more=await getJson(fetchImpl,serpUrl(env,{engine:'google_ai_overview',page_token:aio.page_token}));
    const m=more&&more.ai_overview;
-   if(more&&!more.error&&m&&!m.error&&Array.isArray(m.references))return {status:'OK',aio_present:true,aio_state:'AIO_WITH_SOURCES',references:linksOf(m),provider,token_status:'OK'};
-   return {status:'OK',aio_present:true,aio_state:'AIO_SOURCES_UNKNOWN',references:[],provider,token_status:'NO_SOURCES'};
-  }catch(e){return {status:'OK',aio_present:true,aio_state:'AIO_SOURCES_UNKNOWN',references:[],provider,token_status:'FAILED'}}
+   if(more&&!more.error&&m&&!m.error&&Array.isArray(m.references))return {status:'OK',aio_present:true,aio_state:'AIO_WITH_SOURCES',references:linksOf(m),organic,provider,token_status:'OK'};
+   return {status:'OK',aio_present:true,aio_state:'AIO_SOURCES_UNKNOWN',references:[],organic,provider,token_status:'NO_SOURCES'};
+  }catch(e){return {status:'OK',aio_present:true,aio_state:'AIO_SOURCES_UNKNOWN',references:[],organic,provider,token_status:'FAILED'}}
  }
- return {status:'OK',aio_present:true,aio_state:'AIO_SOURCES_UNKNOWN',references:[],provider,token_status:aio.error?'AIO_ERROR':null};
+ return {status:'OK',aio_present:true,aio_state:'AIO_SOURCES_UNKNOWN',references:[],organic,provider,token_status:aio.error?'AIO_ERROR':null};
 }
 module.exports={checkAiOverview};
