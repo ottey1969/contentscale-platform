@@ -58,6 +58,13 @@ test('slots: a retried check counts once, failed attempts stay visible, sources 
  assert.deepEqual(c,{planned:4,done:3,valid:3,failed:0,failed_attempts:1,in_top10:0,missed:1,overviews:2,sources_unknown:1,known:2,cited_exact:1,cited_domain_other_page:0,cited_site:0});
 });
 
+test('positions up to 100 per question: how often read, how often found, the average',()=>{
+ const exp={started_at:'2026-01-01T00:00:00Z'};
+ const c=R.counts([],[{id:1,role:'TREATED',query:'q',url:'https://site.test/a'}],exp,Date.parse(exp.started_at)+13*R.DAY,
+  [{page_id:1,phase:'BASELINE',status:'OK',position:40},{page_id:1,phase:'BASELINE',status:'OK',position:51},{page_id:1,phase:'BASELINE',status:'OK',position:null},{page_id:1,phase:'BASELINE',status:'FAILED',position:null}]);
+ assert.deepEqual(c.questions[0].BASELINE.rank,{read:3,found:2,average:45.5});assert.deepEqual(c.questions[0].FOLLOW_UP.rank,{read:0,found:0,average:null});
+});
+
 test('phases: the baseline closes at the earliest known change; nothing is measured between publication and verification',()=>{
  const s='2026-01-01T00:00:00Z',S=Date.parse(s),at=d=>new Date(S+d*DAY).toISOString();
  assert.deepEqual(R.slotAt(S+3.6*DAY,{started_at:s}),{phase:'BASELINE',slot:1});
@@ -129,33 +136,44 @@ test('both devices: each device its own outcome; the overall result only when bo
  assert.equal(R.combinedOutcome([{device:'mobile',outcome:o('RUNNING')},{device:'desktop',outcome:o('UNDECIDED')}]).result,'RUNNING');
 });
 
-test('AI Overview check: four states kept apart; a provider error or a failed token is never "AI Overview with 0 citations"',async()=>{
- const q={query:'roof repair cost',country:'nl',language:'nl',device:'mobile'},env={SERPAPI_COM_KEY:'k'};
- const meta={search_metadata:{id:'s1',status:'Success'},search_parameters:{gl:'nl',hl:'nl',device:'mobile'}};
- const urls=[];
- const twoStep=second=>async url=>{urls.push(new URL(url));const u=new URL(url);
-  if(u.searchParams.get('engine')==='google')return {ok:true,json:async()=>({...meta,ai_overview:{page_token:'tok'}})};
-  if(second instanceof Error)throw second;return {ok:true,json:async()=>second}};
- const r=await checkAiOverview(q,{env,fetchImpl:twoStep({ai_overview:{references:[{link:'https://site.test/a'},{link:'https://x.test/'}]}})});
- assert.equal(r.status,'OK');assert.equal(r.aio_state,'AIO_WITH_SOURCES');assert.deepEqual(r.references,['https://site.test/a','https://x.test/']);
- assert.equal(r.token_status,'OK');assert.equal(r.provider.id,'s1');
- assert.equal(urls[0].searchParams.get('gl'),'nl');assert.equal(urls[0].searchParams.get('device'),'mobile');assert.equal(urls[0].searchParams.get('no_cache'),'true');
- assert.equal(urls[1].searchParams.get('page_token'),'tok');
- // Codex: a token answer without an AI Overview fell back to the token object and counted as an AI Overview with 0 citations.
- assert.equal((await checkAiOverview(q,{env,fetchImpl:twoStep({search_metadata:{status:'Success'}})})).aio_state,'AIO_SOURCES_UNKNOWN');
- assert.equal((await checkAiOverview(q,{env,fetchImpl:twoStep(new Error('timeout'))})).aio_state,'AIO_SOURCES_UNKNOWN');
- assert.equal((await checkAiOverview(q,{env,fetchImpl:twoStep({error:'Invalid token'})})).aio_state,'AIO_SOURCES_UNKNOWN');
- // Codex: a top-level provider error or a non-success status was read as a valid page without an AI Overview.
- const one=body=>async()=>({ok:true,json:async()=>body});
- assert.equal((await checkAiOverview(q,{env,fetchImpl:one({error:'Your account has run out of searches.'})})).status,'FAILED');
- assert.equal((await checkAiOverview(q,{env,fetchImpl:one({search_metadata:{status:'Error'}})})).status,'FAILED');
- assert.equal((await checkAiOverview(q,{env,fetchImpl:one({error:"Google hasn't returned any results for this query."})})).aio_state,'NO_AIO');
- assert.equal((await checkAiOverview(q,{env,fetchImpl:one({...meta,organic_results:[]})})).aio_state,'NO_AIO');
- assert.equal((await checkAiOverview(q,{env,fetchImpl:one({...meta,ai_overview:{error:'Failed'}})})).aio_state,'AIO_SOURCES_UNKNOWN');
- assert.equal((await checkAiOverview(q,{env:{}})).status,'FAILED');
- assert.equal((await checkAiOverview(q,{env,fetchImpl:async()=>({ok:false,status:500})})).status,'FAILED');
- const many=Array.from({length:60},(_,i)=>({link:'https://x.test/'+i}));
- assert.equal((await checkAiOverview(q,{env,fetchImpl:one({...meta,ai_overview:{references:many}})})).references.length,60,'no cut at 40');
+test('DataForSEO: post in the queue, read later; four states kept apart; a failure is never "AI Overview with 0 citations"',async()=>{
+ const A=require('../src/growth-tests/aio.cjs');
+ const env={DATAFORSEO_LOGIN:'u',DATAFORSEO_PASSWORD:'p'};const q={query:'roof repair cost',country:'nl',language:'nl',device:'mobile'};
+ const sent=[];
+ const answer=(status,body)=>({ok:true,status:200,json:async()=>body});
+ const fake=routes=>async(url,opt)=>{sent.push({url,opt});for(const [re,fn] of routes)if(re.test(url))return fn(url,opt);return {ok:false,status:404,json:async()=>({})}};
+ // Not configured: FAILED with the reason, nothing sent.
+ assert.match((await A.submitCheck(q,{env:{}})).error,/not configured/);assert.equal(sent.length,0);
+ // Posting: Netherlands, Dutch, mobile, the first 10 results, the late AI Overview loaded.
+ const post=await A.submitCheck(q,{env,fetchImpl:fake([[/task_post/,()=>answer(200,{status_code:20000,tasks:[{status_code:20100,id:'t1',cost:0.0006}]})]])});
+ assert.deepEqual(post,{status:'QUEUED',task_id:'t1',cost:0.0006});
+ const body=JSON.parse(sent[0].opt.body)[0];
+ assert.deepEqual([body.location_name,body.language_code,body.device,body.depth,body.load_async_ai_overview],['Netherlands','nl','mobile',10,true]);
+ assert.equal(sent[0].opt.headers.Authorization,'Basic '+Buffer.from('u:p').toString('base64'));
+ assert.equal((await A.submitCheck(q,{env,fetchImpl:fake([[/task_post/,()=>answer(200,{status_code:40100,status_message:'You are not authorized'})]])})).error,'DataForSEO: You are not authorized');
+ // Reading: still in the queue, then the result.
+ const get=task=>fake([[/task_get/,()=>answer(200,{status_code:20000,tasks:[task]})]]);
+ assert.deepEqual(await A.fetchCheck('t1',{env,fetchImpl:get({status_code:40602,status_message:'Task In Queue.'})}),{status:'QUEUED'});
+ assert.match((await A.fetchCheck('t1',{env,fetchImpl:get({status_code:40501,status_message:'Invalid Field'})})).error,/Invalid Field/);
+ const items=[{type:'organic',rank_group:2,url:'https://b.test/'},{type:'organic',rank_group:1,url:'https://site.test/a'},
+  {type:'ai_overview',asynchronous_ai_overview:true,items:[{type:'ai_overview_element',references:[{url:'https://site.test/a'}]}],references:[{url:'https://x.test/'},{url:'https://site.test/a'}]}];
+ const ok=await A.fetchCheck('t1',{env,fetchImpl:get({status_code:20000,result:[{items,check_url:'https://google.nl/x'}]})});
+ assert.equal(ok.aio_state,'AIO_WITH_SOURCES');assert.deepEqual(ok.references,['https://x.test/','https://site.test/a']);assert.deepEqual(ok.organic,['https://site.test/a','https://b.test/']);
+ assert.equal(A.parseResult({items:[{type:'organic',url:'https://b.test/'}]},'t').aio_state,'NO_AIO');
+ assert.equal(A.parseResult({items:[{type:'ai_overview',items:[{type:'ai_overview_element'}]}]},'t').aio_state,'AIO_SOURCES_UNKNOWN');
+ // Many at once: posted together, read until done.
+ let polls=0;const many=await A.checkMany([q,{...q,device:'desktop'}],{env,sleep:async()=>{},fetchImpl:fake([
+  [/task_post/,(u,o)=>answer(200,{status_code:20000,tasks:[{status_code:20100,id:JSON.parse(o.body)[0].device,cost:0.0006}]})],
+  [/task_get\/advanced\/mobile/,()=>answer(200,{status_code:20000,tasks:[polls++<1?{status_code:40602}:{status_code:20000,result:[{items:[]}]}]})],
+  [/task_get\/advanced\/desktop/,()=>answer(200,{status_code:20000,tasks:[{status_code:20000,result:[{items}]}]})]])});
+ assert.deepEqual(many.results.map(r=>r.aio_state),['NO_AIO','AIO_WITH_SOURCES']);assert.equal(many.cost,0.0012);
+ const late=await A.checkMany([q],{env,sleep:async()=>{},maxMs:0,fetchImpl:fake([[/task_post/,()=>answer(200,{status_code:20000,tasks:[{status_code:20100,id:'z',cost:0}]})],[/task_get/,()=>answer(200,{status_code:20000,tasks:[{status_code:40602}]})]])});
+ assert.match(late.results[0].error,/no result within/);
+ // Positions up to 100 from Serper.dev (2 credits), any key name used in production.
+ const rk=await A.rankCheck(q,{env:{SERPAPI_KEY:'k'},fetchImpl:async(u,o)=>{assert.equal(u,'https://google.serper.dev/search');assert.equal(JSON.parse(o.body).num,100);assert.equal(o.headers['X-API-KEY'],'k');
+  return {ok:true,json:async()=>({organic:[{link:'https://a.test/'},{link:'https://site.test/a/'}]})}}});
+ assert.equal(R.organicPosition(rk.organic,'https://site.test/a'),2);
+ assert.equal((await A.rankCheck(q,{env:{}})).status,'FAILED');
 });
 
 // ---- End to end with Postgres: owner only, starting situation, slots, publication, verification, follow-up. ----
@@ -166,7 +184,7 @@ const cookie=()=>{const exp=Date.now()+3600000;return 'gf_admin='+exp+'.'+sign(K
 test('test log end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not set'},async t=>{
  const {Pool}=require('pg');const pool=new Pool({connectionString:DB});
  t.after(()=>pool.end());
- for(const x of ['growth_test_guards','growth_test_checks','growth_test_pages','growth_tests'])await pool.query('DROP TABLE IF EXISTS '+x);
+ for(const x of ['growth_test_ranks','growth_test_guards','growth_test_checks','growth_test_pages','growth_tests'])await pool.query('DROP TABLE IF EXISTS '+x);
  const {registerGrowthTests,ensure,runTest}=require('../src/growth-tests/routes.cjs');
  await ensure(pool);await ensure(pool);
  const start=Date.parse('2026-01-05T08:00:00Z');let clock=start;
@@ -213,7 +231,7 @@ test('test log end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not se
   assert.equal(rows[0].fingerprint.title,'Roof repair cost');assert.deepEqual(rows[0].baseline.sources,{'https://site.test/s':false});
  });
  // Each scenario below starts from an empty register: a page is never in two running tests and never gets the same type twice.
- const reset=async()=>{for(const x of ['growth_test_guards','growth_test_checks','growth_test_pages','growth_tests'])await pool.query('DELETE FROM '+x)};
+ const reset=async()=>{for(const x of ['growth_test_ranks','growth_test_guards','growth_test_checks','growth_test_pages','growth_tests'])await pool.query('DELETE FROM '+x)};
  const run=async(testId=id)=>(await request(app).post('/api/owner/tests/'+testId+'/run').set('Cookie',cookie()).expect(200)).body;
  const get=async(testId=id)=>(await request(app).get('/api/owner/tests/'+testId).set('Cookie',cookie()).expect(200)).body;
 
@@ -341,6 +359,37 @@ test('test log end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not se
   const s=(await request(app2).get('/api/owner/tests/'+idb).set('Cookie',cookie()).expect(200)).body;
   assert.deepEqual(s.by_device.map(d=>d.device),['mobile','desktop']);
   for(const d of s.by_device)assert.equal(d.counts.TREATED.BASELINE.done,2);
+ });
+
+ await t.test('DataForSEO queue: posted, read in a later pass, positions once per slot, budget guard, not configured refused',async()=>{
+  await reset();pages['https://site.test/a']=html();pages['https://site.test/b']=html({title:'Chimney cost',h1:'Chimney cost'});pages['https://site.test/s']=html({title:'Blog',h1:'Blog'});
+  let ready=false,n=0,configured=false;const posted=[];
+  const queue={configured:()=>configured,balance:async()=>({balance:0.97}),
+   submit:async q=>{posted.push(q);return {status:'QUEUED',task_id:'t'+(++n),cost:0.0012}},
+   fetch:async id=>ready?{status:'OK',aio_present:true,aio_state:'AIO_WITH_SOURCES',references:['https://site.test/a'],organic:['https://site.test/a'],provider:{id}}:{status:'QUEUED'}};
+  const ranks=[];const rank=async q=>{ranks.push(q.query);return {status:'OK',organic:['https://x.test/','https://site.test/a'],depth:100}};
+  const app3=express();app3.use(express.json());
+  registerGrowthTests(app3,pool,{adminKey:KEY,readHtml,queue,rank,budgetUsd:0.0042,now:()=>new Date(clock),schedule:false});
+  const api3=(m,u,b)=>{const q=request(app3)[m]('/api/owner/tests'+u).set('Cookie',cookie());return b?q.send(b):q};
+  const refused=await api3('post','',{...body,name:'Queue'}).expect(409);assert.match(refused.body.issues[0],/DataForSEO is not configured/);
+  assert.match((await api3('post','/plans',{site:'https://site.test',country:'nl',language:'nl',device:'mobile'}).expect(400)).body.issues.join(' '),/DataForSEO is not configured/);
+  configured=true;
+  const idq=(await api3('post','',{...body,name:'Queue'}).expect(200)).body.id;
+  let s=(await api3('post','/'+idq+'/run').expect(200)).body;
+  // Budget $0.0042: three checks of $0.0012 (with the late AI Overview) fit, the fourth would go over.
+  assert.equal(posted.length,3);assert.equal(s.queued,3);assert.equal(s.counts.TREATED.BASELINE.done+s.counts.CONTROL.BASELINE.done,0,'nothing counted while in the queue');
+  assert.equal(ranks.length,4,'positions for every page once per slot');
+  await api3('post','/'+idq+'/run').expect(200);assert.equal(posted.length,3,'nothing new: queued checks are in progress, the budget is reached');
+  ready=true;s=(await api3('post','/'+idq+'/run').expect(200)).body;
+  assert.equal(s.queued,0);assert.equal(s.counts.TREATED.BASELINE.valid+s.counts.CONTROL.BASELINE.valid,3);
+  assert.deepEqual(s.counts.questions[0].BASELINE.rank,{read:1,found:1,average:2});assert.equal(ranks.length,4);
+  // Positions every other day over the whole test, for the chart: a pass two days later reads them again.
+  clock+=2*R.DAY+3600000;s=(await api3('post','/'+idq+'/run').expect(200)).body;assert.equal(ranks.length,8);
+  clock+=3600000;await api3('post','/'+idq+'/run').expect(200);assert.equal(ranks.length,8,'not twice in the same two days');
+  assert.equal(s.ranks.length,8);assert.deepEqual(Object.keys(s.ranks[0]).sort(),['at','page_id','phase','position','status']);
+  assert.ok(s.milestones.started_at&&s.milestones.baseline_end);
+  const pv=(await api3('get','/provider').expect(200)).body;
+  assert.deepEqual([pv.provider,pv.configured,pv.balance.balance,pv.spent_usd,pv.budget_usd],['dataforseo',true,0.97,0.0036,0.0042]);
  });
 
  await t.test('a frozen part that changes makes the outcome undecided, with the page and the part',async()=>{

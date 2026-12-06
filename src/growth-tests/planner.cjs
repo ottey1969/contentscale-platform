@@ -17,8 +17,8 @@ const {contentHtml}=require('../growth-wordpress-client-link-audit.cjs');
 const {parse}=require('parse5');
 
 const LIMITS=Object.freeze({MAX_PAGES:500,MIN_WORDS:300,MAX_PER_TEST:10,MIN_PAIRS:2,FEW_LINKS:3,AIO_PRECHECK_MAX:80,SOURCES_PER_PAGE:2,CLUSTER_SIMILARITY:0.18,
- // Searches per page per test: 16 planned checks, a second call when the sources load separately, some retries.
- SEARCHES_PER_PAGE:28});
+ // AI Overview checks per page per device: 16 planned slots plus some retries.
+ SEARCHES_PER_PAGE:18});
 const STOP=new Set(('de het een en van in op te voor met is wat hoe je jouw uw je bij aan of als dat die dit zijn worden kan om naar ook niet meer '+
  'the a an and of in on to for with is what how your you at or as that this are be can do does from by why when which '+
  'el la los las un una y de del en para con es que como su sus por al lo se')
@@ -135,7 +135,7 @@ function gscFromCsv(text){
 function priority(page,gsc,type){
  const why=[];let score=0;
  if(page.aio===true){score+=100;why.push('AI Overview seen for “'+page.query+'”')}
- if(page.rank_now!==undefined)why.push(page.rank_now?'now #'+page.rank_now+' in Google for this question':'now not in the top 10 for this question');
+ if(page.rank_now!==undefined)why.push(page.rank_now?'now #'+page.rank_now+' in Google for this question':'now not in the top 100 for this question');
  else if(page.aio===null)why.push('AI Overview not checked');
  const g=gsc&&gsc.pages.get(R.pageKey(page.url));
  if(g){score+=Math.min(40,Math.log10(1+g.impressions)*10);why.push(g.impressions+' impressions, '+g.clicks+' clicks'+(g.position!=null?', position '+g.position:''));
@@ -160,7 +160,7 @@ function pairs(list,{draw=n=>randomInt(n)}={}){
 }
 
 // Plans the tests of one site. Pure apart from the injected readers (inventory, page reader, AI Overview check).
-async function planSite({site,country,language,device,gsc=null,register=new Map(),runningClusterUrls=new Set(),overrides={},aioCache=new Map(),
+async function planSite({site,country,language,device,gsc=null,register=new Map(),runningClusterUrls=new Set(),overrides={},aioCache=new Map(),aioBatch=null,rank=null,maxChecks=Infinity,
  inventory,readHtml,aio,draw,progress=()=>{},now=new Date()}){
  const origin=new URL(site).origin;
  if(/perfectroofingteam\.com$/i.test(new URL(origin).hostname))throw Error('PROTECTED_SITE');
@@ -199,15 +199,25 @@ async function planSite({site,country,language,device,gsc=null,register=new Map(
  // 4. Clusters (all eligible pages plus the pages of running tests, so a cluster with a running test is skipped).
  const cl=clusters([...eligible,...running]);
  const runningKeys=new Set(running.map(p=>R.pageKey(p.url)));
- // 5. AI Overview pre-check: one check per page, most promising pages first, bounded.
- const order=[...eligible].sort((a,b)=>a.incoming-b.incoming);let checked=0;
+ // 5. AI Overview pre-check: one check per page (per device), most promising pages first, bounded by the limit and the
+ //    budget; all questions at once (the provider's queue). Failures are counted and shown, never read as "no AI Overview".
+ const devices=R.devicesOf({device});
+ const batch=aioBatch||(async list=>{const results=[];for(const q of list)results.push(await aio(q).catch(()=>({status:'FAILED',error:'check failed'})));return {results,cost:0}});
+ const order=[...eligible].sort((a,b)=>a.incoming-b.incoming);const todo=[];
  for(const p of order){const hit=aioCache.get(R.pageKey(p.url)+'|'+plain(p.query));
-  if(hit){p.aio=hit.aio;p.rank_now=hit.rank;continue}
-  if(checked>=LIMITS.AIO_PRECHECK_MAX)break;checked++;
-  // With both devices the question is checked on each; an AI Overview on either device counts.
-  const got=[];for(const d of R.devicesOf({device}))got.push(await aio({query:p.query,country,language,device:d}).catch(()=>({status:'FAILED'})));
-  const ok=got.filter(x=>x.status==='OK');const r=ok.length?{status:'OK',aio_present:ok.some(x=>x.aio_present),organic:ok[0].organic}:{status:'FAILED'};
-  p.aio=r.status==='OK'?!!r.aio_present:null;p.aio_checked_at=now.toISOString();p.rank_now=r.status==='OK'?R.organicPosition(r.organic,p.url):undefined;if(r.status==='OK')aioCache.set(R.pageKey(p.url)+'|'+plain(p.query),{aio:p.aio,rank:p.rank_now});progress({step:'aio',done:checked,total:Math.min(order.length,LIMITS.AIO_PRECHECK_MAX)})}
+  if(hit){p.aio=hit.aio;if(hit.rank!==undefined)p.rank_now=hit.rank;continue}
+  if(todo.length>=LIMITS.AIO_PRECHECK_MAX||(todo.length+1)*devices.length>maxChecks)break;todo.push(p)}
+ if(eligible.length&&!todo.length&&!eligible.some(p=>p.aio!=null)&&maxChecks<devices.length)throw Error('BUDGET');
+ const asks=todo.flatMap(p=>devices.map(d=>({query:p.query,country,language,device:d})));
+ const {results,cost}=asks.length?await batch(asks,pr=>progress({step:'aio',done:pr.done,total:pr.total})):{results:[],cost:0};
+ let failed=0,firstError=null;const checked=todo.length;
+ todo.forEach((p,i)=>{const got=results.slice(i*devices.length,(i+1)*devices.length);const ok=got.filter(x=>x&&x.status==='OK');
+  if(!ok.length){failed++;firstError=firstError||(got.find(x=>x&&x.error)||{}).error||'check failed';p.aio=null;return}
+  p.aio=ok.some(x=>x.aio_present);p.aio_checked_at=now.toISOString();aioCache.set(R.pageKey(p.url)+'|'+plain(p.query),{aio:p.aio})});
+ if(checked&&failed===checked)throw Object.assign(Error('AIO_UNAVAILABLE'),{detail:firstError});
+ // Position up to 100 now (Serper.dev), for the reasons shown with every page.
+ if(rank)for(const p of todo){const r=await rank({query:p.query,country,language}).catch(()=>null);
+  if(r&&r.status==='OK'){p.rank_now=R.organicPosition(r.organic,p.url);const c=aioCache.get(R.pageKey(p.url)+'|'+plain(p.query));if(c)c.rank=p.rank_now}}
  // 6. Per cluster: type, pages, pairs, linking pages.
  const used=new Set();const tests=[],skipped=[];const reserve=[];
  for(const c of cl){
@@ -256,8 +266,8 @@ async function planSite({site,country,language,device,gsc=null,register=new Map(
    estimated_searches:testPages.length*LIMITS.SEARCHES_PER_PAGE*R.devicesOf({device}).length});
  }
  return {site:origin,country,language,device,read:pages.length,readable:pages.filter(p=>p.readable).length,inventory_incomplete:incomplete,
-  gsc:gsc?gsc.source:'none',aio_checked:checked,tests,skipped,excluded,reserve,
-  pages_in_tests:tests.reduce((n,t)=>n+t.pages.length,0),estimated_searches:tests.reduce((n,t)=>n+t.estimated_searches,0)+checked*2*R.devicesOf({device}).length,
+  gsc:gsc?gsc.source:'none',aio_checked:checked,aio_failed:failed,aio_error:firstError,cost,tests,skipped,excluded,reserve,
+  pages_in_tests:tests.reduce((n,t)=>n+t.pages.length,0),estimated_searches:tests.reduce((n,t)=>n+t.estimated_searches,0),estimated_cost_usd:Math.round(tests.reduce((n,t)=>n+t.estimated_searches,0)*0.0012*100)/100,
   clusters:cl.map(c=>({label:c.label,key:c.key,pages:c.pages.length})),aio_cache:[...aioCache]};
 }
 // A linking page must be a normal readable page of the same market that is not in any running test.
