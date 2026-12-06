@@ -55,7 +55,7 @@ test('slots: a retried check counts once, failed attempts stay visible, sources 
   {page_id:1,phase:'BASELINE',slot:1,attempt:1,status:'OK',aio_present:true,aio_state:'AIO_SOURCES_UNKNOWN'},
   {page_id:1,phase:'BASELINE',slot:2,attempt:1,status:'OK',aio_present:false,aio_state:'NO_AIO'},
   {page_id:1,phase:'BASELINE',slot:3,attempt:1,status:'PENDING'}],pages,exp,s+13*DAY).TREATED.BASELINE;
- assert.deepEqual(c,{planned:4,done:3,valid:3,failed:0,failed_attempts:1,missed:1,overviews:2,sources_unknown:1,known:2,cited_exact:1,cited_domain_other_page:0,cited_site:0});
+ assert.deepEqual(c,{planned:4,done:3,valid:3,failed:0,failed_attempts:1,in_top10:0,missed:1,overviews:2,sources_unknown:1,known:2,cited_exact:1,cited_domain_other_page:0,cited_site:0});
 });
 
 test('phases: the baseline closes at the earliest known change; nothing is measured between publication and verification',()=>{
@@ -199,6 +199,8 @@ test('test log end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not se
   const rows=(await pool.query('SELECT fingerprint,baseline FROM growth_test_pages WHERE test_id=$1 ORDER BY id',[id])).rows;
   assert.equal(rows[0].fingerprint.title,'Roof repair cost');assert.deepEqual(rows[0].baseline.sources,{'https://site.test/s':false});
  });
+ // Each scenario below starts from an empty register: a page is never in two running tests and never gets the same type twice.
+ const reset=async()=>{for(const x of ['growth_test_guards','growth_test_checks','growth_test_pages','growth_tests'])await pool.query('DELETE FROM '+x)};
  const run=async(testId=id)=>(await request(app).post('/api/owner/tests/'+testId+'/run').set('Cookie',cookie()).expect(200)).body;
  const get=async(testId=id)=>(await request(app).get('/api/owner/tests/'+testId).set('Cookie',cookie()).expect(200)).body;
 
@@ -253,6 +255,7 @@ test('test log end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not se
  });
 
  await t.test('a link that disappears during the follow-up makes the outcome undecided (Codex: only checked once)',async()=>{
+  await reset();
   pages['https://site.test/s']=html({title:'Blog',h1:'Blog'});live=false;
   const id2=(await create({...body,name:'Reverted'}).expect(200)).body.id;
   const base=clock;
@@ -265,6 +268,7 @@ test('test log end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not se
  });
 
  await t.test('a link placed during the baseline closes it and makes the outcome undecided',async()=>{
+  await reset();
   pages['https://site.test/s']=html({title:'Blog',h1:'Blog'});
   const id3=(await create({...body,name:'Early'}).expect(200)).body.id;
   pages['https://site.test/s']=html({title:'Blog',h1:'Blog',links:['https://site.test/a']});
@@ -276,11 +280,13 @@ test('test log end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not se
  });
 
  await t.test('Search Console: only after verification, only for a property of the site, page and question apart',async()=>{
+  await reset();
   pages['https://site.test/s']=html({title:'Blog',h1:'Blog'});
   const fresh=(await create({...body,name:'Not live'}).expect(200)).body.id;
   await request(app).post('/api/owner/tests/'+fresh+'/gsc').set('Cookie',cookie()).expect(409);
   const bad=await create({...body,name:'GSC',gsc_property:'sc-domain:other.test'}).expect(400);
   assert.ok(bad.body.issues.some(x=>/gsc_property/.test(x)));
+  await reset();
   const id4=(await create({...body,name:'GSC',gsc_property:'sc-domain:site.test'}).expect(200)).body.id;
   const liveAt=new Date(clock-40*DAY);gscLive=liveAt.toISOString().slice(0,10);
   await pool.query('UPDATE growth_tests SET change_published_at=$2,change_live_at=$2 WHERE id=$1',[id4,liveAt]);
@@ -291,6 +297,7 @@ test('test log end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not se
  });
 
  await t.test('microsemantics: starting situation checked; verified only with the new answer live; the rest of the text is frozen',async()=>{
+  await reset();
   pages['https://site.test/a']=html();
   const ms={...body,type:'MICROSEMANTICS',name:'Core answers',pages:[{url:'https://site.test/a',role:'TREATED',query:'roof repair cost',core_before:OLD,core_after:NEW},body.pages[2]]};
   const missing=await create({...ms,pages:[{...ms.pages[0],core_before:'A sentence that is not on the page at all.'},ms.pages[1]]}).expect(400);
@@ -311,6 +318,7 @@ test('test log end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not se
  });
 
  await t.test('a frozen part that changes makes the outcome undecided, with the page and the part',async()=>{
+  await reset();
   pages['https://site.test/a']=html();pages['https://site.test/s']=html({title:'Blog',h1:'Blog'});
   const id6=(await create({...body,name:'Second'}).expect(200)).body.id;
   pages['https://site.test/b']=html({title:'Chimney cost 2027',h1:'Chimney cost'});clock+=4*DAY;
