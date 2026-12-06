@@ -116,6 +116,19 @@ test('outcome: undecided with a concrete reason; per question with equal weight;
  assert.equal(R.outcome(exp,c(neg),cov([1,2,3,4]),done).result,'NEGATIVE_ASSOCIATION');
 });
 
+test('both devices: each device its own outcome; the overall result only when both agree',()=>{
+ assert.deepEqual(R.devicesOf({device:'both'}),['mobile','desktop']);assert.deepEqual(R.devicesOf({device:'mobile'}),['mobile']);
+ const base={type:'INCOMING_LINKS',name:'T',country:'nl',language:'nl',pages:[{url:'https://site.test/a',role:'TREATED',query:'q1',sources:['https://site.test/s']},{url:'https://site.test/b',role:'CONTROL',query:'q2'}]};
+ assert.deepEqual(R.validateTest({...base,device:'both'}),[]);assert.ok(R.validateTest({...base,device:'tablet'}).includes('device'));
+ const o=(result,reason='r')=>({result,reason});
+ assert.equal(R.combinedOutcome([{device:'mobile',outcome:o('POSITIVE_ASSOCIATION','x')}]).result,'POSITIVE_ASSOCIATION');
+ const same=R.combinedOutcome([{device:'mobile',outcome:o('POSITIVE_ASSOCIATION','x')},{device:'desktop',outcome:o('POSITIVE_ASSOCIATION','x')}]);
+ assert.equal(same.result,'POSITIVE_ASSOCIATION');assert.match(same.reason,/^Same result on mobile and desktop/);
+ const diff=R.combinedOutcome([{device:'mobile',outcome:o('POSITIVE_ASSOCIATION')},{device:'desktop',outcome:o('NO_CLEAR_CHANGE')}]);
+ assert.equal(diff.result,'UNDECIDED');assert.equal(diff.reason,'Mobile and desktop differ: mobile positive association, desktop no clear change');
+ assert.equal(R.combinedOutcome([{device:'mobile',outcome:o('RUNNING')},{device:'desktop',outcome:o('UNDECIDED')}]).result,'RUNNING');
+});
+
 test('AI Overview check: four states kept apart; a provider error or a failed token is never "AI Overview with 0 citations"',async()=>{
  const q={query:'roof repair cost',country:'nl',language:'nl',device:'mobile'},env={SERPAPI_COM_KEY:'k'};
  const meta={search_metadata:{id:'s1',status:'Success'},search_parameters:{gl:'nl',hl:'nl',device:'mobile'}};
@@ -315,6 +328,19 @@ test('test log end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not se
   pages['https://site.test/a']=html({body:NEW+' A sentence nobody agreed on.'});clock+=4*DAY;
   s=await run(id5);
   assert.equal(s.execution.state,'FROZEN_PART_CHANGED');assert.deepEqual(s.execution.detail.parts,['outside']);
+ });
+
+ await t.test('both devices: every slot is checked on mobile and on desktop, each counted on its own',async()=>{
+  await reset();pages['https://site.test/a']=html();pages['https://site.test/b']=html({title:'Chimney cost',h1:'Chimney cost'});pages['https://site.test/s']=html({title:'Blog',h1:'Blog'});
+  const seen=[];const app2=express();app2.use(express.json());
+  registerGrowthTests(app2,pool,{adminKey:KEY,readHtml,aio:async q=>{seen.push(q.device);return aio(q)},now:()=>new Date(clock),schedule:false});
+  const idb=(await request(app2).post('/api/owner/tests').set('Cookie',cookie()).send({...body,name:'Both',device:'both'}).expect(200)).body.id;
+  await request(app2).post('/api/owner/tests/'+idb+'/run').set('Cookie',cookie()).expect(200);
+  await request(app2).post('/api/owner/tests/'+idb+'/run').set('Cookie',cookie()).expect(200);
+  assert.deepEqual([...new Set(seen)].sort(),['desktop','mobile']);assert.equal(seen.length,8,'4 pages x 2 devices, once per slot');
+  const s=(await request(app2).get('/api/owner/tests/'+idb).set('Cookie',cookie()).expect(200)).body;
+  assert.deepEqual(s.by_device.map(d=>d.device),['mobile','desktop']);
+  for(const d of s.by_device)assert.equal(d.counts.TREATED.BASELINE.done,2);
  });
 
  await t.test('a frozen part that changes makes the outcome undecided, with the page and the part',async()=>{

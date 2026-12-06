@@ -91,6 +91,13 @@ test('register: a page in a running test is never planned again; its cluster wai
  assert.equal(P.exclusion({url:O+'/garden-design-ideas/',readable:true,words:900,h1:'Garden'},{origin:O,language:'nl',register:reg,type:'INCOMING_LINKS'}),null,'the other test type is allowed after the first is done');
 });
 
+test('both devices: every question is checked on both, an AI Overview on either counts, the cost doubles',async()=>{
+ const r=await plan(site(),{device:'both'});
+ assert.equal(r.calls.length,r.aio_checked*2);
+ assert.equal(r.estimated_searches,8*P.LIMITS.SEARCHES_PER_PAGE*2+r.aio_checked*4);
+ for(const t of r.tests)assert.equal(t.device,'both');
+});
+
 test('pairs: never two pages that link to each other; the draw is recorded',()=>{
  const mk=(u,links=[],incoming=0)=>({url:O+u,query:u,incoming,words:900,linkSet:new Set(links.map(l=>R.pageKey(O+l)))});
  const {pairs,reserve}=P.pairs([mk('/a',['/b']),mk('/b'),mk('/c'),mk('/d')],{draw:()=>1});

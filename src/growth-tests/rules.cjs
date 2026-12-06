@@ -36,6 +36,17 @@ const RULES=Object.freeze({BASELINE_DAYS:14,FOLLOW_UP_DAYS:42,CHECK_EVERY_DAYS:3
  // Practical importance chosen beforehand (difference in exact-page citations per valid check), not significance.
  ASSOCIATION_POINTS:0.15});
 const STEP=RULES.CHECK_EVERY_DAYS*DAY;
+// Device (owner 2026-12-06): one device, or both. With both, every check runs on mobile and on desktop and the outcome is
+// worked out per device; the overall result only stands when both devices agree.
+const DEVICE_CHOICES=['mobile','desktop','both'];
+const devicesOf=exp=>exp.device==='both'?['mobile','desktop']:[exp.device];
+function combinedOutcome(byDevice){
+ if(byDevice.length===1)return byDevice[0].outcome;
+ const res=byDevice.map(d=>d.outcome.result);
+ if(res.every(r=>r===res[0])){const o={...byDevice[0].outcome};if(res[0]!=='UNDECIDED'&&res[0]!=='RUNNING')o.reason='Same result on mobile and desktop: '+o.reason;else o.reason=byDevice.map(d=>d.device+': '+d.outcome.reason).join(' · ');return o}
+ if(res.includes('RUNNING'))return {result:'RUNNING',reason:byDevice.map(d=>d.device+': '+d.outcome.reason).join(' · ')};
+ return {result:'UNDECIDED',reason:'Mobile and desktop differ: '+byDevice.map(d=>d.device+' '+d.outcome.result.replace(/_/g,' ').toLowerCase()).join(', ')};
+}
 const TYPES=['INCOMING_LINKS','MICROSEMANTICS'];
 // What must stay the same, per type and role ("links" = internal links in the main content: destination, anchor and
 // order; "text" = main text; "outside" = main text outside the agreed core answer).
@@ -222,7 +233,7 @@ function validateTest(body){
  if(!norm(t.name))issues.push('name');
  if(!/^[a-z]{2}$/.test(t.country||''))issues.push('country');
  if(!/^[a-z]{2}$/.test(t.language||''))issues.push('language');
- if(!['desktop','mobile'].includes(t.device))issues.push('device');
+ if(!DEVICE_CHOICES.includes(t.device))issues.push('device');
  const pages=Array.isArray(t.pages)?t.pages:[];
  if(!pages.some(p=>p&&p.role==='TREATED')||!pages.some(p=>p&&p.role==='CONTROL'))issues.push('pages: at least one test page and one comparison page');
  if(pages.length>RULES.MAX_QUERIES)issues.push('pages: at most '+RULES.MAX_QUERIES+' questions');
@@ -246,4 +257,4 @@ function validateTest(body){
 }
 
 module.exports={RULES,TYPES,FROZEN,PART_LABEL,fingerprint,guardPrint,changedParts,coreAnswerState,contentLinks,linksTo,citation,windows,slotAt,
- plannedSlots,slotResults,counts,guardCoverage,execution,outcome,validateTest,coreAnswerIssue,organicPosition,pageKey,DAY,STEP};
+ plannedSlots,slotResults,counts,guardCoverage,execution,outcome,validateTest,coreAnswerIssue,DEVICE_CHOICES,devicesOf,combinedOutcome,organicPosition,pageKey,DAY,STEP};
