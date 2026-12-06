@@ -33,7 +33,11 @@ async function ensure(pool){
   'ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS aio_state TEXT','ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS cited_site BOOLEAN',
   'ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS provider JSONB','ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS organic_position INT','ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS token_status TEXT',
   'ALTER TABLE growth_test_guards ADD COLUMN IF NOT EXISTS phase TEXT','ALTER TABLE growth_test_guards ADD COLUMN IF NOT EXISTS slot INT',
-  'CREATE UNIQUE INDEX IF NOT EXISTS growth_test_checks_slot ON growth_test_checks(page_id,phase,slot,attempt)',
+  // Both devices (owner 2026-12-06): every check row carries its device; one slot has attempts per device.
+  'ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS device TEXT',
+  'UPDATE growth_test_checks c SET device=t.device FROM growth_tests t WHERE c.test_id=t.id AND c.device IS NULL',
+  'DROP INDEX IF EXISTS growth_test_checks_slot',
+  'CREATE UNIQUE INDEX IF NOT EXISTS growth_test_checks_slot_device ON growth_test_checks(page_id,phase,slot,device,attempt)',
   'CREATE UNIQUE INDEX IF NOT EXISTS growth_test_guards_slot ON growth_test_guards(page_id,phase,slot)',
   'CREATE INDEX IF NOT EXISTS growth_test_checks_test ON growth_test_checks(test_id,page_id,checked_at DESC)'])await pool.query(sql);
 }
@@ -112,17 +116,17 @@ async function runTest(pool,test,{now=new Date(),readHtml=fetchPublicGrowthHtml,
   }
   // 3. AI Overview checks of the current slot (an early change closes the baseline: nothing is measured after it).
   const cur=R.slotAt(t,test);
-  if(cur.phase==='BASELINE'||cur.phase==='FOLLOW_UP')for(const p of pages){
+  if(cur.phase==='BASELINE'||cur.phase==='FOLLOW_UP')for(const device of R.devicesOf(test))for(const p of pages){
    if(budget.left<=0)break;
-   const tries=(await client.query('SELECT attempt,status,checked_at FROM growth_test_checks WHERE page_id=$1 AND phase=$2 AND slot=$3 ORDER BY attempt',[p.id,cur.phase,cur.slot])).rows;
+   const tries=(await client.query('SELECT attempt,status,checked_at FROM growth_test_checks WHERE page_id=$1 AND phase=$2 AND slot=$3 AND device=$4 ORDER BY attempt',[p.id,cur.phase,cur.slot,device])).rows;
    if(tries.some(x=>x.status==='OK')||tries.length>=R.RULES.MAX_ATTEMPTS)continue;
    const last=tries[tries.length-1];
    if(last&&t-new Date(last.checked_at).getTime()<(last.status==='PENDING'?15*60000:R.RULES.RETRY_HOURS*3600000))continue;
-   const claim=await client.query(`INSERT INTO growth_test_checks(test_id,page_id,phase,slot,attempt,checked_at,status) VALUES($1,$2,$3,$4,$5,$6,'PENDING')
-    ON CONFLICT (page_id,phase,slot,attempt) DO NOTHING RETURNING id`,[test.id,p.id,cur.phase,cur.slot,(last?last.attempt:0)+1,now]);
+   const claim=await client.query(`INSERT INTO growth_test_checks(test_id,page_id,phase,slot,device,attempt,checked_at,status) VALUES($1,$2,$3,$4,$5,$6,$7,'PENDING')
+    ON CONFLICT (page_id,phase,slot,device,attempt) DO NOTHING RETURNING id`,[test.id,p.id,cur.phase,cur.slot,device,(last?last.attempt:0)+1,now]);
    if(!claim.rows.length)continue;
    budget.left--;
-   let r;try{r=await aio({query:p.query,country:test.country,language:test.language,device:test.device})}catch(e){r={status:'FAILED',error:'check failed'}}
+   let r;try{r=await aio({query:p.query,country:test.country,language:test.language,device})}catch(e){r={status:'FAILED',error:'check failed'}}
    const c=r.status==='OK'&&r.aio_state==='AIO_WITH_SOURCES'?R.citation(r.references,p.url):{cited_exact:null,cited_domain_other_page:null,cited_site:null};
    await client.query(`UPDATE growth_test_checks SET status=$2,aio_present=$3,aio_state=$4,cited_exact=$5,cited_domain_other_page=$6,cited_site=$7,refs=$8,provider=$9,token_status=$10,error=$11,organic_position=$12 WHERE id=$1`,
     [claim.rows[0].id,r.status==='OK'?'OK':'FAILED',r.status==='OK'?!!r.aio_present:null,r.status==='OK'?r.aio_state:null,c.cited_exact,c.cited_domain_other_page,c.cited_site,
@@ -138,15 +142,19 @@ async function runTest(pool,test,{now=new Date(),readHtml=fetchPublicGrowthHtml,
 
 async function summary(pool,test,now=new Date()){
  const pages=(await pool.query('SELECT id,url,role,query,sources,core_before,core_after,baseline,gsc,why FROM growth_test_pages WHERE test_id=$1 ORDER BY id',[test.id])).rows;
- const checks=(await pool.query(`SELECT page_id,phase,slot,attempt,checked_at,status,aio_present,aio_state,cited_exact,cited_domain_other_page,cited_site,token_status,error,organic_position
+ const checks=(await pool.query(`SELECT page_id,phase,slot,device,attempt,checked_at,status,aio_present,aio_state,cited_exact,cited_domain_other_page,cited_site,token_status,error,organic_position
   FROM growth_test_checks WHERE test_id=$1 ORDER BY checked_at,attempt`,[test.id])).rows;
  const guards=(await pool.query('SELECT page_id,phase,slot,checked_at,ok,changed,status FROM growth_test_guards WHERE test_id=$1 ORDER BY checked_at',[test.id])).rows;
- const c=R.counts(checks,pages,test,now.getTime()),coverage=R.guardCoverage(guards,pages,test,now.getTime()),w=R.windows(test);
+ const coverage=R.guardCoverage(guards,pages,test,now.getTime()),w=R.windows(test);
+ // Per device: its own counts and outcome; the overall outcome needs both devices to agree.
+ const by_device=R.devicesOf(test).map(device=>{const c=R.counts(checks.filter(x=>x.device===device),pages,test,now.getTime());
+  return {device,counts:c,outcome:R.outcome(test,c,coverage,now)}});
+ const c=by_device[0].counts;
  return {test:{id:test.id,type:test.type,name:test.name,cluster:test.cluster,country:test.country,language:test.language,device:test.device,
   gsc_property:test.gsc_property,status:test.status,started_at:test.started_at,change_published_at:test.change_published_at,change_live_at:test.change_live_at,
   verification:test.verification,early_change:test.early_change,change_reverted:test.change_reverted,guard_broken:test.guard_broken,
   baseline_ends_at:new Date(w.baseline.planned_end).toISOString()},
-  pages,counts:c,guard_coverage:coverage,execution:R.execution(test,now),outcome:R.outcome(test,c,coverage,now),rules:R.RULES,checks};
+  pages,counts:c,by_device,guard_coverage:coverage,execution:R.execution(test,now),outcome:R.combinedOutcome(by_device),rules:R.RULES,checks};
 }
 
 const PAGE=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
@@ -158,7 +166,7 @@ input,select,textarea{width:100%;box-sizing:border-box;padding:8px;border-radius
 label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;padding:9px 13px;border-radius:8px;font-weight:700;cursor:pointer;margin:4px 6px 4px 0}
 .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}.pill{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;background:#334155}
 .ok{background:#065f46}.warn{background:#92400e}.bad{background:#7f1d1d}pre{white-space:pre-wrap;font-size:13px}
-</style></head><body><main><h1>Test log</h1><p class="muted">Two test types, one log. Execution and outcome are separate. AI Overviews: 14-day baseline before the change, 42-day follow-up after it was verified live, twice a week, with fixed country, language and device. An outcome is association, never proof.</p>
+</style></head><body><main><h1>Test log</h1><p class="muted">Two test types, one log. Execution and outcome are separate. AI Overviews: 14-day baseline before the change, 42-day follow-up after it was verified live, twice a week, with fixed country, language and device (or both devices, each with its own outcome). An outcome is association, never proof.</p>
 <div id="app" class="muted">Loading…</div></main><script src="/owner/tests.js"></script></body></html>`;
 
 // Client (served as a file: no inline script). All page data is set with textContent.
@@ -195,8 +203,11 @@ function client(){
    if(a[1]==='/published'&&!s.test.change_published_at&&Date.now()<Date.parse(s.test.baseline_ends_at)&&!confirm('The baseline runs until '+day(s.test.baseline_ends_at)+'. Reporting the change now makes this test undecided. Continue?'))return;
    x.disabled=true;try{await api('/'+id+a[1],{method:'POST',body:'{}'});show(id)}catch(e){alert(e.message)}finally{x.disabled=false}};b.appendChild(x)});head.appendChild(b);
   box.appendChild(head);
-  var c=el('div',{class:'card'});c.appendChild(el('h3',null,'AI Overviews per group'));c.appendChild(el('p',{class:'muted'},'One result per planned slot (a failed check is retried inside its slot). Citations are counted only where the sources of the AI Overview are known.'));c.appendChild(countsTable(s.counts));box.appendChild(c);
-  var q=el('div',{class:'card'});q.appendChild(el('h3',null,'Per question'));q.appendChild(el('p',{class:'muted'},'The outcome weighs every question equally and must not change when one question is left out.'));q.appendChild(questionTable(s.counts.questions,s.guard_coverage||{}));box.appendChild(q);
+  (s.by_device||[{device:s.test.device,counts:s.counts,outcome:s.outcome}]).forEach(function(dv){var lab=dv.device==='mobile'?'Mobile':'Desktop';
+   var c=el('div',{class:'card'});c.appendChild(el('h3',null,'AI Overviews per group · '+lab));
+   if(s.by_device&&s.by_device.length>1){var po=el('p');po.appendChild(el('strong',null,lab+' outcome: '));po.appendChild(el('span',{class:'pill'},dv.outcome.result.replace(/_/g,' ').toLowerCase()));po.appendChild(el('span',{class:'muted'},' '+dv.outcome.reason));c.appendChild(po)}
+   c.appendChild(el('p',{class:'muted'},'One result per planned slot (a failed check is retried inside its slot). Citations are counted only where the sources of the AI Overview are known.'));c.appendChild(countsTable(dv.counts));box.appendChild(c);
+   var q=el('div',{class:'card'});q.appendChild(el('h3',null,'Per question · '+lab));q.appendChild(el('p',{class:'muted'},'The outcome weighs every question equally and must not change when one question is left out.'));q.appendChild(questionTable(dv.counts.questions,s.guard_coverage||{}));box.appendChild(q)});
   var pg=el('div',{class:'card'});pg.appendChild(el('h3',null,'Search Console'));pg.appendChild(el('p',{class:'muted'},'28 days before and after the verified change, all countries and devices. Search Console also counts traffic from AI features; it does not replace the AI Overview checks. A missing question row is unknown, not zero.'));
   var t=el('table');var h=el('tr');['Role','Page','Page: before → after','Question: before → after'].forEach(function(x){h.appendChild(el('th',null,x))});t.appendChild(h);
   s.pages.forEach(function(p){var r=el('tr');r.appendChild(el('td',null,p.role==='TREATED'?'Test':'Comparison'));r.appendChild(el('td',null,p.url));
@@ -226,7 +237,7 @@ function client(){
   var f=el('div',{class:'card'});f.appendChild(el('h2',null,'Plan tests automatically'));
   f.appendChild(el('p',{class:'muted'},'Reads every page of the site, leaves out what cannot be tested (with the reason), groups pages by topic, checks once whether Google shows an AI Overview for each question, pairs similar pages and lets a draw decide the test page. Pages already in a test are never used twice.'));
   var v={};[['site','https://nl.contentscale.site'],['country','nl'],['language','nl'],['device','mobile'],['gsc_property','optional, e.g. sc-domain:contentscale.site']].forEach(function(x){
-   var l=el('label',null,x[0]);var i=x[0]==='device'?el('select'):el('input',{placeholder:x[1]});if(x[0]==='device'){['mobile','desktop'].forEach(function(o){i.appendChild(el('option',{value:o},o))})}else if(x[0]!=='gsc_property')i.value=x[1];v[x[0]]=i;l.appendChild(i);f.appendChild(l)});
+   var l=el('label',null,x[0]);var i=x[0]==='device'?el('select'):el('input',{placeholder:x[1]});if(x[0]==='device'){['both','mobile','desktop'].forEach(function(o){i.appendChild(el('option',{value:o},o))})}else if(x[0]!=='gsc_property')i.value=x[1];v[x[0]]=i;l.appendChild(i);f.appendChild(l)});
   var fl=el('label',null,'Search Console export (optional): the “Pages” CSV');var file=el('input',{type:'file',accept:'.csv,text/csv'});fl.appendChild(file);f.appendChild(fl);
   var go=el('button',{type:'button'},'Plan tests'),msg=el('p',{class:'muted',role:'status'});
   go.onclick=async function(){go.disabled=true;msg.textContent='Starting…';try{var b={};for(var k in v)b[k]=v[k].value.trim();if(!b.gsc_property)delete b.gsc_property;
@@ -271,7 +282,7 @@ function client(){
   app.appendChild(c);
   var f=el('div',{class:'card'});f.appendChild(el('h2',null,'New test'));
   f.appendChild(el('p',{class:'muted'},'One question per page. Choose comparison pages before publishing: same search intent, page type and starting position. Pages as JSON: [{"url":…,"role":"TREATED"|"CONTROL","query":…,"sources":[…] (incoming links: the pages that will link),"core_before":…,"core_after":… (microsemantics)}]'));
-  var fields=[['type','select',['INCOMING_LINKS','MICROSEMANTICS']],['name','input'],['cluster','input'],['country','input'],['language','input'],['device','select',['mobile','desktop']],['gsc_property','input'],['pages','textarea']];
+  var fields=[['type','select',['INCOMING_LINKS','MICROSEMANTICS']],['name','input'],['cluster','input'],['country','input'],['language','input'],['device','select',['both','mobile','desktop']],['gsc_property','input'],['pages','textarea']];
   var vals={};fields.forEach(function(x){var l=el('label',null,x[0]);var i=x[1]==='select'?el('select'):el(x[1]);if(x[2])x[2].forEach(function(o){i.appendChild(el('option',{value:o},o))});if(x[0]==='pages')i.rows=8;vals[x[0]]=i;l.appendChild(i);f.appendChild(l)});
   var go=el('button',{type:'button'},'Create test (reads every page now: the starting fingerprint)'),msg=el('p',{class:'muted',role:'status'});
   go.onclick=async function(){go.disabled=true;msg.textContent='Reading pages…';try{var body={};for(var k in vals)body[k]=vals[k].value;body.pages=JSON.parse(body.pages||'[]');var r=await api('',{method:'POST',body:JSON.stringify(body)});location.hash=r.id;show(r.id)}catch(e){msg.textContent=e.message}finally{go.disabled=false}};
@@ -350,7 +361,7 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
   const b=req.body||{},issues=[];let site;
   try{site=new URL(b.site);if(site.protocol!=='https:')throw 0}catch{issues.push('site: an https address')}
   if(!/^[a-z]{2}$/.test(b.country||''))issues.push('country');if(!/^[a-z]{2}$/.test(b.language||''))issues.push('language');
-  if(!['desktop','mobile'].includes(b.device))issues.push('device');
+  if(!R.DEVICE_CHOICES.includes(b.device))issues.push('device');
   if(b.gsc_property&&site&&!gsc.propertyForSite(b.gsc_property,site.origin))issues.push('gsc_property: not a property of this site');
   if(b.gsc_csv&&String(b.gsc_csv).length>3000000)issues.push('gsc_csv: too large');
   let gscData=null;

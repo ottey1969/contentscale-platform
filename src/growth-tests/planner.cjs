@@ -204,7 +204,9 @@ async function planSite({site,country,language,device,gsc=null,register=new Map(
  for(const p of order){const hit=aioCache.get(R.pageKey(p.url)+'|'+plain(p.query));
   if(hit){p.aio=hit.aio;p.rank_now=hit.rank;continue}
   if(checked>=LIMITS.AIO_PRECHECK_MAX)break;checked++;
-  const r=await aio({query:p.query,country,language,device}).catch(()=>({status:'FAILED'}));
+  // With both devices the question is checked on each; an AI Overview on either device counts.
+  const got=[];for(const d of R.devicesOf({device}))got.push(await aio({query:p.query,country,language,device:d}).catch(()=>({status:'FAILED'})));
+  const ok=got.filter(x=>x.status==='OK');const r=ok.length?{status:'OK',aio_present:ok.some(x=>x.aio_present),organic:ok[0].organic}:{status:'FAILED'};
   p.aio=r.status==='OK'?!!r.aio_present:null;p.aio_checked_at=now.toISOString();p.rank_now=r.status==='OK'?R.organicPosition(r.organic,p.url):undefined;if(r.status==='OK')aioCache.set(R.pageKey(p.url)+'|'+plain(p.query),{aio:p.aio,rank:p.rank_now});progress({step:'aio',done:checked,total:Math.min(order.length,LIMITS.AIO_PRECHECK_MAX)})}
  // 6. Per cluster: type, pages, pairs, linking pages.
  const used=new Set();const tests=[],skipped=[];const reserve=[];
@@ -251,11 +253,11 @@ async function planSite({site,country,language,device,gsc=null,register=new Map(
   const testPages=chosen.flatMap(pr2=>[page(pr2.treated,'TREATED',pr2),page(pr2.control,'CONTROL',pr2)]);
   tests.push({cluster:c.label,cluster_key:c.key,type,type_why:typeWhy,other_type:type==='INCOMING_LINKS'?'MICROSEMANTICS':'INCOMING_LINKS',
    name:(type==='INCOMING_LINKS'?'Links':'Core answers')+' · '+c.label,country,language,device,pages:testPages,
-   estimated_searches:testPages.length*LIMITS.SEARCHES_PER_PAGE});
+   estimated_searches:testPages.length*LIMITS.SEARCHES_PER_PAGE*R.devicesOf({device}).length});
  }
  return {site:origin,country,language,device,read:pages.length,readable:pages.filter(p=>p.readable).length,inventory_incomplete:incomplete,
   gsc:gsc?gsc.source:'none',aio_checked:checked,tests,skipped,excluded,reserve,
-  pages_in_tests:tests.reduce((n,t)=>n+t.pages.length,0),estimated_searches:tests.reduce((n,t)=>n+t.estimated_searches,0)+checked*2,
+  pages_in_tests:tests.reduce((n,t)=>n+t.pages.length,0),estimated_searches:tests.reduce((n,t)=>n+t.estimated_searches,0)+checked*2*R.devicesOf({device}).length,
   clusters:cl.map(c=>({label:c.label,key:c.key,pages:c.pages.length})),aio_cache:[...aioCache]};
 }
 // A linking page must be a normal readable page of the same market that is not in any running test.
