@@ -34,13 +34,20 @@ const tokens=t=>new Set(words(t).filter(w=>w.length>=3&&!STOP.has(w)&&!/^\d+$/.t
 function walk(node,fn){fn(node);for(const c of node.childNodes||[])walk(c,fn)}
 const textOf=n=>n.nodeName==='#text'?n.value:(n.childNodes||[]).map(textOf).join(' ');
 
+// Not a core answer: the author/date line, and an intro that only announces what the article explains.
+const BYLINE=/^(door|by|por|geschreven door|written by|escrito por)\s|\b(opgesteld|bijgewerkt|gepubliceerd|published|updated|publicado|actualizado)\s+(op|on|el)\s+\d/i;
+const META_INTRO=/\b(in )?(dit artikel|this article|este art[ií]culo)\s+(legt|laat|beschrijft|lees je|explains|shows|covers|explica|muestra)/i;
+// A paragraph that marks itself as the short answer wins over the first paragraph.
+const ANSWER_MARK=/^(kort antwoord|kort gezegd|in het kort|short answer|in short|respuesta corta|en resumen|en pocas palabras)\b/i;
+
 // Facts of one page from its HTML: title, H1, words, internal links in the main content, and the first answer paragraph.
 function pageFacts(url,html){
  let title='',h1='';const doc=parse(String(html||''));
  walk(doc,n=>{if(!title&&n.tagName==='title')title=norm(textOf(n));if(!h1&&n.tagName==='h1')h1=norm(textOf(n))});
  const links=[...new Set(R.contentLinks(html,url).map(l=>l.split(' | ')[0]))];
  const text=mainText(html);let answer='';
- try{walk(parse(contentHtml(String(html||''))),n=>{if(!answer&&n.tagName==='p'){const t=norm(textOf(n));if(t.split(' ').length>=15)answer=t}})}catch{}
+ try{const cands=[];walk(parse(contentHtml(String(html||''))),n=>{if(n.tagName==='p'){const t=norm(textOf(n));if(t.split(' ').length>=15&&!BYLINE.test(t)&&!META_INTRO.test(t))cands.push(t)}});
+  answer=cands.find(t=>ANSWER_MARK.test(t))||cands[0]||''}catch{}
  return {title,h1,words:words(text).length,links,answer:answer.slice(0,600)};
 }
 
@@ -278,4 +285,5 @@ function exclusionForSource(p,{origin,language,register}){
  const r=register.get(R.pageKey(p.url));return !!(r&&r.running);
 }
 
-module.exports={LIMITS,pageFacts,exclusion,buildRegister,clusters,questionOf,gscFromRows,gscFromCsv,priority,pairs,planSite};
+const notCoreAnswer=t=>BYLINE.test(norm(t))||META_INTRO.test(norm(t));
+module.exports={LIMITS,pageFacts,notCoreAnswer,exclusion,buildRegister,clusters,questionOf,gscFromRows,gscFromCsv,priority,pairs,planSite};
