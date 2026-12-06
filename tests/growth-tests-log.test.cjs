@@ -383,6 +383,11 @@ test('test log end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not se
   ready=true;s=(await api3('post','/'+idq+'/run').expect(200)).body;
   assert.equal(s.queued,0);assert.equal(s.counts.TREATED.BASELINE.valid+s.counts.CONTROL.BASELINE.valid,3);
   assert.deepEqual(s.counts.questions[0].BASELINE.rank,{read:1,found:1,average:2});assert.equal(ranks.length,4);
+  // Positions every other day over the whole test, for the chart: a pass two days later reads them again.
+  clock+=2*R.DAY+3600000;s=(await api3('post','/'+idq+'/run').expect(200)).body;assert.equal(ranks.length,8);
+  clock+=3600000;await api3('post','/'+idq+'/run').expect(200);assert.equal(ranks.length,8,'not twice in the same two days');
+  assert.equal(s.ranks.length,8);assert.deepEqual(Object.keys(s.ranks[0]).sort(),['at','page_id','phase','position','status']);
+  assert.ok(s.milestones.started_at&&s.milestones.baseline_end);
   const pv=(await api3('get','/provider').expect(200)).body;
   assert.deepEqual([pv.provider,pv.configured,pv.balance.balance,pv.spent_usd,pv.budget_usd],['dataforseo',true,0.97,0.0036,0.0042]);
  });
