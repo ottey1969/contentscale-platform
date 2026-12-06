@@ -191,6 +191,20 @@ test('planner end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not set
   for(const x of p2.result.tests)for(const p of x.pages){assert.ok(!own.has(p.url));for(const u of p.sources||[])assert.ok(!own.has(u))}
   assert.ok(p2.result.skipped.some(x=>/already running in this cluster/.test(x.reason)));
  });
+ await t.test('Search Console in a plan: the reason is shown when it cannot be read; real questions are used when it can',async()=>{
+  const mkApp=opts=>{const a=express();a.use(express.json());registerGrowthTests(a,pool,{adminKey:KEY,readHtml:r.readHtml,aio:r.aio,inventoryReader:r.inventory,schedule:false,...opts});return a};
+  const planWith=async opts=>{const a=mkApp(opts);const id=(await request(a).post('/api/owner/tests/plans').set('Cookie',cookie()).send({site:O,country:'nl',language:'nl',device:'mobile',gsc_property:'sc-domain:site.test'}).expect(200)).body.id;
+   for(let i=0;i<100;i++){const p=(await request(a).get('/api/owner/tests/plans/'+id).set('Cookie',cookie())).body.plan;if(p.status!=='RUNNING')return p;await new Promise(x=>setTimeout(x,50))}};
+  assert.equal((await planWith({gscTokenProvider:async()=>null})).result.gsc,'not connected: no Search Console access is configured on the server');
+  const denied=await planWith({gscTokenProvider:async()=>'ya29.secret-token',gscRowsReader:async()=>{throw Error('GSC 403 for sc-domain:site.test: {"error":{"message":"User does not have sufficient permission for site sc-domain:site.test."}} Bearer ya29.secret-token')}});
+  assert.match(denied.result.gsc,/^connection failed: GSC 403 .*sufficient permission/);assert.doesNotMatch(denied.result.gsc,/ya29|secret/);
+  const ok=await planWith({gscTokenProvider:async()=>'t',gscRowsReader:async()=>[{query:'garden path design',url:O+'/garden-path-ideas/',impressions:40,clicks:0,position:35}]});
+  assert.equal(ok.result.gsc,'connected');
+  const gp=ok.result.tests.flatMap(x=>x.pages).find(p=>p.url===O+'/garden-path-ideas/');
+  if(gp){assert.equal(gp.query,'garden path design');assert.match(gp.query_source,/Search Console/)}
+  else assert.ok(ok.result.reserve.concat(ok.result.excluded).some(x=>x.url===O+'/garden-path-ideas/'));
+ });
+
  await t.test('planned microsemantics: the new core answer is added later and required before publication',async()=>{
   const i=plan.result.tests.findIndex(x=>x.type==='MICROSEMANTICS');
   const id=(await api('post','/plans/'+plan.id+'/create',{index:i}).expect(200)).body.id;

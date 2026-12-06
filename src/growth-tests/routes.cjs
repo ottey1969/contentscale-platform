@@ -459,8 +459,12 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
   try{
    let gscNote=params.gsc;
    if(!gscData&&params.gsc_property){
-    try{const token=await planReaders.gscTokenProvider();if(!token)throw 0;gscData=P.gscFromRows(await planReaders.gscRows(params.gsc_property,token))}
-    catch{gscNote='connection failed';gscData=null}
+    // The reason is kept (live 2026-12-06 the plan only said "connection failed"): no Search Console access configured, or
+    // Google's own answer (e.g. the service account is not a user of this property). Never a key or a token.
+    let token=null;try{token=await planReaders.gscTokenProvider()}catch{token=null}
+    if(!token)gscNote='not connected: no Search Console access is configured on the server';
+    else try{gscData=P.gscFromRows(await planReaders.gscRows(params.gsc_property,token))}
+    catch(e){gscNote='connection failed: '+String(e&&e.message||'unknown').replace(/Bearer\s+\S+/gi,'').replace(/ya29\.[\w.-]+/g,'').slice(0,200);gscData=null}
    }
    const rows=await registerRows();const register=P.buildRegister(rows);
    const runningClusterUrls=new Set(rows.filter(r=>r.status!=='DONE').map(r=>R.pageKey(r.url)));
