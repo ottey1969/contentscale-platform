@@ -2,7 +2,7 @@
 // Test log (owner only): /owner/tests and /api/owner/tests. See rules.cjs for the measurement rules.
 const R=require('./rules.cjs');
 const P=require('./planner.cjs');
-const {checkAiOverview}=require('./aio.cjs');
+const AIO=require('./aio.cjs');
 const {fetchPublicGrowthHtml}=require('../growth-public-html-reader.cjs');
 const {ownerSessionValid,adminKeyOf}=require('../owner-session.cjs');
 const gsc=require('../wp-connect-gsc.cjs');
@@ -35,6 +35,11 @@ async function ensure(pool){
   'ALTER TABLE growth_test_guards ADD COLUMN IF NOT EXISTS phase TEXT','ALTER TABLE growth_test_guards ADD COLUMN IF NOT EXISTS slot INT',
   // Both devices (owner 2026-12-06): every check row carries its device; one slot has attempts per device.
   'ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS device TEXT',
+  // DataForSEO queue (owner 2026-12-06): a check is posted (QUEUED, task_id, cost) and read in a later pass.
+  'ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS task_id TEXT','ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS cost NUMERIC',
+  `CREATE TABLE IF NOT EXISTS growth_test_ranks(id BIGSERIAL PRIMARY KEY,test_id BIGINT NOT NULL REFERENCES growth_tests(id),page_id BIGINT NOT NULL REFERENCES growth_test_pages(id),
+   phase TEXT NOT NULL,slot INT NOT NULL,checked_at TIMESTAMPTZ NOT NULL,status TEXT NOT NULL,position INT,depth INT,error TEXT)`,
+  'CREATE UNIQUE INDEX IF NOT EXISTS growth_test_ranks_slot ON growth_test_ranks(page_id,phase,slot)',
   'UPDATE growth_test_checks c SET device=t.device FROM growth_tests t WHERE c.test_id=t.id AND c.device IS NULL',
   'DROP INDEX IF EXISTS growth_test_checks_slot',
   'CREATE UNIQUE INDEX IF NOT EXISTS growth_test_checks_slot_device ON growth_test_checks(page_id,phase,slot,device,attempt)',
@@ -66,7 +71,14 @@ const unknownIn=st=>!!st&&!!st.sources&&Object.values(st.sources).some(v=>v===nu
 // One pass over a test, under a per-test lock (the hourly timer and the owner's buttons never run it twice at once):
 // verify the change once published, read the frozen parts and the change itself once per slot, and run the AI Overview
 // checks of the current slot. A failed check is retried inside its slot (at most 3 attempts) and counted once.
-async function runTest(pool,test,{now=new Date(),readHtml=fetchPublicGrowthHtml,aio=checkAiOverview,budget={left:30}}={}){
+// Money spent on AI Overview checks (DataForSEO) by the test log, plans included.
+async function spentUsd(db){
+ const a=(await db.query('SELECT COALESCE(SUM(cost),0)::float AS n FROM growth_test_checks')).rows[0].n;
+ const b=(await db.query("SELECT COALESCE(SUM((result->>'cost')::numeric),0)::float AS n FROM growth_test_plans WHERE result ? 'cost'")).rows[0].n;
+ return Math.round((a+b)*10000)/10000;
+}
+const MAX_CHECK_COST=0.0012;
+async function runTest(pool,test,{now=new Date(),readHtml=fetchPublicGrowthHtml,aio=null,queue=null,rank=null,budgetUsd=Infinity,budget={left:30}}={}){
  const client=await pool.connect();let locked=false;
  try{
   locked=(await client.query('SELECT pg_try_advisory_lock($1::int,$2::int) AS ok',[LOCK,Number(test.id)])).rows[0].ok;
@@ -116,21 +128,44 @@ async function runTest(pool,test,{now=new Date(),readHtml=fetchPublicGrowthHtml,
   }
   // 3. AI Overview checks of the current slot (an early change closes the baseline: nothing is measured after it).
   const cur=R.slotAt(t,test);
-  if(cur.phase==='BASELINE'||cur.phase==='FOLLOW_UP')for(const device of R.devicesOf(test))for(const p of pages){
-   if(budget.left<=0)break;
-   const tries=(await client.query('SELECT attempt,status,checked_at FROM growth_test_checks WHERE page_id=$1 AND phase=$2 AND slot=$3 AND device=$4 ORDER BY attempt',[p.id,cur.phase,cur.slot,device])).rows;
-   if(tries.some(x=>x.status==='OK')||tries.length>=R.RULES.MAX_ATTEMPTS)continue;
-   const last=tries[tries.length-1];
-   if(last&&t-new Date(last.checked_at).getTime()<(last.status==='PENDING'?15*60000:R.RULES.RETRY_HOURS*3600000))continue;
-   const claim=await client.query(`INSERT INTO growth_test_checks(test_id,page_id,phase,slot,device,attempt,checked_at,status) VALUES($1,$2,$3,$4,$5,$6,$7,'PENDING')
-    ON CONFLICT (page_id,phase,slot,device,attempt) DO NOTHING RETURNING id`,[test.id,p.id,cur.phase,cur.slot,device,(last?last.attempt:0)+1,now]);
-   if(!claim.rows.length)continue;
-   budget.left--;
-   let r;try{r=await aio({query:p.query,country:test.country,language:test.language,device})}catch(e){r={status:'FAILED',error:'check failed'}}
+  const finish=async(id,r,p)=>{
    const c=r.status==='OK'&&r.aio_state==='AIO_WITH_SOURCES'?R.citation(r.references,p.url):{cited_exact:null,cited_domain_other_page:null,cited_site:null};
    await client.query(`UPDATE growth_test_checks SET status=$2,aio_present=$3,aio_state=$4,cited_exact=$5,cited_domain_other_page=$6,cited_site=$7,refs=$8,provider=$9,token_status=$10,error=$11,organic_position=$12 WHERE id=$1`,
-    [claim.rows[0].id,r.status==='OK'?'OK':'FAILED',r.status==='OK'?!!r.aio_present:null,r.status==='OK'?r.aio_state:null,c.cited_exact,c.cited_domain_other_page,c.cited_site,
+    [id,r.status==='OK'?'OK':'FAILED',r.status==='OK'?!!r.aio_present:null,r.status==='OK'?r.aio_state:null,c.cited_exact,c.cited_domain_other_page,c.cited_site,
      JSON.stringify(r.references||[]),r.provider?JSON.stringify(r.provider):null,r.token_status||null,r.error||null,r.status==='OK'?R.organicPosition(r.organic,p.url):null]);
+  };
+  // a. Checks waiting in the DataForSEO queue: read them; after 6 hours without a result they count as failed.
+  if(queue){const open=(await client.query("SELECT id,page_id,task_id,checked_at FROM growth_test_checks WHERE test_id=$1 AND status='QUEUED'",[test.id])).rows;
+   for(const row of open){const p=pages.find(x=>String(x.id)===String(row.page_id));const r=await queue.fetch(row.task_id);
+    if(r.status==='QUEUED'){if(t-new Date(row.checked_at).getTime()>R.RULES.RETRY_HOURS*3600000)await client.query("UPDATE growth_test_checks SET status='FAILED',error=$2 WHERE id=$1",[row.id,'No result within 6 hours']);continue}
+    await finish(row.id,r,p)}}
+  let budgetReached=false;
+  if(cur.phase==='BASELINE'||cur.phase==='FOLLOW_UP'){
+   for(const device of R.devicesOf(test))for(const p of pages){
+    if(budget.left<=0||budgetReached)break;
+    const tries=(await client.query('SELECT attempt,status,checked_at FROM growth_test_checks WHERE page_id=$1 AND phase=$2 AND slot=$3 AND device=$4 ORDER BY attempt',[p.id,cur.phase,cur.slot,device])).rows;
+    if(tries.some(x=>x.status==='OK'||x.status==='QUEUED')||tries.length>=R.RULES.MAX_ATTEMPTS)continue;
+    const last=tries[tries.length-1];
+    if(last&&t-new Date(last.checked_at).getTime()<(last.status==='PENDING'?15*60000:R.RULES.RETRY_HOURS*3600000))continue;
+    // Budget guard: no check is posted when it could take the spending over the budget.
+    if(queue&&(await spentUsd(client))+MAX_CHECK_COST>budgetUsd){budgetReached=true;break}
+    const claim=await client.query(`INSERT INTO growth_test_checks(test_id,page_id,phase,slot,device,attempt,checked_at,status) VALUES($1,$2,$3,$4,$5,$6,$7,'PENDING')
+     ON CONFLICT (page_id,phase,slot,device,attempt) DO NOTHING RETURNING id`,[test.id,p.id,cur.phase,cur.slot,device,(last?last.attempt:0)+1,now]);
+    if(!claim.rows.length)continue;
+    budget.left--;
+    const q={query:p.query,country:test.country,language:test.language,device};
+    if(queue){const sub=await queue.submit(q);
+     if(sub.status==='QUEUED')await client.query("UPDATE growth_test_checks SET status='QUEUED',task_id=$2,cost=$3 WHERE id=$1",[claim.rows[0].id,sub.task_id,sub.cost||0]);
+     else await client.query("UPDATE growth_test_checks SET status='FAILED',error=$2 WHERE id=$1",[claim.rows[0].id,sub.error||'check failed']);
+    }else{let r;try{r=await aio(q)}catch(e){r={status:'FAILED',error:'check failed'}}await finish(claim.rows[0].id,r,p)}
+   }
+   // b. Position up to 100, once per page per slot (Serper.dev, no device choice).
+   if(rank)for(const p of pages){
+    const has=(await client.query('SELECT 1 FROM growth_test_ranks WHERE page_id=$1 AND phase=$2 AND slot=$3',[p.id,cur.phase,cur.slot])).rows.length;if(has)continue;
+    const rr=await rank({query:p.query,country:test.country,language:test.language}).catch(()=>({status:'FAILED',error:'rank check failed'}));
+    await client.query(`INSERT INTO growth_test_ranks(test_id,page_id,phase,slot,checked_at,status,position,depth,error) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (page_id,phase,slot) DO NOTHING`,
+     [test.id,p.id,cur.phase,cur.slot,now,rr.status==='OK'?'OK':'FAILED',rr.status==='OK'?R.organicPosition(rr.organic,p.url):null,rr.status==='OK'?rr.depth:null,rr.error||null]);
+   }
   }
   if(cur.phase==='DONE'&&test.status!=='DONE')test=(await client.query("UPDATE growth_tests SET status='DONE' WHERE id=$1 RETURNING *",[test.id])).rows[0];
   return test;
@@ -145,16 +180,18 @@ async function summary(pool,test,now=new Date()){
  const checks=(await pool.query(`SELECT page_id,phase,slot,device,attempt,checked_at,status,aio_present,aio_state,cited_exact,cited_domain_other_page,cited_site,token_status,error,organic_position
   FROM growth_test_checks WHERE test_id=$1 ORDER BY checked_at,attempt`,[test.id])).rows;
  const guards=(await pool.query('SELECT page_id,phase,slot,checked_at,ok,changed,status FROM growth_test_guards WHERE test_id=$1 ORDER BY checked_at',[test.id])).rows;
+ const ranks=(await pool.query('SELECT page_id,phase,slot,status,position,depth FROM growth_test_ranks WHERE test_id=$1',[test.id])).rows;
+ const queued=(await pool.query("SELECT COUNT(*)::int AS n FROM growth_test_checks WHERE test_id=$1 AND status='QUEUED'",[test.id])).rows[0].n;
  const coverage=R.guardCoverage(guards,pages,test,now.getTime()),w=R.windows(test);
  // Per device: its own counts and outcome; the overall outcome needs both devices to agree.
- const by_device=R.devicesOf(test).map(device=>{const c=R.counts(checks.filter(x=>x.device===device),pages,test,now.getTime());
+ const by_device=R.devicesOf(test).map(device=>{const c=R.counts(checks.filter(x=>x.device===device),pages,test,now.getTime(),ranks);
   return {device,counts:c,outcome:R.outcome(test,c,coverage,now)}});
  const c=by_device[0].counts;
  return {test:{id:test.id,type:test.type,name:test.name,cluster:test.cluster,country:test.country,language:test.language,device:test.device,
   gsc_property:test.gsc_property,status:test.status,started_at:test.started_at,change_published_at:test.change_published_at,change_live_at:test.change_live_at,
   verification:test.verification,early_change:test.early_change,change_reverted:test.change_reverted,guard_broken:test.guard_broken,
   baseline_ends_at:new Date(w.baseline.planned_end).toISOString()},
-  pages,counts:c,by_device,guard_coverage:coverage,execution:R.execution(test,now),outcome:R.combinedOutcome(by_device),rules:R.RULES,checks};
+  pages,counts:c,by_device,queued,guard_coverage:coverage,execution:R.execution(test,now),outcome:R.combinedOutcome(by_device),rules:R.RULES,checks};
 }
 
 const PAGE=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
@@ -184,9 +221,10 @@ function client(){
  function countsTable(c){var t=el('table');var h=el('tr');['Group','Phase'].concat(HEAD).forEach(function(x){h.appendChild(el('th',null,x))});t.appendChild(h);
   [['TREATED','Test pages'],['CONTROL','Comparison pages']].forEach(function(g){[['BASELINE','Baseline'],['FOLLOW_UP','Follow-up']].forEach(function(p){var r=el('tr');
    [g[1],p[1]].concat(cells(c[g[0]][p[0]])).forEach(function(v){r.appendChild(el('td',null,String(v)))});t.appendChild(r)})});return t}
- function questionTable(qs,cov){var t=el('table');var h=el('tr');['Question','Role','Phase'].concat(HEAD).concat(['Frozen parts read']).forEach(function(x){h.appendChild(el('th',null,x))});t.appendChild(h);
+ function questionTable(qs,cov){var t=el('table');var h=el('tr');['Question','Role','Phase'].concat(HEAD).concat(['Frozen parts read','Google position (top 100, average)']).forEach(function(x){h.appendChild(el('th',null,x))});t.appendChild(h);
   qs.forEach(function(q){[['BASELINE','Baseline'],['FOLLOW_UP','Follow-up']].forEach(function(p){var r=el('tr'),g=cov[q.page_id]&&cov[q.page_id][p[0]];
-   [q.query,q.role==='TREATED'?'Test':'Comparison',p[1]].concat(cells(q[p[0]])).concat([g?g.read+' of '+g.planned:'—']).forEach(function(v){r.appendChild(el('td',null,String(v)))});t.appendChild(r)})});return t}
+   var rk=q[p[0]].rank;
+   [q.query,q.role==='TREATED'?'Test':'Comparison',p[1]].concat(cells(q[p[0]])).concat([g?g.read+' of '+g.planned:'—',rk&&rk.read?(rk.average!=null?'#'+rk.average+' ('+rk.found+' of '+rk.read+' checks in the top 100)':'not in the top 100 ('+rk.read+' checks)'):'—']).forEach(function(v){r.appendChild(el('td',null,String(v)))});t.appendChild(r)})});return t}
  async function detail(id){
   var d=await api('/'+id),s=d,box=el('div');
   var head=el('div',{class:'card'});head.appendChild(el('h2',null,s.test.name+' · '+(s.test.type==='INCOMING_LINKS'?'Incoming links':'Microsemantics')));
@@ -196,6 +234,7 @@ function client(){
    CHANGE_NOT_VERIFIED_YET:['Change published, not verified yet','warn'],CHANGE_VERIFIED:['Change verified live '+day(ex.at),'ok'],
    FROZEN_PART_CHANGED:['A frozen part changed','bad'],CHANGED_BEFORE_PUBLICATION:['The change was on the page before it was reported','bad'],
    CHANGE_REVERTED:['The change was removed again','bad']}[ex.state]||[ex.state,'warn'];
+  if(s.queued)head.appendChild(el('p',{class:'muted'},s.queued+' AI Overview checks are waiting in the DataForSEO queue; their results come in at the next pass (within the hour).'));
   var p1=el('p');p1.appendChild(el('strong',null,'Execution: '));p1.appendChild(el('span',{class:'pill '+exs[1]},exs[0]));head.appendChild(p1);
   var o=s.outcome,p2=el('p');p2.appendChild(el('strong',null,'Outcome: '));p2.appendChild(el('span',{class:'pill'},o.result.replace(/_/g,' ').toLowerCase()));p2.appendChild(el('span',{class:'muted'},' '+o.reason+(o.difference_in_citation_share!=null?' ('+Math.round(o.difference_in_citation_share*100)+' points)':'')));head.appendChild(p2);
   if(s.test.verification){head.appendChild(el('p',{class:'muted'},'Last verification '+String(s.test.verification.attempted_at).slice(0,16).replace('T',' ')+': '+(s.test.verification.ok?'everything live':s.test.verification.detail.map(function(x){return x.url+' — '+x.issue}).join(' · '))))}
@@ -235,6 +274,8 @@ function client(){
  var TYPE=function(t){return t==='INCOMING_LINKS'?'Link test':'Microsemantics test'};
  async function plannerCard(){
   var f=el('div',{class:'card'});f.appendChild(el('h2',null,'Plan tests automatically'));
+  try{var pv=await api('/provider');var line=pv.provider==='dataforseo'?(pv.configured?'AI Overviews: DataForSEO'+(pv.balance?' · balance $'+pv.balance.balance.toFixed(2):'')+' · spent by the test log $'+(pv.spent_usd||0).toFixed(3)+(pv.budget_usd!=null?' of the $'+pv.budget_usd.toFixed(2)+' budget':''):'AI Overviews: DataForSEO is not configured. Set DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD in Railway; until then no test can start.'):'AI Overviews: direct check';
+   f.appendChild(el('p',{class:'pill '+(pv.configured?'ok':'bad')},line));f.appendChild(el('p',{class:'muted'},'Positions up to 100: '+(pv.positions==='serper'?'Serper.dev (2 credits per check)':pv.positions)))}catch(e){}
   f.appendChild(el('p',{class:'muted'},'Reads every page of the site, leaves out what cannot be tested (with the reason), groups pages by topic, checks once whether Google shows an AI Overview for each question, pairs similar pages and lets a draw decide the test page. Pages already in a test are never used twice.'));
   var v={};[['site','https://nl.contentscale.site'],['country','nl'],['language','nl'],['device','mobile'],['gsc_property','optional, e.g. sc-domain:contentscale.site']].forEach(function(x){
    var l=el('label',null,x[0]);var i=x[0]==='device'?el('select'):el('input',{placeholder:x[1]});if(x[0]==='device'){['both','mobile','desktop'].forEach(function(o){i.appendChild(el('option',{value:o},o))})}else if(x[0]!=='gsc_property')i.value=x[1];v[x[0]]=i;l.appendChild(i);f.appendChild(l)});
@@ -248,14 +289,15 @@ function client(){
  }
  async function showPlan(id){
   var d=(await api('/plans/'+id)).plan;app.textContent='';var back=el('a',{href:'/owner/tests'},'← All tests');app.appendChild(back);
-  if(d.status==='RUNNING'){var pr=d.progress||{};app.appendChild(el('p',{class:'card'},'Planning '+d.site+'… '+(pr.step==='read'?'reading pages '+pr.done+' of '+pr.total:pr.step==='aio'?'checking AI Overviews '+pr.done+' of '+pr.total:'starting')));setTimeout(function(){if(location.hash==='#plan-'+id)showPlan(id)},2500);return}
+  if(d.status==='RUNNING'){var pr=d.progress||{};app.appendChild(el('p',{class:'card'},'Planning '+d.site+'… '+(pr.step==='read'?'reading pages '+pr.done+' of '+pr.total:pr.step==='aio'?'AI Overview checks in the DataForSEO queue: '+pr.done+' of '+pr.total+' done (a few minutes)':'starting')));setTimeout(function(){if(location.hash==='#plan-'+id)showPlan(id)},2500);return}
   if(d.status==='FAILED'){app.appendChild(el('p',{class:'card'},d.error||'The plan could not be made'));return}
   var r=d.result,head=el('div',{class:'card'});head.appendChild(el('h2',null,'Plan '+d.id+' · '+d.site));
   head.appendChild(el('p',{class:'muted'},r.read+' pages found, '+r.readable+' readable'+(r.inventory_incomplete?' (page list possibly incomplete)':'')+' · '+r.clusters.length+' topic clusters · Search Console: '+r.gsc+' · AI Overview checked for '+r.aio_checked+' questions'));
-  head.appendChild(el('p',null,r.tests.length+' tests proposed with '+r.pages_in_tests+' pages · about '+r.estimated_searches+' SerpApi searches in total (8 weeks)'));
+  head.appendChild(el('p',null,r.tests.length+' tests proposed with '+r.pages_in_tests+' pages · about '+r.estimated_searches+' AI Overview checks in 8 weeks, at most $'+(r.estimated_cost_usd||0).toFixed(2)+' (DataForSEO)'));
+  if(r.aio_failed)head.appendChild(el('p',{class:'pill warn'},'AI Overview check failed for '+r.aio_failed+' of '+r.aio_checked+' questions: '+(r.aio_error||'')));
   app.appendChild(head);
   r.tests.forEach(function(t,i){var c=el('div',{class:'card'});c.appendChild(el('h3',null,TYPE(t.type)+' · cluster “'+t.cluster+'”'));
-   c.appendChild(el('p',{class:'muted'},'Why this test type: '+t.type_why+' · about '+t.estimated_searches+' searches'));
+   c.appendChild(el('p',{class:'muted'},'Why this test type: '+t.type_why+' · about '+t.estimated_searches+' AI Overview checks'));
    var tb=el('table');var h=el('tr');['Role','Page','Question','Why'].forEach(function(x){h.appendChild(el('th',null,x))});tb.appendChild(h);
    t.pages.forEach(function(p){var row=el('tr');row.appendChild(el('td',null,p.role==='TREATED'?'Test':'Comparison'));row.appendChild(el('td',null,p.url));
     var qc=el('td'),qi=el('input',{value:p.query,'aria-label':'Question for '+p.url});qi.dataset.url=p.url;qc.appendChild(qi);qc.appendChild(el('div',{class:'muted'},p.query_source));row.appendChild(qc);var w=el('td');w.appendChild(el('div',null,p.why.join(' · ')));w.appendChild(el('div',{class:'muted'},p.draw));
@@ -292,7 +334,11 @@ function client(){
  else if(/^#\d+$/.test(location.hash))show(location.hash.slice(1));else list().catch(function(e){app.textContent=e.message});
 }
 
-function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml=fetchPublicGrowthHtml,aio=checkAiOverview,
+// AI Overview checks: DataForSEO in its queue (default). Tests may pass a direct check function (aio) instead.
+function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml=fetchPublicGrowthHtml,aio=null,
+ queue=aio?null:{submit:q=>AIO.submitCheck(q),fetch:id=>AIO.fetchCheck(id),configured:()=>AIO.configured(),balance:()=>AIO.balance(),
+  many:(list,onProgress)=>AIO.checkMany(list,{onProgress})},
+ rank=aio?null:(q=>AIO.rankCheck(q)),budgetUsd=Number(process.env.DATAFORSEO_BUDGET_USD)||1,
  inventoryReader=require('../growth-wordpress-inventory.cjs').readLiveWordPressInventory,
  gscRowsReader=(property,token)=>require('../gsc-client.js').getQueryPages(property,{days:90},token),
  gscTokenProvider=()=>require('../tracker-growth-gsc-direct.cjs').gscToken(),gscReader,now=()=>new Date(),schedule=true}={}){
@@ -309,6 +355,7 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
  const registerRows=async()=>(await pool.query(`SELECT t.name,t.type,t.status,p.url,p.role,p.sources FROM growth_tests t JOIN growth_test_pages p ON p.test_id=t.id`)).rows;
  // Creates one test after checking it completely. Returns [status, body].
  async function createTest(body,{planId=null}={}){
+  if(queue&&!queue.configured())return [409,{success:false,issues:['AI Overview checks are not possible: DataForSEO is not configured (DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD in Railway)']}];
   const issues=R.validateTest(body);
   if(!issues.length&&body.gsc_property&&!gsc.propertyForSite(body.gsc_property,new URL(body.pages[0].url).origin))issues.push('gsc_property: not a property of this site');
   if(issues.length)return [400,{success:false,issues}];
@@ -354,7 +401,14 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
  app.post('/api/owner/tests',owner,async(req,res)=>{await ready;
   try{const [code,out]=await createTest(req.body||{});res.status(code).json(out)}catch(e){res.status(503).json({success:false,error:'Temporarily unavailable'})}});
  // ---- Test planner (owner 2026-12-06): plan the tests of a whole site, with the reasons. Runs in the background. ----
- const planReaders={inventory:inventoryReader,readHtml,aio,gscRows:gscRowsReader,gscTokenProvider};
+ // AI Overview check of the planner: all questions at once (the queue), or one by one with a direct check function.
+ const aioBatch=queue?(list,onProgress)=>queue.many(list,onProgress):async list=>{const results=[];for(const q of list)results.push(await aio(q).catch(()=>({status:'FAILED',error:'check failed'})));return {results,cost:0}};
+ const planReaders={inventory:inventoryReader,readHtml,aioBatch,rank,gscRows:gscRowsReader,gscTokenProvider};
+ // Provider state for the owner page: DataForSEO configured, balance, spent by the test log, budget; Serper for positions.
+ app.get('/api/owner/tests/provider',owner,async(req,res)=>{await ready;
+  const spent=await spentUsd(pool).catch(()=>null);
+  res.json({success:true,provider:queue?'dataforseo':'direct',configured:queue?queue.configured():true,balance:queue?await queue.balance().catch(()=>null):null,
+   spent_usd:spent,budget_usd:Number.isFinite(budgetUsd)?budgetUsd:null,positions:rank?(AIO.serperKey()?'serper':'not configured'):'none'})});
  app.get('/api/owner/tests/plans',owner,async(req,res)=>{await ready;
   const rows=(await pool.query('SELECT id,site,status,progress,error,created_at FROM growth_test_plans ORDER BY id DESC LIMIT 20')).rows;res.json({success:true,plans:rows})});
  app.post('/api/owner/tests/plans',owner,async(req,res)=>{await ready;try{
@@ -366,6 +420,7 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
   if(b.gsc_csv&&String(b.gsc_csv).length>3000000)issues.push('gsc_csv: too large');
   let gscData=null;
   if(!issues.length&&b.gsc_csv){try{gscData=P.gscFromCsv(b.gsc_csv)}catch{issues.push('gsc_csv: a Search Console “Pages” export (CSV) with the columns page and impressions')}}
+  if(queue&&!queue.configured())issues.push('AI Overview checks are not possible: DataForSEO is not configured (DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD in Railway)');
   if(issues.length)return res.status(400).json({success:false,issues});
   if(site&&/perfectroofingteam\.com$/i.test(site.hostname))return res.status(400).json({success:false,issues:['Perfect Roofing Team is the protected baseline: it is never a test site']});
   const params={site:site.origin,country:b.country,language:b.language,device:b.device,gsc_property:b.gsc_property||null,gsc:b.gsc_csv?'uploaded':b.gsc_property?'connected':'none',
@@ -389,13 +444,16 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
    if(params.from_plan){const prev=(await pool.query('SELECT result FROM growth_test_plans WHERE id=$1',[params.from_plan])).rows[0];
     if(prev&&prev.result&&Array.isArray(prev.result.aio_cache))aioCache=new Map(prev.result.aio_cache)}
    let last=0;
-   const result=await P.planSite({site:params.site,country:params.country,language:params.language,device:params.device,gsc:gscData,register,runningClusterUrls,
-    overrides:params.overrides,aioCache,inventory:planReaders.inventory,readHtml:planReaders.readHtml,aio:planReaders.aio,now:now(),
+   const left=Number.isFinite(budgetUsd)?Math.max(0,budgetUsd-await spentUsd(pool)):Infinity;
+   const maxChecks=Number.isFinite(left)?Math.floor(left/MAX_CHECK_COST):Infinity;
+   const result=await P.planSite({maxChecks,site:params.site,country:params.country,language:params.language,device:params.device,gsc:gscData,register,runningClusterUrls,
+    overrides:params.overrides,aioCache,inventory:planReaders.inventory,readHtml:planReaders.readHtml,aioBatch:planReaders.aioBatch,rank:planReaders.rank,now:now(),
     progress:pr=>{const t=Date.now();if(t-last>1500){last=t;pool.query('UPDATE growth_test_plans SET progress=$2 WHERE id=$1',[id,pr]).catch(()=>{})}}});
    result.gsc=gscNote;
    await set('DONE',{result,progress:{step:'done'}});
   }catch(e){
-   const msg={PROTECTED_SITE:'Perfect Roofing Team is the protected baseline',INVENTORY_EMPTY:'No pages found: the site’s WordPress page list could not be read'}[e&&e.message]||'The plan could not be made';
+   const msg={PROTECTED_SITE:'Perfect Roofing Team is the protected baseline',INVENTORY_EMPTY:'No pages found: the site’s WordPress page list could not be read',
+    AIO_UNAVAILABLE:'No AI Overview check succeeded'+(e&&e.detail?': '+e.detail:''),BUDGET:'The AI Overview budget is used up'}[e&&e.message]||'The plan could not be made';
    await set('FAILED',{error:msg}).catch(()=>{});
   }
  }
@@ -424,13 +482,13 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
  const byId=fn=>[owner,async(req,res)=>{await ready;const t=await load(Number(req.params.id));if(!t)return res.status(404).json({success:false,error:'Not found'});
   try{await fn(t,req,res)}catch(e){res.status(503).json({success:false,error:'Temporarily unavailable'})}}];
  app.get('/api/owner/tests/:id',...byId(async(t,req,res)=>res.json({success:true,...await summary(pool,t,now())})));
- app.post('/api/owner/tests/:id/run',...byId(async(t,req,res)=>{const x=await runTest(pool,t,{now:now(),readHtml,aio});res.json({success:true,...await summary(pool,x,now())})}));
+ app.post('/api/owner/tests/:id/run',...byId(async(t,req,res)=>{const x=await runTest(pool,t,{now:now(),readHtml,aio,queue,rank,budgetUsd});res.json({success:true,...await summary(pool,x,now())})}));
  app.post('/api/owner/tests/:id/published',...byId(async(t,req,res)=>{
   if(t.type==='MICROSEMANTICS'&&!t.change_published_at){
    const missing=(await pool.query("SELECT url FROM growth_test_pages WHERE test_id=$1 AND role='TREATED' AND (core_after IS NULL OR core_after='')",[t.id])).rows;
    if(missing.length)return res.status(409).json({success:false,error:'Add the new core answer first for: '+missing.map(x=>x.url).join(', ')})}
   if(!t.change_published_at)t=(await pool.query('UPDATE growth_tests SET change_published_at=$2 WHERE id=$1 RETURNING *',[t.id,now()])).rows[0];
-  const x=await runTest(pool,t,{now:now(),readHtml,aio});res.json({success:true,...await summary(pool,x,now())})}));
+  const x=await runTest(pool,t,{now:now(),readHtml,aio,queue,rank,budgetUsd});res.json({success:true,...await summary(pool,x,now())})}));
  // The new core answer of a planned microsemantics test, before publication: different from the current answer and not
  // on the page yet. It is what the verification looks for later.
  app.post('/api/owner/tests/:id/core-answer',...byId(async(t,req,res)=>{
@@ -455,6 +513,6 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
   res.json({success:true,...await summary(pool,t,now())})}));
  // Twice a week per page, from the server itself (hourly pass, bounded).
  if(schedule){const tick=async()=>{try{await ready;const due=(await pool.query("SELECT * FROM growth_tests WHERE status<>'DONE' ORDER BY id")).rows;const budget={left:30};
-  for(const t of due)await runTest(pool,t,{now:now(),readHtml,aio,budget})}catch{}};const iv=setInterval(tick,3600000);if(iv.unref)iv.unref()}
+  for(const t of due)await runTest(pool,t,{now:now(),readHtml,aio,queue,rank,budgetUsd,budget})}catch{}};const iv=setInterval(tick,3600000);if(iv.unref)iv.unref()}
 }
 module.exports={registerGrowthTests,runTest,summary,ensure,client};
