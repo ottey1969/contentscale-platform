@@ -216,4 +216,31 @@ test('planner end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not set
   await api('post','/'+id+'/core-answer',{page_id:tp.id,core_after:'A garden plan in Lodi costs 500 to 2,000 euro, depending on size, materials and whether you do the work yourself.'}).expect(200);
   s=(await api('get','/'+id).expect(200)).body;assert.match(s.pages.find(p=>p.id===tp.id).core_after,/Lodi/);
  });
+ await t.test('Search Console export added to a plan: no new page reads, only changed questions checked again, created tests unchanged',async()=>{
+  const {zip}=require('./growth-tests-gsc-export.test.cjs');
+  const reads=[];const checks=[];
+  const a=express();a.use(express.json({limit:'5mb'}));
+  registerGrowthTests(a,pool,{adminKey:KEY,readHtml:async(u,o)=>{reads.push(u);return r.readHtml(u,o)},aio:async q=>{checks.push(q.query);return r.aio(q)},inventoryReader:r.inventory,schedule:false});
+  const api2=(m,u,b)=>{const q=request(a)[m]('/api/owner/tests'+u).set('Cookie',cookie());return b?q.send(b):q};
+  await pool.query('DELETE FROM growth_test_guards;DELETE FROM growth_test_checks;DELETE FROM growth_test_ranks;DELETE FROM growth_test_pages;DELETE FROM growth_tests');
+  const id=(await api2('post','/plans',{site:O,country:'nl',language:'nl',device:'mobile'}).expect(200)).body.id;
+  let p;for(let i=0;i<100;i++){p=(await api2('get','/plans/'+id)).body.plan;if(p.status!=='RUNNING')break;await new Promise(x=>setTimeout(x,50))}
+  const roofTest=p.result.tests.findIndex(x=>/roof/.test(x.cluster));const garden=p.result.tests.findIndex(x=>/garden/.test(x.cluster));
+  await api2('post','/plans/'+id+'/create',{index:garden}).expect(200);
+  const roofPage=p.result.tests[roofTest].pages[0];const gardenPage=p.result.tests[garden].pages[0];
+  const z=zip({'Queries.csv':'Top queries,Clicks,Impressions,CTR,Position\n'+roofPage.query.split(' ').slice(0,3).join(' ')+' price,0,120,0%,44\n'+gardenPage.query+' today,0,90,0%,50',
+   'Pages.csv':'Top pages,Clicks,Impressions,CTR,Position\n'+roofPage.url+',0,150,0%,46'});
+  reads.length=0;checks.length=0;
+  await api2('post','/plans/'+id+'/gsc-export',{file_base64:Buffer.from('nonsense').toString('base64')}).expect(400);
+  const up=(await api2('post','/plans/'+id+'/gsc-export',{file_base64:z.toString('base64'),name:'export.zip'}).expect(200)).body;assert.deepEqual([up.pages,up.queries],[1,2]);
+  for(let i=0;i<100;i++){p=(await api2('get','/plans/'+id)).body.plan;if(p.status!=='RUNNING')break;await new Promise(x=>setTimeout(x,50))}
+  assert.equal(reads.length,0,'the site is not read again');
+  const rp=p.result.tests[roofTest].pages[0];
+  assert.equal(rp.query,roofPage.query.split(' ').slice(0,3).join(' ')+' price');assert.equal(rp.previous_query,roofPage.query);
+  assert.match(rp.query_source,/^Search Console export: 120 impressions; matched to this page by its words/);
+  assert.ok(rp.why.includes('150 impressions, 0 clicks, position 46 (Search Console export)'));
+  assert.deepEqual(checks,[rp.query],'only the changed question is checked again');
+  assert.equal(p.result.tests[garden].pages[0].query,gardenPage.query,'a test already created keeps its question');
+  assert.match(p.result.gsc,/^export: 1 pages, 2 questions; 1 questions changed/);
+ });
 });
