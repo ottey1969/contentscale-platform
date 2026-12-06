@@ -142,7 +142,7 @@ function plannedSlots(win,now){
 // One result per planned slot: the successful attempt if there is one, otherwise the last attempt.
 function slotResults(checks){
  const by=new Map();
- for(const c of checks){if(c.status==='PENDING')continue;const k=c.page_id+'|'+c.phase+'|'+c.slot,cur=by.get(k);
+ for(const c of checks){if(c.status==='PENDING'||c.status==='QUEUED')continue;const k=c.page_id+'|'+c.phase+'|'+c.slot,cur=by.get(k);
   if(!cur||(cur.status!=='OK'&&(c.status==='OK'||c.attempt>cur.attempt)))by.set(k,c)}
  return [...by.values()];
 }
@@ -156,11 +156,15 @@ function add(x,c){
 }
 // Counts per question and per group: planned, done, failed and missed slots; AI Overviews per valid check; exact-page
 // citations per check with known sources (the primary measure) and per AI Overview with sources (diagnosis).
-function counts(checks,pages,exp,now=Date.now()){
+function counts(checks,pages,exp,now=Date.now(),ranks=[]){
  const w=windows(exp),planned={BASELINE:plannedSlots({start:w.baseline.start,end:w.baseline.end},now),FOLLOW_UP:plannedSlots(w.follow_up,now)};
  const per={};for(const p of pages)per[p.id]={page_id:p.id,url:p.url,role:p.role,query:p.query,BASELINE:emptyCell(),FOLLOW_UP:emptyCell()};
  for(const c of slotResults(checks)){const q=per[c.page_id];if(q&&q[c.phase])add(q[c.phase],c)}
  for(const c of checks){const q=per[c.page_id];if(q&&q[c.phase]&&c.status==='FAILED')q[c.phase].failed_attempts++}
+ // Position up to 100 (Serper.dev) per question and phase: how often it was read, how often the page was found, average.
+ for(const q of Object.values(per))for(const ph of ['BASELINE','FOLLOW_UP'])q[ph].rank={read:0,found:0,sum:0,average:null};
+ for(const r of ranks){const q=per[r.page_id];if(!q||!q[r.phase]||r.status!=='OK')continue;const x=q[r.phase].rank;x.read++;if(r.position!=null){x.found++;x.sum+=r.position}}
+ for(const q of Object.values(per))for(const ph of ['BASELINE','FOLLOW_UP']){const x=q[ph].rank;x.average=x.found?Math.round(x.sum/x.found*10)/10:null;delete x.sum}
  const groups={TREATED:{BASELINE:emptyCell(),FOLLOW_UP:emptyCell()},CONTROL:{BASELINE:emptyCell(),FOLLOW_UP:emptyCell()}};
  for(const q of Object.values(per))for(const ph of ['BASELINE','FOLLOW_UP']){
   q[ph].planned=planned[ph];q[ph].missed=Math.max(0,planned[ph]-q[ph].done);

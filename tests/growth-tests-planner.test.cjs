@@ -37,7 +37,9 @@ function readers(pages,{noAio=['garden pond ideas plan'],rank={}}={}){
  return {calls,
   inventory:async({kind,page:n})=>({items:kind==='pages'&&n===1?Object.keys(pages).map(u=>({url:O+u})):[],may_have_next_page:false}),
   readHtml:async url=>{const h=pages[new URL(url).pathname];return h?{status:200,final_url:url,html:h,truncated:false}:{status:404,final_url:url,html:'',truncated:false}},
-  aio:async({query})=>{calls.push(query);return {status:'OK',aio_present:!noAio.includes(query),aio_state:'NO_AIO',references:[],organic:rank[query]?[rank[query]]:[]}}};
+  aio:async({query})=>{calls.push(query);return {status:'OK',aio_present:!noAio.includes(query),aio_state:'NO_AIO',references:[],organic:[]}},
+  // Positions up to 100 (Serper.dev in production).
+  rank:async({query})=>({status:'OK',organic:rank[query]?['https://other.test/',rank[query]]:['https://other.test/'],depth:100})};
 }
 const plan=(pages,extra={})=>{const r=readers(pages,extra.readerOpts);return P.planSite({site:O,country:'nl',language:'nl',device:'mobile',draw:()=>0,...r,...extra}).then(x=>({...x,calls:r.calls}))};
 
@@ -58,7 +60,8 @@ test('plan: clusters by topic, one test each, the type explained, a draw per pai
  assert.equal(garden.type,'MICROSEMANTICS',/garden pages already get links from 4 pages/);assert.match(garden.type_why,/already have internal links/);
  assert.equal(roof.pages.filter(p=>p.role==='TREATED').length,2);assert.equal(roof.pages.filter(p=>p.role==='CONTROL').length,2);
  for(const p of roof.pages){assert.ok(p.why.some(w=>/AI Overview seen/.test(w)));assert.match(p.draw,/^Draw tails: this page became the/);assert.match(p.query_source,/from the H1/)}
- assert.ok(roof.pages.find(p=>p.url===O+'/roof-repair-cost/').why.includes('now #1 in Google for this question'));
+ assert.ok(roof.pages.find(p=>p.url===O+'/roof-repair-cost/').why.includes('now #2 in Google for this question'));
+ assert.ok(roof.pages.find(p=>p.url===O+'/roof-leak-repair/').why.includes('now not in the top 100 for this question'));
  for(const p of roof.pages.filter(p=>p.role==='TREATED')){assert.ok(p.sources.length>=1);
   for(const s of p.source_detail){assert.ok(['/tips-a/','/tips-b/'].includes(new URL(s.url).pathname));assert.match(s.why,/does not link to the page yet/);assert.ok(s.paragraph.includes(s.anchor))}}
  for(const p of garden.pages.filter(p=>p.role==='TREATED'))assert.match(p.core_before,/This guide explains in plain words/);
@@ -66,7 +69,7 @@ test('plan: clusters by topic, one test each, the type explained, a draw per pai
  const all=r.tests.flatMap(t=>t.pages.flatMap(p=>[p.url,...(p.sources||[])]));
  const own=r.tests.flatMap(t=>t.pages.map(p=>p.url));assert.equal(new Set(own).size,own.length);
  for(const t of r.tests)for(const p of t.pages)for(const s of p.sources||[])assert.ok(!own.includes(s));
- assert.ok(all.length>=8);assert.equal(r.pages_in_tests,8);assert.equal(r.estimated_searches,8*P.LIMITS.SEARCHES_PER_PAGE+r.aio_checked*2);
+ assert.ok(all.length>=8);assert.equal(r.pages_in_tests,8);assert.equal(r.estimated_searches,8*P.LIMITS.SEARCHES_PER_PAGE);assert.equal(r.estimated_cost_usd,Math.round(8*P.LIMITS.SEARCHES_PER_PAGE*0.0012*100)/100);
 });
 
 test('the owner can switch the type of a cluster; the AI Overview checks of the earlier plan are reused',async()=>{
@@ -94,8 +97,20 @@ test('register: a page in a running test is never planned again; its cluster wai
 test('both devices: every question is checked on both, an AI Overview on either counts, the cost doubles',async()=>{
  const r=await plan(site(),{device:'both'});
  assert.equal(r.calls.length,r.aio_checked*2);
- assert.equal(r.estimated_searches,8*P.LIMITS.SEARCHES_PER_PAGE*2+r.aio_checked*4);
+ assert.equal(r.estimated_searches,8*P.LIMITS.SEARCHES_PER_PAGE*2);
  for(const t of r.tests)assert.equal(t.device,'both');
+});
+
+test('AI Overview checks that fail are counted and named; when none succeeds the plan stops; the budget limits the checks',async()=>{
+ const pages=site();const r0=readers(pages);
+ let n=0;const some=async q=>{n++;return n%3===0?{status:'FAILED',error:'DataForSEO HTTP 500'}:r0.aio(q)};
+ const r=await P.planSite({site:O,country:'nl',language:'nl',device:'mobile',draw:()=>0,...r0,aio:some});
+ assert.ok(r.aio_failed>=1);assert.equal(r.aio_error,'DataForSEO HTTP 500');
+ await assert.rejects(P.planSite({site:O,country:'nl',language:'nl',device:'mobile',draw:()=>0,...r0,aio:async()=>({status:'FAILED',error:'DataForSEO is not configured'})}),
+  e=>e.message==='AIO_UNAVAILABLE'&&/not configured/.test(e.detail));
+ const few=await P.planSite({site:O,country:'nl',language:'nl',device:'both',draw:()=>0,...readers(pages),maxChecks:6});
+ assert.equal(few.aio_checked,3,'6 checks over 2 devices = 3 questions');
+ await assert.rejects(P.planSite({site:O,country:'nl',language:'nl',device:'both',draw:()=>0,...readers(pages),maxChecks:1}),/BUDGET/);
 });
 
 test('pairs: never two pages that link to each other; the draw is recorded',()=>{
@@ -126,7 +141,7 @@ const cookie=()=>{const exp=Date.now()+3600000;return 'gf_admin='+exp+'.'+sign(K
 test('planner end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not set'},async t=>{
  const {Pool}=require('pg');const pool=new Pool({connectionString:DB});
  t.after(()=>pool.end());
- for(const x of ['growth_test_guards','growth_test_checks','growth_test_pages','growth_tests','growth_test_plans'])await pool.query('DROP TABLE IF EXISTS '+x);
+ for(const x of ['growth_test_ranks','growth_test_guards','growth_test_checks','growth_test_pages','growth_tests','growth_test_plans'])await pool.query('DROP TABLE IF EXISTS '+x);
  const {registerGrowthTests}=require('../src/growth-tests/routes.cjs');
  const pages=site(),r=readers(pages);
  const app=express();app.use(express.json({limit:'4mb'}));
