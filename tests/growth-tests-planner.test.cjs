@@ -43,6 +43,19 @@ function readers(pages,{noAio=['garden pond ideas plan'],rank={}}={}){
 }
 const plan=(pages,extra={})=>{const r=readers(pages,extra.readerOpts);return P.planSite({site:O,country:'nl',language:'nl',device:'mobile',draw:()=>0,...r,...extra}).then(x=>({...x,calls:r.calls}))};
 
+test('core answer: skips the byline and the "this article explains" intro, prefers the marked short answer',()=>{
+ const wrap=ps=>`<html><body><main><article><p>AI-content en SEO · E-E-A-T · Scaled content abuse · Bewerken</p><h1>Onderwerp</h1>${ps.map(p=>'<p>'+p+'</p>').join('')}<p>${filler(20)}</p></article></main></body></html>`;
+ const byline='Door Ottmar J.G. Francisca · Onafhankelijk SEO- en AI Search Optimization-specialist · Opgesteld op 10 november 2026 · Bijgewerkt op 12 november 2026 voor de nieuwste richtlijnen van Google';
+ const short='Kort antwoord: Bij AI-content en Google draait het om kwaliteit, niet om het gereedschap. Google beoordeelt een pagina op wat ze de lezer oplevert, wie er ook schreef.';
+ assert.equal(P.pageFacts(O+'/a/',wrap([byline,short])).answer,short);
+ const lede='GEO is de reden dat je verkeer daalt terwijl je rankings gelijk blijven. Dit artikel legt uit wat GEO is, hoe het verschilt van SEO, en hoe je meet of het werkt — in 30 seconden, gratis.';
+ const def='Wat is GEO? Generative Engine Optimization (GEO) is het optimaliseren van je content, merkentiteit en technische opzet zodat AI-zoekmachines je herkennen en citeren in hun antwoorden.';
+ assert.equal(P.pageFacts(O+'/b/',wrap([lede,def])).answer,def);
+ const plainDef='Content scaling betekent dat je team meer nuttige content publiceert en onderhoudt, zonder kwaliteitsverlies. Dat begint met een proces dat je team kan herhalen.';
+ assert.equal(P.pageFacts(O+'/c/',wrap([plainDef])).answer,plainDef,'an ordinary first answer paragraph stays the answer');
+ assert.equal(P.pageFacts(O+'/d/',wrap(['By Jane Doe · Roofing specialist · Published on 3 March 2026 · Updated on 9 March 2026 after the latest inspection season round'])).answer.startsWith('By '),false);
+});
+
 test('exclusions: homepage, contact, case study, hub, other market, unreadable, too little text, each with its reason',async()=>{
  const r=await plan(site());
  const reason=u=>(r.excluded.find(x=>x.url===O+u)||{}).reason||'';
@@ -207,9 +220,15 @@ test('planner end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not set
 
  await t.test('planned microsemantics: the new core answer is added later and required before publication',async()=>{
   const i=plan.result.tests.findIndex(x=>x.type==='MICROSEMANTICS');
+  // A plan made before the byline fix stored the author line as core answer: creating reads the page again.
+  const stale=JSON.parse(JSON.stringify(plan.result));const sp=stale.tests[i].pages.find(p=>p.role==='TREATED');
+  sp.core_before='Door Ottmar J.G. Francisca · Onafhankelijk SEO- en AI Search Optimization-specialist · Opgesteld op 10 november 2026';
+  await pool.query('UPDATE growth_test_plans SET result=$2 WHERE id=$1',[plan.id,JSON.stringify(stale)]);
   const id=(await api('post','/plans/'+plan.id+'/create',{index:i}).expect(200)).body.id;
   let s=(await api('get','/'+id).expect(200)).body;const tp=s.pages.find(p=>p.role==='TREATED');
   assert.equal(tp.core_after,null);
+  const fresh=P.pageFacts(sp.url,(await r.readHtml(sp.url)).html).answer;
+  assert.ok(fresh&&!/^Door /.test(fresh));assert.equal(s.pages.find(p=>p.url===sp.url).core_before,fresh);
   assert.match((await api('post','/'+id+'/published').expect(409)).body.error,/Add the new core answer first/);
   await api('post','/'+id+'/core-answer',{page_id:tp.id,core_after:tp.core_before}).expect(400);
   await api('post','/'+id+'/core-answer',{page_id:tp.id,core_after:'Practical detail number 3'}).expect(400);

@@ -557,6 +557,11 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
   const body={type:t.type,name:t.name,cluster:t.cluster,country:t.country,language:t.language,device:t.device,gsc_property:p.params.gsc_property||undefined,
    pages:t.pages.map(x=>({url:x.url,role:x.role,query:queryOf(x).query,sources:x.sources,core_before:x.core_before,
     why:{reasons:x.why,draw:x.draw,query_source:queryOf(x).query_source,sources:x.source_detail||[],type_why:t.type_why,plan_id:Number(p.id)}}))};
+  // Plans made before the byline fix may hold an author/date line or an intro as the core answer: read the page again.
+  for(const x of body.pages)if(x.core_before&&P.notCoreAnswer(x.core_before)){
+   const r=await readHtml(x.url,{redirects:0,limit:1500000}).catch(()=>null);
+   x.core_before=readable(r)?P.pageFacts(x.url,r.html).answer:'';
+   if(!x.core_before)return res.status(409).json({success:false,error:'No core answer found on '+x.url+': make a new plan'})}
   const [code,out]=await createTest(body,{planId:Number(p.id)});
   if(code===200)await pool.query(`UPDATE growth_test_plans SET result=jsonb_set(result,$2,$3::jsonb) WHERE id=$1`,[p.id,['tests',String(i),'created_test_id'],JSON.stringify(out.id)]);
   res.status(code).json(out);
