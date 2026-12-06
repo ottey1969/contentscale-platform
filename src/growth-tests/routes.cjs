@@ -2,6 +2,7 @@
 // Test log (owner only): /owner/tests and /api/owner/tests. See rules.cjs for the measurement rules.
 const R=require('./rules.cjs');
 const P=require('./planner.cjs');
+const GX=require('./gsc-export.cjs');
 const AIO=require('./aio.cjs');
 const {fetchPublicGrowthHtml}=require('../growth-public-html-reader.cjs');
 const {ownerSessionValid,adminKeyOf}=require('../owner-session.cjs');
@@ -313,18 +314,24 @@ function client(){
  }
  async function showPlan(id){
   var d=(await api('/plans/'+id)).plan;app.textContent='';var back=el('a',{href:'/owner/tests'},'← All tests');app.appendChild(back);
-  if(d.status==='RUNNING'){var pr=d.progress||{};app.appendChild(el('p',{class:'card'},'Planning '+d.site+'… '+(pr.step==='read'?'reading pages '+pr.done+' of '+pr.total:pr.step==='aio'?'AI Overview checks in the DataForSEO queue: '+pr.done+' of '+pr.total+' done (a few minutes)':'starting')));setTimeout(function(){if(location.hash==='#plan-'+id)showPlan(id)},2500);return}
+  if(d.status==='RUNNING'){var pr=d.progress||{};app.appendChild(el('p',{class:'card'},'Planning '+d.site+'… '+(pr.step==='gsc'?'adding the Search Console export':pr.step==='read'?'reading pages '+pr.done+' of '+pr.total:pr.step==='aio'?'AI Overview checks in the DataForSEO queue: '+pr.done+' of '+pr.total+' done (a few minutes)':'starting')));setTimeout(function(){if(location.hash==='#plan-'+id)showPlan(id)},2500);return}
   if(d.status==='FAILED'){app.appendChild(el('p',{class:'card'},d.error||'The plan could not be made'));return}
   var r=d.result,head=el('div',{class:'card'});head.appendChild(el('h2',null,'Plan '+d.id+' · '+d.site));
-  head.appendChild(el('p',{class:'muted'},r.read+' pages found, '+r.readable+' readable'+(r.inventory_incomplete?' (page list possibly incomplete)':'')+' · '+r.clusters.length+' topic clusters · Search Console: '+r.gsc+' · AI Overview checked for '+r.aio_checked+' questions'));
+  head.appendChild(el('p',{class:'muted'},r.read+' pages found, '+r.readable+' readable'+(r.inventory_incomplete?' (page list possibly incomplete)':'')+' · '+r.clusters.length+' topic clusters · AI Overview checked for '+r.aio_checked+' questions'));
   head.appendChild(el('p',null,r.tests.length+' tests proposed with '+r.pages_in_tests+' pages · about '+r.estimated_searches+' AI Overview checks in 8 weeks, at most $'+(r.estimated_cost_usd||0).toFixed(2)+' (DataForSEO)'));
+  var gx=el('div');gx.appendChild(el('p',{class:'muted'},'Search Console: '+r.gsc+'. Add the export (Performance → Export → Download CSV, the ZIP) to use real questions and impressions; the site is not read again.'));
+  var gf=el('input',{type:'file',accept:'.zip,.csv'}),gb=el('button',{type:'button'},'Add Search Console export'),gm=el('p',{class:'muted',role:'status'});
+  gb.onclick=async function(){if(!gf.files[0]){gm.textContent='Choose the ZIP first';return}gb.disabled=true;gm.textContent='Reading the export…';
+   try{var buf=new Uint8Array(await gf.files[0].arrayBuffer()),bin='';for(var i=0;i<buf.length;i+=8192)bin+=String.fromCharCode.apply(null,buf.subarray(i,i+8192));
+    await api('/plans/'+id+'/gsc-export',{method:'POST',body:JSON.stringify({file_base64:btoa(bin),name:gf.files[0].name})});showPlan(id)}catch(e){gm.textContent=e.message}finally{gb.disabled=false}};
+  gx.appendChild(gf);gx.appendChild(gb);gx.appendChild(gm);head.appendChild(gx);
   if(r.aio_failed)head.appendChild(el('p',{class:'pill warn'},'AI Overview check failed for '+r.aio_failed+' of '+r.aio_checked+' questions: '+(r.aio_error||'')));
   app.appendChild(head);
   r.tests.forEach(function(t,i){var c=el('div',{class:'card'});c.appendChild(el('h3',null,TYPE(t.type)+' · cluster “'+t.cluster+'”'));
    c.appendChild(el('p',{class:'muted'},'Why this test type: '+t.type_why+' · about '+t.estimated_searches+' AI Overview checks'));
    var tb=el('table');var h=el('tr');['Role','Page','Question','Why'].forEach(function(x){h.appendChild(el('th',null,x))});tb.appendChild(h);
    t.pages.forEach(function(p){var row=el('tr');row.appendChild(el('td',null,p.role==='TREATED'?'Test':'Comparison'));row.appendChild(el('td',null,p.url));
-    var qc=el('td'),qi=el('input',{value:p.query,'aria-label':'Question for '+p.url});qi.dataset.url=p.url;qc.appendChild(qi);qc.appendChild(el('div',{class:'muted'},p.query_source));row.appendChild(qc);var w=el('td');w.appendChild(el('div',null,p.why.join(' · ')));w.appendChild(el('div',{class:'muted'},p.draw));
+    var qc=el('td'),qi=el('input',{value:p.query,'aria-label':'Question for '+p.url});qi.dataset.url=p.url;qc.appendChild(qi);qc.appendChild(el('div',{class:'muted'},p.query_source));if(p.previous_query)qc.appendChild(el('div',{class:'muted'},'was: '+p.previous_query));row.appendChild(qc);var w=el('td');w.appendChild(el('div',null,p.why.join(' · ')));w.appendChild(el('div',{class:'muted'},p.draw));
     (p.source_detail||[]).forEach(function(x){w.appendChild(el('div',{class:'muted'},'Link from '+x.url+' on “'+x.anchor+'”'))});
     if(p.core_before)w.appendChild(el('div',{class:'muted'},'Core answer to improve: “'+p.core_before.slice(0,200)+'”'));row.appendChild(w);tb.appendChild(row)});
    c.appendChild(tb);
@@ -459,8 +466,12 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
   try{
    let gscNote=params.gsc;
    if(!gscData&&params.gsc_property){
-    try{const token=await planReaders.gscTokenProvider();if(!token)throw 0;gscData=P.gscFromRows(await planReaders.gscRows(params.gsc_property,token))}
-    catch{gscNote='connection failed';gscData=null}
+    // The reason is kept (live 2026-12-06 the plan only said "connection failed"): no Search Console access configured, or
+    // Google's own answer (e.g. the service account is not a user of this property). Never a key or a token.
+    let token=null;try{token=await planReaders.gscTokenProvider()}catch{token=null}
+    if(!token)gscNote='not connected: no Search Console access is configured on the server';
+    else try{gscData=P.gscFromRows(await planReaders.gscRows(params.gsc_property,token))}
+    catch(e){gscNote='connection failed: '+String(e&&e.message||'unknown').replace(/Bearer\s+\S+/gi,'').replace(/ya29\.[\w.-]+/g,'').slice(0,200);gscData=null}
    }
    const rows=await registerRows();const register=P.buildRegister(rows);
    const runningClusterUrls=new Set(rows.filter(r=>r.status!=='DONE').map(r=>R.pageKey(r.url)));
@@ -486,6 +497,53 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
   if(!p)return res.status(404).json({success:false,error:'Not found'});
   const {aio_cache,...result}=p.result||{};
   res.json({success:true,plan:{id:Number(p.id),site:p.site,params:p.params,status:p.status,progress:p.progress,error:p.error,result:p.result?result:null}})});
+ // Search Console export (ZIP or CSV from Performance → Export) added to an existing plan without reading the site again
+ // (owner 2026-12-06). Questions are matched to pages by their words (the export has no page per question); a changed
+ // question gets its AI Overview check (and position) again. Tests already created from the plan keep their questions.
+ app.post('/api/owner/tests/plans/:id/gsc-export',owner,async(req,res)=>{await ready;try{
+  const p=(await pool.query('SELECT * FROM growth_test_plans WHERE id=$1',[Number(req.params.id)])).rows[0];
+  if(!p)return res.status(404).json({success:false,error:'Not found'});
+  if(p.status!=='DONE'||!p.result)return res.status(409).json({success:false,error:'The plan is not ready'});
+  const b=req.body||{},raw=Buffer.from(String(b.file_base64||''),'base64');
+  if(!raw.length||raw.length>4e6)return res.status(400).json({success:false,error:'Upload the Search Console export: the ZIP (or one CSV), at most 4 MB'});
+  let parsed;
+  try{const files=raw.readUInt32LE(0)===0x04034b50?GX.readZip(raw):{[String(b.name||'export.csv')]:raw.toString('utf8')};parsed=GX.parseExport(files)}
+  catch(e){return res.status(400).json({success:false,error:'This is not a Search Console export (Performance → Export → Download CSV, as ZIP)'})}
+  await pool.query("UPDATE growth_test_plans SET status='RUNNING',progress=$2 WHERE id=$1",[p.id,{step:'gsc'}]);
+  setImmediate(()=>applyExport(Number(p.id),parsed).catch(async()=>{await pool.query("UPDATE growth_test_plans SET status='DONE',progress=$2 WHERE id=$1",[p.id,{step:'done'}]).catch(()=>{})}));
+  res.json({success:true,id:Number(p.id),pages:parsed.pages.size,queries:parsed.queries.length});
+ }catch(e){res.status(503).json({success:false,error:'Temporarily unavailable'})}});
+ async function applyExport(id,parsed){
+  const plan=(await pool.query('SELECT * FROM growth_test_plans WHERE id=$1',[id])).rows[0];const result=plan.result;const day=now().toISOString().slice(0,10);
+  const open=result.tests.filter(t=>!t.created_test_id);
+  const pages=open.flatMap(t=>t.pages.map(x=>({x,words:x.query+' '+new URL(x.url).pathname.replace(/[-/]/g,' ')})));
+  const matched=parsed.has.queries?GX.matchQueries(pages.map(o=>({url:o.x.url,words:o.words})),parsed.queries):new Map();
+  const taken=new Set(result.tests.flatMap(t=>t.pages.map(x=>x.query.toLowerCase())));
+  const changed=[];
+  for(const {x} of pages){
+   const g=parsed.pages.get(R.pageKey(x.url));
+   x.why=x.why.filter(w=>!/\(Search Console export\)$/.test(w));
+   if(g)x.why.push(g.impressions+' impressions, '+g.clicks+' clicks'+(g.position!=null?', position '+g.position:'')+' (Search Console export)');
+   const q=matched.get(x.url);
+   if(q&&q.query.toLowerCase()!==x.query.toLowerCase()&&!taken.has(q.query.toLowerCase())){taken.delete(x.query.toLowerCase());taken.add(q.query.toLowerCase());
+    x.previous_query=x.query;x.query=q.query;x.query_source='Search Console export: '+q.impressions+' impressions; matched to this page by its words (the export has no page per question)';changed.push(x)}
+  }
+  // AI Overview (and position) again for the changed questions only, within the budget.
+  const devices=R.devicesOf({device:result.device});
+  const left=Number.isFinite(budgetUsd)?Math.max(0,budgetUsd-await spentUsd(pool)):Infinity;
+  const fit=Number.isFinite(left)?Math.floor(left/MAX_CHECK_COST/devices.length):changed.length;
+  const check=changed.slice(0,fit),asks=check.flatMap(x=>devices.map(d=>({query:x.query,country:result.country,language:result.language,device:d})));
+  const {results,cost}=asks.length?await aioBatch(asks,pr=>pool.query('UPDATE growth_test_plans SET progress=$2 WHERE id=$1',[id,{step:'aio',...pr}]).catch(()=>{})):{results:[],cost:0};
+  for(const [i,x] of check.entries()){const got=results.slice(i*devices.length,(i+1)*devices.length).filter(r=>r&&r.status==='OK');
+   x.why=x.why.filter(w=>!/^AI Overview|^now #|^now not in the top/.test(w));
+   x.why.unshift(!got.length?'AI Overview not checked for “'+x.query+'”':got.some(r=>r.aio_present)?'AI Overview seen for “'+x.query+'”':'No AI Overview for “'+x.query+'” on '+day+': little to measure, consider another question');
+   if(rank){const rr=await rank({query:x.query,country:result.country,language:result.language}).catch(()=>null);
+    if(rr&&rr.status==='OK'){const pos=R.organicPosition(rr.organic,x.url);x.why.splice(1,0,pos?'now #'+pos+' in Google for this question':'now not in the top 100 for this question')}}}
+  for(const x of changed.slice(fit))x.why.unshift('AI Overview not checked for “'+x.query+'” (budget)');
+  result.gsc='export: '+parsed.pages.size+' pages, '+parsed.queries.length+' questions; '+changed.length+' questions changed';
+  result.cost=Math.round(((result.cost||0)+cost)*10000)/10000;
+  await pool.query("UPDATE growth_test_plans SET status='DONE',progress=$2,result=$3 WHERE id=$1",[id,{step:'done'},result]);
+ }
  // Creates one proposed test of a plan. Every check of a normal test runs again (register, starting situation).
  app.post('/api/owner/tests/plans/:id/create',owner,async(req,res)=>{await ready;try{
   const p=(await pool.query('SELECT * FROM growth_test_plans WHERE id=$1',[Number(req.params.id)])).rows[0];

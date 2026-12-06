@@ -151,6 +151,10 @@ test('DataForSEO: post in the queue, read later; four states kept apart; a failu
  assert.deepEqual([body.location_name,body.language_code,body.device,body.depth,body.load_async_ai_overview],['Netherlands','nl','mobile',10,true]);
  assert.equal(sent[0].opt.headers.Authorization,'Basic '+Buffer.from('u:p').toString('base64'));
  assert.equal((await A.submitCheck(q,{env,fetchImpl:fake([[/task_post/,()=>answer(200,{status_code:40100,status_message:'You are not authorized'})]])})).error,'DataForSEO: You are not authorized');
+ // An HTTP error keeps DataForSEO's own reason (live 2026-12-06: every check got "HTTP 403" without the reason).
+ assert.equal((await A.submitCheck(q,{env,fetchImpl:fake([[/task_post/,()=>({ok:false,status:403,json:async()=>({status_code:40104,status_message:'Please verify your account before using the API.'})})]])})).error,
+  'DataForSEO HTTP 403: Please verify your account before using the API. (40104)');
+ assert.equal((await A.submitCheck(q,{env,fetchImpl:fake([[/task_post/,()=>({ok:false,status:500,json:async()=>{throw Error('not json')}})]])})).error,'DataForSEO HTTP 500');
  // Reading: still in the queue, then the result.
  const get=task=>fake([[/task_get/,()=>answer(200,{status_code:20000,tasks:[task]})]]);
  assert.deepEqual(await A.fetchCheck('t1',{env,fetchImpl:get({status_code:40602,status_message:'Task In Queue.'})}),{status:'QUEUED'});
