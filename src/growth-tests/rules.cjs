@@ -99,6 +99,9 @@ function citation(references,pageUrl){
  return {cited_exact:exact,cited_domain_other_page:other,cited_site:exact||other};
 }
 
+// Organic position of the page in the results of the same check (null: not among the returned results, about the top 10).
+function organicPosition(organic,pageUrl){const key=pageKey(pageUrl);const i=(organic||[]).findIndex(u=>pageKey(u)===key);return i<0?null:i+1}
+
 // Phase windows of a test. The baseline closes at the earliest known change: the planned end (14 days), the moment the
 // change was published, or a change seen before that. The follow-up starts when the change was verified live.
 function windows(exp){
@@ -132,10 +135,10 @@ function slotResults(checks){
   if(!cur||(cur.status!=='OK'&&(c.status==='OK'||c.attempt>cur.attempt)))by.set(k,c)}
  return [...by.values()];
 }
-function emptyCell(){return {planned:0,done:0,valid:0,failed:0,failed_attempts:0,missed:0,overviews:0,sources_unknown:0,known:0,cited_exact:0,cited_domain_other_page:0,cited_site:0}}
+function emptyCell(){return {planned:0,done:0,valid:0,failed:0,failed_attempts:0,in_top10:0,missed:0,overviews:0,sources_unknown:0,known:0,cited_exact:0,cited_domain_other_page:0,cited_site:0}}
 function add(x,c){
  x.done++;if(c.status!=='OK'){x.failed++;return}
- x.valid++;
+ x.valid++;if(c.organic_position!=null&&c.organic_position<=10)x.in_top10++;
  if(c.aio_state==='AIO_SOURCES_UNKNOWN'){x.overviews++;x.sources_unknown++;return}
  x.known++;
  if(c.aio_state==='AIO_WITH_SOURCES'){x.overviews++;if(c.cited_exact)x.cited_exact++;if(c.cited_domain_other_page)x.cited_domain_other_page++;if(c.cited_site)x.cited_site++}
@@ -211,6 +214,7 @@ function outcome(exp,c,coverage,now=new Date()){
   reason:'Change in exact-page citations per valid check, question by question with equal weight: test pages minus comparison pages'};
 }
 
+const coreAnswerIssue=(before,after)=>!norm(after)||low(before)===low(after)||low(after).includes(low(before))||low(before).includes(low(after));
 // Validation of a new test: one question belongs to one page, test and comparison pages on the same site.
 function validateTest(body){
  const issues=[],t=body||{};
@@ -230,7 +234,8 @@ function validateTest(body){
   const q=low(p.query);if(!q)issues.push('pages['+i+'].query');else if(queries.has(q))issues.push('pages['+i+'].query: one question belongs to one page');queries.add(q);
   if(urls.has(pageKey(u.href)))issues.push('pages['+i+'].url: each page once');urls.add(pageKey(u.href));
   if(t.type==='INCOMING_LINKS'&&p.role==='TREATED'&&!(Array.isArray(p.sources)&&p.sources.length&&p.sources.every(s=>{try{return new URL(s).origin===u.origin}catch{return false}})))issues.push('pages['+i+'].sources: the pages that will link to this test page (same site)');
-  if(t.type==='MICROSEMANTICS'&&p.role==='TREATED'&&(!norm(p.core_before)||!norm(p.core_after)||low(p.core_before)===low(p.core_after)||low(p.core_after).includes(low(p.core_before))||low(p.core_before).includes(low(p.core_after))))
+  // The new core answer may follow later (planned tests): it is required before the change is reported as published.
+  if(t.type==='MICROSEMANTICS'&&p.role==='TREATED'&&(!norm(p.core_before)||(norm(p.core_after)&&coreAnswerIssue(p.core_before,p.core_after))))
    issues.push('pages['+i+'].core answers: the current and the new core answer (different, neither inside the other)');
  });
  if(origins.size>1)issues.push('pages: all on the same site');
@@ -241,4 +246,4 @@ function validateTest(body){
 }
 
 module.exports={RULES,TYPES,FROZEN,PART_LABEL,fingerprint,guardPrint,changedParts,coreAnswerState,contentLinks,linksTo,citation,windows,slotAt,
- plannedSlots,slotResults,counts,guardCoverage,execution,outcome,validateTest,pageKey,DAY,STEP};
+ plannedSlots,slotResults,counts,guardCoverage,execution,outcome,validateTest,coreAnswerIssue,organicPosition,pageKey,DAY,STEP};
