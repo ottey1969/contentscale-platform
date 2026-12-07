@@ -4,7 +4,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const E=require('../src/page-tracker/engine.cjs');
 const {sign}=require('../src/owner-session.cjs');
 
-const URL_A='https://nl.contentscale.site/rank-tracker/';
+const URL_A='https://nl.contentscale.site/rank-tracker/',URL_B='https://client.example/rank-tracker/';
 const html=`<!doctype html><html><head><title>Gratis rank tracker | ContentScale</title></head><body><main><article>
 <h1>Gratis rank tracker: zie waar je in Google staat</h1><p>${'Met de gratis rank tracker zie je per zoekwoord je positie in Google, elke week, met een e-mail. '.repeat(8)}</p></article></main></body></html>`;
 
@@ -72,13 +72,14 @@ test('page tracker end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL no
   const org=Array.from({length:100},(_,i)=>'https://other'+i+'.test/');if(rank)org[rank-1]=URL_A;return {status:'OK',organic:org,related:[],paa:[]}};
  // Like the real reader: a redirect is followed only when redirects are allowed, and final_url is the address reached.
  const readHtml=async(url,opt={})=>{const u=url===URL_A.slice(0,-1)?(opt.redirects?URL_A:null):url;if(!u)throw Object.assign(Error('REDIRECT_LIMIT'),{code:'REDIRECT_LIMIT'});
-  if(u===URL_A)return {status:200,html,truncated:false,final_url:URL_A};if(u==='https://elsewhere.test/')return {status:200,html,truncated:false,final_url:u};
+  if(u===URL_A||u===URL_B)return {status:200,html,truncated:false,final_url:u};if(u==='https://elsewhere.test/')return {status:200,html,truncated:false,final_url:u};
   if(/redirect-away/.test(u))return {status:200,html,truncated:false,final_url:'https://elsewhere.test/'};return {status:404,html:'',truncated:false,final_url:u}};
  const mails=[];
  const app=express();app.use(express.json());
  // Like src/index.js: the main app registers /share/:token (Pre-Write shares) before the page tracker.
  app.get('/share/:token',(req,res)=>res.status(404).send('Not found'));
- const {pass}=registerPageTracker(app,pool,{adminKey:KEY,readHtml,search,monthlyCredits:20,sendMail:async m=>{mails.push(m);return true},now:()=>new Date(clock),schedule:false});
+ const tracker=registerPageTracker(app,pool,{adminKey:KEY,readHtml,search,monthlyCredits:20,sendMail:async m=>{mails.push(m);return true},now:()=>new Date(clock),schedule:false});
+ const {pass}=tracker;
  const api=(m,p,b)=>request(app)[m]('/api/owner/pages'+p).set('Cookie',cookie()).send(b);
  await t.test('owner only',async()=>{await request(app).get('/api/owner/pages').expect(404);assert.equal((await request(app).get('/owner/pages').expect(302)).headers.location,'/owner');
   const js=await request(app).get('/owner/pages.js').set('Cookie',cookie()).expect(200);assert.doesNotThrow(()=>new Function(js.text))});
@@ -153,8 +154,18 @@ test('page tracker end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL no
   await api('post','/'+id+'/unshare',{}).expect(200);
   await request(app).get('/api/share/page/'+renewed.split('/').pop()).expect(404);
  });
+ await t.test('free plugin pages have their own budget: an empty owner budget does not stop them, and they never use it',async()=>{
+  await api('post','/budget',{monthly_credits:0}).expect(200);
+  assert.match((await api('post','',{url:URL_B,country:'nl',language:'nl'}).expect(409)).body.error,/budget/,'the owner is stopped by the owner budget');
+  const {addPage}=tracker;const before=(await api('get','')).body.credits.used;
+  const out=await addPage({source:'plugin:42',url:URL_B,country:'us',language:'en'});
+  assert.equal(out.status,200,'a free site can add a page while the owner budget is 0');
+  const fp=(await api('get','')).body.pages.find(p=>p.url===URL_B);assert.equal(fp.source,'plugin:42');assert.ok(fp.questions[0].now,'measured right away from the free budget');
+  assert.equal((await api('get','')).body.credits.used,before,'its checks are not counted in the owner budget');
+  await api('post','/budget',{monthly_credits:8000}).expect(200);
+ });
  await t.test('stop tracking deletes the page and its positions',async()=>{
-  const id=(await api('get','')).body.pages[0].id;await api('post','/'+id+'/delete',{}).expect(200);
+  for(const p of (await api('get','')).body.pages)await api('post','/'+p.id+'/delete',{}).expect(200);
   assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM page_tracker_results')).rows[0].n,0);
  });
 });

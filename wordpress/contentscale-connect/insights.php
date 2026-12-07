@@ -23,11 +23,25 @@ function contentscale_insights_signature($secret, $timestamp, $site_id, $action,
 }
 
 /** Ask ContentScale about one public page of this site. Returns array(status, decoded body). */
-function contentscale_insights_request($action, $url, $country = '', $language = '') {
+/** How this site signs: the full pairing (owner's code) first, else the free connection. Null when not connected. */
+function contentscale_insights_identity() {
     $pairing = contentscale_connect_pairing();
     $secret = get_option('contentscale_connect_signing_secret');
+    if ($pairing && !empty($pairing['site_id']) && is_string($secret)) {
+        return array('header' => 'X-ContentScale-Site', 'id' => (string) (int) $pairing['site_id'], 'signed_id' => (string) (int) $pairing['site_id'], 'secret' => $secret);
+    }
+    $free = function_exists('contentscale_free_account') ? contentscale_free_account() : null;
+    if ($free) {
+        $id = (string) (int) $free['account_id'];
+        return array('header' => 'X-ContentScale-Account', 'id' => $id, 'signed_id' => 'a' . $id, 'secret' => (string) get_option('contentscale_free_secret'));
+    }
+    return null;
+}
+
+function contentscale_insights_request($action, $url, $country = '', $language = '') {
+    $who = contentscale_insights_identity();
     $endpoint = contentscale_insights_endpoint($action);
-    if (!$pairing || !is_string($secret) || $endpoint === '' || empty($pairing['site_id'])) {
+    if (!$who || $endpoint === '') {
         return array(409, array('success' => false, 'error' => __('Connect this site to ContentScale first (Settings → ContentScale Connect).', 'contentscale-connect')));
     }
     $site_host = strtolower((string) wp_parse_url(home_url('/'), PHP_URL_HOST));
@@ -35,15 +49,14 @@ function contentscale_insights_request($action, $url, $country = '', $language =
         return array(400, array('success' => false, 'error' => __('Only public pages of this site (https).', 'contentscale-connect')));
     }
     $timestamp = (string) time();
-    $site_id = (string) (int) $pairing['site_id'];
     $response = wp_remote_post($endpoint, array(
         'timeout' => 100,
         'redirection' => 0,
         'headers' => array(
             'Content-Type' => 'application/json',
-            'X-ContentScale-Site' => $site_id,
+            $who['header'] => $who['id'],
             'X-ContentScale-Timestamp' => $timestamp,
-            'X-ContentScale-Signature' => contentscale_insights_signature($secret, $timestamp, $site_id, $action, $url, $country, $language),
+            'X-ContentScale-Signature' => contentscale_insights_signature($who['secret'], $timestamp, $who['signed_id'], $action, $url, $country, $language),
         ),
         'body' => wp_json_encode(array('url' => $url, 'country' => $country, 'language' => $language)),
     ));
@@ -65,8 +78,8 @@ add_action('add_meta_boxes', function () {
 });
 
 function contentscale_insights_box($post) {
-    if (!contentscale_connect_pairing()) {
-        echo '<p>' . esc_html__('Connect this site to ContentScale to see the score, the core answer and the Google positions of this page.', 'contentscale-connect') . '</p>';
+    if (!contentscale_insights_identity()) {
+        echo '<p>' . esc_html__('Connect this site to ContentScale (free, one click) to see the score, the core answer and the Google positions of this page.', 'contentscale-connect') . '</p>';
         echo '<p><a href="' . esc_url(contentscale_connect_settings_url()) . '">' . esc_html__('Connect', 'contentscale-connect') . '</a></p>';
         return;
     }
@@ -80,7 +93,7 @@ function contentscale_insights_box($post) {
 }
 
 add_action('admin_enqueue_scripts', function ($hook) {
-    if (!in_array($hook, array('post.php', 'post-new.php'), true) || !contentscale_connect_pairing()) {
+    if (!in_array($hook, array('post.php', 'post-new.php'), true) || !contentscale_insights_identity()) {
         return;
     }
     $data = get_plugin_data(__DIR__ . '/contentscale-connect.php', false, false);

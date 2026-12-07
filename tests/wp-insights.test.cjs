@@ -44,7 +44,7 @@ test('plugin files: valid PHP and JS, loaded by the plugin, in the zip, version 
  execFileSync('php',['-l',path.join(dir,'insights.php')]);
  execFileSync(process.execPath,['--check',path.join(dir,'insights.js')]);
  const main=fs.readFileSync(path.join(dir,'contentscale-connect.php'),'utf8');
- assert.match(main,/require_once __DIR__ \. "\/insights\.php";/);assert.match(main,/Version: 0\.11\.0/);
+ assert.match(main,/require_once __DIR__ \. "\/insights\.php";/);assert.match(main,/Version: 0\.12\.0/);
  const zip=require('../src/wp-connect-plugin-zip.cjs').buildPluginZip().toString('latin1');
  assert.ok(zip.includes('contentscale-connect/insights.js')&&zip.includes('contentscale-connect/insights.php'));
  const js=fs.readFileSync(path.join(dir,'insights.js'),'utf8');
@@ -103,7 +103,7 @@ test('route end to end (Postgres): signed, own pages only, score cached, draft, 
  });
  await t.test('track: the page tracker adds the page with the given market; positions come back',async()=>{
   const r=(await call('track',{url:URL_A,country:'nl',language:'nl'}).expect(200)).body;
-  assert.deepEqual(added,[{url:URL_A,country:'nl',language:'nl'}]);
+  assert.deepEqual(added,[{source:'paired:'+site,url:URL_A,country:'nl',language:'nl'}]);
   assert.deepEqual(r.positions.questions,[{query:'dakreparatie kosten',source:'from the page',now:14,before:null,measured:'2026-12-07'}]);
   // The signed country is part of the signature: changing it after signing is refused.
   const ts=Math.floor(Date.now()/1000),f={timestamp:String(ts),siteId:site,action:'track',url:URL_A,country:'nl',language:'nl'};
@@ -111,7 +111,7 @@ test('route end to end (Postgres): signed, own pages only, score cached, draft, 
    .set('X-ContentScale-Signature',W.sign(SECRET,f)).send({url:URL_A,country:'us',language:'nl'}).expect(403);
  });
  await t.test('daily limit per site',async()=>{
-  await pool.query("INSERT INTO wp_insights_usage(site_id,kind) SELECT $1,'draft' FROM generate_series(1,$2)",[site,W.LIMITS.draft]);
+  await pool.query("INSERT INTO wp_insights_usage(site_key,kind) SELECT $1::text,'draft' FROM generate_series(1,$2)",[String(site),W.LIMITS.draft]);
   assert.match((await call('draft',{url:URL_A}).expect(429)).body.error,/daily limit/);
  });
 });
