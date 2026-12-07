@@ -90,12 +90,19 @@ test('page tracker end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL no
   assert.equal(r.pages[0].url,URL_A,'the final address is tracked');
   assert.deepEqual(r.questions.map(q=>q.query),['gratis rank tracker']);
   assert.equal(r.pages[0].questions[0].now.position,40);assert.equal(calls,1);
-  await api('post','/'+r.id+'/questions',{query:'rank tracker'}).expect(200);
+  // Owner 2026-12-07: "show the first scan right away, people want to see action" — an added question is measured at once.
+  const q2=(await api('post','/'+r.id+'/questions',{query:'rank tracker'}).expect(200)).body.pages[0].questions.find(q=>q.query==='rank tracker');
+  assert.equal(q2.now.position,40,'measured right away, not in the next hourly pass');assert.equal(calls,2);
   await api('post','/'+r.id+'/questions',{query:'x'}).expect(400);
+ });
+ await t.test('a new page: every question it finds is measured right away (one search each)',async()=>{
+  const before=calls;
+  const r=(await api('post','',{url:'https://nl.contentscale.site/rank-tracker-gratis/',country:'nl',language:'nl'}).expect(422));void r;
+  assert.equal(calls,before,'an unreadable page costs no search');
  });
  await t.test('every other day, within the monthly budget; a failed check is no position; e-mail on a notable change',async()=>{
   await api('post','/settings',{emails:'owner@example.com'}).expect(200);
-  await pass();assert.equal(calls,2,'the added question is measured; the main one was measured today');
+  await pass();assert.equal(calls,2,'both were measured today: nothing more until two days later');
   clock+=DAY;await pass();assert.equal(calls,2,'nothing after one day');
   clock+=DAY;rank=8;await pass();assert.equal(calls,4);
   assert.equal(mails.length,1);assert.match(mails[0].html,/“gratis rank tracker”: #40 → #8 \(into the top 10\)/);
