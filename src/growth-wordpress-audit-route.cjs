@@ -55,10 +55,8 @@ function registerGrowthWordPressAuditRoute({app, pool, verifyGrowthAdmin, fetchI
    if (testDraft && !isConfiguredTestDraft(target.origin,postId)) {
     return deny(409,'WORDPRESS_TEST_DRAFT_NOT_CONFIGURED');
    }
-   const hostname = target.hostname.replace(/\.$/,'');
-   if (hostname === 'perfectroofingteam.com' || hostname.endsWith('.perfectroofingteam.com')) {
-    return deny(409,'WORDPRESS_BASELINE_LOCK');
-   }
+   // Owner 2026-12-07: Perfect Roofing Team is no longer locked ("beide, ik wil vrij schrijven"); it follows the same
+   // checks as every other site.
   }
 
   if (previewMode && source !== undefined) {
