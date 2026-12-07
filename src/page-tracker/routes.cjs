@@ -8,6 +8,7 @@ const {fetchPublicGrowthHtml}=require('../growth-public-html-reader.cjs');
 const {ownerSessionValid,adminKeyOf}=require('../owner-session.cjs');
 const {validatePublicUrl}=require('../growth-free/engine.cjs');
 const gsc=require('../wp-connect-gsc.cjs');
+const GX=require('../growth-tests/gsc-export.cjs');
 
 async function ensure(pool){
  for(const sql of [
@@ -17,9 +18,18 @@ async function ensure(pool){
    query TEXT NOT NULL,source TEXT,active BOOLEAN NOT NULL DEFAULT TRUE,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),UNIQUE(page_id,query))`,
   `CREATE TABLE IF NOT EXISTS page_tracker_results(id BIGSERIAL PRIMARY KEY,question_id BIGINT NOT NULL REFERENCES page_tracker_questions(id) ON DELETE CASCADE,
    checked_at TIMESTAMPTZ NOT NULL,day DATE NOT NULL,status TEXT NOT NULL,position INT,site_position INT,site_url TEXT,error TEXT,UNIQUE(question_id,day))`,
-  'CREATE TABLE IF NOT EXISTS page_tracker_settings(key TEXT PRIMARY KEY,value JSONB NOT NULL)'])await pool.query(sql);
+  'CREATE TABLE IF NOT EXISTS page_tracker_settings(key TEXT PRIMARY KEY,value JSONB NOT NULL)',
+  'ALTER TABLE page_tracker_pages ADD COLUMN IF NOT EXISTS gsc_export JSONB'])await pool.query(sql);
 }
 const readable=r=>r&&r.status===200&&!r.truncated&&r.html;
+// An uploaded Search Console export (the ZIP from Performance → Export, or one of its CSV files), as base64.
+function readExport(b64,name){
+ const raw=Buffer.from(String(b64||''),'base64');if(!raw.length)return null;
+ if(raw.length>3*1024*1024)throw Error('The export is larger than 3 MB');
+ const files=raw.length>4&&raw.readUInt32LE(0)===0x04034b50?GX.readZip(raw):{[String(name||'export.csv')]:raw.toString('utf8')};
+ return GX.parseExport(files);
+}
+const EXPORT_LABEL='Search Console export (matched by the page’s words)';
 const esc=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 async function brevoMail({to,subject,html}){
  const key=process.env.BREVO_API_KEY||'';if(!key)return false;
@@ -50,7 +60,7 @@ function registerPageTracker(app,pool,{adminKey=adminKeyOf(process.env),readHtml
   const pages=(await pool.query('SELECT * FROM page_tracker_pages ORDER BY id DESC')).rows;
   const qs=(await pool.query('SELECT * FROM page_tracker_questions WHERE active ORDER BY id')).rows;
   const rs=(await pool.query("SELECT r.* FROM page_tracker_results r JOIN page_tracker_questions q ON q.id=r.question_id WHERE q.active ORDER BY r.day")).rows;
-  return pages.map(p=>({id:Number(p.id),url:p.url,title:p.title,country:p.country,language:p.language,gsc_property:p.gsc_property,created_at:p.created_at,
+  return pages.map(p=>({id:Number(p.id),url:p.url,title:p.title,country:p.country,language:p.language,gsc_property:p.gsc_property,gsc_export:p.gsc_export,created_at:p.created_at,
    questions:qs.filter(q=>String(q.page_id)===String(p.id)).map(q=>{const series=rs.filter(r=>String(r.question_id)===String(q.id)).map(r=>({day:day(r.day),status:r.status,position:r.position,site_position:r.site_position,site_url:r.site_url}));
     const ok=series.filter(x=>x.status==='OK');return {id:Number(q.id),query:q.query,source:q.source,series,now:ok.length?ok[ok.length-1]:null,before:ok.length>1?ok[ok.length-2]:null}})}));
  }
@@ -85,11 +95,15 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
    if(prop){if(!gsc.propertyForSite(prop,new URL(v.url).origin))return res.status(400).json({success:false,error:'Search Console: not a property of this site'});
     try{const token=await gscTokenProvider();const rows=await gscRowsReader(prop,token);const k=R.pageKey(v.url);gscRows=rows.filter(x=>R.pageKey(x.url)===k)}
     catch(e){gscNote='Search Console could not be read: '+String(e.message||e).replace(/Bearer\s+\S+/gi,'').slice(0,160)}}
-   const found=await E.discover({url:v.url,html:r.html,country,language,gscRows,search});
+   let ex=null;try{ex=readExport(b.gsc_export_base64,b.gsc_export_name)}catch(e){return res.status(400).json({success:false,error:/3 MB/.test(e.message)?e.message:'This is not a Search Console export (Performance → Export → Download CSV, the ZIP)'})}
+   let exportTotals=null,label='Search Console';
+   if(ex){const m=E.fromExport({url:v.url,html:r.html,export:ex});exportTotals=m.page;if(!gscRows.length){gscRows=m.rows;label=EXPORT_LABEL}}
+   const found=await E.discover({url:v.url,html:r.html,country,language,gscRows,gscLabel:label,search});
    if(!found.questions.length)return res.status(422).json({success:false,error:'No question found for this page (no usable H1 or title, and no Search Console data)'});
    const page=(await pool.query(`INSERT INTO page_tracker_pages(url,country,language,gsc_property,title) VALUES($1,$2,$3,$4,$5)
     ON CONFLICT (url) DO UPDATE SET country=EXCLUDED.country,language=EXCLUDED.language,gsc_property=EXCLUDED.gsc_property,title=EXCLUDED.title,paused=FALSE RETURNING *`,
     [v.url,country,language,prop||null,found.title||found.h1||null])).rows[0];
+   if(ex)await pool.query('UPDATE page_tracker_pages SET gsc_export=$2 WHERE id=$1',[page.id,JSON.stringify({uploaded_at:now().toISOString(),page:exportTotals,queries:ex.queries.length})]);
    for(const q of found.questions){const row=(await pool.query('INSERT INTO page_tracker_questions(page_id,query,source) VALUES($1,$2,$3) ON CONFLICT (page_id,query) DO UPDATE SET active=TRUE,source=EXCLUDED.source RETURNING *',[page.id,q.query,q.source])).rows[0];
     if(found.first&&found.first.query===q.query)await pool.query(`INSERT INTO page_tracker_results(question_id,checked_at,day,status,position,site_position,site_url) VALUES($1,$2,$3,'OK',$4,$5,$6)
      ON CONFLICT (question_id,day) DO NOTHING`,[row.id,now(),day(now()),found.first.position,found.first.site_position,found.first.site_url])}
@@ -103,6 +117,19 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
   if((await pool.query('SELECT COUNT(*)::int AS n FROM page_tracker_questions WHERE page_id=$1 AND active',[p.id])).rows[0].n>=E.LIMITS.QUESTIONS)return res.status(409).json({success:false,error:'At most '+E.LIMITS.QUESTIONS+' questions per page: remove one first'});
   await pool.query("INSERT INTO page_tracker_questions(page_id,query,source) VALUES($1,$2,'added by the owner') ON CONFLICT (page_id,query) DO UPDATE SET active=TRUE",[p.id,q]);
   res.json({success:true,pages:await overview()})}));
+ // A Search Console export added to a tracked page: its questions join (up to the limit), its totals are shown.
+ app.post('/api/owner/pages/:id/gsc-export',...byId(async(p,req,res)=>{
+  let ex;try{ex=readExport((req.body||{}).file_base64,(req.body||{}).name)}catch(e){return res.status(400).json({success:false,error:/3 MB/.test(e.message)?e.message:'This is not a Search Console export (Performance → Export → Download CSV, the ZIP)'})}
+  if(!ex)return res.status(400).json({success:false,error:'Choose the export file'});
+  const r=await readHtml(p.url,{redirects:0,limit:1500000}).catch(()=>null);
+  if(!readable(r))return res.status(422).json({success:false,error:'The page could not be read completely'});
+  const m=E.fromExport({url:p.url,html:r.html,export:ex});
+  const have=(await pool.query('SELECT query FROM page_tracker_questions WHERE page_id=$1 AND active',[p.id])).rows.map(x=>x.query);
+  const added=[];
+  for(const q of m.rows){if(have.length+added.length>=E.LIMITS.QUESTIONS)break;if([...have,...added].some(h=>E.similar(h,q.query)))continue;
+   await pool.query('INSERT INTO page_tracker_questions(page_id,query,source) VALUES($1,$2,$3) ON CONFLICT (page_id,query) DO UPDATE SET active=TRUE,source=EXCLUDED.source',[p.id,q.query,EXPORT_LABEL+': '+q.impressions+' impressions']);added.push(q.query)}
+  await pool.query('UPDATE page_tracker_pages SET gsc_export=$2 WHERE id=$1',[p.id,JSON.stringify({uploaded_at:now().toISOString(),page:m.page,queries:ex.queries.length})]);
+  res.json({success:true,added,matched:m.rows.length,page_totals:m.page,pages:await overview()})}));
  app.post('/api/owner/pages/:id/questions/:qid/remove',...byId(async(p,req,res)=>{
   await pool.query('UPDATE page_tracker_questions SET active=FALSE WHERE id=$1 AND page_id=$2',[Number(req.params.qid),p.id]);res.json({success:true,pages:await overview()})}));
  app.post('/api/owner/pages/:id/delete',...byId(async(p,req,res)=>{
@@ -145,6 +172,7 @@ function client(){
  function el(t,a,txt){var e=document.createElement(t);if(a)for(var k in a)e.setAttribute(k,a[k]);if(txt!=null)e.textContent=txt;return e}
  async function api(path,opt){var r=await fetch('/api/owner/pages'+path,Object.assign({credentials:'same-origin',headers:{'Content-Type':'application/json'}},opt||{}));var d=await r.json().catch(function(){return {}});if(!r.ok||!d.success)throw Error(d.error||'Failed');return d}
  var COL=['#818cf8','#34d399','#fbbf24','#f472b6','#38bdf8'];
+ async function b64(f){var u=new Uint8Array(await f.arrayBuffer()),s='';for(var i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)}
  var pos=function(x){return x==null?'not in top 100':'#'+x};
  function chart(p){
   var NS='http://www.w3.org/2000/svg',W=640,H=180,L=36,B=24,T=8,Rr=10;
@@ -166,8 +194,9 @@ function client(){
   var f=el('div',{class:'card'});f.appendChild(el('h2',null,'Add a page'));
   f.appendChild(el('p',{class:d.serper?'muted':'pill'},d.serper?'Serper.dev: '+d.credits.used+' of '+d.credits.limit+' credits used this month ('+d.credits.per_check+' per check, every question every other day).':'Serper.dev is not configured (SERPER_API_KEY in Railway).'));
   var v={};[['url','https://nl.contentscale.site/rank-tracker/'],['country','nl'],['language','nl'],['gsc_property','optional, e.g. https://nl.contentscale.site/']].forEach(function(x){var l=el('label',null,x[0]==='gsc_property'?'Search Console property (optional: the real searches of the page)':x[0]);var i=el('input',{placeholder:x[1]});if(x[0]==='country'||x[0]==='language')i.value=x[1];v[x[0]]=i;l.appendChild(i);f.appendChild(l)});
+  var fl=el('label',null,'Or the Search Console export (optional): Performance → Export → Download CSV (the ZIP)');var file=el('input',{type:'file',accept:'.zip,.csv'});fl.appendChild(file);f.appendChild(fl);
   var go=el('button',{type:'button'},'Track this page'),m=el('p',{class:'muted',role:'status'});
-  go.onclick=async function(){go.disabled=true;m.textContent='Reading the page and asking Google…';try{var b={};for(var k in v)b[k]=v[k].value.trim();var x=await api('',{method:'POST',body:JSON.stringify(b)});render(Object.assign(d,{pages:x.pages}));if(x.gsc_note)alert(x.gsc_note)}catch(e){m.textContent=e.message}finally{go.disabled=false}};
+  go.onclick=async function(){go.disabled=true;m.textContent='Reading the page and asking Google…';try{var b={};for(var k in v)b[k]=v[k].value.trim();if(file.files[0]){b.gsc_export_base64=await b64(file.files[0]);b.gsc_export_name=file.files[0].name}var x=await api('',{method:'POST',body:JSON.stringify(b)});render(Object.assign(d,{pages:x.pages}));if(x.gsc_note)alert(x.gsc_note)}catch(e){m.textContent=e.message}finally{go.disabled=false}};
   f.appendChild(go);f.appendChild(m);
   var el2=el('label',null,'E-mail for notable changes (10 places or more, or into/out of the top 10)');var ei=el('input',{'aria-label':'E-mail for notable changes'});ei.value=(d.emails||[]).join(', ');el2.appendChild(ei);f.appendChild(el2);
   var eb=el('button',{type:'button'},'Save e-mail'),em=el('span',{class:'muted',role:'status'});eb.onclick=async function(){try{var x=await api('/settings',{method:'POST',body:JSON.stringify({emails:ei.value})});em.textContent=' Saved: '+(x.emails.join(', ')||'no e-mail')}catch(e){em.textContent=' '+e.message}};f.appendChild(eb);f.appendChild(em);
@@ -176,6 +205,7 @@ function client(){
   d.pages.forEach(function(p){var c=el('div',{class:'card'});
    var h=el('h3');var a=el('a',{href:p.url,target:'_blank',rel:'noopener'},p.title||p.url);h.appendChild(a);c.appendChild(h);
    c.appendChild(el('p',{class:'muted'},p.url+' · '+p.country+' · '+p.language+(p.gsc_property?' · Search Console '+p.gsc_property:'')+' · since '+String(p.created_at).slice(0,10)));
+   if(p.gsc_export&&p.gsc_export.page){var gx=p.gsc_export.page;c.appendChild(el('p',{class:'muted'},'Search Console export ('+String(p.gsc_export.uploaded_at).slice(0,10)+'): '+gx.impressions+' impressions, '+gx.clicks+' clicks, average position '+(gx.position==null?'—':gx.position)+' (all searches of the page, the period of the export).'))}
    var t=el('table'),hr=el('tr');['','Question','Where it comes from','Now','Change','Site',''].forEach(function(x){hr.appendChild(el('th',null,x))});t.appendChild(hr);
    p.questions.forEach(function(q,i){var r=el('tr');var sw=el('td');sw.appendChild(el('span',{style:'display:inline-block;width:10px;height:10px;border-radius:50%;background:'+COL[i%COL.length]}));r.appendChild(sw);
     r.appendChild(el('td',null,q.query));r.appendChild(el('td',{class:'muted'},q.source||''));
@@ -192,6 +222,11 @@ function client(){
    var rn=el('button',{type:'button'},'Check now');rn.onclick=async function(){rn.disabled=true;try{var x=await api('/'+p.id+'/run',{method:'POST',body:'{}'});render(Object.assign(d,{pages:x.pages}))}catch(e){alert(e.message);rn.disabled=false}};
    var del=el('button',{type:'button'},'Stop tracking this page');del.onclick=async function(){if(!confirm('Stop tracking '+p.url+' and delete its positions?'))return;try{var x=await api('/'+p.id+'/delete',{method:'POST',body:'{}'});render(Object.assign(d,{pages:x.pages}))}catch(e){alert(e.message)}};
    row.appendChild(ai);row.appendChild(ab);row.appendChild(rn);row.appendChild(del);c.appendChild(row);
+   var gr=el('div',{class:'row'}),gf=el('input',{type:'file',accept:'.zip,.csv','aria-label':'Search Console export for '+p.url}),gb=el('button',{type:'button'},'Add Search Console export'),gm=el('span',{class:'muted',role:'status'});
+   gb.onclick=async function(){if(!gf.files[0]){gm.textContent='Choose the export (ZIP) first';return}gb.disabled=true;gm.textContent='Reading the export…';
+    try{var x=await api('/'+p.id+'/gsc-export',{method:'POST',body:JSON.stringify({file_base64:await b64(gf.files[0]),name:gf.files[0].name})});render(Object.assign(d,{pages:x.pages}));
+     alert(x.added.length?'Added: '+x.added.join(', '):(x.matched?'The matching questions are already tracked (or the limit of 5 is reached).':'No question in the export matches the words of this page.'))}catch(e){gm.textContent=e.message;gb.disabled=false}};
+   gr.appendChild(gf);gr.appendChild(gb);gr.appendChild(gm);c.appendChild(gr);
    app.appendChild(c)});
  }
  api('').then(render).catch(function(e){app.textContent=e.message});
