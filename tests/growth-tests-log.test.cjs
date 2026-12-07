@@ -266,6 +266,12 @@ test('test log end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not se
   assert.deepEqual([tb.planned,tb.done,tb.valid,tb.failed,tb.missed,cb.valid],[8,8,8,0,0,8],'2 questions x 4 slots');
   assert.equal(tb.failed_attempts+cb.failed_attempts,1,'the failed attempt stays visible');
   assert.equal(s.execution.state,'BASELINE_RUNNING');assert.equal(s.test.baseline_ends_at,new Date(start+14*DAY).toISOString());
+  const early=await request(app).post('/api/owner/tests/'+id+'/published').set('Cookie',cookie()).expect(409);
+  assert.match(early.body.error,/^Available from \d{4}-\d{2}-\d{2}: the baseline runs until then/);
+  assert.equal((await get()).test.change_published_at,null,'an early press changes nothing');
+  assert.equal(s.actions.run.needed,false);
+  assert.deepEqual([s.actions.published.available,s.actions.published.from],[false,new Date(start+14*DAY).toISOString()]);
+  assert.deepEqual([s.actions.gsc.available,s.actions.gsc.from],[false,null],'Search Console: only after the change is verified live');
   clock=start+14*DAY;await run();
   const after=await get();
   assert.equal(after.execution.state,'READY_FOR_CHANGE');assert.equal(after.counts.TREATED.BASELINE.done,8,'no checks after the baseline');
