@@ -127,3 +127,15 @@ test('editor box: the element with data-post has its own id, not the meta box id
  assert.notEqual(holder,boxId,'inner id must differ from the meta box id');
  assert.equal(read,holder,'the script reads the element that carries data-post');
 });
+
+test('draft writer: Gemini call turns thinking off (else 2.5 Flash spends the output budget and returns nothing); a failed call is retried, not fatal',async()=>{
+ const DL=require('../src/growth-tests/drafts.cjs');let sent=null;
+ const fetchImpl=async(u,o)=>{sent=JSON.parse(o.body);return {ok:true,json:async()=>({candidates:[{content:{parts:[{text:'{"answer":"x"}'}]}}]})}};
+ await DL.gemini({apiKey:'k',fetchImpl})('p');
+ assert.deepEqual(sent.generationConfig.thinkingConfig,{thinkingBudget:0});
+ assert.ok(sent.generationConfig.maxOutputTokens>=2048);
+ let n=0;const answer='Que la IA te cite significa que ChatGPT o Perplexity nombran tu página como fuente en su respuesta. Para lograrlo escanea la página, abre con una respuesta directa, añade entidades y datos estructurados, demuestra la autoría y deja entrar a los bots de IA en tu sitio web hoy mismo.';
+ const generate=async()=>{n++;if(n===1)throw Error('AI HTTP 503');return 'Here you go: {"answer":"'+answer+'"}'};
+ const d=await DL.writeDraft({question:'que la ia te cite',before:'Antes.',pageText:answer,language:'es'},{generate});
+ assert.equal(d.draft,answer);
+});
