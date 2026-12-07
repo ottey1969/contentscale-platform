@@ -92,8 +92,13 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
    if(!/^[a-z]{2}$/.test(country)||!/^[a-z]{2}$/.test(language))return res.status(400).json({success:false,error:'Country and language: two letters, e.g. nl'});
    if((await pool.query('SELECT COUNT(*)::int AS n FROM page_tracker_pages')).rows[0].n>=E.LIMITS.MAX_PAGES)return res.status(409).json({success:false,error:'At most '+E.LIMITS.MAX_PAGES+' pages'});
    if(await usedCredits()+E.LIMITS.CREDITS_PER_CHECK>await budget())return res.status(409).json({success:false,error:'The monthly Serper budget of the page tracker is used up'});
-   const r=await readHtml(v.url,{redirects:0,limit:1500000}).catch(()=>null);
-   if(!readable(r))return res.status(422).json({success:false,error:'The page could not be read completely (status '+(r&&r.status||'—')+'); a redirect is not followed: paste the final address'});
+   // A link without its trailing slash (or http, or www) is redirected by most sites: follow it within the same site and
+   // track the final address (owner 2026-12-07: a pasted link gave 422).
+   let r=await readHtml(v.url,{redirects:3,limit:1500000}).catch(e=>({error:String(e&&(e.code||e.message)||'unreachable')}));
+   const host=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch{return ''}};
+   if(r&&r.final_url&&host(r.final_url)!==host(v.url))return res.status(422).json({success:false,error:'The link redirects to another site: '+r.final_url});
+   if(!readable(r))return res.status(422).json({success:false,error:'The page could not be read'+(r&&r.status&&r.status!==200?' (HTTP '+r.status+')':r&&r.truncated?' completely (it is too large)':r&&r.error?' ('+r.error+')':'')});
+   if(r.final_url)v.url=new URL(r.final_url).href.replace(/#.*$/,'');
    let gscRows=[],gscNote=null;const prop=String(b.gsc_property||'').trim();
    if(prop){if(!gsc.propertyForSite(prop,new URL(v.url).origin))return res.status(400).json({success:false,error:'Search Console: not a property of this site'});
     try{const token=await gscTokenProvider();const rows=await gscRowsReader(prop,token);const k=R.pageKey(v.url);gscRows=rows.filter(x=>R.pageKey(x.url)===k)}
