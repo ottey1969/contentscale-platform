@@ -109,8 +109,13 @@ function clusters(pages){
 function questionOf(page,gsc){
  const g=gsc&&gsc.pages.get(R.pageKey(page.url));
  if(g&&g.top_query)return {query:g.top_query,source:'Search Console: most impressions for this page'};
- const q=plain(page.h1||page.title).replace(/[^\p{L}\p{N} ]+/gu,' ').replace(/\s+/g,' ').trim().split(' ').slice(0,8).join(' ');
- return {query:q,source:'from the H1; no Search Console question available'};
+ const clean=t=>plain(t).replace(/[^\p{L}\p{N} ]+/gu,' ').replace(/\s+/g,' ').trim();
+ const full=clean(page.h1||page.title);
+ // The main part of the H1: before a colon, question mark, dash or pipe ("Internationale SEO: de gids voor 2026" →
+ // "internationale seo"); the subtitle is not what people search.
+ const main=clean(String(page.h1||page.title||'').split(/[:?|–—]|\s-\s/)[0]);
+ const q=(main.split(' ').length>=2?main:full).split(' ').slice(0,8).join(' ');
+ return {query:q,source:'from the H1'+(q!==full.split(' ').slice(0,8).join(' ')?' (its main part)':'')+'; no Search Console question available'};
 }
 
 // Search Console per page: from a connected property (query x page rows) or from an uploaded "Pages" export (CSV).
@@ -154,11 +159,14 @@ function priority(page,gsc,type){
 
 // Pairs of similar pages (fewest links and length close together); a draw decides the test page in each pair.
 // Pages that link to each other directly are never a pair (a change on one would reach the other).
+// Two questions that are nearly the same (all content words of the shorter one are in the other): two such pages would measure the same search.
+function similarQuestions(a,b){const x=tokens(a),y=tokens(b);if(!x.size||!y.size)return false;
+ let n=0;for(const w of x)if(y.has(w))n++;return n===Math.min(x.size,y.size)}
 function pairs(list,{draw=n=>randomInt(n)}={}){
  const left=[...list].sort((a,b)=>a.incoming-b.incoming||a.words-b.words||a.url.localeCompare(b.url));
  const out=[],reserve=[];
  while(left.length){const a=left.shift();
-  const i=left.findIndex(b=>!a.linkSet.has(R.pageKey(b.url))&&!b.linkSet.has(R.pageKey(a.url))&&!(a.gscQueries&&b.gscQueries&&(a.gscQueries.has(plain(b.query))||b.gscQueries.has(plain(a.query)))));
+  const i=left.findIndex(b=>!a.linkSet.has(R.pageKey(b.url))&&!b.linkSet.has(R.pageKey(a.url))&&!(a.gscQueries&&b.gscQueries&&(a.gscQueries.has(plain(b.query))||b.gscQueries.has(plain(a.query))))&&!similarQuestions(a.query,b.query));
   if(i<0){reserve.push({page:a,reason:'No similar page to compare with that does not link to it or compete for its question'});continue}
   const b=left.splice(i,1)[0];const flip=draw(2);
   out.push({treated:flip?b:a,control:flip?a:b,draw:flip});
@@ -248,6 +256,8 @@ async function planSite({site,country,language,device,gsc=null,register=new Map(
   const pr=pairs(top,{draw});for(const r of pr.reserve)reserve.push({url:r.page.url,reason:r.reason});
   const chosen=[];
   for(const pair of pr.pairs){
+   const near=chosen.flatMap(c=>[c.treated,c.control]).find(o=>similarQuestions(o.query,pair.treated.query)||similarQuestions(o.query,pair.control.query));
+   if(near){reserve.push({url:pair.treated.url,reason:'Question too close to “'+near.query+'” in the same test'},{url:pair.control.url,reason:'Its pair was left out (question too close to another page in the test)'});continue}
    let sources=[];
    if(type==='INCOMING_LINKS'){
     const inTest=new Set([...top.map(p=>R.pageKey(p.url))]);
@@ -286,4 +296,4 @@ function exclusionForSource(p,{origin,language,register}){
 }
 
 const notCoreAnswer=t=>BYLINE.test(norm(t))||META_INTRO.test(norm(t));
-module.exports={LIMITS,pageFacts,notCoreAnswer,exclusion,buildRegister,clusters,questionOf,gscFromRows,gscFromCsv,priority,pairs,planSite};
+module.exports={LIMITS,pageFacts,notCoreAnswer,similarQuestions,exclusion,buildRegister,clusters,questionOf,gscFromRows,gscFromCsv,priority,pairs,planSite};

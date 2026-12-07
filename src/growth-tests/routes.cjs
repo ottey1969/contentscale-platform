@@ -38,6 +38,15 @@ async function ensure(pool){
   'ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS device TEXT',
   // DataForSEO queue (owner 2026-12-06): a check is posted (QUEUED, task_id, cost) and read in a later pass.
   'ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS task_id TEXT','ALTER TABLE growth_test_checks ADD COLUMN IF NOT EXISTS cost NUMERIC',
+  // Core answers on autopilot (owner 2026-12-07): drafts, owner approval, publication backups, reminder e-mails.
+  'ALTER TABLE growth_test_pages ADD COLUMN IF NOT EXISTS core_draft TEXT','ALTER TABLE growth_test_pages ADD COLUMN IF NOT EXISTS core_draft_issues JSONB',
+  'ALTER TABLE growth_test_pages ADD COLUMN IF NOT EXISTS core_draft_at TIMESTAMPTZ','ALTER TABLE growth_test_pages ADD COLUMN IF NOT EXISTS core_draft_attempts INT NOT NULL DEFAULT 0',
+  'ALTER TABLE growth_test_pages ADD COLUMN IF NOT EXISTS core_approved_at TIMESTAMPTZ',
+  'ALTER TABLE growth_tests ADD COLUMN IF NOT EXISTS mail_review_at TIMESTAMPTZ','ALTER TABLE growth_tests ADD COLUMN IF NOT EXISTS mail_publish_at TIMESTAMPTZ',
+  'ALTER TABLE growth_tests ADD COLUMN IF NOT EXISTS mail_done_at TIMESTAMPTZ','ALTER TABLE growth_tests ADD COLUMN IF NOT EXISTS published_by TEXT',
+  `CREATE TABLE IF NOT EXISTS growth_test_backups(id BIGSERIAL PRIMARY KEY,test_id BIGINT NOT NULL,page_id BIGINT NOT NULL,wp_type TEXT NOT NULL,wp_id BIGINT NOT NULL,
+   content_raw TEXT NOT NULL,modified TEXT,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),restored_at TIMESTAMPTZ)`,
+  'CREATE TABLE IF NOT EXISTS growth_test_settings(key TEXT PRIMARY KEY,value JSONB NOT NULL)',
   `CREATE TABLE IF NOT EXISTS growth_test_ranks(id BIGSERIAL PRIMARY KEY,test_id BIGINT NOT NULL REFERENCES growth_tests(id),page_id BIGINT NOT NULL REFERENCES growth_test_pages(id),
    phase TEXT NOT NULL,day INT NOT NULL,checked_at TIMESTAMPTZ NOT NULL,status TEXT NOT NULL,position INT,depth INT,error TEXT)`,
   // Positions every other day over the whole test (owner 2026-12-06), for the chart per page.
@@ -49,6 +58,8 @@ async function ensure(pool){
   'CREATE INDEX IF NOT EXISTS growth_test_checks_test ON growth_test_checks(test_id,page_id,checked_at DESC)'])await pool.query(sql);
 }
 
+const {mainText}=require('../growth-free/no-rewrite.cjs');
+const DL=require('./drafts.cjs'),WP=require('./wp-publish.cjs');
 const readable=r=>r&&r.status===200&&!r.truncated&&r.html;
 const LOCK=77011;
 const answerOf=type=>type==='MICROSEMANTICS';
@@ -94,6 +105,10 @@ async function runTest(pool,test,{now=new Date(),readHtml=fetchPublicGrowthHtml,
    const detail=[];let ok=true;
    for(const p of pages.filter(x=>x.role==='TREATED')){
     const r=await read(p.url);if(!readable(r)){ok=false;detail.push({url:p.url,issue:'page could not be read'});continue}
+    // The page may show the answer with typographic quotes or dashes: store it as shown, before anything is compared.
+    if(test.type==='MICROSEMANTICS'&&p.core_after&&!R.coreAnswerState(r.html,{before:p.core_before,after:p.core_after}).after_found){
+     const shown=R.renderedAnswer(r.html,p.core_after);
+     if(shown&&shown!==p.core_after){await client.query('UPDATE growth_test_pages SET core_after=$2 WHERE id=$1',[p.id,shown]);p.core_after=shown}}
     const changed=R.changedParts(p.fingerprint,R.guardPrint(r.html,p,test.type),R.FROZEN[test.type].TREATED);
     if(changed.length){ok=false;detail.push({url:p.url,issue:'changed: '+changed.map(x=>R.PART_LABEL[x]).join(', ')})}
     const st=await changeState(test,p,r.html,read);
@@ -243,6 +258,7 @@ function client(){
   if(s.queued)head.appendChild(el('p',{class:'muted'},s.queued+' AI Overview checks are waiting in the DataForSEO queue; their results come in at the next pass (within the hour).'));
   var p1=el('p');p1.appendChild(el('strong',null,'Execution: '));p1.appendChild(el('span',{class:'pill '+exs[1]},exs[0]));head.appendChild(p1);
   var o=s.outcome,p2=el('p');p2.appendChild(el('strong',null,'Outcome: '));p2.appendChild(el('span',{class:'pill'},o.result.replace(/_/g,' ').toLowerCase()));p2.appendChild(el('span',{class:'muted'},' '+o.reason+(o.difference_in_citation_share!=null?' ('+Math.round(o.difference_in_citation_share*100)+' points)':'')));head.appendChild(p2);
+  var jl=el('p');var ja=el('a',{href:'#positions-'+id},'Google positions per page ↓');ja.onclick=function(e){e.preventDefault();var g=document.getElementById('positions-'+id);if(g)g.scrollIntoView()};jl.appendChild(ja);head.appendChild(jl);
   if(s.test.verification){head.appendChild(el('p',{class:'muted'},'Last verification '+String(s.test.verification.attempted_at).slice(0,16).replace('T',' ')+': '+(s.test.verification.ok?'everything live':s.test.verification.detail.map(function(x){return x.url+' — '+x.issue}).join(' · '))))}
   // What to press and when: every button says from which date it works; a button that is not needed yet is off.
   var A=s.actions||{run:{},published:{},gsc:{}},b=el('div',{class:'card'});b.appendChild(el('h3',null,'What to do and when'));
@@ -254,6 +270,7 @@ function client(){
   row('Change is published: verify it','/published',!!P.available,P.done?'Done: the change was verified live on '+day(s.test.change_live_at)+'.':
    !P.available?'From '+day(P.from)+' (end of the baseline). Before that date: change nothing on these pages.'+(P.missing_core_answers?' First add the new core answer for '+P.missing_core_answers+' test page(s) below, then publish it on the page, then press.':''):
    (P.missing_core_answers?'Now: first add the new core answer for '+P.missing_core_answers+' test page(s) below, publish it on the page, then press.':'Now: publish the change on the test pages, then press. Pressing again checks again.'));
+  if(s.test.type==='MICROSEMANTICS'&&!s.test.change_published_at){var rl=el('p');var ra=el('a',{href:'#review'},'Review the new core answers and publish');ra.onclick=function(e){e.preventDefault();location.hash='review';review()};rl.appendChild(ra);b.appendChild(rl)}
   var G=A.gsc||{};
   row('Read Search Console (28 days before/after)','/gsc',!!G.available,!G.property?'Not available: this test has no Search Console property.':
    !G.from?'From 28 days after the change was verified live (date follows after the verification).':G.available?'Now: reads 28 days before and after the change.':'From '+day(G.from)+'.');
@@ -265,7 +282,7 @@ function client(){
    c.appendChild(el('p',{class:'muted'},'One result per planned slot (a failed check is retried inside its slot). Citations are counted only where the sources of the AI Overview are known.'));c.appendChild(countsTable(dv.counts));box.appendChild(c);
    var q=el('div',{class:'card'});q.appendChild(el('h3',null,'Per question · '+lab));q.appendChild(el('p',{class:'muted'},'The outcome weighs every question equally and must not change when one question is left out.'));q.appendChild(questionTable(dv.counts.questions,s.guard_coverage||{}));box.appendChild(q)});
   var pg=el('div',{class:'card'});pg.appendChild(el('h3',null,'Search Console'));pg.appendChild(el('p',{class:'muted'},'28 days before and after the verified change, all countries and devices. Search Console also counts traffic from AI features; it does not replace the AI Overview checks. A missing question row is unknown, not zero.'));
-  if(!s.test.gsc_property){var gc=el('p');var gi=el('input',{placeholder:'sc-domain:contentscale.site','aria-label':'Search Console property'}),gbt=el('button',{type:'button'},'Connect Search Console'),gmsg=el('span',{class:'muted',role:'status'});
+  if(!s.test.gsc_property){var gc=el('p');var gi=el('input',{placeholder:'https://nl.contentscale.site/','aria-label':'Search Console property'}),gbt=el('button',{type:'button'},'Connect Search Console'),gmsg=el('span',{class:'muted',role:'status'});
    gbt.onclick=async function(){gbt.disabled=true;gmsg.textContent=' Checking access…';try{await api('/'+id+'/gsc-property',{method:'POST',body:JSON.stringify({property:gi.value.trim()})});show(id)}catch(e){gmsg.textContent=' '+e.message}finally{gbt.disabled=false}};
    gc.appendChild(el('span',{class:'muted'},'Not connected. Add the property; it is saved only when Google lets the server read it. '));gc.appendChild(gi);gc.appendChild(gbt);gc.appendChild(gmsg);pg.appendChild(gc)}
   var t=el('table');var h=el('tr');['Role','Page','Page: before → after','Question: before → after'].forEach(function(x){h.appendChild(el('th',null,x))});t.appendChild(h);
@@ -274,7 +291,8 @@ function client(){
    var f=function(x,k){return !x?'not final yet':x[k]?m(x[k]):(k==='query'?'no row (unknown)':'no data')};
    r.appendChild(el('td',null,f(g.before,'page')+' → '+f(g.after,'page')));r.appendChild(el('td',null,f(g.before,'query')+' → '+f(g.after,'query')));t.appendChild(r)});pg.appendChild(t);box.appendChild(pg);
   // Position chart per page: Google position up to 100 every other day over the whole test (Serper.dev).
-  if(s.ranks&&s.ranks.length){var ch=el('div',{class:'card'});ch.appendChild(el('h3',null,'Google position per page (every other day, top 100)'));
+  if(!s.ranks||!s.ranks.length){var ch0=el('div',{class:'card',id:'positions-'+id});ch0.appendChild(el('h3',null,'Google position per page (every other day, top 100)'));ch0.appendChild(el('p',{class:'muted'},'The first position is read at the next pass (within the hour), then every other day.'));box.appendChild(ch0)}
+  if(s.ranks&&s.ranks.length){var ch=el('div',{class:'card',id:'positions-'+id});ch.appendChild(el('h3',null,'Google position per page (every other day, top 100)'));
    ch.appendChild(el('p',{class:'muted'},'Higher in the chart is better. A hollow dot at the bottom: not in the top 100. Dashed line: end of the baseline; green line: change verified live.'));
    var NS='http://www.w3.org/2000/svg',W=560,H=170,L=34,B=24,T=8,Rr=10,m=s.milestones;
    var t0=Date.parse(m.started_at),t1=Math.max(Date.parse(m.end||0)||0,Date.now(),Date.parse(s.ranks[s.ranks.length-1].at));
@@ -318,7 +336,7 @@ function client(){
    f.appendChild(el('p',{class:'pill '+(pv.configured?'ok':'bad')},line));f.appendChild(el('p',{class:'muted'},'Positions up to 100: '+(pv.positions==='serper'?'Serper.dev (2 credits per check)':pv.positions)));
    var g=pv.gsc||{};f.appendChild(el('p',{class:'muted'},'Search Console reads as: '+(g.method==='service account'?(g.email||'a service account (e-mail unknown)')+' (service account): add this e-mail as a user of your property, Restricted is enough':g.method==='oauth'?'a Google account (OAuth): that account needs access to the property':'not configured')))}catch(e){}
   f.appendChild(el('p',{class:'muted'},'Reads every page of the site, leaves out what cannot be tested (with the reason), groups pages by topic, checks once whether Google shows an AI Overview for each question, pairs similar pages and lets a draw decide the test page. Pages already in a test are never used twice.'));
-  var v={};[['site','https://nl.contentscale.site'],['country','nl'],['language','nl'],['device','mobile'],['gsc_property','optional, e.g. sc-domain:contentscale.site']].forEach(function(x){
+  var v={};[['site','https://nl.contentscale.site'],['country','nl'],['language','nl'],['device','mobile'],['gsc_property','optional, e.g. https://nl.contentscale.site/']].forEach(function(x){
    var l=el('label',null,x[0]);var i=x[0]==='device'?el('select'):el('input',{placeholder:x[1]});if(x[0]==='device'){['both','mobile','desktop'].forEach(function(o){i.appendChild(el('option',{value:o},o))})}else if(x[0]!=='gsc_property')i.value=x[1];v[x[0]]=i;l.appendChild(i);f.appendChild(l)});
   var fl=el('label',null,'Search Console export (optional): the “Pages” CSV');var file=el('input',{type:'file',accept:'.csv,text/csv'});fl.appendChild(file);f.appendChild(fl);
   var go=el('button',{type:'button'},'Plan tests'),msg=el('p',{class:'muted',role:'status'});
@@ -362,8 +380,53 @@ function client(){
   var lists=[['Clusters without a test',r.skipped.map(function(x){return x.cluster+' — '+x.reason})],['Reserve (can go in a later round)',r.reserve.map(function(x){return x.url+' — '+x.reason})],['Left out',r.excluded.map(function(x){return x.url+' — '+x.reason})]];
   lists.forEach(function(l){if(!l[1].length)return;var dt=el('details',{class:'card'});dt.appendChild(el('summary',null,l[0]+' ('+l[1].length+')'));l[1].forEach(function(x){dt.appendChild(el('p',{class:'muted'},x))});app.appendChild(dt)});
  }
+ // Review of the new core answers (owner 2026-12-07): drafts from the page's own text, approve or edit, Publish after
+ // the baseline. Nothing reaches a page before Publish.
+ async function reviewCard(){
+  var c=el('div',{class:'card'});c.appendChild(el('h2',null,'Core answers to review'));
+  try{var r=await api('/review');
+   c.appendChild(el('p',{class:r.to_review?'pill warn':'pill ok'},r.to_review?r.to_review+' new core answer(s) waiting for your approval':'Nothing waiting'));
+   var a=el('a',{href:'#review'},'Open the review');a.onclick=function(e){e.preventDefault();location.hash='review';review()};var q=el('p');q.appendChild(a);c.appendChild(q);
+   var l=el('label',null,'Reminder e-mail (drafts ready, baseline done, outcome) — up to 5, comma separated');var i=el('input',{type:'text','aria-label':'Reminder e-mail'});i.value=(r.emails||[]).join(', ');l.appendChild(i);c.appendChild(l);
+   var b=el('button',{type:'button'},'Save e-mail'),m=el('span',{class:'muted',role:'status'});
+   b.onclick=async function(){b.disabled=true;try{var x=await api('/settings',{method:'POST',body:JSON.stringify({emails:i.value})});m.textContent=' Saved: '+(x.emails.join(', ')||'no e-mail')}catch(e){m.textContent=' '+e.message}finally{b.disabled=false}};
+   c.appendChild(b);c.appendChild(m)}catch(e){c.appendChild(el('p',{class:'muted'},e.message))}
+  return c;
+ }
+ async function review(){
+  var r=await api('/review');app.textContent='';
+  var back=el('a',{href:'#'},'← All tests');back.onclick=function(e){e.preventDefault();location.hash='';list()};app.appendChild(back);
+  app.appendChild(el('h2',null,'Core answers to review'));
+  app.appendChild(el('p',{class:'muted'},'The server writes a draft per test page from the page’s own text only. Check it, edit it if needed, and approve. After the baseline you get an e-mail; then press Publish: only the answer paragraph is replaced in WordPress, after a backup. Nothing is published before that.'));
+  if(!r.tests.length)app.appendChild(el('p',{class:'card muted'},'No running core answer tests.'));
+  r.tests.forEach(function(t){var c=el('div',{class:'card'});c.appendChild(el('h3',null,t.name));
+   var st=t.live_at?'Published and verified live on '+day(t.live_at)+'.':t.published_at?'Published on '+day(t.published_at)+'; waiting for the live check'+(t.verification&&t.verification.detail&&t.verification.detail.length?': '+t.verification.detail.map(function(x){return x.url+' — '+x.issue}).join('; '):'')+'.':
+    'Baseline until '+day(t.publish_from)+'. Publish from '+day(t.publish_from)+'.';
+   c.appendChild(el('p',{class:'muted'},st));
+   t.pages.forEach(function(p){var b=el('div',{class:'card'});
+    var h=el('p');var a=el('a',{href:p.url,target:'_blank',rel:'noopener'},p.url);h.appendChild(a);
+    h.appendChild(el('span',{class:'pill '+(p.approved?'ok':p.core_after||p.core_draft?'warn':'')},p.approved?' approved':p.core_after?' saved, not approved':p.core_draft?' draft':p.draft_attempts>=3?' no draft: write it yourself':' draft follows within the hour'));b.appendChild(h);
+    b.appendChild(el('p',{class:'muted'},'Question: '+p.query));
+    b.appendChild(el('p',{class:'muted'},'Current answer: '+(p.core_before||'—')));
+    var ta=el('textarea',{rows:'4','aria-label':'New core answer for '+p.url});ta.value=p.core_after||p.core_draft||'';ta.disabled=!!t.published_at;b.appendChild(ta);
+    (p.approved?[]:p.draft_issues||[]).forEach(function(x){b.appendChild(el('p',{class:'pill warn'},x))});
+    if(!t.published_at){var ok=el('button',{type:'button'},p.approved?'Save changes':'Approve'),m=el('span',{class:'muted',role:'status'});
+     ok.onclick=async function(){ok.disabled=true;m.textContent=' Checking…';try{await api('/'+t.id+'/approve',{method:'POST',body:JSON.stringify({page_id:p.id,text:ta.value})});review()}catch(e){m.textContent=' '+e.message}finally{ok.disabled=false}};
+     b.appendChild(ok);b.appendChild(m)}
+    c.appendChild(b)});
+   if(!t.published_at){var pb=el('button',{type:'button'},'Publish');pb.disabled=!t.can_publish;var pm=el('span',{class:'muted',role:'status'});
+    pm.textContent=t.can_publish?' Replaces only the answer paragraphs in WordPress, after a backup, then checks the pages live.':
+     ' '+(!t.approved?'Approve every answer first. ':'')+(Date.parse(t.publish_from)>Date.now()?'Available from '+day(t.publish_from)+'. ':'')+(!t.wordpress?'WordPress access is not set up (GROWTH_TESTS_WP_CREDENTIALS in Railway): publish yourself and press “Change is published: verify it” on the test.':'');
+    pb.onclick=async function(){pb.disabled=true;pm.textContent=' Publishing…';try{await api('/'+t.id+'/publish',{method:'POST',body:'{}'});review()}catch(e){pm.textContent=' '+e.message;pb.disabled=false}};
+    c.appendChild(pb);c.appendChild(pm)}
+   else if(t.backups){var rb=el('button',{type:'button'},'Put the old content back'),rm=el('span',{class:'muted',role:'status'});
+    rb.onclick=async function(){if(!confirm('Put the backed-up WordPress content back? The test will then report the change as reverted.'))return;rb.disabled=true;try{await api('/'+t.id+'/restore',{method:'POST',body:'{}'});rm.textContent=' Restored.'}catch(e){rm.textContent=' '+e.message;rb.disabled=false}};
+    c.appendChild(rb);c.appendChild(rm)}
+   app.appendChild(c)});
+ }
  async function list(){
   var d=await api('');app.textContent='';
+  app.appendChild(await reviewCard());
   app.appendChild(await plannerCard());
   var c=el('div',{class:'card'});c.appendChild(el('h2',null,'Tests'));
   if(!d.tests.length)c.appendChild(el('p',{class:'muted'},'No tests yet.'));
@@ -377,7 +440,8 @@ function client(){
   go.onclick=async function(){go.disabled=true;msg.textContent='Reading pages…';try{var body={};for(var k in vals)body[k]=vals[k].value;body.pages=JSON.parse(body.pages||'[]');var r=await api('',{method:'POST',body:JSON.stringify(body)});location.hash=r.id;show(r.id)}catch(e){msg.textContent=e.message}finally{go.disabled=false}};
   f.appendChild(go);f.appendChild(msg);app.appendChild(f);
  }
- if(/^#plan-\d+$/.test(location.hash))showPlan(location.hash.slice(6)).catch(function(e){app.textContent=e.message});
+ if(location.hash==='#review')review().catch(function(e){app.textContent=e.message});
+ else if(/^#plan-\d+$/.test(location.hash))showPlan(location.hash.slice(6)).catch(function(e){app.textContent=e.message});
  else if(/^#\d+$/.test(location.hash))show(location.hash.slice(1));else list().catch(function(e){app.textContent=e.message});
 }
 
@@ -405,13 +469,24 @@ const gscRefusal=(e,account)=>{const m=String(e&&e.message||'unknown').replace(/
  if(!/403|permission/i.test(m))return m;
  return m+' — add '+(account&&account.email?account.email:'the Google account of the server')+' as a user of this property in Search Console (Settings → Users and permissions → Add user; Restricted is enough)'};
 
+// Reminder e-mails of the test log go to the addresses the owner set on the page (Brevo, the platform's own sender).
+async function brevoMail({to,subject,html}){
+ const key=process.env.BREVO_API_KEY||'';if(!key)return false;
+ const r=await fetch('https://api.brevo.com/v3/smtp/email',{method:'POST',signal:AbortSignal.timeout(10000),headers:{'Content-Type':'application/json','api-key':key},
+  body:JSON.stringify({to:to.map(email=>({email})),sender:{email:process.env.FROM_EMAIL||'info@contentscale.site',name:'ContentScale'},subject,htmlContent:html})});
+ return r.ok;
+}
+const escHtml=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+
 function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml=fetchPublicGrowthHtml,aio=null,
  queue=aio?null:{submit:q=>AIO.submitCheck(q),fetch:id=>AIO.fetchCheck(id),configured:()=>AIO.configured(),balance:()=>AIO.balance(),
   many:(list,onProgress)=>AIO.checkMany(list,{onProgress})},
  rank=aio?null:(q=>AIO.rankCheck(q)),budgetUsd=Number(process.env.DATAFORSEO_BUDGET_USD)||1,
  inventoryReader=require('../growth-wordpress-inventory.cjs').readLiveWordPressInventory,
  gscRowsReader=(property,token)=>require('../gsc-client.js').getQueryPages(property,{days:90},token),
- gscTokenProvider=()=>require('../tracker-growth-gsc-direct.cjs').gscToken(),gscReader,gscAccount=gscAccountOf(process.env),now=()=>new Date(),schedule=true}={}){
+ gscTokenProvider=()=>require('../tracker-growth-gsc-direct.cjs').gscToken(),gscReader,gscAccount=gscAccountOf(process.env),
+ draftWriter=DL.gemini(),wpFor=origin=>{const c=WP.credentials(origin);return c?WP.client({origin,user:c.user,password:c.password}):null},
+ sendMail=brevoMail,appUrl=process.env.APP_URL||'https://app.contentscale.site',now=()=>new Date(),schedule=true}={}){
  const headers=res=>res.set('Cache-Control','private, no-store').set('X-Robots-Tag','noindex').set('Referrer-Policy','no-referrer').set('Content-Security-Policy',"frame-ancestors 'none'");
  const owner=(req,res,next)=>{headers(res);if(!ownerSessionValid(req,adminKey))return res.status(404).json({success:false,error:'Not found'});next()};
  const ready=ensure(pool).catch(()=>{});
@@ -421,6 +496,11 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
  app.get('/api/owner/tests',owner,async(req,res)=>{await ready;
   const rows=(await pool.query('SELECT id,type,name,status,started_at,change_live_at FROM growth_tests ORDER BY id DESC LIMIT 100')).rows;res.json({success:true,tests:rows})});
 
+ app.get('/api/owner/tests/review',owner,async(req,res)=>{await ready;
+  const ts=(await pool.query("SELECT * FROM growth_tests WHERE type='MICROSEMANTICS' AND status='RUNNING' ORDER BY id")).rows;
+  const tests=[];for(const t of ts)tests.push(await reviewOf(t));
+  const open=tests.reduce((n,x)=>n+(x.published_at?0:x.pages.filter(p=>!p.approved).length),0);
+  res.json({success:true,tests,to_review:open,emails:(await getSetting('notify_emails'))||[]})});
  // Pages of all stored tests, for the register (no page twice in running tests, never the same test type twice).
  const registerRows=async()=>(await pool.query(`SELECT t.name,t.type,t.status,p.url,p.role,p.sources FROM growth_tests t JOIN growth_test_pages p ON p.test_id=t.id`)).rows;
  // Creates one test after checking it completely. Returns [status, body].
@@ -478,7 +558,7 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
  app.get('/api/owner/tests/provider',owner,async(req,res)=>{await ready;
   const spent=await spentUsd(pool).catch(()=>null);
   res.json({success:true,provider:queue?'dataforseo':'direct',configured:queue?queue.configured():true,balance:queue?await queue.balance().catch(()=>null):null,
-   spent_usd:spent,budget_usd:Number.isFinite(budgetUsd)?budgetUsd:null,positions:rank?(AIO.serperKey()?'serper':'not configured'):'none',gsc:gscAccount})});
+   spent_usd:spent,budget_usd:Number.isFinite(budgetUsd)?budgetUsd:null,positions:rank?(AIO.serperKey()?'serper':'not configured'):'none',gsc:gscAccount,drafts:!!draftWriter,mail:sendMail===brevoMail?!!process.env.BREVO_API_KEY:!!sendMail})});
  app.get('/api/owner/tests/plans',owner,async(req,res)=>{await ready;
   const rows=(await pool.query('SELECT id,site,status,progress,error,created_at FROM growth_test_plans ORDER BY id DESC LIMIT 20')).rows;res.json({success:true,plans:rows})});
  app.post('/api/owner/tests/plans',owner,async(req,res)=>{await ready;try{
@@ -603,12 +683,14 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
    if(!x.core_before)return res.status(409).json({success:false,error:'No core answer found on '+x.url+': make a new plan'})}
   const [code,out]=await createTest(body,{planId:Number(p.id)});
   if(code===200)await pool.query(`UPDATE growth_test_plans SET result=jsonb_set(result,$2,$3::jsonb) WHERE id=$1`,[p.id,['tests',String(i),'created_test_id'],JSON.stringify(out.id)]);
+  // The drafts of the new core answers start right away (in the background); the owner reviews them during the baseline.
+  if(code===200)load(out.id).then(x=>x&&writeDrafts(x)).catch(()=>{});
   res.status(code).json(out);
  }catch(e){res.status(503).json({success:false,error:'Temporarily unavailable'})}});
  const byId=fn=>[owner,async(req,res)=>{await ready;const t=await load(Number(req.params.id));if(!t)return res.status(404).json({success:false,error:'Not found'});
   try{await fn(t,req,res)}catch(e){res.status(503).json({success:false,error:'Temporarily unavailable'})}}];
  app.get('/api/owner/tests/:id',...byId(async(t,req,res)=>res.json({success:true,...await summary(pool,t,now())})));
- app.post('/api/owner/tests/:id/run',...byId(async(t,req,res)=>{const x=await runTest(pool,t,{now:now(),readHtml,aio,queue,rank,budgetUsd});res.json({success:true,...await summary(pool,x,now())})}));
+ app.post('/api/owner/tests/:id/run',...byId(async(t,req,res)=>{const x=await runTest(pool,t,{now:now(),readHtml,aio,queue,rank,budgetUsd});await writeDrafts(x).catch(()=>{});res.json({success:true,...await summary(pool,x,now())})}));
  app.post('/api/owner/tests/:id/published',...byId(async(t,req,res)=>{
   if(t.type==='MICROSEMANTICS'&&!t.change_published_at){
    const missing=(await pool.query("SELECT url FROM growth_test_pages WHERE test_id=$1 AND role='TREATED' AND (core_after IS NULL OR core_after='')",[t.id])).rows;
@@ -624,12 +706,14 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
   if(t.change_published_at)return res.status(409).json({success:false,error:'The change was already reported as published'});
   const p=(await pool.query("SELECT * FROM growth_test_pages WHERE id=$1 AND test_id=$2 AND role='TREATED'",[Number((req.body||{}).page_id),t.id])).rows[0];
   if(!p)return res.status(404).json({success:false,error:'Not found'});
-  const after=String((req.body||{}).core_after||'').replace(/\s+/g,' ').trim().slice(0,1200);
+  const after=DL.withLabel(p.core_before,String((req.body||{}).core_after||'').replace(/\s+/g,' ').trim().slice(0,1200));
   if(R.coreAnswerIssue(p.core_before,after))return res.status(400).json({success:false,error:'The new core answer must differ from the current one and may not contain it'});
   const r=await readHtml(p.url,{redirects:0,limit:1500000}).catch(()=>null);
   if(!readable(r))return res.status(422).json({success:false,error:'page could not be read completely: '+p.url});
   if(R.coreAnswerState(r.html,{before:p.core_before,after}).after_found)return res.status(400).json({success:false,error:'The new core answer is already on the page'});
-  await pool.query('UPDATE growth_test_pages SET core_after=$2 WHERE id=$1',[p.id,after]);
+  const hard=DL.issues({before:p.core_before,after,pageText:mainText(r.html)}).filter(x=>/^(contains a link|numbers that are not on the page)/.test(x));
+  if(hard.length)return res.status(400).json({success:false,error:hard.join('; ')});
+  await pool.query('UPDATE growth_test_pages SET core_after=$2,core_approved_at=$3 WHERE id=$1',[p.id,after,now()]);
   res.json({success:true,...await summary(pool,t,now())})}));
  // Search Console property for a running test (e.g. once access was granted): saved only when Google lets the server read it.
  app.post('/api/owner/tests/:id/gsc-property',...byId(async(t,req,res)=>{
@@ -649,8 +733,122 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
   for(const p of pages){const m=await gsc.measureLink({measurement:p.gsc,appliedAt:t.change_live_at,property:t.gsc_property,pageUrl:p.url,query:p.query,token,now:now(),reader:gscReader});
    await pool.query('UPDATE growth_test_pages SET gsc=$2 WHERE id=$1',[p.id,JSON.stringify(m)])}
   res.json({success:true,...await summary(pool,t,now())})}));
+ // ---- Core answers on autopilot (owner 2026-12-07: "everything automatic, I only review"; publication: "b") ----
+ const originOf=u=>{try{return new URL(u).origin}catch{return ''}};
+ const getSetting=async k=>{const r=(await pool.query('SELECT value FROM growth_test_settings WHERE key=$1',[k])).rows[0];return r?r.value:null};
+ // One draft per test page without an answer, from the page's own text (at most 3 attempts per page).
+ async function writeDrafts(t,{limit=10}={}){
+  if(!draftWriter||t.type!=='MICROSEMANTICS'||t.change_published_at||t.status!=='RUNNING')return 0;
+  const todo=(await pool.query("SELECT * FROM growth_test_pages WHERE test_id=$1 AND role='TREATED' AND core_after IS NULL AND core_draft IS NULL AND core_draft_attempts<3 ORDER BY id LIMIT $2",[t.id,limit])).rows;
+  let n=0;
+  for(const p of todo){
+   await pool.query('UPDATE growth_test_pages SET core_draft_attempts=core_draft_attempts+1 WHERE id=$1',[p.id]);
+   const r=await readHtml(p.url,{redirects:0,limit:1500000}).catch(()=>null);if(!readable(r))continue;
+   const d=await DL.writeDraft({question:p.query,before:p.core_before,pageText:mainText(r.html),language:t.language},{generate:draftWriter}).catch(()=>null);
+   if(!d||!d.draft)continue;
+   await pool.query('UPDATE growth_test_pages SET core_draft=$2,core_draft_issues=$3,core_draft_at=$4 WHERE id=$1',[p.id,d.draft,JSON.stringify(d.issues),now()]);n++}
+  return n;
+ }
+ // Everything the owner reviews: per running microsemantics test, the test pages with the current answer, the draft,
+ // the approved answer and whether the test can be published (and from when).
+ async function reviewOf(t){
+  const pages=(await pool.query("SELECT * FROM growth_test_pages WHERE test_id=$1 AND role='TREATED' ORDER BY id",[t.id])).rows;
+  const from=R.windows(t).baseline.planned_end,approved=pages.every(p=>p.core_after&&p.core_approved_at);
+  const wp=!!(pages[0]&&wpFor(originOf(pages[0].url)));
+  const backups=(await pool.query('SELECT COUNT(*)::int AS n FROM growth_test_backups WHERE test_id=$1 AND restored_at IS NULL',[t.id])).rows[0].n;
+  return {id:Number(t.id),name:t.name,published_at:t.change_published_at,live_at:t.change_live_at,verification:t.verification,publish_from:new Date(from).toISOString(),
+   wordpress:wp,backups,
+   can_publish:!t.change_published_at&&now().getTime()>=from&&approved&&wp,approved,
+   pages:pages.map(p=>({id:Number(p.id),url:p.url,query:p.query,core_before:p.core_before,core_draft:p.core_draft,draft_issues:p.core_draft_issues||[],
+    draft_attempts:p.core_draft_attempts,core_after:p.core_after,approved:!!(p.core_after&&p.core_approved_at)}))};
+ }
+ // Approve the draft or the owner's edited text: the label of the current answer is kept; links and numbers that are not
+ // on the page are refused; the answer may not be on the page yet.
+ app.post('/api/owner/tests/:id/approve',...byId(async(t,req,res)=>{
+  if(t.type!=='MICROSEMANTICS')return res.status(409).json({success:false,error:'Only for microsemantics tests'});
+  if(t.change_published_at)return res.status(409).json({success:false,error:'The change was already published'});
+  const p=(await pool.query("SELECT * FROM growth_test_pages WHERE id=$1 AND test_id=$2 AND role='TREATED'",[Number((req.body||{}).page_id),t.id])).rows[0];
+  if(!p)return res.status(404).json({success:false,error:'Not found'});
+  const text=DL.withLabel(p.core_before,String((req.body||{}).text||p.core_after||p.core_draft||'').replace(/\s+/g,' ').trim().slice(0,1200));
+  if(!text)return res.status(400).json({success:false,error:'No answer to approve yet'});
+  if(R.coreAnswerIssue(p.core_before,text))return res.status(400).json({success:false,error:'The new core answer must differ from the current one and may not contain it'});
+  const r=await readHtml(p.url,{redirects:0,limit:1500000}).catch(()=>null);
+  if(!readable(r))return res.status(422).json({success:false,error:'page could not be read completely: '+p.url});
+  const hard=DL.issues({before:p.core_before,after:text,pageText:mainText(r.html)}).filter(x=>/^(contains a link|numbers that are not on the page)/.test(x));
+  if(hard.length)return res.status(400).json({success:false,error:hard.join('; ')});
+  if(R.coreAnswerState(r.html,{before:p.core_before,after:text}).after_found)return res.status(400).json({success:false,error:'The new core answer is already on the page'});
+  await pool.query('UPDATE growth_test_pages SET core_after=$2,core_approved_at=$3 WHERE id=$1',[p.id,text,now()]);
+  res.json({success:true,review:await reviewOf(t)})}));
+ // Publish (the owner's button, after the baseline): every approved answer is placed in WordPress or none is. The stored
+ // content is backed up first; a failed save puts back what was already saved. Then the change is verified live.
+ app.post('/api/owner/tests/:id/publish',...byId(async(t,req,res)=>{
+  if(t.type!=='MICROSEMANTICS')return res.status(409).json({success:false,error:'Only for microsemantics tests'});
+  if(t.change_published_at)return res.status(409).json({success:false,error:'Already published on '+String(t.change_published_at.toISOString?t.change_published_at.toISOString():t.change_published_at).slice(0,10)});
+  const from=R.windows(t).baseline.planned_end;
+  if(now().getTime()<from)return res.status(409).json({success:false,error:'Available from '+new Date(from).toISOString().slice(0,10)+': the baseline runs until then'});
+  const pages=(await pool.query("SELECT * FROM growth_test_pages WHERE test_id=$1 AND role='TREATED' ORDER BY id",[t.id])).rows;
+  const open=pages.filter(p=>!p.core_after||!p.core_approved_at);
+  if(open.length)return res.status(409).json({success:false,error:'Approve the new core answer first for: '+open.map(p=>p.url).join(', ')});
+  const wp=wpFor(originOf(pages[0].url));
+  if(!wp)return res.status(409).json({success:false,error:'No WordPress access for '+originOf(pages[0].url)+': set GROWTH_TESTS_WP_CREDENTIALS in Railway (an application password)'});
+  // 1. Everything prepared before anything is written.
+  const plan=[];
+  for(const p of pages){let w;
+   try{w=await wp.find(p.url)}catch(e){return res.status(502).json({success:false,error:p.url+': '+e.message})}
+   if(!w||typeof w.raw!=='string')return res.status(409).json({success:false,error:p.url+': not found in WordPress'});
+   let raw;try{raw=WP.replaceAnswer(w.raw,p.core_before,p.core_after)}catch(e){
+    return res.status(409).json({success:false,error:p.url+': '+(e.message==='ANSWER_FOUND_TWICE'?'the current answer is in the page more than once':'the current answer was not found in the WordPress content (was the page edited?)')})}
+   plan.push({p,w,raw})}
+  // 2. Backup, then save one by one; undo on failure.
+  for(const x of plan)await pool.query('INSERT INTO growth_test_backups(test_id,page_id,wp_type,wp_id,content_raw,modified) VALUES($1,$2,$3,$4,$5,$6)',[t.id,x.p.id,x.w.type,x.w.id,x.w.raw,x.w.modified||null]);
+  const saved=[];
+  for(const x of plan){try{await wp.save(x.w.type,x.w.id,x.raw);saved.push(x)}catch(e){
+   for(const y of saved)await wp.save(y.w.type,y.w.id,y.w.raw).catch(()=>{});
+   await pool.query('UPDATE growth_test_backups SET restored_at=$2 WHERE test_id=$1 AND restored_at IS NULL',[t.id,now()]);
+   return res.status(502).json({success:false,error:x.p.url+': '+e.message+' — nothing was changed'})}}
+  t=(await pool.query("UPDATE growth_tests SET change_published_at=$2,published_by='server' WHERE id=$1 RETURNING *",[t.id,now()])).rows[0];
+  const x=await runTest(pool,t,{now:now(),readHtml,aio,queue,rank,budgetUsd});
+  res.json({success:true,review:await reviewOf(x),...await summary(pool,x,now())})}));
+ // Put the backed-up content back (owner only). The test then reports the change as reverted.
+ app.post('/api/owner/tests/:id/restore',...byId(async(t,req,res)=>{
+  const rows=(await pool.query('SELECT b.*,p.url FROM growth_test_backups b JOIN growth_test_pages p ON p.id=b.page_id WHERE b.test_id=$1 AND b.restored_at IS NULL ORDER BY b.id',[t.id])).rows;
+  if(!rows.length)return res.status(409).json({success:false,error:'No backup to restore'});
+  const wp=wpFor(originOf(rows[0].url));if(!wp)return res.status(409).json({success:false,error:'No WordPress access'});
+  for(const b of rows){try{await wp.save(b.wp_type,b.wp_id,b.content_raw)}catch(e){return res.status(502).json({success:false,error:b.url+': '+e.message})}
+   await pool.query('UPDATE growth_test_backups SET restored_at=$2 WHERE id=$1',[b.id,now()])}
+  res.json({success:true,restored:rows.length})}));
+ app.post('/api/owner/tests/settings',owner,async(req,res)=>{await ready;
+  const p=require('../growth-measurement-reminders.cjs').parseEmails((req.body||{}).emails);
+  if(p.invalid.length)return res.status(400).json({success:false,error:'Not an e-mail address: '+p.invalid.join(', ')});
+  await pool.query('INSERT INTO growth_test_settings(key,value) VALUES($1,$2::jsonb) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value',['notify_emails',JSON.stringify(p.emails)]);
+  res.json({success:true,emails:p.emails})});
+ // Reminder e-mails: drafts ready to review, baseline over (publish), outcome known. Each once per test; only marked as
+ // sent when the e-mail went out.
+ async function remind(t){
+  const to=(await getSetting('notify_emails'))||[];if(!to.length||!sendMail)return null;
+  const link=appUrl+'/owner/tests#'+(t.status==='DONE'?t.id:'review');
+  const send=async(col,subject,lines)=>{const ok=await sendMail({to,subject,html:'<p>'+lines.map(escHtml).join('</p><p>')+'</p><p><a href="'+escHtml(link)+'">'+escHtml(link)+'</a></p>'}).catch(()=>false);
+   if(ok)await pool.query('UPDATE growth_tests SET '+col+'=$2 WHERE id=$1',[t.id,now()]);return ok?col:null};
+  if(t.status==='DONE'&&!t.mail_done_at){const x=await summary(pool,t,now());
+   return send('mail_done_at','Test finished: '+t.name,['The test “'+t.name+'” is finished.','Outcome: '+String(x.outcome.result).replace(/_/g,' ').toLowerCase()+' — '+x.outcome.reason,'An outcome is association, never proof.'])}
+  if(t.type!=='MICROSEMANTICS'||t.change_published_at||t.status!=='RUNNING')return null;
+  const rv=await reviewOf(t),open=rv.pages.filter(p=>!p.approved);
+  if(now().getTime()>=R.windows(t).baseline.planned_end&&!t.mail_publish_at)
+   return send('mail_publish_at','Baseline done: publish “'+t.name+'”',['The 14-day baseline of “'+t.name+'” is done.',
+    open.length?open.length+' new core answer(s) still need your approval. Then press Publish.':'All new core answers are approved. Press Publish to place them on the pages.',
+    rv.wordpress?'Publish replaces only the answer paragraph in WordPress, after a backup.':'WordPress access is not set up yet (GROWTH_TESTS_WP_CREDENTIALS in Railway); until then publish the answers yourself and press “Change is published: verify it”.']);
+  if(!t.mail_review_at&&open.length&&rv.pages.every(p=>p.core_after||p.core_draft))
+   return send('mail_review_at','To review: '+open.length+' new core answer(s) for “'+t.name+'”',['New core answers for the test “'+t.name+'” are ready for your review.',
+    'Approve or edit them before '+rv.publish_from.slice(0,10)+'. Nothing is published until you press Publish after the baseline.']);
+  return null;
+ }
  // Twice a week per page, from the server itself (hourly pass, bounded).
- if(schedule){const tick=async()=>{try{await ready;const due=(await pool.query("SELECT * FROM growth_tests WHERE status<>'DONE' ORDER BY id")).rows;const budget={left:30};
-  for(const t of due)await runTest(pool,t,{now:now(),readHtml,aio,queue,rank,budgetUsd,budget})}catch{}};const iv=setInterval(tick,3600000);if(iv.unref)iv.unref()}
+ // The pass also writes the drafts and sends the reminder e-mails. Returned so the end-to-end test can run it.
+ const tick=async()=>{try{await ready;const due=(await pool.query("SELECT * FROM growth_tests WHERE status<>'DONE' ORDER BY id")).rows;const budget={left:30};
+  for(const t of due){const x=await runTest(pool,t,{now:now(),readHtml,aio,queue,rank,budgetUsd,budget});
+   await writeDrafts(x||t).catch(()=>{});await remind((await load(t.id))||t).catch(()=>{})}
+  for(const t of (await pool.query("SELECT * FROM growth_tests WHERE status='DONE' AND mail_done_at IS NULL")).rows)await remind(t).catch(()=>{})}catch{}};
+ if(schedule){const iv=setInterval(tick,3600000);if(iv.unref)iv.unref()}
+ return {tick};
 }
 module.exports={registerGrowthTests,runTest,summary,ensure,client};

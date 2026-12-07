@@ -51,16 +51,19 @@ function parseExport(files){
 }
 
 const STOP=new Set('de het een en van in op te voor met is wat hoe je jouw uw bij aan of als dat die dit zijn kan om naar ook niet the a an and of in on to for with is what how your you el la los las un una y del en para con es que como su por'.split(' '));
-const tokens=t=>new Set((plain(t).match(/[\p{L}\p{N}]+/gu)||[]).filter(w=>w.length>=3&&!STOP.has(w)));
+const tokens=t=>new Set((plain(t).match(/[\p{L}\p{N}]+/gu)||[]).filter(w=>w.length>=2&&!STOP.has(w)));
 // The question of a page from the export: among the queries whose words are (nearly) all in the page's own words, the one
 // with the most impressions. One query belongs to one page.
 function matchQueries(pages,queries){
  const out=new Map(),used=new Set();
  const cands=[];
  for(const p of pages){const pt=tokens(p.words);
-  for(const q of queries){const qt=[...tokens(q.query)];if(qt.length<2||!q.impressions)continue;
+  let slug=new Set();try{slug=tokens(new URL(p.url).pathname.replace(/[-/_]/g,' '))}catch{}
+  for(const q of queries){const qt=[...tokens(q.query)];if(!qt.length||!q.impressions)continue;
    const hit=qt.filter(w=>pt.has(w)).length;const share=hit/qt.length;
-   if(hit>=2&&share>=0.66)cands.push({url:p.url,query:q,score:share*Math.log10(10+q.impressions)})}}
+   // One content word ("wat is geo") only when it is the page's own topic in its slug and the question has more words.
+   const single=qt.length===1&&slug.has(qt[0])&&slug.size<=3&&plain(q.query).split(/\s+/).length>=2;
+   if((hit>=2&&share>=0.66)||single)cands.push({url:p.url,query:q,score:share*Math.log10(10+q.impressions)})}}
  cands.sort((a,b)=>b.score-a.score||b.query.impressions-a.query.impressions);
  for(const c of cands){if(out.has(c.url)||used.has(plain(c.query.query)))continue;out.set(c.url,c.query);used.add(plain(c.query.query))}
  return out;
