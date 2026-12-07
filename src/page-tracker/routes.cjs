@@ -29,7 +29,7 @@ function readExport(b64,name){
  const files=raw.length>4&&raw.readUInt32LE(0)===0x04034b50?GX.readZip(raw):{[String(name||'export.csv')]:raw.toString('utf8')};
  return GX.parseExport(files);
 }
-const EXPORT_LABEL='Search Console export (matched by the page’s words)';
+const EXPORT_LABEL='Search Console export (matched by the page’s words)',EXACT_LABEL='Search Console export of this page';
 const esc=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 async function brevoMail({to,subject,html}){
  const key=process.env.BREVO_API_KEY||'';if(!key)return false;
@@ -97,7 +97,9 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
     catch(e){gscNote='Search Console could not be read: '+String(e.message||e).replace(/Bearer\s+\S+/gi,'').slice(0,160)}}
    let ex=null;try{ex=readExport(b.gsc_export_base64,b.gsc_export_name)}catch(e){return res.status(400).json({success:false,error:/3 MB/.test(e.message)?e.message:'This is not a Search Console export (Performance → Export → Download CSV, the ZIP)'})}
    let exportTotals=null,label='Search Console';
-   if(ex){const m=E.fromExport({url:v.url,html:r.html,export:ex});exportTotals=m.page;if(!gscRows.length){gscRows=m.rows;label=EXPORT_LABEL}}
+   if(ex){const m=E.fromExport({url:v.url,html:r.html,export:ex});
+    if(m.other_page)return res.status(400).json({success:false,error:'This export is filtered on another page: '+m.other_page});
+    exportTotals=m.page;if(!gscRows.length){gscRows=m.rows;label=m.exact?EXACT_LABEL:EXPORT_LABEL}}
    const found=await E.discover({url:v.url,html:r.html,country,language,gscRows,gscLabel:label,search});
    if(!found.questions.length)return res.status(422).json({success:false,error:'No question found for this page (no usable H1 or title, and no Search Console data)'});
    const page=(await pool.query(`INSERT INTO page_tracker_pages(url,country,language,gsc_property,title) VALUES($1,$2,$3,$4,$5)
@@ -124,12 +126,13 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
   const r=await readHtml(p.url,{redirects:0,limit:1500000}).catch(()=>null);
   if(!readable(r))return res.status(422).json({success:false,error:'The page could not be read completely'});
   const m=E.fromExport({url:p.url,html:r.html,export:ex});
+  if(m.other_page)return res.status(400).json({success:false,error:'This export is filtered on another page: '+m.other_page});
   const have=(await pool.query('SELECT query FROM page_tracker_questions WHERE page_id=$1 AND active',[p.id])).rows.map(x=>x.query);
   const added=[];
   for(const q of m.rows){if(have.length+added.length>=E.LIMITS.QUESTIONS)break;if([...have,...added].some(h=>E.similar(h,q.query)))continue;
-   await pool.query('INSERT INTO page_tracker_questions(page_id,query,source) VALUES($1,$2,$3) ON CONFLICT (page_id,query) DO UPDATE SET active=TRUE,source=EXCLUDED.source',[p.id,q.query,EXPORT_LABEL+': '+q.impressions+' impressions']);added.push(q.query)}
+   await pool.query('INSERT INTO page_tracker_questions(page_id,query,source) VALUES($1,$2,$3) ON CONFLICT (page_id,query) DO UPDATE SET active=TRUE,source=EXCLUDED.source',[p.id,q.query,(m.exact?EXACT_LABEL:EXPORT_LABEL)+': '+q.impressions+' impressions']);added.push(q.query)}
   await pool.query('UPDATE page_tracker_pages SET gsc_export=$2 WHERE id=$1',[p.id,JSON.stringify({uploaded_at:now().toISOString(),page:m.page,queries:ex.queries.length})]);
-  res.json({success:true,added,matched:m.rows.length,page_totals:m.page,pages:await overview()})}));
+  res.json({success:true,added,matched:m.rows.length,exact:m.exact,page_totals:m.page,pages:await overview()})}));
  app.post('/api/owner/pages/:id/questions/:qid/remove',...byId(async(p,req,res)=>{
   await pool.query('UPDATE page_tracker_questions SET active=FALSE WHERE id=$1 AND page_id=$2',[Number(req.params.qid),p.id]);res.json({success:true,pages:await overview()})}));
  app.post('/api/owner/pages/:id/delete',...byId(async(p,req,res)=>{
@@ -194,7 +197,7 @@ function client(){
   var f=el('div',{class:'card'});f.appendChild(el('h2',null,'Add a page'));
   f.appendChild(el('p',{class:d.serper?'muted':'pill'},d.serper?'Serper.dev: '+d.credits.used+' of '+d.credits.limit+' credits used this month ('+d.credits.per_check+' per check, every question every other day).':'Serper.dev is not configured (SERPER_API_KEY in Railway).'));
   var v={};[['url','https://nl.contentscale.site/rank-tracker/'],['country','nl'],['language','nl'],['gsc_property','optional, e.g. https://nl.contentscale.site/']].forEach(function(x){var l=el('label',null,x[0]==='gsc_property'?'Search Console property (optional: the real searches of the page)':x[0]);var i=el('input',{placeholder:x[1]});if(x[0]==='country'||x[0]==='language')i.value=x[1];v[x[0]]=i;l.appendChild(i);f.appendChild(l)});
-  var fl=el('label',null,'Or the Search Console export (optional): Performance → Export → Download CSV (the ZIP)');var file=el('input',{type:'file',accept:'.zip,.csv'});fl.appendChild(file);f.appendChild(fl);
+  var fl=el('label',null,'Or the Search Console export (optional, ZIP): best filtered on this page — Performance → + New → Page → Exact URL → Export → Download CSV');var file=el('input',{type:'file',accept:'.zip,.csv'});fl.appendChild(file);f.appendChild(fl);
   var go=el('button',{type:'button'},'Track this page'),m=el('p',{class:'muted',role:'status'});
   go.onclick=async function(){go.disabled=true;m.textContent='Reading the page and asking Google…';try{var b={};for(var k in v)b[k]=v[k].value.trim();if(file.files[0]){b.gsc_export_base64=await b64(file.files[0]);b.gsc_export_name=file.files[0].name}var x=await api('',{method:'POST',body:JSON.stringify(b)});render(Object.assign(d,{pages:x.pages}));if(x.gsc_note)alert(x.gsc_note)}catch(e){m.textContent=e.message}finally{go.disabled=false}};
   f.appendChild(go);f.appendChild(m);

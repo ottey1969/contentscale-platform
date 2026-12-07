@@ -39,6 +39,19 @@ test('Search Console export (owner 2026-12-07 "upload page gsc"): questions of t
  assert.ok(!r.rows.some(x=>/pizza|^seo$/.test(x.query)),'not the page’s words: left out; one word is never enough');
 });
 
+test('an export filtered on the exact page: all its queries are this page’s, without word matching (owner: "zip of exacte page")',()=>{
+ const GX=require('../src/growth-tests/gsc-export.cjs');
+ const files={'Filters.csv':'Filter,Value\nSearch type,Web (text-based)\nPage,https://nl.contentscale.site/rank-tracker/\nDate,Last 3 months\n',
+  'Queries.csv':'Top queries,Clicks,Impressions,CTR,Position\nwaar sta ik in google,1,80,1%,12\nseo,0,40,0%,60\nrank tracker,0,30,0%,20\n'};
+ const ex=GX.parseExport(files);assert.equal(ex.page_filter,'https://nl.contentscale.site/rank-tracker/');
+ const r=E.fromExport({url:URL_A,html,export:ex});
+ assert.equal(r.exact,true);assert.deepEqual(r.rows.map(x=>x.query),['waar sta ik in google','seo','rank tracker'],'exact: also words that are not on the page');
+ const other=E.fromExport({url:'https://nl.contentscale.site/seo-check/',html,export:ex});
+ assert.deepEqual([other.rows,other.other_page],[[],'https://nl.contentscale.site/rank-tracker/']);
+ const nl=GX.parseExport({'Filters.csv':'Filter,Waarde\nPagina,https://nl.contentscale.site/rank-tracker/\n','Queries.csv':files['Queries.csv']});
+ assert.equal(nl.page_filter,'https://nl.contentscale.site/rank-tracker/','Dutch export');
+});
+
 test('a change worth an e-mail: 10 places or more, or into/out of the top 10',()=>{
  assert.equal(E.notable(25,12),'up 13 places');assert.equal(E.notable(12,8),'into the top 10');
  assert.equal(E.notable(9,null),'out of the top 10');assert.equal(E.notable(30,35),null);assert.equal(E.notable(null,null),null);
