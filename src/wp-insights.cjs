@@ -16,8 +16,12 @@ const E=require('./page-tracker/engine.cjs');
 const {mainText}=require('./growth-free/no-rewrite.cjs');
 const {fetchPublicGrowthHtml}=require('./growth-public-html-reader.cjs');
 const {wordpressCredentialStore}=require('./growth-wordpress-credentials.cjs');
+const {accountSecret}=require('./wp-plugin-accounts.cjs');
 
 const LIMITS={page:60,draft:20,track:10,SCAN_CACHE_MS:24*3600000,SKEW_S:120};
+// The free, self-service connection (src/wp-plugin-accounts.cjs): smaller limits per site, and a ceiling per day for all free
+// sites together, so free use can never eat the owner's credits.
+const FREE={page:20,draft:5,track:5,pages:3,all:{page:500,draft:100,track:50}};
 const LABEL='cs-insights';
 const hostOf=u=>{try{return new URL(u).hostname.toLowerCase().replace(/^www\./,'')}catch{return ''}};
 const norm=t=>String(t||'').replace(/\s+/g,' ').trim();
@@ -53,8 +57,12 @@ async function platformScan(url){
 function registerWpInsights(app,pool,{readHtml=fetchPublicGrowthHtml,scan=platformScan,draftWriter=DL.gemini(),pageTracker=null,
  credentials=()=>wordpressCredentialStore(),nowS=()=>Math.floor(Date.now()/1000)}={}){
  const ready=(async()=>{
-  await pool.query(`CREATE TABLE IF NOT EXISTS wp_insights_usage(id BIGSERIAL PRIMARY KEY,site_id BIGINT NOT NULL,kind TEXT NOT NULL,url TEXT,at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
-  await pool.query('CREATE INDEX IF NOT EXISTS wp_insights_usage_site ON wp_insights_usage(site_id,kind,at)');
+  await pool.query(`CREATE TABLE IF NOT EXISTS wp_insights_usage(id BIGSERIAL PRIMARY KEY,site_id BIGINT,kind TEXT NOT NULL,url TEXT,at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  // site_key: the paired site's id, or "account:<id>" for a free self-service site.
+  await pool.query('ALTER TABLE wp_insights_usage ADD COLUMN IF NOT EXISTS site_key TEXT');
+  await pool.query('ALTER TABLE wp_insights_usage ALTER COLUMN site_id DROP NOT NULL');
+  await pool.query("UPDATE wp_insights_usage SET site_key=site_id::text WHERE site_key IS NULL");
+  await pool.query('CREATE INDEX IF NOT EXISTS wp_insights_usage_key ON wp_insights_usage(site_key,kind,at)');
   await pool.query(`CREATE TABLE IF NOT EXISTS wp_insights_scans(url TEXT PRIMARY KEY,result JSONB NOT NULL,at TIMESTAMPTZ NOT NULL)`);
  })().catch(()=>{});
  const deny=(res,code,error)=>res.status(code).set('Cache-Control','no-store').json({success:false,error});
@@ -64,22 +72,30 @@ function registerWpInsights(app,pool,{readHtml=fetchPublicGrowthHtml,scan=platfo
    const b=req.body&&typeof req.body==='object'?req.body:{};
    const fields={action,url:String(b.url||''),country:String(b.country||''),language:String(b.language||'')};
    if(fields.url.length>2000||fields.country.length>2||fields.language.length>2)return deny(res,400,'Invalid request');
-   const siteId=Number(req.get('x-contentscale-site'));
-   if(!Number.isInteger(siteId)||siteId<1)return deny(res,403,'This site is not connected to ContentScale');
-   const site=(await pool.query("SELECT * FROM wp_connect_sites WHERE id=$1 AND status='connected'",[siteId]).catch(()=>({rows:[]}))).rows[0];
+   // A site paired with the owner's code (X-ContentScale-Site) or a free self-service site (X-ContentScale-Account).
+   const accountId=Number(req.get('x-contentscale-account')),pairedId=Number(req.get('x-contentscale-site'));
+   let site=null,secret=null,free=false,siteId;
+   if(Number.isInteger(accountId)&&accountId>0){
+    const a=await accountSecret(pool,accountId,{credentials});if(a){site={origin:a.origin};secret=a.secret;free=true;siteId='a'+accountId}
+   }else if(Number.isInteger(pairedId)&&pairedId>0){
+    const row=(await pool.query("SELECT * FROM wp_connect_sites WHERE id=$1 AND status='connected'",[pairedId]).catch(()=>({rows:[]}))).rows[0];
+    if(row){site=row;siteId=pairedId;try{secret=credentials().open(row.signing_secret,{wp_url:row.origin+'/',wp_user:'#signing#'+row.wp_user})}catch{}}
+   }
    if(!site)return deny(res,403,'This site is not connected to ContentScale');
-   let secret=null;try{secret=credentials().open(site.signing_secret,{wp_url:site.origin+'/',wp_user:'#signing#'+site.wp_user})}catch{}
    if(!signatureOk(secret,{...fields,timestamp:req.get('x-contentscale-timestamp'),siteId,signature:req.get('x-contentscale-signature')},nowS()))
     return deny(res,403,'The request was not signed by this site');
+   const usageKey=free?'account:'+accountId:String(pairedId);
    const url=fields.url.trim();
    if(!/^https:\/\//.test(url)||hostOf(url)!==hostOf(site.origin))return deny(res,400,'Only public pages of this site');
-   const used=(await pool.query("SELECT COUNT(*)::int AS n FROM wp_insights_usage WHERE site_id=$1 AND kind=$2 AND at>NOW()-INTERVAL '1 day'",[siteId,action])).rows[0].n;
-   if(used>=LIMITS[action])return deny(res,429,'The daily limit for this site is reached; try again tomorrow');
+   const used=(await pool.query("SELECT COUNT(*)::int AS n FROM wp_insights_usage WHERE site_key=$1 AND kind=$2 AND at>NOW()-INTERVAL '1 day'",[usageKey,action])).rows[0].n;
+   if(used>=(free?FREE:LIMITS)[action])return deny(res,429,'The daily limit for this site is reached; try again tomorrow');
+   if(free){const all=(await pool.query("SELECT COUNT(*)::int AS n FROM wp_insights_usage WHERE site_key LIKE 'account:%' AND kind=$1 AND at>NOW()-INTERVAL '1 day'",[action])).rows[0].n;
+    if(all>=FREE.all[action])return deny(res,429,'The free service is busy today; try again tomorrow')}
    const r=await readHtml(url,{redirects:3,limit:1500000}).catch(()=>null);
    if(!r||r.status!==200||r.truncated||!r.html)return deny(res,422,'The public page could not be read'+(r&&r.status&&r.status!==200?' (HTTP '+r.status+')':'')+'. Publish the page first.');
    const page=r.final_url&&hostOf(r.final_url)===hostOf(url)?r.final_url:url;
    const facts=P.pageFacts(page,r.html),question=E.mainPart(facts.h1||facts.title||'');
-   await pool.query('INSERT INTO wp_insights_usage(site_id,kind,url) VALUES($1,$2,$3)',[siteId,action,page]);
+   await pool.query('INSERT INTO wp_insights_usage(site_key,kind,url) VALUES($1,$2,$3)',[usageKey,action,page]);
    if(action==='page'){
     let score=null;
     if(scan){const c=(await pool.query('SELECT result,at FROM wp_insights_scans WHERE url=$1',[page])).rows[0];
@@ -102,11 +118,13 @@ function registerWpInsights(app,pool,{readHtml=fetchPublicGrowthHtml,scan=platfo
    }
    // track
    if(!pageTracker)return deny(res,503,'Position tracking is not available');
-   const out=await pageTracker.addPage({url:page,country:/^[a-z]{2}$/i.test(b.country||'')?b.country.toLowerCase():'us',language:/^[a-z]{2}$/i.test(b.language||'')?b.language.toLowerCase():'en'});
+   if(free&&pageTracker.countBySource&&await pageTracker.countBySource('plugin:'+accountId)>=FREE.pages)
+    return deny(res,409,'The free connection follows at most '+FREE.pages+' pages per site');
+   const out=await pageTracker.addPage({source:free?'plugin:'+accountId:'paired:'+pairedId,url:page,country:/^[a-z]{2}$/i.test(b.country||'')?b.country.toLowerCase():'us',language:/^[a-z]{2}$/i.test(b.language||'')?b.language.toLowerCase():'en'});
    if(out.status!==200)return deny(res,out.status,out.body&&out.body.error||'Could not track this page');
    const t=await pageTracker.pageByUrl(page);
    return res.set('Cache-Control','no-store').json({success:true,url:page,positions:{tracked:true,questions:(t?t.questions:[]).map(q=>({query:q.query,source:q.source,now:q.now?q.now.position:null,before:null,measured:q.now?q.now.day:null}))}});
   }catch(e){return deny(res,503,'Temporarily unavailable')}
  });
 }
-module.exports={registerWpInsights,sign,signatureOk,answerIssues,LIMITS,LABEL};
+module.exports={registerWpInsights,sign,signatureOk,answerIssues,LIMITS,FREE,LABEL};
