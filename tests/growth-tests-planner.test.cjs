@@ -157,7 +157,8 @@ test('Search Console: an uploaded “Pages” export, Dutch or English headers; 
  assert.throws(()=>P.gscFromCsv('a,b\n1,2'),/GSC_CSV_COLUMNS/);
  const q=P.gscFromRows([{query:'roof repair price',url:O+'/roof-repair-cost/',impressions:50,clicks:0,position:31},{query:'roof cost',url:O+'/roof-repair-cost/',impressions:5,clicks:0,position:40}]);
  assert.deepEqual(P.questionOf({url:O+'/roof-repair-cost/',h1:'Roof repair cost guide'},q),{query:'roof repair price',source:'Search Console: most impressions for this page'});
- await assert.rejects(P.planSite({site:'https://www.perfectroofingteam.com',country:'us',language:'en',device:'mobile',...readers({})}),/PROTECTED_SITE/);
+ // Owner 2026-12-07: Perfect Roofing Team is no longer protected; it is planned like any site (here: no pages in the fake inventory).
+ await assert.rejects(P.planSite({site:'https://www.perfectroofingteam.com',country:'us',language:'en',device:'mobile',...readers({})}),/INVENTORY_EMPTY/);
 });
 
 // ---- End to end with Postgres: plan in the background, create from the plan, register, planned microsemantics. ----
@@ -186,7 +187,9 @@ test('planner end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not set
  let plan;
  await t.test('a plan runs in the background and explains every choice',async()=>{
   assert.ok((await api('post','/plans',{site:'http://x.test',country:'nl',language:'nl',device:'mobile'}).expect(400)).body.issues.includes('site: an https address'));
-  assert.match((await api('post','/plans',{site:'https://perfectroofingteam.com',country:'us',language:'en',device:'mobile'}).expect(400)).body.issues[0],/protected baseline/);
+  // Owner 2026-12-07: Perfect Roofing Team can be planned like any site.
+  const prt=(await api('post','/plans',{site:'https://perfectroofingteam.com',country:'us',language:'en',device:'mobile'}).expect(200)).body.id;
+  assert.notEqual((await waitPlan(prt)).status,'RUNNING');
   const id=(await api('post','/plans',{site:O,country:'nl',language:'nl',device:'mobile'}).expect(200)).body.id;
   plan=await waitPlan(id);
   assert.equal(plan.status,'DONE');assert.equal(plan.result.tests.length,2);assert.equal(plan.result.gsc,'none');
