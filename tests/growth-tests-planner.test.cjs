@@ -211,6 +211,11 @@ test('planner end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not set
   assert.equal((await planWith({gscTokenProvider:async()=>null})).result.gsc,'not connected: no Search Console access is configured on the server');
   const denied=await planWith({gscTokenProvider:async()=>'ya29.secret-token',gscRowsReader:async()=>{throw Error('GSC 403 for sc-domain:site.test: {"error":{"message":"User does not have sufficient permission for site sc-domain:site.test."}} Bearer ya29.secret-token')}});
   assert.match(denied.result.gsc,/^connection failed: GSC 403 .*sufficient permission/);assert.doesNotMatch(denied.result.gsc,/ya29|secret/);
+  // Which account needs access is named (live 2026-12-07: 403 for sc-domain:contentscale.site, account unknown to the owner).
+  const named=await planWith({gscAccount:{method:'service account',email:'reader@proj.iam.gserviceaccount.com'},gscTokenProvider:async()=>'t',gscRowsReader:async()=>{throw Error('GSC 403 for sc-domain:site.test: User does not have sufficient permission for site')}});
+  assert.match(named.result.gsc,/add reader@proj\.iam\.gserviceaccount\.com as a user .*Restricted is enough/);
+  const pv=(await request(mkApp({gscAccount:{method:'service account',email:'reader@proj.iam.gserviceaccount.com'}})).get('/api/owner/tests/provider').set('Cookie',cookie()).expect(200)).body;
+  assert.deepEqual(pv.gsc,{method:'service account',email:'reader@proj.iam.gserviceaccount.com'});
   const ok=await planWith({gscTokenProvider:async()=>'t',gscRowsReader:async()=>[{query:'garden path design',url:O+'/garden-path-ideas/',impressions:40,clicks:0,position:35}]});
   assert.equal(ok.result.gsc,'connected');
   const gp=ok.result.tests.flatMap(x=>x.pages).find(p=>p.url===O+'/garden-path-ideas/');
@@ -234,6 +239,21 @@ test('planner end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not set
   await api('post','/'+id+'/core-answer',{page_id:tp.id,core_after:'Practical detail number 3'}).expect(400);
   await api('post','/'+id+'/core-answer',{page_id:tp.id,core_after:'A garden plan in Lodi costs 500 to 2,000 euro, depending on size, materials and whether you do the work yourself.'}).expect(200);
   s=(await api('get','/'+id).expect(200)).body;assert.match(s.pages.find(p=>p.id===tp.id).core_after,/Lodi/);
+ });
+ await t.test('Search Console property added to a running test after access was granted; refused while Google says no',async()=>{
+  const id=(await api('get','').expect(200)).body.tests.find(x=>x.type==='MICROSEMANTICS').id;
+  let allowed=false;
+  const a=express();a.use(express.json());
+  registerGrowthTests(a,pool,{adminKey:KEY,readHtml:r.readHtml,aio:r.aio,inventoryReader:r.inventory,schedule:false,gscAccount:{method:'service account',email:'reader@proj.iam.gserviceaccount.com'},
+   gscTokenProvider:async()=>'t',gscRowsReader:async prop=>{if(!allowed)throw Error('GSC 403 for '+prop+': User does not have sufficient permission for site');return []}});
+  const call=b=>request(a).post('/api/owner/tests/'+id+'/gsc-property').set('Cookie',cookie()).send(b);
+  assert.match((await call({property:'sc-domain:other.test'}).expect(400)).body.error,/not a property of this site/);
+  const no=(await call({property:'sc-domain:site.test'}).expect(409)).body.error;
+  assert.match(no,/sufficient permission/);assert.match(no,/add reader@proj\.iam\.gserviceaccount\.com as a user/);
+  assert.equal((await api('get','/'+id).expect(200)).body.test.gsc_property,null,'nothing saved without access');
+  allowed=true;
+  const ok=(await call({property:'sc-domain:site.test'}).expect(200)).body;
+  assert.equal(ok.test.gsc_property,'sc-domain:site.test');
  });
  await t.test('Search Console export added to a plan: no new page reads, only changed questions checked again, created tests unchanged',async()=>{
   const {zip}=require('./growth-tests-gsc-export.test.cjs');
