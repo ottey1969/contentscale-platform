@@ -63602,6 +63602,8 @@ require('./owner-overview.cjs').registerOwnerOverview(app, pool, {
 });
 // Test log (owner 2026-12-05): incoming-link and microsemantics tests with AI Overview checks.
 require('./growth-tests/routes.cjs').registerGrowthTests(app, pool);
+// Page tracker (owner 2026-12-07): paste a link, see its Google positions every other day (Serper.dev).
+require('./page-tracker/routes.cjs').registerPageTracker(app, pool);
 // Free internal link audit, the public entry to WP Connect (owner 2026-12-03).
 require('./free-link-audit.cjs').registerFreeLinkAudit(app, pool);
 require('./free-prewrite.cjs').registerFreePrewrite(app, pool, {
