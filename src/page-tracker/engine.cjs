@@ -64,11 +64,18 @@ async function discover({url,html,country,language,gscRows=[],gscLabel='Search C
 // which query belongs to this page is not in it. A query counts for this page when its words are (nearly) all the page's
 // own words (title, H1, address); one word is never enough. Most impressions first. The page row gives its totals.
 function fromExport({url,html,export:ex}){
+ // An export filtered on this exact page (Performance → + New → Page → Exact URL, then Export): all its queries belong
+ // to this page. Filtered on another page: none of them do.
+ if(ex.page_filter){
+  if(R.pageKey(ex.page_filter)!==R.pageKey(url))return {rows:[],page:null,exact:false,other_page:ex.page_filter};
+  return {rows:(ex.queries||[]).filter(q=>q.impressions>0).sort((a,b)=>b.impressions-a.impressions).map(q=>({query:plain(q.query),impressions:q.impressions})),
+   page:(ex.pages&&ex.pages.get(R.pageKey(url)))||null,exact:true};
+ }
  const facts=P.pageFacts(url,html);
  const pageWords=tokens([facts.title,facts.h1,new URL(url).pathname.replace(/[-/_]/g,' ')].join(' '));
  const rows=(ex.queries||[]).filter(q=>q.impressions>0&&fits(q.query,pageWords)).sort((a,b)=>b.impressions-a.impressions)
   .map(q=>({query:plain(q.query),impressions:q.impressions}));
- return {rows,page:(ex.pages&&ex.pages.get(R.pageKey(url)))||null};
+ return {rows,page:(ex.pages&&ex.pages.get(R.pageKey(url)))||null,exact:false};
 }
 // A change worth an e-mail: 10 places or more, or into/out of the top 10.
 function notable(prev,now){
