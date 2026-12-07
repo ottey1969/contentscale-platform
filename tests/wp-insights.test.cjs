@@ -1,0 +1,117 @@
+'use strict';
+// ContentScale in the WordPress editor (owner 2026-12-07): the plugin asks, signed with the pairing secret, for the score,
+// the core answer, a better core answer and the positions of one of its own public pages.
+const test=require('node:test'),assert=require('node:assert/strict');
+const path=require('node:path'),fs=require('node:fs'),{spawnSync,execFileSync}=require('node:child_process');
+const W=require('../src/wp-insights.cjs');
+const {createWordPressCredentialStore}=require('../src/growth-wordpress-credentials.cjs');
+const SECRET='a'.repeat(64);
+const php=spawnSync('php',['-v']).status===0;
+const runPhp=input=>JSON.parse(execFileSync('php',[path.join(__dirname,'php','insights-harness.php'),JSON.stringify(input)]).toString());
+
+test('signature: fields in a fixed order; a changed field, another secret or an old timestamp is refused',()=>{
+ const now=1800000000,f={timestamp:String(now),siteId:7,action:'page',url:'https://client.test/a/',country:'',language:''};
+ const signature=W.sign(SECRET,f);
+ assert.ok(W.signatureOk(SECRET,{...f,signature},now));
+ assert.equal(W.signatureOk(SECRET,{...f,url:'https://client.test/b/',signature},now),false);
+ assert.equal(W.signatureOk('b'.repeat(64),{...f,signature},now),false);
+ assert.equal(W.signatureOk(SECRET,{...f,signature},now+121),false);
+ assert.equal(W.signatureOk('',{...f,signature},now),false);
+});
+
+test('what holds a core answer back, in plain words',()=>{
+ assert.match(W.answerIssues('','dakreparatie kosten')[0],/No answer paragraph/);
+ assert.match(W.answerIssues('Een dak kost veel.','dakreparatie kosten').join(),/Short \(4 words\)/);
+ assert.match(W.answerIssues('In dit artikel lees je alles over daken en hoe je ze herstelt, met de stappen, de materialen en de planning voor een gewoon huis in de stad en daarbuiten vandaag nog.','dakreparatie kosten').join(),/announces the article/);
+ assert.match(W.answerIssues('Een gewoon huis heeft soms schade aan de dakgoot, en dan moet er een vakman komen die de klus met twee mensen op een droge dag doet, met een stevige ladder en goede materialen.','dakreparatie kosten').join(),/first sentence does not name the subject/);
+});
+
+test('plugin (PHP): signs exactly what the server checks; only this site’s https pages; not when not connected',{skip:!php&&'php not installed'},()=>{
+ const url='https://client.test/roof-repair/';
+ const out=runPhp({action:'track',url,country:'us',language:'en',site_id:7,secret:SECRET,host:'client.test'});
+ assert.equal(out.sent.endpoint,'https://app.contentscale.site/api/wp-connect/insights/track');assert.equal(out.sent.redirection,0);
+ const h=out.sent.headers,b=JSON.parse(out.sent.body);
+ assert.deepEqual(b,{url,country:'us',language:'en'});
+ assert.ok(W.signatureOk(SECRET,{timestamp:h['X-ContentScale-Timestamp'],siteId:Number(h['X-ContentScale-Site']),action:'track',url,country:'us',language:'en',signature:h['X-ContentScale-Signature']},Math.floor(Date.now()/1000)),'the Node check accepts the PHP signature');
+ assert.equal(runPhp({action:'page',url:'https://other.test/x/',site_id:7,secret:SECRET,host:'client.test'}).sent,null,'another site: not sent');
+ assert.equal(runPhp({action:'page',url:'http://client.test/x/',site_id:7,secret:SECRET,host:'client.test'}).sent,null,'http: not sent');
+ assert.equal(runPhp({action:'page',url,site_id:0,secret:SECRET,host:'client.test'}).sent,null,'not connected: not sent');
+ assert.equal(runPhp({action:'delete',url,site_id:7,secret:SECRET,host:'client.test'}).sent,null,'unknown action: not sent');
+});
+
+test('plugin files: valid PHP and JS, loaded by the plugin, in the zip, version raised',{skip:!php&&'php not installed'},()=>{
+ const dir=path.join(__dirname,'..','wordpress','contentscale-connect');
+ execFileSync('php',['-l',path.join(dir,'insights.php')]);
+ execFileSync(process.execPath,['--check',path.join(dir,'insights.js')]);
+ const main=fs.readFileSync(path.join(dir,'contentscale-connect.php'),'utf8');
+ assert.match(main,/require_once __DIR__ \. "\/insights\.php";/);assert.match(main,/Version: 0\.11\.0/);
+ const zip=require('../src/wp-connect-plugin-zip.cjs').buildPluginZip().toString('latin1');
+ assert.ok(zip.includes('contentscale-connect/insights.js')&&zip.includes('contentscale-connect/insights.php'));
+ const js=fs.readFileSync(path.join(dir,'insights.js'),'utf8');
+ assert.doesNotMatch(js,/innerHTML/,'text from ContentScale is never HTML');
+});
+
+// ---------- the ContentScale route (real Express + Postgres) ----------
+const DB=process.env.GROWTH_E2E_DATABASE_URL||'';
+test('route end to end (Postgres): signed, own pages only, score cached, draft, track, limits, no internal data',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not set'},async t=>{
+ const express=require('express'),request=require('supertest'),{Pool}=require('pg');
+ const pool=new Pool({connectionString:DB});t.after(()=>pool.end());
+ for(const x of ['wp_insights_usage','wp_insights_scans'])await pool.query('DROP TABLE IF EXISTS '+x);
+ await pool.query(`CREATE TABLE IF NOT EXISTS wp_connect_sites(id BIGSERIAL PRIMARY KEY,origin TEXT NOT NULL,label TEXT,wp_user TEXT NOT NULL,wp_app_password TEXT NOT NULL,
+  signing_secret TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'connected',paired_by TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),disconnected_at TIMESTAMPTZ)`);
+ await pool.query("DELETE FROM wp_connect_sites WHERE origin IN ('https://client.test','https://gone.test')");
+ const store=createWordPressCredentialStore({keys:{k1:Buffer.alloc(32,7).toString('base64')},active:'k1'});
+ const ins=async(origin,status)=>(await pool.query("INSERT INTO wp_connect_sites(origin,wp_user,wp_app_password,signing_secret,status,paired_by) VALUES($1,'editor','x',$2,$3,'owner') RETURNING id",
+  [origin,store.seal(SECRET,{wp_url:origin+'/',wp_user:'#signing#editor'}),status])).rows[0].id;
+ const site=Number(await ins('https://client.test','connected')),gone=Number(await ins('https://gone.test','disconnected'));
+ const html=`<!doctype html><html lang="nl"><head><title>Dakreparatie kosten | Client</title></head><body><main><article><h1>Dakreparatie kosten: wat betaal je?</h1>
+  <p>Een dak herstellen kost geld en tijd, en de prijs hangt af van de schade, de materialen en de bereikbaarheid van het dak.</p><p>${'Meer uitleg over het werk. '.repeat(30)}</p></article></main></body></html>`;
+ let scans=0,drafts=0;const added=[];
+ const app=express();app.use(express.json());
+ W.registerWpInsights(app,pool,{readHtml:async u=>u.startsWith('https://client.test/')&&!u.includes('/weg/')?{status:200,html,truncated:false,final_url:u}:{status:404,html:'',truncated:false},
+  scan:async()=>{scans++;return {score:62,recommendations:[{title:'Add a direct answer',description:'…',priority:'high'},{title:'Cite a source'},{title:'Add an author'},{title:'Fourth'}]}},
+  draftWriter:async()=>{drafts++;return JSON.stringify({answer:'Dakreparatie kosten hangen af van de schade, de materialen en hoe goed het dak bereikbaar is. Een vakman bekijkt eerst de schade en geeft dan een prijs, zodat je weet wat je betaalt voordat het werk begint en wat er precies gebeurt.'})},
+  pageTracker:{addPage:async b=>{added.push(b);return {status:200,body:{success:true}}},pageByUrl:async u=>added.length?{questions:[{query:'dakreparatie kosten',source:'from the page',now:{position:14,day:'2026-12-07'},before:null}]}:null},
+  credentials:()=>store});
+ const call=(action,fields,{siteId=site,secret=SECRET,ts=Math.floor(Date.now()/1000)}={})=>{
+  const f={timestamp:String(ts),siteId,action,url:fields.url,country:fields.country||'',language:fields.language||''};
+  return request(app).post('/api/wp-connect/insights/'+action).set('X-ContentScale-Site',String(siteId)).set('X-ContentScale-Timestamp',String(ts))
+   .set('X-ContentScale-Signature',W.sign(secret,f)).send({url:fields.url,country:fields.country||'',language:fields.language||''})};
+ const URL_A='https://client.test/dakreparatie-kosten/';
+ await t.test('refused: unsigned, other secret, old, disconnected site, other site’s page, unknown action',async()=>{
+  await request(app).post('/api/wp-connect/insights/page').send({url:URL_A}).expect(403);
+  await call('page',{url:URL_A},{secret:'b'.repeat(64)}).expect(403);
+  await call('page',{url:URL_A},{ts:Math.floor(Date.now()/1000)-600}).expect(403);
+  await call('page',{url:'https://gone.test/x/'},{siteId:gone}).expect(403);
+  assert.match((await call('page',{url:'https://other.test/x/'}).expect(400)).body.error,/Only public pages of this site/);
+  await call('delete',{url:URL_A}).expect(404);
+  assert.equal(scans,0);
+ });
+ await t.test('page: score (cached 24h), core answer with what holds it back, question; nothing internal',async()=>{
+  const r=(await call('page',{url:URL_A}).expect(200)).body;
+  assert.equal(r.score.score,62);assert.equal(r.score.findings.length,3);
+  assert.match(r.core_answer.text,/^Een dak herstellen kost geld/);assert.equal(r.question,'dakreparatie kosten');
+  assert.match(r.core_answer.issues.join(),/does not name the subject/);
+  assert.deepEqual(r.positions,{tracked:false});
+  for(const k of ['prompt','cost','credits','token','secret','gemini'])assert.ok(!JSON.stringify(r).toLowerCase().includes(k),'no '+k);
+  await call('page',{url:URL_A}).expect(200);assert.equal(scans,1,'the score is not measured again within a day');
+  assert.match((await call('page',{url:'https://client.test/weg/'}).expect(422)).body.error,/HTTP 404/);
+ });
+ await t.test('draft: from the page text, the site is not changed',async()=>{
+  const r=(await call('draft',{url:URL_A}).expect(200)).body;
+  assert.match(r.draft,/^Dakreparatie kosten hangen af/);assert.deepEqual(r.issues,[]);assert.match(r.note,/Nothing was changed on your site/);
+ });
+ await t.test('track: the page tracker adds the page with the given market; positions come back',async()=>{
+  const r=(await call('track',{url:URL_A,country:'nl',language:'nl'}).expect(200)).body;
+  assert.deepEqual(added,[{url:URL_A,country:'nl',language:'nl'}]);
+  assert.deepEqual(r.positions.questions,[{query:'dakreparatie kosten',source:'from the page',now:14,before:null,measured:'2026-12-07'}]);
+  // The signed country is part of the signature: changing it after signing is refused.
+  const ts=Math.floor(Date.now()/1000),f={timestamp:String(ts),siteId:site,action:'track',url:URL_A,country:'nl',language:'nl'};
+  await request(app).post('/api/wp-connect/insights/track').set('X-ContentScale-Site',String(site)).set('X-ContentScale-Timestamp',String(ts))
+   .set('X-ContentScale-Signature',W.sign(SECRET,f)).send({url:URL_A,country:'us',language:'nl'}).expect(403);
+ });
+ await t.test('daily limit per site',async()=>{
+  await pool.query("INSERT INTO wp_insights_usage(site_id,kind) SELECT $1,'draft' FROM generate_series(1,$2)",[site,W.LIMITS.draft]);
+  assert.match((await call('draft',{url:URL_A}).expect(429)).body.error,/daily limit/);
+ });
+});
