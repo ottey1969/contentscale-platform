@@ -85,11 +85,11 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
  app.get('/owner/pages.js',(req,res)=>{headers(res);if(!ownerSessionValid(req,adminKey))return res.status(404).end();res.type('js').send('('+client.toString()+')()')});
  // Read-only view of one page for anyone with the link: positions, questions, chart. No budget, e-mail addresses,
  // Search Console property or controls; noindex.
- const SHARE=PAGE.replace('<title>ContentScale — Page tracker</title>','<title>Google positions — ContentScale</title>').replace('/owner/pages.js','/share/page.js').replace('<h1>Page tracker</h1>','<h1>Google positions</h1>')
+ const SHARE=PAGE.replace('<title>ContentScale — Page tracker</title>','<title>Google positions — ContentScale</title>').replace('/owner/pages.js','/page-share.js').replace('<h1>Page tracker</h1>','<h1>Google positions</h1>')
   .replace(/<p class="muted">Paste a link:[^<]*<\/p>/,'<p class="muted">Google positions of one page (top 100), measured every other day for the country and language below. A position is Google’s organic result at that moment, not the Search Console average.</p>');
  const okToken=t=>/^[A-Za-z0-9_-]{20,40}$/.test(String(t||''));
  app.get('/share/page/:token',(req,res)=>{headers(res);res.type('html').send(SHARE)});
- app.get('/share/page.js',(req,res)=>{headers(res);res.type('js').send('('+client.toString()+')("share")')});
+ app.get('/page-share.js',(req,res)=>{headers(res);res.type('js').send('('+client.toString()+')("share")')});
  app.get('/api/share/page/:token',async(req,res)=>{headers(res);await ready;
   if(!okToken(req.params.token))return res.status(404).json({success:false,error:'Not found'});
   const row=(await pool.query('SELECT id FROM page_tracker_pages WHERE share_token=$1',[req.params.token])).rows[0];
