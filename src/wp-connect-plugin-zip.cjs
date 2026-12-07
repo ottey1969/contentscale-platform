@@ -6,7 +6,7 @@ const DIR=path.join(__dirname,'..','wordpress','contentscale-connect');
 const table=Array.from({length:256},(_,n)=>{let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0});
 const crc32=buf=>{if(typeof zlib.crc32==='function')return zlib.crc32(buf)>>>0;let c=0xffffffff;for(const b of buf)c=table[(c^b)&0xff]^(c>>>8);return (c^0xffffffff)>>>0};
 function buildPluginZip(dir=DIR){
- const files=fs.readdirSync(dir).filter(f=>/\.(php|txt|md)$/.test(f)).sort();
+ const files=fs.readdirSync(dir).filter(f=>/\.(php|js|txt|md)$/.test(f)).sort();
  const local=[],central=[];let offset=0;
  for(const file of files){
   const data=fs.readFileSync(path.join(dir,file)),name=Buffer.from('contentscale-connect/'+file),crc=crc32(data);

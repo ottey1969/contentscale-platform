@@ -101,7 +101,8 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
   const emails=((await pool.query("SELECT value FROM page_tracker_settings WHERE key='notify_emails'")).rows[0]||{}).value||[];
   res.json({success:true,pages:await overview(),credits:{used:await usedCredits(),limit:await budget(),per_check:E.LIMITS.CREDITS_PER_CHECK},serper:!!search,emails,max_pages:E.LIMITS.MAX_PAGES})});
  // Add a page: read it, find its questions, measure the main question right away.
- app.post('/api/owner/pages',owner,async(req,res)=>{await ready;
+ // Adding a page: the owner's form and the WordPress plugin (a paired site, its own pages) use the same steps.
+ const addHandler=async(req,res)=>{await ready;
   try{const b=req.body||{};
    if(!search)return res.status(409).json({success:false,error:'Serper.dev is not configured (SERPER_API_KEY in Railway)'});
    const v=validatePublicUrl(String(b.url||'').trim());if(v.error)return res.status(400).json({success:false,error:v.error});
@@ -134,8 +135,15 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
    for(const q of found.questions){const row=(await pool.query('INSERT INTO page_tracker_questions(page_id,query,source) VALUES($1,$2,$3) ON CONFLICT (page_id,query) DO UPDATE SET active=TRUE,source=EXCLUDED.source RETURNING *',[page.id,q.query,q.source])).rows[0];
     if(found.first&&found.first.query===q.query)await pool.query(`INSERT INTO page_tracker_results(question_id,checked_at,day,status,position,site_position,site_url) VALUES($1,$2,$3,'OK',$4,$5,$6)
      ON CONFLICT (question_id,day) DO NOTHING`,[row.id,now(),day(now()),found.first.position,found.first.site_position,found.first.site_url])}
+   // Owner 2026-12-07: the first positions right away, not in the next hourly pass ("people want to see action"); then
+   // every other day. The main question was measured by the same search that found the suggestions.
+   await pass({pageId:page.id,force:true}).catch(()=>{});
    res.json({success:true,id:Number(page.id),questions:found.questions,gsc_note:gscNote,pages:await overview()});
-  }catch(e){res.status(503).json({success:false,error:'Temporarily unavailable'})}});
+  }catch(e){res.status(503).json({success:false,error:'Temporarily unavailable'})}};
+ app.post('/api/owner/pages',owner,addHandler);
+ async function addPage(b){const out={status:200,body:null};await addHandler({body:b},{status(c){out.status=c;return this},json(x){out.body=x;return this}});return out}
+ // One tracked page by its address (for the plugin), or null.
+ async function pageByUrl(url){await ready;const r=(await pool.query('SELECT id FROM page_tracker_pages WHERE url=$1',[url])).rows[0];return r?(await overview(r.id))[0]:null}
  const byId=fn=>[owner,async(req,res)=>{await ready;const p=(await pool.query('SELECT * FROM page_tracker_pages WHERE id=$1',[Number(req.params.id)])).rows[0];
   if(!p)return res.status(404).json({success:false,error:'Not found'});try{await fn(p,req,res)}catch(e){res.status(503).json({success:false,error:'Temporarily unavailable'})}}];
  app.post('/api/owner/pages/:id/questions',...byId(async(p,req,res)=>{
@@ -143,6 +151,7 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
   if(q.split(' ').length<2||q.length>120||/https?:|www\./.test(q))return res.status(400).json({success:false,error:'A question of at least two words'});
   if((await pool.query('SELECT COUNT(*)::int AS n FROM page_tracker_questions WHERE page_id=$1 AND active',[p.id])).rows[0].n>=E.LIMITS.QUESTIONS)return res.status(409).json({success:false,error:'At most '+E.LIMITS.QUESTIONS+' questions per page: remove one first'});
   await pool.query("INSERT INTO page_tracker_questions(page_id,query,source) VALUES($1,$2,'added by the owner') ON CONFLICT (page_id,query) DO UPDATE SET active=TRUE",[p.id,q]);
+  await pass({pageId:p.id,force:true}).catch(()=>{});
   res.json({success:true,pages:await overview()})}));
  // A Search Console export added to a tracked page: its questions join (up to the limit), its totals are shown.
  app.post('/api/owner/pages/:id/gsc-export',...byId(async(p,req,res)=>{
@@ -157,6 +166,7 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
   for(const q of m.rows){if(have.length+added.length>=E.LIMITS.QUESTIONS)break;if([...have,...added].some(h=>E.similar(h,q.query)))continue;
    await pool.query('INSERT INTO page_tracker_questions(page_id,query,source) VALUES($1,$2,$3) ON CONFLICT (page_id,query) DO UPDATE SET active=TRUE,source=EXCLUDED.source',[p.id,q.query,(m.exact?EXACT_LABEL:EXPORT_LABEL)+': '+q.impressions+' impressions']);added.push(q.query)}
   await pool.query('UPDATE page_tracker_pages SET gsc_export=$2 WHERE id=$1',[p.id,JSON.stringify({uploaded_at:now().toISOString(),page:m.page,queries:ex.queries.length})]);
+  if(added.length)await pass({pageId:p.id,force:true}).catch(()=>{});
   res.json({success:true,added,matched:m.rows.length,exact:m.exact,page_totals:m.page,pages:await overview()})}));
  app.post('/api/owner/pages/:id/share',...byId(async(p,req,res)=>{
   let token=p.share_token;
@@ -202,7 +212,7 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
   return {checked,changes};
  }
  if(schedule){const iv=setInterval(()=>{ready.then(()=>pass()).catch(()=>{})},3600000);if(iv.unref)iv.unref()}
- return {pass};
+ return {pass,addPage,pageByUrl};
 }
 
 // Client (served as a file: no inline script). All page data is set with textContent.
