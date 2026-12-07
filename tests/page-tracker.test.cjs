@@ -1,0 +1,119 @@
+'use strict';
+// Page tracker (owner 2026-12-07): a link in, its Google positions out — per page, Serper.dev only.
+const test=require('node:test'),assert=require('node:assert/strict');
+const E=require('../src/page-tracker/engine.cjs');
+const {sign}=require('../src/owner-session.cjs');
+
+const URL_A='https://nl.contentscale.site/rank-tracker/';
+const html=`<!doctype html><html><head><title>Gratis rank tracker | ContentScale</title></head><body><main><article>
+<h1>Gratis rank tracker: zie waar je in Google staat</h1><p>${'Met de gratis rank tracker zie je per zoekwoord je positie in Google, elke week, met een e-mail. '.repeat(8)}</p></article></main></body></html>`;
+
+test('position of the exact page; another page of the same site is named, not counted as this page',()=>{
+ const org=['https://a.test/','https://nl.contentscale.site/','https://b.test/','https://nl.contentscale.site/rank-tracker'];
+ assert.deepEqual(E.positions(org,URL_A),{position:4,site_position:2,site_url:'https://nl.contentscale.site/'});
+ assert.deepEqual(E.positions(['https://a.test/'],URL_A),{position:null,site_position:null,site_url:null});
+ assert.deepEqual(E.positions([URL_A],URL_A),{position:1,site_position:1,site_url:null});
+});
+
+test('questions: Search Console first, then the H1 main part, then Google suggestions that share the page words; nothing invented',async()=>{
+ const asked=[];
+ const search=async q=>{asked.push(q);return {status:'OK',organic:['https://x.test/',URL_A],related:['gratis rank tracker google','beste pizza amsterdam','rank tracker'],paa:['Hoe werkt een rank tracker in Google?']}};
+ const r=await E.discover({url:URL_A,html,country:'nl',language:'nl',search,gscRows:[{query:'rank tracker gratis',impressions:40},{query:'positie google checken',impressions:90}]});
+ // "gratis rank tracker" (the H1) is the same search as the Search Console question "rank tracker gratis": kept once.
+ assert.deepEqual(r.questions.map(q=>q.query),['positie google checken','rank tracker gratis','hoe werkt een rank tracker in google']);
+ assert.match(r.questions[0].source,/Search Console: 90 impressions/);
+ assert.deepEqual(asked,[{query:'gratis rank tracker',country:'nl',language:'nl'}],'one search: the main question');
+ assert.deepEqual(r.first,{query:'gratis rank tracker',position:2,site_position:2,site_url:null},'the first measurement comes with it');
+ assert.ok(!r.questions.some(q=>/pizza/.test(q.query)),'a suggestion that does not fit the page is left out');
+ assert.ok(!r.questions.some(q=>q.query==='gratis rank tracker google'),'a near-duplicate of a question already in the list is left out');
+});
+
+test('Search Console export (owner 2026-12-07 "upload page gsc"): questions of this page from the uploaded export',()=>{
+ const queries=[{query:'gratis rank tracker',impressions:120},{query:'rank tracker gratis google',impressions:30},{query:'google positie checken gratis',impressions:3},
+  {query:'beste pizza amsterdam',impressions:900},{query:'seo',impressions:5000},{query:'rank tracker',impressions:80}];
+ const pages=new Map([['https://nl.contentscale.site/rank-tracker',{clicks:2,impressions:1131,position:54.5}]]);
+ const r=E.fromExport({url:URL_A,html,export:{pages,queries}});
+ assert.deepEqual(r.rows.map(x=>x.query),['gratis rank tracker','rank tracker','rank tracker gratis google']);
+ assert.ok(!r.rows.some(x=>/positie checken/.test(x.query)),'half of its words are not on the page: left out');
+ assert.deepEqual(r.page,{clicks:2,impressions:1131,position:54.5});
+ assert.ok(!r.rows.some(x=>/pizza|^seo$/.test(x.query)),'not the page’s words: left out; one word is never enough');
+});
+
+test('an export filtered on the exact page: all its queries are this page’s, without word matching (owner: "zip of exacte page")',()=>{
+ const GX=require('../src/growth-tests/gsc-export.cjs');
+ const files={'Filters.csv':'Filter,Value\nSearch type,Web (text-based)\nPage,https://nl.contentscale.site/rank-tracker/\nDate,Last 3 months\n',
+  'Queries.csv':'Top queries,Clicks,Impressions,CTR,Position\nwaar sta ik in google,1,80,1%,12\nseo,0,40,0%,60\nrank tracker,0,30,0%,20\n'};
+ const ex=GX.parseExport(files);assert.equal(ex.page_filter,'https://nl.contentscale.site/rank-tracker/');
+ const r=E.fromExport({url:URL_A,html,export:ex});
+ assert.equal(r.exact,true);assert.deepEqual(r.rows.map(x=>x.query),['waar sta ik in google','seo','rank tracker'],'exact: also words that are not on the page');
+ const other=E.fromExport({url:'https://nl.contentscale.site/seo-check/',html,export:ex});
+ assert.deepEqual([other.rows,other.other_page],[[],'https://nl.contentscale.site/rank-tracker/']);
+ const nl=GX.parseExport({'Filters.csv':'Filter,Waarde\nPagina,https://nl.contentscale.site/rank-tracker/\n','Queries.csv':files['Queries.csv']});
+ assert.equal(nl.page_filter,'https://nl.contentscale.site/rank-tracker/','Dutch export');
+});
+
+test('a change worth an e-mail: 10 places or more, or into/out of the top 10',()=>{
+ assert.equal(E.notable(25,12),'up 13 places');assert.equal(E.notable(12,8),'into the top 10');
+ assert.equal(E.notable(9,null),'out of the top 10');assert.equal(E.notable(30,35),null);assert.equal(E.notable(null,null),null);
+});
+
+const DB=process.env.GROWTH_E2E_DATABASE_URL||'';
+const KEY='growth-tests-secret-0123456789';
+const cookie=()=>{const exp=Date.now()+3600000;return 'gf_admin='+exp+'.'+sign(KEY,String(exp))};
+test('page tracker end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not set'},async t=>{
+ const express=require('express'),request=require('supertest'),{Pool}=require('pg');
+ const pool=new Pool({connectionString:DB});t.after(()=>pool.end());
+ for(const x of ['page_tracker_results','page_tracker_questions','page_tracker_pages','page_tracker_settings'])await pool.query('DROP TABLE IF EXISTS '+x);
+ const {registerPageTracker}=require('../src/page-tracker/routes.cjs');
+ const start=Date.parse('2026-12-07T08:00:00Z');let clock=start;const DAY=86400000;
+ let rank=40,calls=0,fail=false;
+ const search=async({query})=>{calls++;if(fail)return {status:'FAILED',error:'Serper HTTP 500'};
+  const org=Array.from({length:100},(_,i)=>'https://other'+i+'.test/');if(rank)org[rank-1]=URL_A;return {status:'OK',organic:org,related:[],paa:[]}};
+ const readHtml=async url=>url===URL_A?{status:200,html,truncated:false}:{status:301,html:'',truncated:false};
+ const mails=[];
+ const app=express();app.use(express.json());
+ const {pass}=registerPageTracker(app,pool,{adminKey:KEY,readHtml,search,monthlyCredits:20,sendMail:async m=>{mails.push(m);return true},now:()=>new Date(clock),schedule:false});
+ const api=(m,p,b)=>request(app)[m]('/api/owner/pages'+p).set('Cookie',cookie()).send(b);
+ await t.test('owner only',async()=>{await request(app).get('/api/owner/pages').expect(404);assert.equal((await request(app).get('/owner/pages').expect(302)).headers.location,'/owner');
+  const js=await request(app).get('/owner/pages.js').set('Cookie',cookie()).expect(200);assert.doesNotThrow(()=>new Function(js.text))});
+ await t.test('add a link: questions found, the main one measured right away',async()=>{
+  await api('post','',{url:'https://nl.contentscale.site/oud/'}).expect(422);
+  const r=(await api('post','',{url:URL_A,country:'nl',language:'nl'}).expect(200)).body;
+  assert.deepEqual(r.questions.map(q=>q.query),['gratis rank tracker']);
+  assert.equal(r.pages[0].questions[0].now.position,40);assert.equal(calls,1);
+  await api('post','/'+r.id+'/questions',{query:'rank tracker'}).expect(200);
+  await api('post','/'+r.id+'/questions',{query:'x'}).expect(400);
+ });
+ await t.test('every other day, within the monthly budget; a failed check is no position; e-mail on a notable change',async()=>{
+  await api('post','/settings',{emails:'owner@example.com'}).expect(200);
+  await pass();assert.equal(calls,2,'the added question is measured; the main one was measured today');
+  clock+=DAY;await pass();assert.equal(calls,2,'nothing after one day');
+  clock+=DAY;rank=8;await pass();assert.equal(calls,4);
+  assert.equal(mails.length,1);assert.match(mails[0].html,/“gratis rank tracker”: #40 → #8 \(into the top 10\)/);
+  clock+=2*DAY;fail=true;await pass();
+  const p=(await api('get','').expect(200)).body;
+  assert.equal(p.pages[0].questions[0].now.position,8,'a failed check does not replace the last position');
+  assert.equal(p.credits.used,12);
+  clock+=2*DAY;fail=false;await pass();
+  assert.equal((await api('get','').expect(200)).body.credits.used,16);
+  clock+=2*DAY;await pass();
+  assert.equal((await api('get','').expect(200)).body.credits.used,20,'one more pair fits the budget of 20');
+  clock+=2*DAY;const before=calls;await pass();assert.equal(calls,before,'budget used up: no more checks this month');
+ });
+ await t.test('Search Console export: on a tracked page and when adding a page (ZIP or CSV)',async()=>{
+  const id=(await api('get','')).body.pages[0].id;
+  const queriesCsv='Top queries,Clicks,Impressions,CTR,Position\ngratis rank tracker google,1,300,0.3%,40\nbeste pizza amsterdam,0,900,0%,9\nrank tracker google gratis zien,0,50,0%,30\n';
+  const b64=t=>Buffer.from(t).toString('base64');
+  assert.match((await api('post','/'+id+'/gsc-export',{file_base64:b64('nothing,here\n1,2'),name:'x.csv'}).expect(400)).body.error,/not a Search Console export/);
+  const r=(await api('post','/'+id+'/gsc-export',{file_base64:b64(queriesCsv),name:'Queries.csv'}).expect(200)).body;
+  assert.deepEqual(r.added,['rank tracker google gratis zien'],'"gratis rank tracker google" is the same search as the tracked "gratis rank tracker"; pizza is not this page');
+  const q=r.pages[0].questions.find(x=>x.query==='rank tracker google gratis zien');assert.match(q.source,/^Search Console export \(matched by the page’s words\): 50 impressions/);
+  const pagesCsv='Top pages,Clicks,Impressions,CTR,Position\nhttps://nl.contentscale.site/rank-tracker/,2,1131,0.2%,54.51\n';
+  const r2=(await api('post','/'+id+'/gsc-export',{file_base64:b64(pagesCsv),name:'Pages.csv'}).expect(200)).body;
+  assert.deepEqual(r2.pages[0].gsc_export.page,{clicks:2,impressions:1131,position:54.51});
+ });
+ await t.test('stop tracking deletes the page and its positions',async()=>{
+  const id=(await api('get','')).body.pages[0].id;await api('post','/'+id+'/delete',{}).expect(200);
+  assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM page_tracker_results')).rows[0].n,0);
+ });
+});

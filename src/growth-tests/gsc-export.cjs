@@ -35,9 +35,11 @@ const dec=s=>{const v=Number(String(s||'').replace(/[^\d.,]/g,'').replace(',','.
 
 // Pages and queries from the export (CSV files from the ZIP, or a single uploaded CSV).
 function parseExport(files){
- const pages=new Map(),queries=[];let sawPages=false,sawQueries=false;
+ const pages=new Map(),queries=[];let sawPages=false,sawQueries=false,pageFilter=null;
  for(const [name,text] of Object.entries(files)){
   const {head,rows}=csvRows(text);const col=re=>head.findIndex(h=>re.test(h));
+  // Filters.csv: an export made with a page filter ("Page" / "Pagina" = the address) holds the queries of that page only.
+  if(/filter/.test(plain(name))){for(const r of rows){if(/^(page|pagina|pagine|seite|url)\b/i.test(String(r[0]||'').trim())){const m=String(r[1]||'').match(/https?:\/\/\S+/);if(m)pageFilter=m[0]}}continue}
   const ic=col(/click|klik/),ii=col(/impression|vertoning|impresion/),ip=col(/position|positie|posicion/);
   const iu=col(/page|pagina/),iq=col(/quer|zoekopdracht|consulta/);
   if(ii<0)continue;
@@ -47,7 +49,7 @@ function parseExport(files){
    for(const r of rows){const q=String(r[iq]||'').trim();if(q)queries.push({query:q,clicks:ic>=0?int(r[ic]):0,impressions:int(r[ii]),position:ip>=0?dec(r[ip]):null})}}
  }
  if(!sawPages&&!sawQueries)throw Error('GSC_EXPORT_EMPTY');
- return {pages,queries,has:{pages:sawPages,queries:sawQueries}};
+ return {pages,queries,page_filter:pageFilter,has:{pages:sawPages,queries:sawQueries}};
 }
 
 const STOP=new Set('de het een en van in op te voor met is wat hoe je jouw uw bij aan of als dat die dit zijn kan om naar ook niet the a an and of in on to for with is what how your you el la los las un una y del en para con es que como su por'.split(' '));
