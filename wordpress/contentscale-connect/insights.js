@@ -1,8 +1,8 @@
 /* ContentScale box in the editor: score, core answer, a better core answer to copy, Google positions.
    Talks only to this site (admin-ajax). All text from ContentScale is set with textContent. Nothing on the page changes. */
 (function () {
-  var box = document.getElementById('contentscale-insights');
-  if (!box || !window.ContentScaleInsights) { return; }
+  var box = document.getElementById('contentscale-insights-app');
+  if (!box || !box.getAttribute('data-post') || !window.ContentScaleInsights) { return; }
   var cfg = window.ContentScaleInsights;
   function el(tag, text, style) { var e = document.createElement(tag); if (text != null) { e.textContent = text; } if (style) { e.setAttribute('style', style); } return e; }
   function call(action, extra) {
