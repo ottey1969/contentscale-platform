@@ -63605,6 +63605,8 @@ require('./growth-tests/routes.cjs').registerGrowthTests(app, pool);
 // Page tracker (owner 2026-12-07): paste a link, see its Google positions every other day (Serper.dev).
 const pageTrackerApi = require('./page-tracker/routes.cjs').registerPageTracker(app, pool);
 // ContentScale in the WordPress editor (owner 2026-12-07): score, core answer and positions for a paired site's own pages.
+// Self-service: a site administrator connects the plugin for free in one click (verified by reading the site itself).
+require('./wp-plugin-accounts.cjs').registerWpPluginAccounts(app, pool);
 require('./wp-insights.cjs').registerWpInsights(app, pool, { pageTracker: pageTrackerApi });
 // Free internal link audit, the public entry to WP Connect (owner 2026-12-03).
 require('./free-link-audit.cjs').registerFreeLinkAudit(app, pool);

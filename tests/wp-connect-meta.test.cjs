@@ -80,7 +80,7 @@ test('the plugin file is valid PHP and is loaded by the plugin; plugin version r
  execFileSync('php',['-l',path.join(dir,'meta-write.php')]);
  const main=fs.readFileSync(path.join(dir,'contentscale-connect.php'),'utf8');
  assert.match(main,/require_once __DIR__ \. "\/meta-write\.php";/);
- assert.match(main,/Version: 0\.11\.0/);
+ assert.match(main,/Version: 0\.12\.0/);
 });
 
 // ---------- the ContentScale routes (real Express + Postgres; WordPress is a stand-in) ----------
