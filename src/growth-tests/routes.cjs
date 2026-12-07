@@ -572,7 +572,6 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
   if(!issues.length&&b.gsc_csv){try{gscData=P.gscFromCsv(b.gsc_csv)}catch{issues.push('gsc_csv: a Search Console “Pages” export (CSV) with the columns page and impressions')}}
   if(queue&&!queue.configured())issues.push('AI Overview checks are not possible: DataForSEO is not configured (DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD in Railway)');
   if(issues.length)return res.status(400).json({success:false,issues});
-  if(site&&/perfectroofingteam\.com$/i.test(site.hostname))return res.status(400).json({success:false,issues:['Perfect Roofing Team is the protected baseline: it is never a test site']});
   const params={site:site.origin,country:b.country,language:b.language,device:b.device,gsc_property:b.gsc_property||null,gsc:b.gsc_csv?'uploaded':b.gsc_property?'connected':'none',
    overrides:b.overrides&&typeof b.overrides==='object'?Object.fromEntries(Object.entries(b.overrides).filter(([,v])=>R.TYPES.includes(v)).slice(0,50)):{},from_plan:Number(b.from_plan)||null};
   const plan=(await pool.query("INSERT INTO growth_test_plans(site,params,status,progress) VALUES($1,$2,'RUNNING',$3) RETURNING id",[params.site,params,{step:'start'}])).rows[0];
@@ -606,7 +605,7 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
    result.gsc=gscNote;
    await set('DONE',{result,progress:{step:'done'}});
   }catch(e){
-   const msg={PROTECTED_SITE:'Perfect Roofing Team is the protected baseline',INVENTORY_EMPTY:'No pages found: the site’s WordPress page list could not be read',
+   const msg={INVENTORY_EMPTY:'No pages found: the site’s WordPress page list could not be read',
     AIO_UNAVAILABLE:'No AI Overview check succeeded'+(e&&e.detail?': '+e.detail:''),BUDGET:'The AI Overview budget is used up'}[e&&e.message]||'The plan could not be made';
    await set('FAILED',{error:msg}).catch(()=>{});
   }
