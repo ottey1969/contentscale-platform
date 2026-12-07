@@ -76,6 +76,8 @@ test('page tracker end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL no
   if(/redirect-away/.test(u))return {status:200,html,truncated:false,final_url:'https://elsewhere.test/'};return {status:404,html:'',truncated:false,final_url:u}};
  const mails=[];
  const app=express();app.use(express.json());
+ // Like src/index.js: the main app registers /share/:token (Pre-Write shares) before the page tracker.
+ app.get('/share/:token',(req,res)=>res.status(404).send('Not found'));
  const {pass}=registerPageTracker(app,pool,{adminKey:KEY,readHtml,search,monthlyCredits:20,sendMail:async m=>{mails.push(m);return true},now:()=>new Date(clock),schedule:false});
  const api=(m,p,b)=>request(app)[m]('/api/owner/pages'+p).set('Cookie',cookie()).send(b);
  await t.test('owner only',async()=>{await request(app).get('/api/owner/pages').expect(404);assert.equal((await request(app).get('/owner/pages').expect(302)).headers.location,'/owner');
@@ -135,8 +137,9 @@ test('page tracker end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL no
   assert.equal(v.url,URL_A);assert.ok(v.questions.length>=1&&v.questions[0].series.length>=1);
   const flat=JSON.stringify(v);for(const k of ['gsc_property','share_url','emails','credits','"id"'])assert.ok(!flat.includes(k),'no '+k+' in the shared view');
   const html=await request(app).get('/share/page/'+token).expect(200);
-  assert.match(html.text,/noindex/);assert.match(html.text,/\/share\/page\.js/);assert.equal(html.headers['x-robots-tag'],'noindex');
-  const js=await request(app).get('/share/page.js').expect(200);assert.doesNotThrow(()=>new Function(js.text));
+  assert.match(html.text,/noindex/);assert.match(html.text,/\/page-share\.js/);assert.equal(html.headers['x-robots-tag'],'noindex');
+  // Not under /share/<one segment>: the main app already has /share/:token (live 2026-12-07: the script answered 404).
+  const js=await request(app).get('/page-share.js').expect(200);assert.doesNotThrow(()=>new Function(js.text));
   await request(app).get('/api/share/page/short').expect(404);
   const renewed=(await api('post','/'+id+'/share',{renew:true}).expect(200)).body.share_url;assert.notEqual(renewed,s.share_url);
   await request(app).get('/api/share/page/'+token).expect(404);
