@@ -88,7 +88,7 @@ function contentscale_insights_box($post) {
         return;
     }
     $locale = strtolower(substr((string) get_locale(), 0, 2));
-    printf('<div id="contentscale-insights" data-post="%d" data-language="%s" data-country="%s"></div>',
+    printf('<div id="contentscale-insights-app" data-post="%d" data-language="%s" data-country="%s"></div>',
         (int) $post->ID, esc_attr($locale), esc_attr($locale === 'en' ? 'us' : $locale));
 }
 
