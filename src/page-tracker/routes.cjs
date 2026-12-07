@@ -135,6 +135,9 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
    for(const q of found.questions){const row=(await pool.query('INSERT INTO page_tracker_questions(page_id,query,source) VALUES($1,$2,$3) ON CONFLICT (page_id,query) DO UPDATE SET active=TRUE,source=EXCLUDED.source RETURNING *',[page.id,q.query,q.source])).rows[0];
     if(found.first&&found.first.query===q.query)await pool.query(`INSERT INTO page_tracker_results(question_id,checked_at,day,status,position,site_position,site_url) VALUES($1,$2,$3,'OK',$4,$5,$6)
      ON CONFLICT (question_id,day) DO NOTHING`,[row.id,now(),day(now()),found.first.position,found.first.site_position,found.first.site_url])}
+   // Owner 2026-12-07: the first positions right away, not in the next hourly pass ("people want to see action"); then
+   // every other day. The main question was measured by the same search that found the suggestions.
+   await pass({pageId:page.id,force:true}).catch(()=>{});
    res.json({success:true,id:Number(page.id),questions:found.questions,gsc_note:gscNote,pages:await overview()});
   }catch(e){res.status(503).json({success:false,error:'Temporarily unavailable'})}};
  app.post('/api/owner/pages',owner,addHandler);
@@ -148,6 +151,7 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
   if(q.split(' ').length<2||q.length>120||/https?:|www\./.test(q))return res.status(400).json({success:false,error:'A question of at least two words'});
   if((await pool.query('SELECT COUNT(*)::int AS n FROM page_tracker_questions WHERE page_id=$1 AND active',[p.id])).rows[0].n>=E.LIMITS.QUESTIONS)return res.status(409).json({success:false,error:'At most '+E.LIMITS.QUESTIONS+' questions per page: remove one first'});
   await pool.query("INSERT INTO page_tracker_questions(page_id,query,source) VALUES($1,$2,'added by the owner') ON CONFLICT (page_id,query) DO UPDATE SET active=TRUE",[p.id,q]);
+  await pass({pageId:p.id,force:true}).catch(()=>{});
   res.json({success:true,pages:await overview()})}));
  // A Search Console export added to a tracked page: its questions join (up to the limit), its totals are shown.
  app.post('/api/owner/pages/:id/gsc-export',...byId(async(p,req,res)=>{
@@ -162,6 +166,7 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
   for(const q of m.rows){if(have.length+added.length>=E.LIMITS.QUESTIONS)break;if([...have,...added].some(h=>E.similar(h,q.query)))continue;
    await pool.query('INSERT INTO page_tracker_questions(page_id,query,source) VALUES($1,$2,$3) ON CONFLICT (page_id,query) DO UPDATE SET active=TRUE,source=EXCLUDED.source',[p.id,q.query,(m.exact?EXACT_LABEL:EXPORT_LABEL)+': '+q.impressions+' impressions']);added.push(q.query)}
   await pool.query('UPDATE page_tracker_pages SET gsc_export=$2 WHERE id=$1',[p.id,JSON.stringify({uploaded_at:now().toISOString(),page:m.page,queries:ex.queries.length})]);
+  if(added.length)await pass({pageId:p.id,force:true}).catch(()=>{});
   res.json({success:true,added,matched:m.rows.length,exact:m.exact,page_totals:m.page,pages:await overview()})}));
  app.post('/api/owner/pages/:id/share',...byId(async(p,req,res)=>{
   let token=p.share_token;

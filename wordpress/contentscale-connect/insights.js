@@ -44,7 +44,7 @@
     box.appendChild(draftArea);
     box.appendChild(el('p', 'Google positions', 'margin:12px 0 2px;font-weight:600'));
     if (d.positions && d.positions.tracked) {
-      if (!d.positions.questions.length) { box.appendChild(el('p', 'Tracked; the first positions follow within the hour.', 'font-size:12px')); }
+      if (!d.positions.questions.length) { box.appendChild(el('p', 'Tracked. No position could be read right now; the next check follows within two days.', 'font-size:12px')); }
       d.positions.questions.forEach(function (q) {
         var change = '';
         if (q.measured && q.before) { var a = q.before.position == null ? 101 : q.before.position, b = q.now == null ? 101 : q.now; change = a === b ? ' (=)' : (b < a ? ' (▲' + (a - b) + ')' : ' (▼' + (b - a) + ')'); }
