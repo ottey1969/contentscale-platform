@@ -30,13 +30,14 @@ test('questions: Search Console first, then the H1 main part, then Google sugges
 
 test('Search Console export (owner 2026-12-07 "upload page gsc"): questions of this page from the uploaded export',()=>{
  const queries=[{query:'gratis rank tracker',impressions:120},{query:'rank tracker gratis google',impressions:30},{query:'google positie checken gratis',impressions:3},
-  {query:'beste pizza amsterdam',impressions:900},{query:'seo',impressions:5000},{query:'rank tracker',impressions:80}];
+  {query:'beste pizza amsterdam',impressions:900},{query:'seo',impressions:5000},{query:'rank tracker',impressions:80},{query:'gratis rank inc',impressions:500}];
  const pages=new Map([['https://nl.contentscale.site/rank-tracker',{clicks:2,impressions:1131,position:54.5}]]);
  const r=E.fromExport({url:URL_A,html,export:{pages,queries}});
  assert.deepEqual(r.rows.map(x=>x.query),['gratis rank tracker','rank tracker','rank tracker gratis google']);
  assert.ok(!r.rows.some(x=>/positie checken/.test(x.query)),'half of its words are not on the page: left out');
  assert.deepEqual(r.page,{clicks:2,impressions:1131,position:54.5});
  assert.ok(!r.rows.some(x=>/pizza|^seo$/.test(x.query)),'not the page’s words: left out; one word is never enough');
+ assert.ok(!r.rows.some(x=>/inc/.test(x.query)),'two of three words is not enough: another company’s name is left out');
 });
 
 test('an export filtered on the exact page: all its queries are this page’s, without word matching (owner: "zip of exacte page")',()=>{
@@ -69,7 +70,10 @@ test('page tracker end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL no
  let rank=40,calls=0,fail=false;
  const search=async({query})=>{calls++;if(fail)return {status:'FAILED',error:'Serper HTTP 500'};
   const org=Array.from({length:100},(_,i)=>'https://other'+i+'.test/');if(rank)org[rank-1]=URL_A;return {status:'OK',organic:org,related:[],paa:[]}};
- const readHtml=async url=>url===URL_A?{status:200,html,truncated:false}:{status:301,html:'',truncated:false};
+ // Like the real reader: a redirect is followed only when redirects are allowed, and final_url is the address reached.
+ const readHtml=async(url,opt={})=>{const u=url===URL_A.slice(0,-1)?(opt.redirects?URL_A:null):url;if(!u)throw Object.assign(Error('REDIRECT_LIMIT'),{code:'REDIRECT_LIMIT'});
+  if(u===URL_A)return {status:200,html,truncated:false,final_url:URL_A};if(u==='https://elsewhere.test/')return {status:200,html,truncated:false,final_url:u};
+  if(/redirect-away/.test(u))return {status:200,html,truncated:false,final_url:'https://elsewhere.test/'};return {status:404,html:'',truncated:false,final_url:u}};
  const mails=[];
  const app=express();app.use(express.json());
  const {pass}=registerPageTracker(app,pool,{adminKey:KEY,readHtml,search,monthlyCredits:20,sendMail:async m=>{mails.push(m);return true},now:()=>new Date(clock),schedule:false});
@@ -77,8 +81,11 @@ test('page tracker end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL no
  await t.test('owner only',async()=>{await request(app).get('/api/owner/pages').expect(404);assert.equal((await request(app).get('/owner/pages').expect(302)).headers.location,'/owner');
   const js=await request(app).get('/owner/pages.js').set('Cookie',cookie()).expect(200);assert.doesNotThrow(()=>new Function(js.text))});
  await t.test('add a link: questions found, the main one measured right away',async()=>{
-  await api('post','',{url:'https://nl.contentscale.site/oud/'}).expect(422);
-  const r=(await api('post','',{url:URL_A,country:'nl',language:'nl'}).expect(200)).body;
+  assert.match((await api('post','',{url:'https://nl.contentscale.site/oud/'}).expect(422)).body.error,/HTTP 404/);
+  assert.match((await api('post','',{url:'https://nl.contentscale.site/redirect-away/'}).expect(422)).body.error,/redirects to another site/);
+  // Live 2026-12-07: the link without its trailing slash gave 422. It is followed to the final address.
+  const r=(await api('post','',{url:URL_A.slice(0,-1),country:'nl',language:'nl'}).expect(200)).body;
+  assert.equal(r.pages[0].url,URL_A,'the final address is tracked');
   assert.deepEqual(r.questions.map(q=>q.query),['gratis rank tracker']);
   assert.equal(r.pages[0].questions[0].now.position,40);assert.equal(calls,1);
   await api('post','/'+r.id+'/questions',{query:'rank tracker'}).expect(200);
