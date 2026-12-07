@@ -1,0 +1,50 @@
+name: Test log end to end
+# The test log (AI Overview tests, planner, core answers on autopilot) against real PostgreSQL: slots, guards, planner,
+# drafts, approval, reminder e-mails and the WordPress publication with backup. Without this job the end-to-end tests
+# only run where a developer has a local database.
+on:
+  pull_request:
+    paths:
+      - 'src/growth-tests/**'
+      - 'tests/growth-tests-*.test.cjs'
+      - '.github/workflows/growth-tests-e2e.yml'
+  push:
+    branches: [ main ]
+    paths:
+      - 'src/growth-tests/**'
+      - 'tests/growth-tests-*.test.cjs'
+jobs:
+  growth-tests-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: growth_tests_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U test -d growth_tests_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies (no browser download)
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+        run: npm ci --ignore-scripts
+      - name: Test log, planner, Search Console export and core answers on real PostgreSQL
+        env:
+          GROWTH_E2E_DATABASE_URL: postgres://test:test@127.0.0.1:5432/growth_tests_test
+        # One file at a time: every end-to-end test drops and creates the same tables.
+        run: |
+          node --test --test-concurrency=1 tests/growth-tests-log.test.cjs
+          node --test --test-concurrency=1 tests/growth-tests-planner.test.cjs
+          node --test --test-concurrency=1 tests/growth-tests-gsc-export.test.cjs
+          node --test --test-concurrency=1 tests/growth-tests-autopilot.test.cjs
+      - name: Golden owner cases (AGENTS.md)
+        run: node --test tests/golden-owner-cases.test.cjs

@@ -56,6 +56,23 @@ test('core answer: skips the byline and the "this article explains" intro, prefe
  assert.equal(P.pageFacts(O+'/d/',wrap(['By Jane Doe · Roofing specialist · Published on 3 March 2026 · Updated on 9 March 2026 after the latest inspection season round'])).answer.startsWith('By '),false);
 });
 
+test('question from the H1: its main part, not the subtitle, year or "de gids" (live plan 5)',()=>{
+ const q=h1=>P.questionOf({url:O+'/x/',h1},null).query;
+ assert.equal(q('Internationale SEO: de gids voor 2026 voor NL'),'internationale seo');
+ assert.equal(q('Hoe AI-zoek werkt: van chunks tot antwoorden met RAG en vector search'),'hoe ai zoek werkt');
+ assert.equal(q('AEO vs GEO vs SEO: het verschil en wanneer je wat inzet'),'aeo vs geo vs seo');
+ assert.equal(q('Website verkeer gedaald? Zo vind en herstel je de oorzaak'),'website verkeer gedaald');
+ assert.equal(q('Dakreparatie kosten in Lodi'),'dakreparatie kosten in lodi','no subtitle: the H1 stays');
+});
+
+test('two pages with nearly the same question are not paired (live plan 5: wat is geo / generative engine optimization geo)',()=>{
+ const pg=(u,q)=>({url:O+u,query:q,incoming:1,words:900,linkSet:new Set(),gscQueries:null});
+ const r=P.pairs([pg('/a/','generative engine optimization geo'),pg('/b/','wat is generative engine optimization geo'),pg('/c/','dakgoot vervangen kosten')],{draw:()=>0});
+ assert.ok(r.pairs.every(p=>!(/generative/.test(p.treated.query)&&/generative/.test(p.control.query))));
+ assert.ok(P.similarQuestions('generative engine optimization geo','generative engine optimization geo ai overviews rankings'));
+ assert.equal(P.similarQuestions('content scaling','seo check'),false);
+});
+
 test('exclusions: homepage, contact, case study, hub, other market, unreadable, too little text, each with its reason',async()=>{
  const r=await plan(site());
  const reason=u=>(r.excluded.find(x=>x.url===O+u)||{}).reason||'';

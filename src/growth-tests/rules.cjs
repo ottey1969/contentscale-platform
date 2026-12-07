@@ -96,6 +96,14 @@ function coreAnswerState(html,{before,after}){
  const text=low(mainText(html)),a=low(after),b=low(before);
  return {after_found:!!a&&text.includes(a),before_found:!!b&&text.includes(b)};
 }
+// The answer as the page shows it: WordPress may print ’ for ' and – for -. When a paragraph equals the agreed answer
+// apart from such characters, its exact text is what the page shows (and what the guard must cut out).
+const typo=t=>low(t).replace(/[’‘‚′`]/g,"'").replace(/[“”„″]/g,'"').replace(/[–—]/g,'-').replace(/\s+([,.:;!?)])/g,'$1').replace(/\(\s+/g,'(');
+function renderedAnswer(html,text){
+ if(!text)return null;let hit=null;const want=typo(text);
+ walk(parse(String(html||'')),n=>{if(!hit&&n.tagName==='p'){const t=norm(textOf(n));if(typo(t)===want)hit=t}});
+ return hit;
+}
 // For the guard: the page's frozen-part fingerprint, cutting out whichever agreed answer is on the page now.
 function guardPrint(html,page,type){
  if(type!=='MICROSEMANTICS'||page.role!=='TREATED')return fingerprint(html,page.url);
@@ -269,5 +277,5 @@ function validateTest(body){
  return issues;
 }
 
-module.exports={RULES,TYPES,FROZEN,PART_LABEL,fingerprint,guardPrint,changedParts,coreAnswerState,contentLinks,linksTo,citation,windows,slotAt,
+module.exports={renderedAnswer,RULES,TYPES,FROZEN,PART_LABEL,fingerprint,guardPrint,changedParts,coreAnswerState,contentLinks,linksTo,citation,windows,slotAt,
  plannedSlots,slotResults,counts,guardCoverage,execution,outcome,validateTest,coreAnswerIssue,DEVICE_CHOICES,devicesOf,combinedOutcome,organicPosition,pageKey,DAY,STEP,RANK_EVERY_MS};

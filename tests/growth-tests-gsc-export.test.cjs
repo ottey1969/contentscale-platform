@@ -41,3 +41,14 @@ test('questions are matched to pages by their words; one question belongs to one
  assert.equal(m.get('https://nl.contentscale.site/seo-check/').query,'gratis seo check');
  assert.equal(m.get('https://nl.contentscale.site/internationale-seo/').query,'wat is internationale seo',"'seo' alone (9000 impressions) is not a match");
 });
+
+test('short words such as "ai" count; a one-word topic matches when it is the page slug (live 2026-12-07)',()=>{
+ const qs=[{query:'ai content',clicks:0,impressions:576,position:40},{query:'google ai content richtlijnen',clicks:0,impressions:1,position:40},
+  {query:'wat is geo',clicks:0,impressions:30,position:50},{query:'generative engine optimization geo',clicks:0,impressions:1,position:60},{query:'seo',clicks:0,impressions:9000,position:80}];
+ const m=GX.matchQueries([{url:'https://nl.contentscale.site/ai-content-en-google/',words:'ai content en google wat telt wat riskant ai content en google'},
+  {url:'https://nl.contentscale.site/wat-is-geo/',words:'wat is geo generative engine optimization wat is geo'},
+  {url:'https://nl.contentscale.site/seo-check/',words:'gratis seo check seo check'}],qs);
+ assert.equal(m.get('https://nl.contentscale.site/ai-content-en-google/').query,'ai content');
+ assert.equal(m.get('https://nl.contentscale.site/wat-is-geo/').query,'wat is geo');
+ assert.equal(m.has('https://nl.contentscale.site/seo-check/'),false,"'seo' alone is not the slug's topic");
+});
