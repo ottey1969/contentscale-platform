@@ -124,6 +124,25 @@ test('page tracker end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL no
   const r2=(await api('post','/'+id+'/gsc-export',{file_base64:b64(pagesCsv),name:'Pages.csv'}).expect(200)).body;
   assert.deepEqual(r2.pages[0].gsc_export.page,{clicks:2,impressions:1131,position:54.51});
  });
+ await t.test('share link (owner 2026-12-07): read-only view of one page; no owner data; can be stopped',async()=>{
+  const id=(await api('get','')).body.pages[0].id;
+  await request(app).post('/api/owner/pages/'+id+'/share').expect(404);
+  const s=(await api('post','/'+id+'/share',{}).expect(200)).body;
+  assert.match(s.share_url,/^https:\/\/app\.contentscale\.site\/share\/page\/[A-Za-z0-9_-]{24}$/);
+  assert.equal((await api('post','/'+id+'/share',{}).expect(200)).body.share_url,s.share_url,'the same link again');
+  const token=s.share_url.split('/').pop();
+  const v=(await request(app).get('/api/share/page/'+token).expect(200)).body.page;
+  assert.equal(v.url,URL_A);assert.ok(v.questions.length>=1&&v.questions[0].series.length>=1);
+  const flat=JSON.stringify(v);for(const k of ['gsc_property','share_url','emails','credits','"id"'])assert.ok(!flat.includes(k),'no '+k+' in the shared view');
+  const html=await request(app).get('/share/page/'+token).expect(200);
+  assert.match(html.text,/noindex/);assert.match(html.text,/\/share\/page\.js/);assert.equal(html.headers['x-robots-tag'],'noindex');
+  const js=await request(app).get('/share/page.js').expect(200);assert.doesNotThrow(()=>new Function(js.text));
+  await request(app).get('/api/share/page/short').expect(404);
+  const renewed=(await api('post','/'+id+'/share',{renew:true}).expect(200)).body.share_url;assert.notEqual(renewed,s.share_url);
+  await request(app).get('/api/share/page/'+token).expect(404);
+  await api('post','/'+id+'/unshare',{}).expect(200);
+  await request(app).get('/api/share/page/'+renewed.split('/').pop()).expect(404);
+ });
  await t.test('stop tracking deletes the page and its positions',async()=>{
   const id=(await api('get','')).body.pages[0].id;await api('post','/'+id+'/delete',{}).expect(200);
   assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM page_tracker_results')).rows[0].n,0);
