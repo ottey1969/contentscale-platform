@@ -49,6 +49,9 @@ function registerPageTracker(app,pool,{adminKey=adminKeyOf(process.env),readHtml
  // Credits used this calendar month (2 per check, failed calls included: Serper charges them too).
  const usedCredits=async()=>(await pool.query("SELECT COUNT(*)::int AS n FROM page_tracker_results WHERE checked_at>=date_trunc('month',$1::timestamptz)",[now()])).rows[0].n*E.LIMITS.CREDITS_PER_CHECK;
  const day=d=>new Date(d).toISOString().slice(0,10);
+ // The page tracker's own monthly budget: set by the owner on the page (owner 2026-12-07: "3000 is wrong" — the Serper
+ // balance is 49,646). It is a ceiling for this tool only; the Serper balance itself is shared with other tools.
+ const budget=async()=>{const r=(await pool.query("SELECT value FROM page_tracker_settings WHERE key='monthly_credits'")).rows[0];const n=r&&Number(r.value);return Number.isFinite(n)&&n>=0?n:monthlyCredits};
  async function save(q,page,r){
   const p=r.status==='OK'?E.positions(r.organic,page.url):{position:null,site_position:null,site_url:null};
   await pool.query(`INSERT INTO page_tracker_results(question_id,checked_at,day,status,position,site_position,site_url,error) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
@@ -79,7 +82,7 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
  app.get('/owner/pages.js',(req,res)=>{headers(res);if(!ownerSessionValid(req,adminKey))return res.status(404).end();res.type('js').send('('+client.toString()+')()')});
  app.get('/api/owner/pages',owner,async(req,res)=>{await ready;
   const emails=((await pool.query("SELECT value FROM page_tracker_settings WHERE key='notify_emails'")).rows[0]||{}).value||[];
-  res.json({success:true,pages:await overview(),credits:{used:await usedCredits(),limit:monthlyCredits,per_check:E.LIMITS.CREDITS_PER_CHECK},serper:!!search,emails,max_pages:E.LIMITS.MAX_PAGES})});
+  res.json({success:true,pages:await overview(),credits:{used:await usedCredits(),limit:await budget(),per_check:E.LIMITS.CREDITS_PER_CHECK},serper:!!search,emails,max_pages:E.LIMITS.MAX_PAGES})});
  // Add a page: read it, find its questions, measure the main question right away.
  app.post('/api/owner/pages',owner,async(req,res)=>{await ready;
   try{const b=req.body||{};
@@ -88,7 +91,7 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
    const country=String(b.country||'nl').toLowerCase(),language=String(b.language||'nl').toLowerCase();
    if(!/^[a-z]{2}$/.test(country)||!/^[a-z]{2}$/.test(language))return res.status(400).json({success:false,error:'Country and language: two letters, e.g. nl'});
    if((await pool.query('SELECT COUNT(*)::int AS n FROM page_tracker_pages')).rows[0].n>=E.LIMITS.MAX_PAGES)return res.status(409).json({success:false,error:'At most '+E.LIMITS.MAX_PAGES+' pages'});
-   if(await usedCredits()+E.LIMITS.CREDITS_PER_CHECK>monthlyCredits)return res.status(409).json({success:false,error:'The monthly Serper budget of the page tracker is used up'});
+   if(await usedCredits()+E.LIMITS.CREDITS_PER_CHECK>await budget())return res.status(409).json({success:false,error:'The monthly Serper budget of the page tracker is used up'});
    const r=await readHtml(v.url,{redirects:0,limit:1500000}).catch(()=>null);
    if(!readable(r))return res.status(422).json({success:false,error:'The page could not be read completely (status '+(r&&r.status||'—')+'); a redirect is not followed: paste the final address'});
    let gscRows=[],gscNote=null;const prop=String(b.gsc_property||'').trim();
@@ -139,6 +142,11 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
   await pool.query('DELETE FROM page_tracker_pages WHERE id=$1',[p.id]);res.json({success:true,pages:await overview()})}));
  // Measure now what is due (at most one result per question per day).
  app.post('/api/owner/pages/:id/run',...byId(async(p,req,res)=>{await pass({pageId:p.id,force:true});res.json({success:true,pages:await overview()})}));
+ app.post('/api/owner/pages/budget',owner,async(req,res)=>{await ready;
+  const n=Math.floor(Number((req.body||{}).monthly_credits));
+  if(!Number.isFinite(n)||n<0||n>1000000)return res.status(400).json({success:false,error:'A number of credits per month (0 – 1,000,000)'});
+  await pool.query("INSERT INTO page_tracker_settings(key,value) VALUES('monthly_credits',$1::jsonb) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value",[JSON.stringify(n)]);
+  res.json({success:true,credits:{used:await usedCredits(),limit:n,per_check:E.LIMITS.CREDITS_PER_CHECK}})});
  app.post('/api/owner/pages/settings',owner,async(req,res)=>{await ready;
   const x=require('../growth-measurement-reminders.cjs').parseEmails((req.body||{}).emails);
   if(x.invalid.length)return res.status(400).json({success:false,error:'Not an e-mail address: '+x.invalid.join(', ')});
@@ -155,7 +163,7 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
    const last=q.last?Date.parse(q.last):0;
    if(last&&day(last)===day(t))continue;
    if(!force&&last&&t-last<E.LIMITS.EVERY_MS-3600000)continue;
-   if(await usedCredits()+E.LIMITS.CREDITS_PER_CHECK>monthlyCredits)break;
+   if(await usedCredits()+E.LIMITS.CREDITS_PER_CHECK>await budget())break;
    const r=await search({query:q.query,country:q.country,language:q.language});checked++;
    const p=await save(q,{url:q.url},r);
    if(r.status==='OK'&&q.last){const n=E.notable(q.prev,p.position);if(n)changes.push({url:q.url,query:q.query,from:q.prev,to:p.position,what:n})}
@@ -195,7 +203,9 @@ function client(){
  function render(d){
   app.textContent='';
   var f=el('div',{class:'card'});f.appendChild(el('h2',null,'Add a page'));
-  f.appendChild(el('p',{class:d.serper?'muted':'pill'},d.serper?'Serper.dev: '+d.credits.used+' of '+d.credits.limit+' credits used this month ('+d.credits.per_check+' per check, every question every other day).':'Serper.dev is not configured (SERPER_API_KEY in Railway).'));
+  f.appendChild(el('p',{class:d.serper?'muted':'pill'},d.serper?'Page tracker: '+d.credits.used+' of its own budget of '+d.credits.limit+' Serper credits used this month ('+d.credits.per_check+' per check, every question every other day; about '+(d.credits.per_check*15)+' per question per month). Your Serper balance itself is on serper.dev and is shared with the other tools.':'Serper.dev is not configured (SERPER_API_KEY in Railway).'));
+  var bl=el('label',null,'Monthly budget of the page tracker (Serper credits)');var bi=el('input',{type:'number',min:'0',step:'100','aria-label':'Monthly budget in Serper credits'});bi.value=d.credits.limit;bl.appendChild(bi);f.appendChild(bl);
+  var bb=el('button',{type:'button'},'Save budget'),bm=el('span',{class:'muted',role:'status'});bb.onclick=async function(){try{var x=await api('/budget',{method:'POST',body:JSON.stringify({monthly_credits:bi.value})});d.credits=x.credits;bm.textContent=' Saved: '+x.credits.limit+' credits per month'}catch(e){bm.textContent=' '+e.message}};f.appendChild(bb);f.appendChild(bm);
   var v={};[['url','https://nl.contentscale.site/rank-tracker/'],['country','nl'],['language','nl'],['gsc_property','optional, e.g. https://nl.contentscale.site/']].forEach(function(x){var l=el('label',null,x[0]==='gsc_property'?'Search Console property (optional: the real searches of the page)':x[0]);var i=el('input',{placeholder:x[1]});if(x[0]==='country'||x[0]==='language')i.value=x[1];v[x[0]]=i;l.appendChild(i);f.appendChild(l)});
   var fl=el('label',null,'Or the Search Console export (optional, ZIP): best filtered on this page — Performance → + New → Page → Exact URL → Export → Download CSV');var file=el('input',{type:'file',accept:'.zip,.csv'});fl.appendChild(file);f.appendChild(fl);
   var go=el('button',{type:'button'},'Track this page'),m=el('p',{class:'muted',role:'status'});

@@ -99,6 +99,11 @@ test('page tracker end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL no
   clock+=2*DAY;await pass();
   assert.equal((await api('get','').expect(200)).body.credits.used,20,'one more pair fits the budget of 20');
   clock+=2*DAY;const before=calls;await pass();assert.equal(calls,before,'budget used up: no more checks this month');
+  // Owner 2026-12-07 ("3000 is wrong"): the owner sets the budget on the page; a higher budget lets the checks go on.
+  await api('post','/budget',{monthly_credits:-5}).expect(400);
+  assert.equal((await api('post','/budget',{monthly_credits:8000}).expect(200)).body.credits.limit,8000);
+  assert.equal((await api('get','').expect(200)).body.credits.limit,8000);
+  clock+=2*DAY;await pass();assert.equal(calls,before+2,'checks again within the new budget');
  });
  await t.test('Search Console export: on a tracked page and when adding a page (ZIP or CSV)',async()=>{
   const id=(await api('get','')).body.pages[0].id;
