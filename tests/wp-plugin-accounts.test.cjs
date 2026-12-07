@@ -29,7 +29,7 @@ test('plugin files: free-connect.php valid, loaded before insights, version rais
  execFileSync('php',['-l',path.join(dir,'free-connect.php')]);
  const main=fs.readFileSync(path.join(dir,'contentscale-connect.php'),'utf8');
  assert.ok(main.indexOf('/free-connect.php')>0&&main.indexOf('/free-connect.php')<main.indexOf('/insights.php'));
- assert.match(main,/Version: 0\.12\.0/);
+ assert.match(main,/Version: 0\.12\.1/);
  const src=fs.readFileSync(path.join(dir,'free-connect.php'),'utf8');
  assert.match(src,/hash_equals\(\(string\) \(\$pending\['id'\] \?\? ''\), \$id\)/,'the id must match');
  assert.match(src,/text\/plain/);assert.doesNotMatch(src,/application_password|WP_Application_Passwords/,'no WordPress password for the free connection');

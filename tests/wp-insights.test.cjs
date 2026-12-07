@@ -44,7 +44,7 @@ test('plugin files: valid PHP and JS, loaded by the plugin, in the zip, version 
  execFileSync('php',['-l',path.join(dir,'insights.php')]);
  execFileSync(process.execPath,['--check',path.join(dir,'insights.js')]);
  const main=fs.readFileSync(path.join(dir,'contentscale-connect.php'),'utf8');
- assert.match(main,/require_once __DIR__ \. "\/insights\.php";/);assert.match(main,/Version: 0\.12\.0/);
+ assert.match(main,/require_once __DIR__ \. "\/insights\.php";/);assert.match(main,/Version: 0\.12\.1/);
  const zip=require('../src/wp-connect-plugin-zip.cjs').buildPluginZip().toString('latin1');
  assert.ok(zip.includes('contentscale-connect/insights.js')&&zip.includes('contentscale-connect/insights.php'));
  const js=fs.readFileSync(path.join(dir,'insights.js'),'utf8');
@@ -114,4 +114,16 @@ test('route end to end (Postgres): signed, own pages only, score cached, draft, 
   await pool.query("INSERT INTO wp_insights_usage(site_key,kind) SELECT $1::text,'draft' FROM generate_series(1,$2)",[String(site),W.LIMITS.draft]);
   assert.match((await call('draft',{url:URL_A}).expect(429)).body.error,/daily limit/);
  });
+});
+
+test('editor box: the element with data-post has its own id, not the meta box id WordPress puts on the wrapper',()=>{
+ // WordPress renders add_meta_box('X',…) as <div id="X" class="postbox">. An inner div with the same id
+ // made getElementById return the wrapper, so post=null reached admin-ajax and the box said "Access denied.".
+ const dir=path.join(__dirname,'..','wordpress','contentscale-connect');
+ const php=fs.readFileSync(path.join(dir,'insights.php'),'utf8'),js=fs.readFileSync(path.join(dir,'insights.js'),'utf8');
+ const boxId=php.match(/add_meta_box\('([^']+)'/)[1];
+ const holder=php.match(/<div id="([^"]+)" data-post=/)[1];
+ const read=js.match(/getElementById\('([^']+)'\)/)[1];
+ assert.notEqual(holder,boxId,'inner id must differ from the meta box id');
+ assert.equal(read,holder,'the script reads the element that carries data-post');
 });
