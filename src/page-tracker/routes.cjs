@@ -21,7 +21,9 @@ async function ensure(pool){
   'CREATE TABLE IF NOT EXISTS page_tracker_settings(key TEXT PRIMARY KEY,value JSONB NOT NULL)',
   'ALTER TABLE page_tracker_pages ADD COLUMN IF NOT EXISTS gsc_export JSONB',
   // Share link (owner 2026-12-07): a read-only view of one page for others; the owner can stop it.
-  'ALTER TABLE page_tracker_pages ADD COLUMN IF NOT EXISTS share_token TEXT UNIQUE'])await pool.query(sql);
+  'ALTER TABLE page_tracker_pages ADD COLUMN IF NOT EXISTS share_token TEXT UNIQUE',
+  // Who added the page: NULL the owner, "paired:<site>" a site paired by the owner, "plugin:<account>" a free plugin site.
+  'ALTER TABLE page_tracker_pages ADD COLUMN IF NOT EXISTS source TEXT'])await pool.query(sql);
 }
 const readable=r=>r&&r.status===200&&!r.truncated&&r.html;
 // An uploaded Search Console export (the ZIP from Performance → Export, or one of its CSV files), as base64.
@@ -49,7 +51,12 @@ function registerPageTracker(app,pool,{adminKey=adminKeyOf(process.env),readHtml
  const owner=(req,res,next)=>{headers(res);if(!ownerSessionValid(req,adminKey))return res.status(404).json({success:false,error:'Not found'});next()};
  const ready=ensure(pool).catch(()=>{});
  // Credits used this calendar month (2 per check, failed calls included: Serper charges them too).
- const usedCredits=async()=>(await pool.query("SELECT COUNT(*)::int AS n FROM page_tracker_results WHERE checked_at>=date_trunc('month',$1::timestamptz)",[now()])).rows[0].n*E.LIMITS.CREDITS_PER_CHECK;
+ // Free plugin sites have their own monthly ceiling, so they can never use the owner's budget (owner 2026-12-07).
+ const isFree=src=>/^plugin:/.test(String(src||''));
+ const usedCredits=async(free=false)=>(await pool.query(`SELECT COUNT(*)::int AS n FROM page_tracker_results r JOIN page_tracker_questions q ON q.id=r.question_id
+  JOIN page_tracker_pages p ON p.id=q.page_id WHERE r.checked_at>=date_trunc('month',$1::timestamptz) AND (COALESCE(p.source,'') LIKE 'plugin:%')=$2`,[now(),free])).rows[0].n*E.LIMITS.CREDITS_PER_CHECK;
+ const freeBudget=Number(process.env.PAGE_TRACKER_FREE_MONTHLY_CREDITS)||2000;
+ async function countBySource(src){await ready;return (await pool.query('SELECT COUNT(*)::int AS n FROM page_tracker_pages WHERE source=$1',[src])).rows[0].n}
  const day=d=>new Date(d).toISOString().slice(0,10);
  // The page tracker's own monthly budget: set by the owner on the page (owner 2026-12-07: "3000 is wrong" — the Serper
  // balance is 49,646). It is a ceiling for this tool only; the Serper balance itself is shared with other tools.
@@ -66,7 +73,7 @@ function registerPageTracker(app,pool,{adminKey=adminKeyOf(process.env),readHtml
   const qs=(await pool.query('SELECT * FROM page_tracker_questions WHERE active ORDER BY id')).rows;
   const rs=(await pool.query("SELECT r.* FROM page_tracker_results r JOIN page_tracker_questions q ON q.id=r.question_id WHERE q.active ORDER BY r.day")).rows;
   return pages.map(p=>({id:Number(p.id),url:p.url,title:p.title,country:p.country,language:p.language,gsc_property:p.gsc_property,gsc_export:p.gsc_export,created_at:p.created_at,
-   share_url:p.share_token?appUrl+'/share/page/'+p.share_token:null,
+   share_url:p.share_token?appUrl+'/share/page/'+p.share_token:null,source:p.source||null,
    questions:qs.filter(q=>String(q.page_id)===String(p.id)).map(q=>{const series=rs.filter(r=>String(r.question_id)===String(q.id)).map(r=>({day:day(r.day),status:r.status,position:r.position,site_position:r.site_position,site_url:r.site_url}));
     const ok=series.filter(x=>x.status==='OK');return {id:Number(q.id),query:q.query,source:q.source,series,now:ok.length?ok[ok.length-1]:null,before:ok.length>1?ok[ok.length-2]:null}})}));
  }
@@ -108,8 +115,10 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
    const v=validatePublicUrl(String(b.url||'').trim());if(v.error)return res.status(400).json({success:false,error:v.error});
    const country=String(b.country||'nl').toLowerCase(),language=String(b.language||'nl').toLowerCase();
    if(!/^[a-z]{2}$/.test(country)||!/^[a-z]{2}$/.test(language))return res.status(400).json({success:false,error:'Country and language: two letters, e.g. nl'});
-   if((await pool.query('SELECT COUNT(*)::int AS n FROM page_tracker_pages')).rows[0].n>=E.LIMITS.MAX_PAGES)return res.status(409).json({success:false,error:'At most '+E.LIMITS.MAX_PAGES+' pages'});
-   if(await usedCredits()+E.LIMITS.CREDITS_PER_CHECK>await budget())return res.status(409).json({success:false,error:'The monthly Serper budget of the page tracker is used up'});
+   const free=isFree(b.source);
+   if(!free&&(await pool.query("SELECT COUNT(*)::int AS n FROM page_tracker_pages WHERE COALESCE(source,'') NOT LIKE 'plugin:%'")).rows[0].n>=E.LIMITS.MAX_PAGES)return res.status(409).json({success:false,error:'At most '+E.LIMITS.MAX_PAGES+' pages'});
+   if(free&&(await pool.query("SELECT COUNT(*)::int AS n FROM page_tracker_pages WHERE source LIKE 'plugin:%'")).rows[0].n>=300)return res.status(409).json({success:false,error:'The free service follows no more pages right now'});
+   if(await usedCredits(free)+E.LIMITS.CREDITS_PER_CHECK>(free?freeBudget:await budget()))return res.status(409).json({success:false,error:'The monthly Serper budget of the page tracker is used up'});
    // A link without its trailing slash (or http, or www) is redirected by most sites: follow it within the same site and
    // track the final address (owner 2026-12-07: a pasted link gave 422).
    let r=await readHtml(v.url,{redirects:3,limit:1500000}).catch(e=>({error:String(e&&(e.code||e.message)||'unreachable')}));
@@ -128,9 +137,9 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
     exportTotals=m.page;if(!gscRows.length){gscRows=m.rows;label=m.exact?EXACT_LABEL:EXPORT_LABEL}}
    const found=await E.discover({url:v.url,html:r.html,country,language,gscRows,gscLabel:label,search});
    if(!found.questions.length)return res.status(422).json({success:false,error:'No question found for this page (no usable H1 or title, and no Search Console data)'});
-   const page=(await pool.query(`INSERT INTO page_tracker_pages(url,country,language,gsc_property,title) VALUES($1,$2,$3,$4,$5)
+   const page=(await pool.query(`INSERT INTO page_tracker_pages(url,country,language,gsc_property,title,source) VALUES($1,$2,$3,$4,$5,$6)
     ON CONFLICT (url) DO UPDATE SET country=EXCLUDED.country,language=EXCLUDED.language,gsc_property=EXCLUDED.gsc_property,title=EXCLUDED.title,paused=FALSE RETURNING *`,
-    [v.url,country,language,prop||null,found.title||found.h1||null])).rows[0];
+    [v.url,country,language,prop||null,found.title||found.h1||null,b.source?String(b.source).slice(0,60):null])).rows[0];
    if(ex)await pool.query('UPDATE page_tracker_pages SET gsc_export=$2 WHERE id=$1',[page.id,JSON.stringify({uploaded_at:now().toISOString(),page:exportTotals,queries:ex.queries.length})]);
    for(const q of found.questions){const row=(await pool.query('INSERT INTO page_tracker_questions(page_id,query,source) VALUES($1,$2,$3) ON CONFLICT (page_id,query) DO UPDATE SET active=TRUE,source=EXCLUDED.source RETURNING *',[page.id,q.query,q.source])).rows[0];
     if(found.first&&found.first.query===q.query)await pool.query(`INSERT INTO page_tracker_results(question_id,checked_at,day,status,position,site_position,site_url) VALUES($1,$2,$3,'OK',$4,$5,$6)
@@ -195,13 +204,13 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
   if(!search)return {checked:0};
   const due=(await pool.query(`SELECT q.*,p.url,p.country,p.language,(SELECT MAX(checked_at) FROM page_tracker_results r WHERE r.question_id=q.id) AS last,
    (SELECT position FROM page_tracker_results r WHERE r.question_id=q.id AND r.status='OK' ORDER BY day DESC LIMIT 1) AS prev
-   FROM page_tracker_questions q JOIN page_tracker_pages p ON p.id=q.page_id WHERE q.active AND NOT p.paused AND ($1::bigint IS NULL OR p.id=$1) ORDER BY q.id`,[pageId])).rows;
+   ,p.source FROM page_tracker_questions q JOIN page_tracker_pages p ON p.id=q.page_id WHERE q.active AND NOT p.paused AND ($1::bigint IS NULL OR p.id=$1) ORDER BY q.id`,[pageId])).rows;
   const t=now().getTime(),changes=[];let checked=0;
   for(const q of due){
    const last=q.last?Date.parse(q.last):0;
    if(last&&day(last)===day(t))continue;
    if(!force&&last&&t-last<E.LIMITS.EVERY_MS-3600000)continue;
-   if(await usedCredits()+E.LIMITS.CREDITS_PER_CHECK>await budget())break;
+   if(await usedCredits(isFree(q.source))+E.LIMITS.CREDITS_PER_CHECK>(isFree(q.source)?freeBudget:await budget()))continue;
    const r=await search({query:q.query,country:q.country,language:q.language});checked++;
    const p=await save(q,{url:q.url},r);
    if(r.status==='OK'&&q.last){const n=E.notable(q.prev,p.position);if(n)changes.push({url:q.url,query:q.query,from:q.prev,to:p.position,what:n})}
@@ -212,7 +221,7 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
   return {checked,changes};
  }
  if(schedule){const iv=setInterval(()=>{ready.then(()=>pass()).catch(()=>{})},3600000);if(iv.unref)iv.unref()}
- return {pass,addPage,pageByUrl};
+ return {pass,addPage,pageByUrl,countBySource};
 }
 
 // Client (served as a file: no inline script). All page data is set with textContent.
@@ -257,7 +266,7 @@ function client(mode){
  }
  function card(p,d){var c=el('div',{class:'card'});
    var h=el('h3');var a=el('a',{href:p.url,target:'_blank',rel:'noopener'},p.title||p.url);h.appendChild(a);c.appendChild(h);
-   c.appendChild(el('p',{class:'muted'},p.url+' · '+p.country+' · '+p.language+(p.gsc_property?' · Search Console '+p.gsc_property:'')+' · since '+String(p.created_at).slice(0,10)));
+   c.appendChild(el('p',{class:'muted'},p.url+' · '+p.country+' · '+p.language+(p.gsc_property?' · Search Console '+p.gsc_property:'')+' · since '+String(p.created_at).slice(0,10)+(!share&&p.source?(/^plugin:/.test(p.source)?' · added by a free plugin site':' · added from a connected WordPress site'):'')));
    if(p.gsc_export&&p.gsc_export.page){var gx=p.gsc_export.page;c.appendChild(el('p',{class:'muted'},'Search Console export ('+String(p.gsc_export.uploaded_at).slice(0,10)+'): '+gx.impressions+' impressions, '+gx.clicks+' clicks, average position '+(gx.position==null?'—':gx.position)+' (all searches of the page, the period of the export).'))}
    var t=el('table'),hr=el('tr');(share?['','Question','Where it comes from','Now','Change','Site']:['','Question','Where it comes from','Now','Change','Site','']).forEach(function(x){hr.appendChild(el('th',null,x))});t.appendChild(hr);
    p.questions.forEach(function(q,i){var r=el('tr');var sw=el('td');sw.appendChild(el('span',{style:'display:inline-block;width:10px;height:10px;border-radius:50%;background:'+COL[i%COL.length]}));r.appendChild(sw);

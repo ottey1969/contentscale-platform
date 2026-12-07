@@ -59,6 +59,9 @@ function contentscale_connect_settings_page() {
         'app_passwords' => array('error', __('Application Passwords are switched off on this site, so it cannot be connected.', 'contentscale-connect')),
         'expired' => array('error', __('This code was already used or has expired. Ask for a new code in WP Connect.', 'contentscale-connect')),
         'failed' => array('error', __('ContentScale could not confirm the connection. Nothing was changed. Try again with a new code.', 'contentscale-connect')),
+        'free_connected' => array('success', __('Connected for free. Open a published page or post: the ContentScale box is in the sidebar.', 'contentscale-connect')),
+        'free_failed' => array('error', __('The free connection did not work. Nothing was changed.', 'contentscale-connect') . ' ' . (string) get_option('contentscale_free_error', '')),
+        'free_disconnected' => array('success', __('The free connection was removed.', 'contentscale-connect')),
     );
     echo '<div class="wrap"><h1>ContentScale Connect</h1>';
     if (isset($messages[$notice])) {
@@ -79,6 +82,9 @@ function contentscale_connect_settings_page() {
         submit_button(__('Disconnect', 'contentscale-connect'), 'secondary');
         echo '</form></div>';
         return;
+    }
+    if (function_exists('contentscale_free_connect_section')) {
+        contentscale_free_connect_section();
     }
     echo '<p>' . esc_html__('Paste the pairing code you received from ContentScale. No password needs to be shared: this site creates a separate application password for ContentScale, which you can remove here at any time.', 'contentscale-connect') . '</p>';
     echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
