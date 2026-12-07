@@ -141,6 +141,11 @@ function plannedSlots(win,now){
  return until<=win.start?0:Math.ceil((until-win.start)/STEP);
 }
 
+function closedSlots(win,now){
+ if(!win||now<=win.start)return 0;
+ return now>=win.end?Math.ceil((win.end-win.start)/STEP):Math.floor((now-win.start)/STEP);
+}
+
 // One result per planned slot: the successful attempt if there is one, otherwise the last attempt.
 function slotResults(checks){
  const by=new Map();
@@ -161,7 +166,9 @@ function add(x,c){
 function counts(checks,pages,exp,now=Date.now(),ranks=[]){
  const w=windows(exp),planned={BASELINE:plannedSlots({start:w.baseline.start,end:w.baseline.end},now),FOLLOW_UP:plannedSlots(w.follow_up,now)};
  const per={};for(const p of pages)per[p.id]={page_id:p.id,url:p.url,role:p.role,query:p.query,BASELINE:emptyCell(),FOLLOW_UP:emptyCell()};
- for(const c of slotResults(checks)){const q=per[c.page_id];if(q&&q[c.phase])add(q[c.phase],c)}
+ // Missed: a slot whose time has passed without a result. The slot that is still open is not missed yet.
+ const closed={BASELINE:closedSlots({start:w.baseline.start,end:w.baseline.end},now),FOLLOW_UP:closedSlots(w.follow_up,now)},doneClosed={};
+ for(const c of slotResults(checks)){const q=per[c.page_id];if(q&&q[c.phase]){add(q[c.phase],c);if(c.slot<closed[c.phase]){const k=c.page_id+'|'+c.phase;doneClosed[k]=(doneClosed[k]||0)+1}}}
  for(const c of checks){const q=per[c.page_id];if(q&&q[c.phase]&&c.status==='FAILED')q[c.phase].failed_attempts++}
  // Position up to 100 (Serper.dev) per question and phase: how often it was read, how often the page was found, average.
  for(const q of Object.values(per))for(const ph of ['BASELINE','FOLLOW_UP'])q[ph].rank={read:0,found:0,sum:0,average:null};
@@ -169,7 +176,7 @@ function counts(checks,pages,exp,now=Date.now(),ranks=[]){
  for(const q of Object.values(per))for(const ph of ['BASELINE','FOLLOW_UP']){const x=q[ph].rank;x.average=x.found?Math.round(x.sum/x.found*10)/10:null;delete x.sum}
  const groups={TREATED:{BASELINE:emptyCell(),FOLLOW_UP:emptyCell()},CONTROL:{BASELINE:emptyCell(),FOLLOW_UP:emptyCell()}};
  for(const q of Object.values(per))for(const ph of ['BASELINE','FOLLOW_UP']){
-  q[ph].planned=planned[ph];q[ph].missed=Math.max(0,planned[ph]-q[ph].done);
+  q[ph].planned=planned[ph];q[ph].missed=Math.max(0,closed[ph]-(doneClosed[q.page_id+'|'+ph]||0));
   const g=groups[q.role]&&groups[q.role][ph];if(!g)continue;for(const k of Object.keys(g))g[k]+=q[ph][k];
  }
  return {...groups,questions:Object.values(per)};
