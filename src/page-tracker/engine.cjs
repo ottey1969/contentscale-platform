@@ -11,8 +11,10 @@ const plain=t=>norm(t).toLowerCase().normalize('NFD').replace(/\p{M}/gu,'');
 const STOP=new Set(('de het een en van in op te voor met is wat hoe je jouw uw bij aan of als dat die dit zijn worden kan om naar ook niet meer '+
  'the a an and of in on to for with is what how your you are can do does el la los las un una y del en para con es que como su por').split(' '));
 const tokens=t=>new Set((plain(t).match(/[\p{L}\p{N}]+/gu)||[]).filter(w=>w.length>=2&&!STOP.has(w)));
-// Two questions that are the same search: all content words of the shorter one are in the other.
-function similar(a,b){const x=tokens(a),y=tokens(b);if(!x.size||!y.size)return false;let n=0;for(const w of x)if(y.has(w))n++;return n===Math.min(x.size,y.size)}
+// Two questions that are the same search: all content words of the shorter one are in the other and it adds at most one
+// word ("gratis rank tracker" / "gratis rank tracker google"); "rank tracker" and a longer question are different searches.
+function similar(a,b){const x=tokens(a),y=tokens(b);if(!x.size||!y.size)return false;let n=0;for(const w of x)if(y.has(w))n++;
+ return n===Math.min(x.size,y.size)&&Math.abs(x.size-y.size)<=1}
 // The main part of a heading: before a colon, question mark, dash or pipe ("Gratis rank tracker: zie waar…" → "gratis rank tracker").
 function mainPart(h){const clean=t=>plain(t).replace(/[^\p{L}\p{N} ]+/gu,' ').replace(/\s+/g,' ').trim();
  const full=clean(h),main=clean(String(h||'').split(/[:?|–—]|\s-\s/)[0]);return (main.split(' ').length>=2?main:full).split(' ').slice(0,8).join(' ')}
@@ -45,18 +47,28 @@ function positions(organic,pageUrl){
 function fits(q,pageWords){const t=[...tokens(q)];if(t.length<2)return false;const hit=t.filter(w=>pageWords.has(w)).length;return hit>=2&&hit/t.length>=0.6}
 // The questions of a page. gscRows: [{query,impressions}] of this page (may be empty). search: Serper (one call for the
 // main question; its result is also the first measurement).
-async function discover({url,html,country,language,gscRows=[],search}){
+async function discover({url,html,country,language,gscRows=[],gscLabel='Search Console',search}){
  const facts=P.pageFacts(url,html);
  const main=mainPart(facts.h1||facts.title);
  const pageWords=tokens([facts.title,facts.h1,new URL(url).pathname.replace(/[-/_]/g,' ')].join(' '));
  const out=[],seen=new Set();
  const add=(query,source)=>{const q=plain(query).replace(/[?!.]+$/,'');if(!q||q.split(' ').length<2||seen.has(q)||out.length>=LIMITS.QUESTIONS)return;
   if([...seen].some(s=>similar(s,q)))return;seen.add(q);out.push({query:q,source})};
- for(const r of [...gscRows].sort((a,b)=>(b.impressions||0)-(a.impressions||0)))add(r.query,'Search Console: '+(r.impressions||0)+' impressions');
+ for(const r of [...gscRows].sort((a,b)=>(b.impressions||0)-(a.impressions||0)))add(r.query,gscLabel+': '+(r.impressions||0)+' impressions');
  let first=null;
  if(main){first=await search({query:main,country,language});add(main,'from the page: the main part of its H1')}
  if(first&&first.status==='OK')for(const s of [...first.related,...first.paa])if(fits(s,pageWords))add(s,'Google suggests it next to the results for “'+main+'”');
  return {questions:out,first:first&&first.status==='OK'?{query:plain(main),...positions(first.organic,url)}:null,title:facts.title,h1:facts.h1};
+}
+// The uploaded Search Console export (Performance → Export → ZIP) has the pages and the queries as two separate lists:
+// which query belongs to this page is not in it. A query counts for this page when its words are (nearly) all the page's
+// own words (title, H1, address); one word is never enough. Most impressions first. The page row gives its totals.
+function fromExport({url,html,export:ex}){
+ const facts=P.pageFacts(url,html);
+ const pageWords=tokens([facts.title,facts.h1,new URL(url).pathname.replace(/[-/_]/g,' ')].join(' '));
+ const rows=(ex.queries||[]).filter(q=>q.impressions>0&&fits(q.query,pageWords)).sort((a,b)=>b.impressions-a.impressions)
+  .map(q=>({query:plain(q.query),impressions:q.impressions}));
+ return {rows,page:(ex.pages&&ex.pages.get(R.pageKey(url)))||null};
 }
 // A change worth an e-mail: 10 places or more, or into/out of the top 10.
 function notable(prev,now){
@@ -65,4 +77,4 @@ function notable(prev,now){
  if((a>10)!==(b>10))return b<=10?'into the top 10':'out of the top 10';
  return Math.abs(a-b)>=10?(b<a?'up '+(a-b)+' places':'down '+(b-a)+' places'):null;
 }
-module.exports={LIMITS,serper,positions,discover,fits,notable,tokens,similar,mainPart};
+module.exports={LIMITS,serper,positions,discover,fromExport,fits,notable,tokens,similar,mainPart};

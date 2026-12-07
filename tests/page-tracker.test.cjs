@@ -28,6 +28,17 @@ test('questions: Search Console first, then the H1 main part, then Google sugges
  assert.ok(!r.questions.some(q=>q.query==='gratis rank tracker google'),'a near-duplicate of a question already in the list is left out');
 });
 
+test('Search Console export (owner 2026-12-07 "upload page gsc"): questions of this page from the uploaded export',()=>{
+ const queries=[{query:'gratis rank tracker',impressions:120},{query:'rank tracker gratis google',impressions:30},{query:'google positie checken gratis',impressions:3},
+  {query:'beste pizza amsterdam',impressions:900},{query:'seo',impressions:5000},{query:'rank tracker',impressions:80}];
+ const pages=new Map([['https://nl.contentscale.site/rank-tracker',{clicks:2,impressions:1131,position:54.5}]]);
+ const r=E.fromExport({url:URL_A,html,export:{pages,queries}});
+ assert.deepEqual(r.rows.map(x=>x.query),['gratis rank tracker','rank tracker','rank tracker gratis google']);
+ assert.ok(!r.rows.some(x=>/positie checken/.test(x.query)),'half of its words are not on the page: left out');
+ assert.deepEqual(r.page,{clicks:2,impressions:1131,position:54.5});
+ assert.ok(!r.rows.some(x=>/pizza|^seo$/.test(x.query)),'not the page’s words: left out; one word is never enough');
+});
+
 test('a change worth an e-mail: 10 places or more, or into/out of the top 10',()=>{
  assert.equal(E.notable(25,12),'up 13 places');assert.equal(E.notable(12,8),'into the top 10');
  assert.equal(E.notable(9,null),'out of the top 10');assert.equal(E.notable(30,35),null);assert.equal(E.notable(null,null),null);
@@ -75,6 +86,18 @@ test('page tracker end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL no
   clock+=2*DAY;await pass();
   assert.equal((await api('get','').expect(200)).body.credits.used,20,'one more pair fits the budget of 20');
   clock+=2*DAY;const before=calls;await pass();assert.equal(calls,before,'budget used up: no more checks this month');
+ });
+ await t.test('Search Console export: on a tracked page and when adding a page (ZIP or CSV)',async()=>{
+  const id=(await api('get','')).body.pages[0].id;
+  const queriesCsv='Top queries,Clicks,Impressions,CTR,Position\ngratis rank tracker google,1,300,0.3%,40\nbeste pizza amsterdam,0,900,0%,9\nrank tracker google gratis zien,0,50,0%,30\n';
+  const b64=t=>Buffer.from(t).toString('base64');
+  assert.match((await api('post','/'+id+'/gsc-export',{file_base64:b64('nothing,here\n1,2'),name:'x.csv'}).expect(400)).body.error,/not a Search Console export/);
+  const r=(await api('post','/'+id+'/gsc-export',{file_base64:b64(queriesCsv),name:'Queries.csv'}).expect(200)).body;
+  assert.deepEqual(r.added,['rank tracker google gratis zien'],'"gratis rank tracker google" is the same search as the tracked "gratis rank tracker"; pizza is not this page');
+  const q=r.pages[0].questions.find(x=>x.query==='rank tracker google gratis zien');assert.match(q.source,/^Search Console export \(matched by the page’s words\): 50 impressions/);
+  const pagesCsv='Top pages,Clicks,Impressions,CTR,Position\nhttps://nl.contentscale.site/rank-tracker/,2,1131,0.2%,54.51\n';
+  const r2=(await api('post','/'+id+'/gsc-export',{file_base64:b64(pagesCsv),name:'Pages.csv'}).expect(200)).body;
+  assert.deepEqual(r2.pages[0].gsc_export.page,{clicks:2,impressions:1131,position:54.51});
  });
  await t.test('stop tracking deletes the page and its positions',async()=>{
   const id=(await api('get','')).body.pages[0].id;await api('post','/'+id+'/delete',{}).expect(200);
