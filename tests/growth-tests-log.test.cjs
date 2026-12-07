@@ -47,6 +47,14 @@ test('citation: exact page, another page of the site and the site at all are ind
  assert.equal(c.TREATED.BASELINE.cited_exact,1);assert.equal(c.TREATED.BASELINE.cited_domain_other_page,1,'both are counted');
 });
 
+test('slots: the slot that is still open is not missed yet; a closed slot without a result is',()=>{
+ const exp={started_at:'2026-01-01T00:00:00Z'},s=Date.parse(exp.started_at);
+ const pages=[{id:1,role:'TREATED',query:'q',url:'https://site.test/a'}];
+ assert.equal(R.counts([],pages,exp,s+3*60000).TREATED.BASELINE.missed,0,'3 minutes after the start nothing is missed');
+ const later=R.counts([{page_id:1,phase:'BASELINE',slot:1,attempt:1,status:'OK',aio_present:false,aio_state:'NO_AIO'}],pages,exp,s+4*DAY).TREATED.BASELINE;
+ assert.deepEqual([later.planned,later.done,later.missed],[2,1,1],'slot 0 closed without a result: missed');
+});
+
 test('slots: a retried check counts once, failed attempts stay visible, sources unknown are no citation and no zero',()=>{
  const exp={started_at:'2026-01-01T00:00:00Z'},s=Date.parse(exp.started_at);
  const pages=[{id:1,role:'TREATED',query:'q',url:'https://site.test/a'}];
@@ -55,7 +63,7 @@ test('slots: a retried check counts once, failed attempts stay visible, sources 
   {page_id:1,phase:'BASELINE',slot:1,attempt:1,status:'OK',aio_present:true,aio_state:'AIO_SOURCES_UNKNOWN'},
   {page_id:1,phase:'BASELINE',slot:2,attempt:1,status:'OK',aio_present:false,aio_state:'NO_AIO'},
   {page_id:1,phase:'BASELINE',slot:3,attempt:1,status:'PENDING'}],pages,exp,s+13*DAY).TREATED.BASELINE;
- assert.deepEqual(c,{planned:4,done:3,valid:3,failed:0,failed_attempts:1,in_top10:0,missed:1,overviews:2,sources_unknown:1,known:2,cited_exact:1,cited_domain_other_page:0,cited_site:0});
+ assert.deepEqual(c,{planned:4,done:3,valid:3,failed:0,failed_attempts:1,in_top10:0,missed:0,overviews:2,sources_unknown:1,known:2,cited_exact:1,cited_domain_other_page:0,cited_site:0});
 });
 
 test('positions up to 100 per question: how often read, how often found, the average',()=>{
