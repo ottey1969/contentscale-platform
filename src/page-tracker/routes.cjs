@@ -19,7 +19,9 @@ async function ensure(pool){
   `CREATE TABLE IF NOT EXISTS page_tracker_results(id BIGSERIAL PRIMARY KEY,question_id BIGINT NOT NULL REFERENCES page_tracker_questions(id) ON DELETE CASCADE,
    checked_at TIMESTAMPTZ NOT NULL,day DATE NOT NULL,status TEXT NOT NULL,position INT,site_position INT,site_url TEXT,error TEXT,UNIQUE(question_id,day))`,
   'CREATE TABLE IF NOT EXISTS page_tracker_settings(key TEXT PRIMARY KEY,value JSONB NOT NULL)',
-  'ALTER TABLE page_tracker_pages ADD COLUMN IF NOT EXISTS gsc_export JSONB'])await pool.query(sql);
+  'ALTER TABLE page_tracker_pages ADD COLUMN IF NOT EXISTS gsc_export JSONB',
+  // Share link (owner 2026-12-07): a read-only view of one page for others; the owner can stop it.
+  'ALTER TABLE page_tracker_pages ADD COLUMN IF NOT EXISTS share_token TEXT UNIQUE'])await pool.query(sql);
 }
 const readable=r=>r&&r.status===200&&!r.truncated&&r.html;
 // An uploaded Search Console export (the ZIP from Performance → Export, or one of its CSV files), as base64.
@@ -59,11 +61,12 @@ function registerPageTracker(app,pool,{adminKey=adminKeyOf(process.env),readHtml
    [q.id,now(),day(now()),r.status==='OK'?'OK':'FAILED',p.position,p.site_position,p.site_url,r.status==='OK'?null:String(r.error||'failed').slice(0,200)]);
   return p;
  }
- async function overview(){
-  const pages=(await pool.query('SELECT * FROM page_tracker_pages ORDER BY id DESC')).rows;
+ async function overview(only=null){
+  const pages=(await pool.query('SELECT * FROM page_tracker_pages WHERE ($1::bigint IS NULL OR id=$1) ORDER BY id DESC',[only])).rows;
   const qs=(await pool.query('SELECT * FROM page_tracker_questions WHERE active ORDER BY id')).rows;
   const rs=(await pool.query("SELECT r.* FROM page_tracker_results r JOIN page_tracker_questions q ON q.id=r.question_id WHERE q.active ORDER BY r.day")).rows;
   return pages.map(p=>({id:Number(p.id),url:p.url,title:p.title,country:p.country,language:p.language,gsc_property:p.gsc_property,gsc_export:p.gsc_export,created_at:p.created_at,
+   share_url:p.share_token?appUrl+'/share/page/'+p.share_token:null,
    questions:qs.filter(q=>String(q.page_id)===String(p.id)).map(q=>{const series=rs.filter(r=>String(r.question_id)===String(q.id)).map(r=>({day:day(r.day),status:r.status,position:r.position,site_position:r.site_position,site_url:r.site_url}));
     const ok=series.filter(x=>x.status==='OK');return {id:Number(q.id),query:q.query,source:q.source,series,now:ok.length?ok[ok.length-1]:null,before:ok.length>1?ok[ok.length-2]:null}})}));
  }
@@ -80,6 +83,20 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
 <div id="app" class="muted">Loading…</div></main><script src="/owner/pages.js"></script></body></html>`;
  app.get('/owner/pages',(req,res)=>{headers(res);if(!ownerSessionValid(req,adminKey))return res.redirect('/owner');res.type('html').send(PAGE)});
  app.get('/owner/pages.js',(req,res)=>{headers(res);if(!ownerSessionValid(req,adminKey))return res.status(404).end();res.type('js').send('('+client.toString()+')()')});
+ // Read-only view of one page for anyone with the link: positions, questions, chart. No budget, e-mail addresses,
+ // Search Console property or controls; noindex.
+ const SHARE=PAGE.replace('<title>ContentScale — Page tracker</title>','<title>Google positions — ContentScale</title>').replace('/owner/pages.js','/share/page.js').replace('<h1>Page tracker</h1>','<h1>Google positions</h1>')
+  .replace(/<p class="muted">Paste a link:[^<]*<\/p>/,'<p class="muted">Google positions of one page (top 100), measured every other day for the country and language below. A position is Google’s organic result at that moment, not the Search Console average.</p>');
+ const okToken=t=>/^[A-Za-z0-9_-]{20,40}$/.test(String(t||''));
+ app.get('/share/page/:token',(req,res)=>{headers(res);res.type('html').send(SHARE)});
+ app.get('/share/page.js',(req,res)=>{headers(res);res.type('js').send('('+client.toString()+')("share")')});
+ app.get('/api/share/page/:token',async(req,res)=>{headers(res);await ready;
+  if(!okToken(req.params.token))return res.status(404).json({success:false,error:'Not found'});
+  const row=(await pool.query('SELECT id FROM page_tracker_pages WHERE share_token=$1',[req.params.token])).rows[0];
+  if(!row)return res.status(404).json({success:false,error:'This link is not shared (any more)'});
+  const p=(await overview(row.id))[0];
+  res.json({success:true,page:{url:p.url,title:p.title,country:p.country,language:p.language,created_at:p.created_at,gsc_export:p.gsc_export&&p.gsc_export.page?{uploaded_at:p.gsc_export.uploaded_at,page:p.gsc_export.page}:null,
+   questions:p.questions.map(q=>({query:q.query,source:q.source,series:q.series.map(x=>({day:x.day,status:x.status,position:x.position,site_position:x.site_position,site_url:x.site_url})),now:q.now,before:q.before}))}})});
  app.get('/api/owner/pages',owner,async(req,res)=>{await ready;
   const emails=((await pool.query("SELECT value FROM page_tracker_settings WHERE key='notify_emails'")).rows[0]||{}).value||[];
   res.json({success:true,pages:await overview(),credits:{used:await usedCredits(),limit:await budget(),per_check:E.LIMITS.CREDITS_PER_CHECK},serper:!!search,emails,max_pages:E.LIMITS.MAX_PAGES})});
@@ -141,6 +158,12 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
    await pool.query('INSERT INTO page_tracker_questions(page_id,query,source) VALUES($1,$2,$3) ON CONFLICT (page_id,query) DO UPDATE SET active=TRUE,source=EXCLUDED.source',[p.id,q.query,(m.exact?EXACT_LABEL:EXPORT_LABEL)+': '+q.impressions+' impressions']);added.push(q.query)}
   await pool.query('UPDATE page_tracker_pages SET gsc_export=$2 WHERE id=$1',[p.id,JSON.stringify({uploaded_at:now().toISOString(),page:m.page,queries:ex.queries.length})]);
   res.json({success:true,added,matched:m.rows.length,exact:m.exact,page_totals:m.page,pages:await overview()})}));
+ app.post('/api/owner/pages/:id/share',...byId(async(p,req,res)=>{
+  let token=p.share_token;
+  if(!token||(req.body||{}).renew){token=require('crypto').randomBytes(18).toString('base64url');await pool.query('UPDATE page_tracker_pages SET share_token=$2 WHERE id=$1',[p.id,token])}
+  res.json({success:true,share_url:appUrl+'/share/page/'+token,pages:await overview()})}));
+ app.post('/api/owner/pages/:id/unshare',...byId(async(p,req,res)=>{
+  await pool.query('UPDATE page_tracker_pages SET share_token=NULL WHERE id=$1',[p.id]);res.json({success:true,pages:await overview()})}));
  app.post('/api/owner/pages/:id/questions/:qid/remove',...byId(async(p,req,res)=>{
   await pool.query('UPDATE page_tracker_questions SET active=FALSE WHERE id=$1 AND page_id=$2',[Number(req.params.qid),p.id]);res.json({success:true,pages:await overview()})}));
  app.post('/api/owner/pages/:id/delete',...byId(async(p,req,res)=>{
@@ -183,8 +206,8 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
 }
 
 // Client (served as a file: no inline script). All page data is set with textContent.
-function client(){
- var app=document.getElementById('app');
+function client(mode){
+ var app=document.getElementById('app'),share=mode==='share';
  function el(t,a,txt){var e=document.createElement(t);if(a)for(var k in a)e.setAttribute(k,a[k]);if(txt!=null)e.textContent=txt;return e}
  async function api(path,opt){var r=await fetch('/api/owner/pages'+path,Object.assign({credentials:'same-origin',headers:{'Content-Type':'application/json'}},opt||{}));var d=await r.json().catch(function(){return {}});if(!r.ok||!d.success)throw Error(d.error||'Failed');return d}
  var COL=['#818cf8','#34d399','#fbbf24','#f472b6','#38bdf8'];
@@ -220,21 +243,24 @@ function client(){
   var eb=el('button',{type:'button'},'Save e-mail'),em=el('span',{class:'muted',role:'status'});eb.onclick=async function(){try{var x=await api('/settings',{method:'POST',body:JSON.stringify({emails:ei.value})});em.textContent=' Saved: '+(x.emails.join(', ')||'no e-mail')}catch(e){em.textContent=' '+e.message}};f.appendChild(eb);f.appendChild(em);
   app.appendChild(f);
   if(!d.pages.length)app.appendChild(el('p',{class:'card muted'},'No pages yet.'));
-  d.pages.forEach(function(p){var c=el('div',{class:'card'});
+  d.pages.forEach(function(p){app.appendChild(card(p,d))});
+ }
+ function card(p,d){var c=el('div',{class:'card'});
    var h=el('h3');var a=el('a',{href:p.url,target:'_blank',rel:'noopener'},p.title||p.url);h.appendChild(a);c.appendChild(h);
    c.appendChild(el('p',{class:'muted'},p.url+' · '+p.country+' · '+p.language+(p.gsc_property?' · Search Console '+p.gsc_property:'')+' · since '+String(p.created_at).slice(0,10)));
    if(p.gsc_export&&p.gsc_export.page){var gx=p.gsc_export.page;c.appendChild(el('p',{class:'muted'},'Search Console export ('+String(p.gsc_export.uploaded_at).slice(0,10)+'): '+gx.impressions+' impressions, '+gx.clicks+' clicks, average position '+(gx.position==null?'—':gx.position)+' (all searches of the page, the period of the export).'))}
-   var t=el('table'),hr=el('tr');['','Question','Where it comes from','Now','Change','Site',''].forEach(function(x){hr.appendChild(el('th',null,x))});t.appendChild(hr);
+   var t=el('table'),hr=el('tr');(share?['','Question','Where it comes from','Now','Change','Site']:['','Question','Where it comes from','Now','Change','Site','']).forEach(function(x){hr.appendChild(el('th',null,x))});t.appendChild(hr);
    p.questions.forEach(function(q,i){var r=el('tr');var sw=el('td');sw.appendChild(el('span',{style:'display:inline-block;width:10px;height:10px;border-radius:50%;background:'+COL[i%COL.length]}));r.appendChild(sw);
     r.appendChild(el('td',null,q.query));r.appendChild(el('td',{class:'muted'},q.source||''));
     r.appendChild(el('td',null,q.now?pos(q.now.position):'first check follows'));
     var ch='—',cls='';if(q.now&&q.before){var a1=q.before.position==null?101:q.before.position,b1=q.now.position==null?101:q.now.position;if(a1!==b1){ch=(b1<a1?'▲ ':'▼ ')+Math.abs(a1-b1);cls=b1<a1?'up':'down'}else ch='='}
     r.appendChild(el('td',{class:cls},ch));
     r.appendChild(el('td',{class:'muted'},q.now&&q.now.site_url?'another page of the site ranks higher: #'+q.now.site_position+' '+q.now.site_url:''));
-    var td=el('td'),rm=el('button',{type:'button','aria-label':'Stop tracking '+q.query},'×');rm.onclick=async function(){try{var x=await api('/'+p.id+'/questions/'+q.id+'/remove',{method:'POST',body:'{}'});render(Object.assign(d,{pages:x.pages}))}catch(e){alert(e.message)}};td.appendChild(rm);r.appendChild(td);
+    if(!share){var td=el('td'),rm=el('button',{type:'button','aria-label':'Stop tracking '+q.query},'×');rm.onclick=async function(){try{var x=await api('/'+p.id+'/questions/'+q.id+'/remove',{method:'POST',body:'{}'});render(Object.assign(d,{pages:x.pages}))}catch(e){alert(e.message)}};td.appendChild(rm);r.appendChild(td)}
     t.appendChild(r)});
    c.appendChild(t);
    var g=chart(p);if(g){c.appendChild(el('p',{class:'muted'},'Higher in the chart is better; a hollow dot at the bottom: not in the top 100.'));c.appendChild(g)}
+   if(share)return c;
    var row=el('div',{class:'row'});var ai=el('input',{placeholder:'add a question','aria-label':'Add a question for '+p.url});var ab=el('button',{type:'button'},'Add question');
    ab.onclick=async function(){try{var x=await api('/'+p.id+'/questions',{method:'POST',body:JSON.stringify({query:ai.value})});render(Object.assign(d,{pages:x.pages}))}catch(e){alert(e.message)}};
    var rn=el('button',{type:'button'},'Check now');rn.onclick=async function(){rn.disabled=true;try{var x=await api('/'+p.id+'/run',{method:'POST',body:'{}'});render(Object.assign(d,{pages:x.pages}))}catch(e){alert(e.message);rn.disabled=false}};
@@ -245,8 +271,19 @@ function client(){
     try{var x=await api('/'+p.id+'/gsc-export',{method:'POST',body:JSON.stringify({file_base64:await b64(gf.files[0]),name:gf.files[0].name})});render(Object.assign(d,{pages:x.pages}));
      alert(x.added.length?'Added: '+x.added.join(', '):(x.matched?'The matching questions are already tracked (or the limit of 5 is reached).':'No question in the export matches the words of this page.'))}catch(e){gm.textContent=e.message;gb.disabled=false}};
    gr.appendChild(gf);gr.appendChild(gb);gr.appendChild(gm);c.appendChild(gr);
-   app.appendChild(c)});
+   // Share link: a read-only view of this page for others.
+   var sr=el('div',{class:'row'});
+   if(p.share_url){var si=el('input',{readonly:'readonly','aria-label':'Share link for '+p.url});si.value=p.share_url;sr.appendChild(si);
+    var cp=el('button',{type:'button'},'Copy link');cp.onclick=function(){si.select();try{navigator.clipboard.writeText(si.value)}catch(e){document.execCommand('copy')}cp.textContent='Copied'};sr.appendChild(cp);
+    var us=el('button',{type:'button'},'Stop sharing');us.onclick=async function(){try{var x=await api('/'+p.id+'/unshare',{method:'POST',body:'{}'});render(Object.assign(d,{pages:x.pages}))}catch(e){alert(e.message)}};sr.appendChild(us)}
+   else{var sh=el('button',{type:'button'},'Share this page (read-only link)');sh.onclick=async function(){try{var x=await api('/'+p.id+'/share',{method:'POST',body:'{}'});render(Object.assign(d,{pages:x.pages}))}catch(e){alert(e.message)}};sr.appendChild(sh)}
+   c.appendChild(sr);
+   return c;
  }
- api('').then(render).catch(function(e){app.textContent=e.message});
+ if(share){
+  var tk=location.pathname.split('/').pop();
+  fetch('/api/share/page/'+encodeURIComponent(tk)).then(function(r){return r.json()}).then(function(x){app.textContent='';if(!x.success){app.appendChild(el('p',{class:'card'},x.error||'Not found'));return}
+   app.appendChild(card(x.page,null))}).catch(function(){app.textContent='Could not load this page.'});
+ }else api('').then(render).catch(function(e){app.textContent=e.message});
 }
 module.exports={registerPageTracker,ensure,client};
