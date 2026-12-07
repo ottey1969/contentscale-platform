@@ -265,6 +265,9 @@ function client(){
    c.appendChild(el('p',{class:'muted'},'One result per planned slot (a failed check is retried inside its slot). Citations are counted only where the sources of the AI Overview are known.'));c.appendChild(countsTable(dv.counts));box.appendChild(c);
    var q=el('div',{class:'card'});q.appendChild(el('h3',null,'Per question · '+lab));q.appendChild(el('p',{class:'muted'},'The outcome weighs every question equally and must not change when one question is left out.'));q.appendChild(questionTable(dv.counts.questions,s.guard_coverage||{}));box.appendChild(q)});
   var pg=el('div',{class:'card'});pg.appendChild(el('h3',null,'Search Console'));pg.appendChild(el('p',{class:'muted'},'28 days before and after the verified change, all countries and devices. Search Console also counts traffic from AI features; it does not replace the AI Overview checks. A missing question row is unknown, not zero.'));
+  if(!s.test.gsc_property){var gc=el('p');var gi=el('input',{placeholder:'sc-domain:contentscale.site','aria-label':'Search Console property'}),gbt=el('button',{type:'button'},'Connect Search Console'),gmsg=el('span',{class:'muted',role:'status'});
+   gbt.onclick=async function(){gbt.disabled=true;gmsg.textContent=' Checking access…';try{await api('/'+id+'/gsc-property',{method:'POST',body:JSON.stringify({property:gi.value.trim()})});show(id)}catch(e){gmsg.textContent=' '+e.message}finally{gbt.disabled=false}};
+   gc.appendChild(el('span',{class:'muted'},'Not connected. Add the property; it is saved only when Google lets the server read it. '));gc.appendChild(gi);gc.appendChild(gbt);gc.appendChild(gmsg);pg.appendChild(gc)}
   var t=el('table');var h=el('tr');['Role','Page','Page: before → after','Question: before → after'].forEach(function(x){h.appendChild(el('th',null,x))});t.appendChild(h);
   s.pages.forEach(function(p){var r=el('tr');r.appendChild(el('td',null,p.role==='TREATED'?'Test':'Comparison'));r.appendChild(el('td',null,p.url));
    var g=p.gsc||{},m=function(v){return v.clicks+' clicks · '+v.impressions+' impr. · pos '+(v.position==null?'—':v.position)};
@@ -312,7 +315,8 @@ function client(){
  async function plannerCard(){
   var f=el('div',{class:'card'});f.appendChild(el('h2',null,'Plan tests automatically'));
   try{var pv=await api('/provider');var line=pv.provider==='dataforseo'?(pv.configured?'AI Overviews: DataForSEO'+(pv.balance?' · balance $'+pv.balance.balance.toFixed(2):'')+' · spent by the test log $'+(pv.spent_usd||0).toFixed(3)+(pv.budget_usd!=null?' of the $'+pv.budget_usd.toFixed(2)+' budget':''):'AI Overviews: DataForSEO is not configured. Set DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD in Railway; until then no test can start.'):'AI Overviews: direct check';
-   f.appendChild(el('p',{class:'pill '+(pv.configured?'ok':'bad')},line));f.appendChild(el('p',{class:'muted'},'Positions up to 100: '+(pv.positions==='serper'?'Serper.dev (2 credits per check)':pv.positions)))}catch(e){}
+   f.appendChild(el('p',{class:'pill '+(pv.configured?'ok':'bad')},line));f.appendChild(el('p',{class:'muted'},'Positions up to 100: '+(pv.positions==='serper'?'Serper.dev (2 credits per check)':pv.positions)));
+   var g=pv.gsc||{};f.appendChild(el('p',{class:'muted'},'Search Console reads as: '+(g.method==='service account'?(g.email||'a service account (e-mail unknown)')+' (service account): add this e-mail as a user of your property, Restricted is enough':g.method==='oauth'?'a Google account (OAuth): that account needs access to the property':'not configured')))}catch(e){}
   f.appendChild(el('p',{class:'muted'},'Reads every page of the site, leaves out what cannot be tested (with the reason), groups pages by topic, checks once whether Google shows an AI Overview for each question, pairs similar pages and lets a draw decide the test page. Pages already in a test are never used twice.'));
   var v={};[['site','https://nl.contentscale.site'],['country','nl'],['language','nl'],['device','mobile'],['gsc_property','optional, e.g. sc-domain:contentscale.site']].forEach(function(x){
    var l=el('label',null,x[0]);var i=x[0]==='device'?el('select'):el('input',{placeholder:x[1]});if(x[0]==='device'){['both','mobile','desktop'].forEach(function(o){i.appendChild(el('option',{value:o},o))})}else if(x[0]!=='gsc_property')i.value=x[1];v[x[0]]=i;l.appendChild(i);f.appendChild(l)});
@@ -388,6 +392,18 @@ function actionsOf(test,w,pages,now){
   published:{available:t>=w.baseline.planned_end&&!test.change_live_at&&test.status!=='DONE',from:iso(w.baseline.planned_end),missing_core_answers:missing,done:!!test.change_live_at},
   gsc:{available:!!test.gsc_property&&gscFrom!==null&&t>=gscFrom,from:iso(gscFrom),property:!!test.gsc_property}};
 }
+// Which Google account reads Search Console for the test log: the service account (its e-mail is not a secret and is what
+// the owner adds as a user of the property) or an OAuth refresh token. Never a key.
+function gscAccountOf(env){
+ if(env.GSC_SERVICE_ACCOUNT_JSON)return {method:'service account',email:gsc.serviceAccountEmail(env)};
+ if(env.GSC_GROWTH_SERVICE_ACCOUNT_KEY_FILE){try{return {method:'service account',email:JSON.parse(require('fs').readFileSync(env.GSC_GROWTH_SERVICE_ACCOUNT_KEY_FILE,'utf8')).client_email||null}}catch{return {method:'service account',email:null}}}
+ if(env.GSC_GROWTH_REFRESH_TOKEN)return {method:'oauth',email:null};
+ return {method:'none',email:null};
+}
+// Google's refusal plus what to do about it.
+const gscRefusal=(e,account)=>{const m=String(e&&e.message||'unknown').replace(/Bearer\s+\S+/gi,'').replace(/ya29\.[\w.-]+/g,'').replace(/\s+/g,' ').slice(0,200);
+ if(!/403|permission/i.test(m))return m;
+ return m+' — add '+(account&&account.email?account.email:'the Google account of the server')+' as a user of this property in Search Console (Settings → Users and permissions → Add user; Restricted is enough)'};
 
 function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml=fetchPublicGrowthHtml,aio=null,
  queue=aio?null:{submit:q=>AIO.submitCheck(q),fetch:id=>AIO.fetchCheck(id),configured:()=>AIO.configured(),balance:()=>AIO.balance(),
@@ -395,7 +411,7 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
  rank=aio?null:(q=>AIO.rankCheck(q)),budgetUsd=Number(process.env.DATAFORSEO_BUDGET_USD)||1,
  inventoryReader=require('../growth-wordpress-inventory.cjs').readLiveWordPressInventory,
  gscRowsReader=(property,token)=>require('../gsc-client.js').getQueryPages(property,{days:90},token),
- gscTokenProvider=()=>require('../tracker-growth-gsc-direct.cjs').gscToken(),gscReader,now=()=>new Date(),schedule=true}={}){
+ gscTokenProvider=()=>require('../tracker-growth-gsc-direct.cjs').gscToken(),gscReader,gscAccount=gscAccountOf(process.env),now=()=>new Date(),schedule=true}={}){
  const headers=res=>res.set('Cache-Control','private, no-store').set('X-Robots-Tag','noindex').set('Referrer-Policy','no-referrer').set('Content-Security-Policy',"frame-ancestors 'none'");
  const owner=(req,res,next)=>{headers(res);if(!ownerSessionValid(req,adminKey))return res.status(404).json({success:false,error:'Not found'});next()};
  const ready=ensure(pool).catch(()=>{});
@@ -462,7 +478,7 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
  app.get('/api/owner/tests/provider',owner,async(req,res)=>{await ready;
   const spent=await spentUsd(pool).catch(()=>null);
   res.json({success:true,provider:queue?'dataforseo':'direct',configured:queue?queue.configured():true,balance:queue?await queue.balance().catch(()=>null):null,
-   spent_usd:spent,budget_usd:Number.isFinite(budgetUsd)?budgetUsd:null,positions:rank?(AIO.serperKey()?'serper':'not configured'):'none'})});
+   spent_usd:spent,budget_usd:Number.isFinite(budgetUsd)?budgetUsd:null,positions:rank?(AIO.serperKey()?'serper':'not configured'):'none',gsc:gscAccount})});
  app.get('/api/owner/tests/plans',owner,async(req,res)=>{await ready;
   const rows=(await pool.query('SELECT id,site,status,progress,error,created_at FROM growth_test_plans ORDER BY id DESC LIMIT 20')).rows;res.json({success:true,plans:rows})});
  app.post('/api/owner/tests/plans',owner,async(req,res)=>{await ready;try{
@@ -494,7 +510,7 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
     let token=null;try{token=await planReaders.gscTokenProvider()}catch{token=null}
     if(!token)gscNote='not connected: no Search Console access is configured on the server';
     else try{gscData=P.gscFromRows(await planReaders.gscRows(params.gsc_property,token))}
-    catch(e){gscNote='connection failed: '+String(e&&e.message||'unknown').replace(/Bearer\s+\S+/gi,'').replace(/ya29\.[\w.-]+/g,'').slice(0,200);gscData=null}
+    catch(e){gscNote='connection failed: '+gscRefusal(e,gscAccount);gscData=null}
    }
    const rows=await registerRows();const register=P.buildRegister(rows);
    const runningClusterUrls=new Set(rows.filter(r=>r.status!=='DONE').map(r=>R.pageKey(r.url)));
@@ -614,6 +630,16 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
   if(!readable(r))return res.status(422).json({success:false,error:'page could not be read completely: '+p.url});
   if(R.coreAnswerState(r.html,{before:p.core_before,after}).after_found)return res.status(400).json({success:false,error:'The new core answer is already on the page'});
   await pool.query('UPDATE growth_test_pages SET core_after=$2 WHERE id=$1',[p.id,after]);
+  res.json({success:true,...await summary(pool,t,now())})}));
+ // Search Console property for a running test (e.g. once access was granted): saved only when Google lets the server read it.
+ app.post('/api/owner/tests/:id/gsc-property',...byId(async(t,req,res)=>{
+  const prop=String((req.body||{}).property||'').trim();
+  const site=(await pool.query('SELECT url FROM growth_test_pages WHERE test_id=$1 ORDER BY id LIMIT 1',[t.id])).rows[0];
+  if(!prop||!site||!gsc.propertyForSite(prop,new URL(site.url).origin))return res.status(400).json({success:false,error:'not a property of this site'});
+  const token=await Promise.resolve().then(()=>gscTokenProvider()).catch(()=>null);
+  if(!token)return res.status(503).json({success:false,error:'No Search Console access is configured on the server'});
+  try{await gscRowsReader(prop,token)}catch(e){return res.status(409).json({success:false,error:gscRefusal(e,gscAccount)})}
+  t=(await pool.query('UPDATE growth_tests SET gsc_property=$2 WHERE id=$1 RETURNING *',[t.id,prop])).rows[0];
   res.json({success:true,...await summary(pool,t,now())})}));
  app.post('/api/owner/tests/:id/gsc',...byId(async(t,req,res)=>{
   if(!t.change_live_at)return res.status(409).json({success:false,error:'The change is not verified live yet'});
