@@ -111,7 +111,7 @@ test('core answers on autopilot end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DA
  await t.test('approve: draft as it is, or the owner’s edit (label added); invented numbers and links are refused',async()=>{
   const r=(await api('get','/review')).body.tests[0];const [a,b]=r.pages;
   await api('post','/'+id+'/approve',{page_id:a.id}).expect(200);
-  assert.match((await api('post','/'+id+'/approve',{page_id:b.id}).expect(400)).body.error,/numbers that are not on the page: 49/);
+  assert.match((await api('post','/'+id+'/approve',{page_id:b.id}).expect(400)).body.error,/numbers that are not on the page: 49/,'the AI draft may not bring numbers that are not on the page');
   assert.match((await api('post','/'+id+'/approve',{page_id:b.id,text:'Content scaling is meer content via https://x.test publiceren.'}).expect(400)).body.error,/link/);
   const edited='Content scaling is meer nuttige content publiceren en bijhouden zonder dat de kwaliteit daalt. Dat lukt met een vast proces: één lezersvraag per pagina, een vaste briefing, hergebruik van bestaande bronnen en een redacteur die vóór publicatie controleert of alles klopt.';
   const ok=(await api('post','/'+id+'/approve',{page_id:b.id,text:edited}).expect(200)).body.review;

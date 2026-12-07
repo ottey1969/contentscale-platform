@@ -405,7 +405,7 @@ function client(){
    c.appendChild(el('p',{class:'muted'},st));
    t.pages.forEach(function(p){var b=el('div',{class:'card'});
     var h=el('p');var a=el('a',{href:p.url,target:'_blank',rel:'noopener'},p.url);h.appendChild(a);
-    h.appendChild(el('span',{class:'pill '+(p.approved?'ok':p.core_after||p.core_draft?'warn':'')},p.approved?' approved':p.core_after?' saved, not approved':p.core_draft?' draft':p.draft_attempts>=3?' no draft: write it yourself':' draft follows within the hour'));b.appendChild(h);
+    h.appendChild(el('span',{class:'pill '+(p.approved?'ok':p.core_after||p.core_draft?'warn':''),style:'margin-left:8px'},p.approved?' approved':p.core_after?' saved, not approved':p.core_draft?' draft':p.draft_attempts>=3?' no draft: write it yourself':' draft follows within the hour'));b.appendChild(h);
     b.appendChild(el('p',{class:'muted'},'Question: '+p.query));
     b.appendChild(el('p',{class:'muted'},'Current answer: '+(p.core_before||'—')));
     var ta=el('textarea',{rows:'4','aria-label':'New core answer for '+p.url});ta.value=p.core_after||p.core_draft||'';ta.disabled=!!t.published_at;b.appendChild(ta);
@@ -711,7 +711,8 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
   const r=await readHtml(p.url,{redirects:0,limit:1500000}).catch(()=>null);
   if(!readable(r))return res.status(422).json({success:false,error:'page could not be read completely: '+p.url});
   if(R.coreAnswerState(r.html,{before:p.core_before,after}).after_found)return res.status(400).json({success:false,error:'The new core answer is already on the page'});
-  const hard=DL.issues({before:p.core_before,after,pageText:mainText(r.html)}).filter(x=>/^(contains a link|numbers that are not on the page)/.test(x));
+  // The owner's own text: a link is refused (links are a frozen part); numbers are the owner's to vouch for.
+  const hard=DL.issues({before:p.core_before,after,pageText:mainText(r.html)}).filter(x=>/^contains a link/.test(x));
   if(hard.length)return res.status(400).json({success:false,error:hard.join('; ')});
   await pool.query('UPDATE growth_test_pages SET core_after=$2,core_approved_at=$3 WHERE id=$1',[p.id,after,now()]);
   res.json({success:true,...await summary(pool,t,now())})}));
@@ -774,7 +775,10 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
   if(R.coreAnswerIssue(p.core_before,text))return res.status(400).json({success:false,error:'The new core answer must differ from the current one and may not contain it'});
   const r=await readHtml(p.url,{redirects:0,limit:1500000}).catch(()=>null);
   if(!readable(r))return res.status(422).json({success:false,error:'page could not be read completely: '+p.url});
-  const hard=DL.issues({before:p.core_before,after:text,pageText:mainText(r.html)}).filter(x=>/^(contains a link|numbers that are not on the page)/.test(x));
+  // A link is always refused. Numbers that are not on the page are refused in the AI's draft; in text the owner wrote or
+  // edited they are the owner's own facts.
+  const asDraft=!!p.core_draft&&text===DL.withLabel(p.core_before,p.core_draft);
+  const hard=DL.issues({before:p.core_before,after:text,pageText:mainText(r.html)}).filter(x=>/^contains a link/.test(x)||(asDraft&&/^numbers that are not on the page/.test(x)));
   if(hard.length)return res.status(400).json({success:false,error:hard.join('; ')});
   if(R.coreAnswerState(r.html,{before:p.core_before,after:text}).after_found)return res.status(400).json({success:false,error:'The new core answer is already on the page'});
   await pool.query('UPDATE growth_test_pages SET core_after=$2,core_approved_at=$3 WHERE id=$1',[p.id,text,now()]);
@@ -814,7 +818,7 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
   const rows=(await pool.query('SELECT b.*,p.url FROM growth_test_backups b JOIN growth_test_pages p ON p.id=b.page_id WHERE b.test_id=$1 AND b.restored_at IS NULL ORDER BY b.id',[t.id])).rows;
   if(!rows.length)return res.status(409).json({success:false,error:'No backup to restore'});
   const wp=wpFor(originOf(rows[0].url));if(!wp)return res.status(409).json({success:false,error:'No WordPress access'});
-  for(const b of rows){try{await wp.save(b.wp_type,b.wp_id,b.content_raw)}catch(e){return res.status(502).json({success:false,error:b.url+': '+e.message})}
+  for(const b of rows){try{await wp.save(b.wp_type,Number(b.wp_id),b.content_raw)}catch(e){return res.status(502).json({success:false,error:b.url+': '+e.message})}
    await pool.query('UPDATE growth_test_backups SET restored_at=$2 WHERE id=$1',[b.id,now()])}
   res.json({success:true,restored:rows.length})}));
  app.post('/api/owner/tests/settings',owner,async(req,res)=>{await ready;
