@@ -44,7 +44,8 @@ function positions(organic,pageUrl){
  return {position:page,site_position:site,site_url:site!==null&&R.pageKey(siteUrl)!==key?siteUrl:null};
 }
 // A suggestion fits the page when most of its words are on the page (title, H1, URL).
-function fits(q,pageWords){const t=[...tokens(q)];if(t.length<2)return false;const hit=t.filter(w=>pageWords.has(w)).length;return hit>=2&&hit/t.length>=0.6}
+// (Three of four words at least: "perfect roofing inc" is another company, not a question of perfectroofingteam.com.)
+function fits(q,pageWords){const t=[...tokens(q)];if(t.length<2)return false;const hit=t.filter(w=>pageWords.has(w)).length;return hit>=2&&hit/t.length>=0.75}
 // The questions of a page. gscRows: [{query,impressions}] of this page (may be empty). search: Serper (one call for the
 // main question; its result is also the first measurement).
 async function discover({url,html,country,language,gscRows=[],gscLabel='Search Console',search}){
