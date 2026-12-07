@@ -196,6 +196,7 @@ async function summary(pool,test,now=new Date()){
   verification:test.verification,early_change:test.early_change,change_reverted:test.change_reverted,guard_broken:test.guard_broken,
   baseline_ends_at:new Date(w.baseline.planned_end).toISOString()},
   pages,counts:c,by_device,queued,ranks:ranks.map(r=>({page_id:r.page_id,at:r.checked_at,status:r.status,position:r.position,phase:r.phase})),
+  actions:actionsOf(test,w,pages,now),
   milestones:{started_at:test.started_at,baseline_end:new Date(w.baseline.end).toISOString(),published_at:test.change_published_at,live_at:test.change_live_at,end:w.follow_up?new Date(w.follow_up.end).toISOString():null},guard_coverage:coverage,execution:R.execution(test,now),outcome:R.combinedOutcome(by_device),rules:R.RULES,checks};
 }
 
@@ -205,7 +206,7 @@ body{margin:0;background:#0f172a;color:#e2e8f0;font:15px/1.5 system-ui,-apple-sy
 h1{margin:0 0 4px}a{color:#a5b4fc}.muted{color:#94a3b8;font-size:14px}.card{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:16px;margin:14px 0}
 table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-bottom:1px solid #334155;padding:6px 8px;text-align:left;vertical-align:top}
 input,select,textarea{width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#fff;font:inherit}
-label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;padding:9px 13px;border-radius:8px;font-weight:700;cursor:pointer;margin:4px 6px 4px 0}
+label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;padding:9px 13px;border-radius:8px;font-weight:700;cursor:pointer;margin:4px 6px 4px 0}button:disabled{background:#3a3f55;color:#9aa0b4;cursor:not-allowed}
 .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}.pill{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;background:#334155}
 .ok{background:#065f46}.warn{background:#92400e}.bad{background:#7f1d1d}pre{white-space:pre-wrap;font-size:13px}
 </style></head><body><main><h1>Test log</h1><p class="muted">Two test types, one log. Execution and outcome are separate. AI Overviews: 14-day baseline before the change, 42-day follow-up after it was verified live, twice a week, with fixed country, language and device (or both devices, each with its own outcome). An outcome is association, never proof.</p>
@@ -243,9 +244,20 @@ function client(){
   var p1=el('p');p1.appendChild(el('strong',null,'Execution: '));p1.appendChild(el('span',{class:'pill '+exs[1]},exs[0]));head.appendChild(p1);
   var o=s.outcome,p2=el('p');p2.appendChild(el('strong',null,'Outcome: '));p2.appendChild(el('span',{class:'pill'},o.result.replace(/_/g,' ').toLowerCase()));p2.appendChild(el('span',{class:'muted'},' '+o.reason+(o.difference_in_citation_share!=null?' ('+Math.round(o.difference_in_citation_share*100)+' points)':'')));head.appendChild(p2);
   if(s.test.verification){head.appendChild(el('p',{class:'muted'},'Last verification '+String(s.test.verification.attempted_at).slice(0,16).replace('T',' ')+': '+(s.test.verification.ok?'everything live':s.test.verification.detail.map(function(x){return x.url+' — '+x.issue}).join(' · '))))}
-  var b=el('div');[['Run due checks now','/run'],['Change is published: verify it','/published'],['Read Search Console (28 days before/after)','/gsc']].forEach(function(a){var x=el('button',{type:'button'},a[0]);x.onclick=async function(){
-   if(a[1]==='/published'&&!s.test.change_published_at&&Date.now()<Date.parse(s.test.baseline_ends_at)&&!confirm('The baseline runs until '+day(s.test.baseline_ends_at)+'. Reporting the change now makes this test undecided. Continue?'))return;
-   x.disabled=true;try{await api('/'+id+a[1],{method:'POST',body:'{}'});show(id)}catch(e){alert(e.message)}finally{x.disabled=false}};b.appendChild(x)});head.appendChild(b);
+  // What to press and when: every button says from which date it works; a button that is not needed yet is off.
+  var A=s.actions||{run:{},published:{},gsc:{}},b=el('div',{class:'card'});b.appendChild(el('h3',null,'What to do and when'));
+  var row=function(label,path,on,note){var r=el('p');var x=el('button',{type:'button'},label);x.disabled=!on;
+   x.onclick=async function(){x.disabled=true;try{await api('/'+id+path,{method:'POST',body:'{}'});show(id)}catch(e){alert(e.message)}finally{x.disabled=!on}};
+   r.appendChild(x);r.appendChild(el('span',{class:'muted'},' '+note));b.appendChild(r)};
+  row('Run due checks now','/run',true,'Not needed: the checks run by themselves every hour (twice a week per question). Only to see a result sooner.');
+  var P=A.published||{};
+  row('Change is published: verify it','/published',!!P.available,P.done?'Done: the change was verified live on '+day(s.test.change_live_at)+'.':
+   !P.available?'From '+day(P.from)+' (end of the baseline). Before that date: change nothing on these pages.'+(P.missing_core_answers?' First add the new core answer for '+P.missing_core_answers+' test page(s) below, then publish it on the page, then press.':''):
+   (P.missing_core_answers?'Now: first add the new core answer for '+P.missing_core_answers+' test page(s) below, publish it on the page, then press.':'Now: publish the change on the test pages, then press. Pressing again checks again.'));
+  var G=A.gsc||{};
+  row('Read Search Console (28 days before/after)','/gsc',!!G.available,!G.property?'Not available: this test has no Search Console property.':
+   !G.from?'From 28 days after the change was verified live (date follows after the verification).':G.available?'Now: reads 28 days before and after the change.':'From '+day(G.from)+'.');
+  head.appendChild(b);
   box.appendChild(head);
   (s.by_device||[{device:s.test.device,counts:s.counts,outcome:s.outcome}]).forEach(function(dv){var lab=dv.device==='mobile'?'Mobile':'Desktop';
    var c=el('div',{class:'card'});c.appendChild(el('h3',null,'AI Overviews per group · '+lab));
@@ -366,6 +378,17 @@ function client(){
 }
 
 // AI Overview checks: DataForSEO in its queue (default). Tests may pass a direct check function (aio) instead.
+// What the owner can press on a test, and from when. The checks run by themselves; the report of the change is
+// available from the planned end of the baseline; Search Console 28 days after the change was verified live.
+function actionsOf(test,w,pages,now){
+ const t=now.getTime(),iso=x=>x==null?null:new Date(x).toISOString();
+ const missing=test.type==='MICROSEMANTICS'&&!test.change_published_at?pages.filter(p=>p.role==='TREATED'&&!String(p.core_after||'').trim()).length:0;
+ const liveAt=test.change_live_at?Date.parse(test.change_live_at):null,gscFrom=liveAt===null?null:liveAt+28*R.DAY;
+ return {run:{needed:false,note:'Runs by itself every hour (twice a week per question)'},
+  published:{available:t>=w.baseline.planned_end&&!test.change_live_at&&test.status!=='DONE',from:iso(w.baseline.planned_end),missing_core_answers:missing,done:!!test.change_live_at},
+  gsc:{available:!!test.gsc_property&&gscFrom!==null&&t>=gscFrom,from:iso(gscFrom),property:!!test.gsc_property}};
+}
+
 function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml=fetchPublicGrowthHtml,aio=null,
  queue=aio?null:{submit:q=>AIO.submitCheck(q),fetch:id=>AIO.fetchCheck(id),configured:()=>AIO.configured(),balance:()=>AIO.balance(),
   many:(list,onProgress)=>AIO.checkMany(list,{onProgress})},
@@ -574,6 +597,8 @@ function registerGrowthTests(app,pool,{adminKey=adminKeyOf(process.env),readHtml
   if(t.type==='MICROSEMANTICS'&&!t.change_published_at){
    const missing=(await pool.query("SELECT url FROM growth_test_pages WHERE test_id=$1 AND role='TREATED' AND (core_after IS NULL OR core_after='')",[t.id])).rows;
    if(missing.length)return res.status(409).json({success:false,error:'Add the new core answer first for: '+missing.map(x=>x.url).join(', ')})}
+  if(!t.change_published_at&&now().getTime()<R.windows(t).baseline.planned_end){const from=new Date(R.windows(t).baseline.planned_end).toISOString().slice(0,10);
+   return res.status(409).json({success:false,error:'Available from '+from+': the baseline runs until then; change the pages only after that'})}
   if(!t.change_published_at)t=(await pool.query('UPDATE growth_tests SET change_published_at=$2 WHERE id=$1 RETURNING *',[t.id,now()])).rows[0];
   const x=await runTest(pool,t,{now:now(),readHtml,aio,queue,rank,budgetUsd});res.json({success:true,...await summary(pool,x,now())})}));
  // The new core answer of a planned microsemantics test, before publication: different from the current answer and not

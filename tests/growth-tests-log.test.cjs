@@ -47,6 +47,14 @@ test('citation: exact page, another page of the site and the site at all are ind
  assert.equal(c.TREATED.BASELINE.cited_exact,1);assert.equal(c.TREATED.BASELINE.cited_domain_other_page,1,'both are counted');
 });
 
+test('slots: the slot that is still open is not missed yet; a closed slot without a result is',()=>{
+ const exp={started_at:'2026-01-01T00:00:00Z'},s=Date.parse(exp.started_at);
+ const pages=[{id:1,role:'TREATED',query:'q',url:'https://site.test/a'}];
+ assert.equal(R.counts([],pages,exp,s+3*60000).TREATED.BASELINE.missed,0,'3 minutes after the start nothing is missed');
+ const later=R.counts([{page_id:1,phase:'BASELINE',slot:1,attempt:1,status:'OK',aio_present:false,aio_state:'NO_AIO'}],pages,exp,s+4*DAY).TREATED.BASELINE;
+ assert.deepEqual([later.planned,later.done,later.missed],[2,1,1],'slot 0 closed without a result: missed');
+});
+
 test('slots: a retried check counts once, failed attempts stay visible, sources unknown are no citation and no zero',()=>{
  const exp={started_at:'2026-01-01T00:00:00Z'},s=Date.parse(exp.started_at);
  const pages=[{id:1,role:'TREATED',query:'q',url:'https://site.test/a'}];
@@ -55,7 +63,7 @@ test('slots: a retried check counts once, failed attempts stay visible, sources 
   {page_id:1,phase:'BASELINE',slot:1,attempt:1,status:'OK',aio_present:true,aio_state:'AIO_SOURCES_UNKNOWN'},
   {page_id:1,phase:'BASELINE',slot:2,attempt:1,status:'OK',aio_present:false,aio_state:'NO_AIO'},
   {page_id:1,phase:'BASELINE',slot:3,attempt:1,status:'PENDING'}],pages,exp,s+13*DAY).TREATED.BASELINE;
- assert.deepEqual(c,{planned:4,done:3,valid:3,failed:0,failed_attempts:1,in_top10:0,missed:1,overviews:2,sources_unknown:1,known:2,cited_exact:1,cited_domain_other_page:0,cited_site:0});
+ assert.deepEqual(c,{planned:4,done:3,valid:3,failed:0,failed_attempts:1,in_top10:0,missed:0,overviews:2,sources_unknown:1,known:2,cited_exact:1,cited_domain_other_page:0,cited_site:0});
 });
 
 test('positions up to 100 per question: how often read, how often found, the average',()=>{
@@ -258,6 +266,12 @@ test('test log end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL not se
   assert.deepEqual([tb.planned,tb.done,tb.valid,tb.failed,tb.missed,cb.valid],[8,8,8,0,0,8],'2 questions x 4 slots');
   assert.equal(tb.failed_attempts+cb.failed_attempts,1,'the failed attempt stays visible');
   assert.equal(s.execution.state,'BASELINE_RUNNING');assert.equal(s.test.baseline_ends_at,new Date(start+14*DAY).toISOString());
+  const early=await request(app).post('/api/owner/tests/'+id+'/published').set('Cookie',cookie()).expect(409);
+  assert.match(early.body.error,/^Available from \d{4}-\d{2}-\d{2}: the baseline runs until then/);
+  assert.equal((await get()).test.change_published_at,null,'an early press changes nothing');
+  assert.equal(s.actions.run.needed,false);
+  assert.deepEqual([s.actions.published.available,s.actions.published.from],[false,new Date(start+14*DAY).toISOString()]);
+  assert.deepEqual([s.actions.gsc.available,s.actions.gsc.from],[false,null],'Search Console: only after the change is verified live');
   clock=start+14*DAY;await run();
   const after=await get();
   assert.equal(after.execution.state,'READY_FOR_CHANGE');assert.equal(after.counts.TREATED.BASELINE.done,8,'no checks after the baseline');
