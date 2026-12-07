@@ -51,12 +51,13 @@ function prompt({question,before,pageText,language}){
   'PAGE TEXT:',norm(pageText).slice(0,LIMITS.PAGE_CHARS)
  ].join('\n');
 }
-const parse=raw=>{try{const j=JSON.parse(String(raw||'').replace(/^```(?:json)?|```$/g,'').trim());return norm(j&&j.answer)}catch{return ''}};
+// The JSON object is taken from the reply even when the model wraps it in a fence or a sentence.
+const parse=raw=>{const t=String(raw||''),a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0||b<a)return '';try{const j=JSON.parse(t.slice(a,b+1));return norm(j&&j.answer)}catch{return ''}};
 // One draft: asked once, asked again with the problems when there are any; the best attempt is kept with its problems.
 async function writeDraft(input,{generate}){
  let best=null;
  for(let i=0;i<2;i++){
-  const raw=await generate(prompt(input)+(best&&best.issues.length?'\nYOUR PREVIOUS ANSWER HAD THESE PROBLEMS, fix them: '+best.issues.join('; ')+'\nPREVIOUS ANSWER: '+best.draft:''));
+  let raw='';try{raw=await generate(prompt(input)+(best&&best.issues.length?'\nYOUR PREVIOUS ANSWER HAD THESE PROBLEMS, fix them: '+best.issues.join('; ')+'\nPREVIOUS ANSWER: '+best.draft:''))}catch{continue}
   const text=parse(raw);if(!text)continue;const draft=withLabel(input.before,text);
   const found=issues({...input,after:draft});
   if(!best||found.length<best.issues.length)best={draft,issues:found};
@@ -70,7 +71,7 @@ function gemini({apiKey=process.env.GEMINI_API_KEY,model=process.env.GEMINI_MODE
  return async text=>{
   const r=await fetchImpl('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent?key='+encodeURIComponent(apiKey),{method:'POST',
    headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(35000),
-   body:JSON.stringify({contents:[{role:'user',parts:[{text}]}],generationConfig:{temperature:0.2,maxOutputTokens:1024,responseMimeType:'application/json'}})});
+   body:JSON.stringify({contents:[{role:'user',parts:[{text}]}],generationConfig:{temperature:0.2,maxOutputTokens:2048,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}})});
   if(!r.ok)throw Error('AI HTTP '+r.status);
   const j=await r.json();return (j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('');
  };
