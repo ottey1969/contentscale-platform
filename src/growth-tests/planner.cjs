@@ -178,7 +178,6 @@ function pairs(list,{draw=n=>randomInt(n)}={}){
 async function planSite({site,country,language,device,gsc=null,register=new Map(),runningClusterUrls=new Set(),overrides={},aioCache=new Map(),aioBatch=null,rank=null,maxChecks=Infinity,
  inventory,readHtml,aio,draw,progress=()=>{},now=new Date()}){
  const origin=new URL(site).origin;
- if(/perfectroofingteam\.com$/i.test(new URL(origin).hostname))throw Error('PROTECTED_SITE');
  // 1. Inventory.
  const urls=new Map();let incomplete=false;
  for(const kind of ['pages','posts'])for(let page=1;page<=20&&urls.size<LIMITS.MAX_PAGES;page++){

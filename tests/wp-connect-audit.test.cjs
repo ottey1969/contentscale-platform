@@ -211,10 +211,12 @@ test('Growth audit only uses a reviewed mapping for the requested client and pag
  assert.deepEqual(result.issues,['WORDPRESS_PROFILE_DOMAIN_MISMATCH']);
  assert.equal(requests,beforeDenied);
  record.locked=false;
+ // Owner 2026-12-07 ("beide, ik wil vrij schrijven"): Perfect Roofing Team is no longer locked; it gets the same checks as
+ // any site — here the connection belongs to another site, so the normal domain check refuses it.
  record.url=record.wordpress_url='https://www.perfectroofingteam.com/service/';
  await previewRoute({...preview,body:{...preview.body,url:record.url}},res);
  assert.equal(status,409);
- assert.deepEqual(result.issues,['WORDPRESS_BASELINE_LOCK']);
+ assert.deepEqual(result.issues,['WORDPRESS_PROFILE_DOMAIN_MISMATCH'],'no WORDPRESS_BASELINE_LOCK any more');
  assert.equal(requests,beforeDenied);
 
  record.url=record.wordpress_url=url;
