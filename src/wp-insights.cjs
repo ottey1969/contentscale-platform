@@ -88,6 +88,44 @@ function changesOf(before,after){
  return {verdict,added,removed,new_names,notes};
 }
 
+// The core answer as the editor box reads it (owner 2026-12-08: "the direct answer must be at the top"). The paragraph
+// that defines the subject of the question ("X es …", "X is …") is the answer, not an intro line above it; then what
+// stands between the title and that answer is counted, so the box can say when it is not the first block.
+const QWORDS=new Set(['que','what','wat','how','hoe','como','why','waarom','por','cual','which','welke']);
+const COPULA=/(^|[^\p{L}])(es|son|is|are|zijn|significa|means|betekent)([^\p{L}]|$)/iu;
+function coreAnswerOf(html,question){
+ const {parse}=require('parse5'),{contentHtml}=require('./growth-wordpress-client-link-audit.cjs');
+ const cands=[];
+ try{P.walk(parse(contentHtml(String(html||''))),n=>{if(n.tagName==='p'){const t=norm(P.textOf(n));
+  if(t.split(' ').length>=15&&!P.BYLINE.test(t)&&!P.META_INTRO.test(t))cands.push(t)}})}catch{}
+ const qt=[...E.tokens(question)].filter(w=>w.length>=3&&!QWORDS.has(w));
+ const defines=t=>{const first=(t.split(/(?<=[.?!])\s/)[0]+' '+(t.split(/(?<=[.?!])\s/)[1]||'')).trim(),ft=E.tokens(first);
+  return qt.length>0&&qt.some(w=>ft.has(w))&&COPULA.test(first)};
+ const text=(cands.find(t=>P.ANSWER_MARK.test(t))||cands.find(defines)||cands[0]||'');
+ return {text:text.slice(0,600),before:text?blocksBefore(html,text):{paragraphs:0,buttons:0}};
+}
+// Paragraphs and buttons between the page title (H1) and the answer; menus, headers and bylines do not count.
+function blocksBefore(html,answer){
+ const {parse}=require('parse5');const out={paragraphs:0,buttons:0};let started=false,done=false;
+ const SKIP=new Set(['nav','header','footer','aside','script','style','form']);
+ const visit=(n,inText)=>{
+  if(done||SKIP.has(n.tagName))return;
+  if(n.tagName==='h1'){started=true;return}
+  if(started&&n.tagName==='p'){const t=norm(P.textOf(n));
+   if(t===answer){done=true;return}
+   if(t.split(' ').length>=3&&!P.BYLINE.test(t))out.paragraphs++;return}
+  if(started&&!inText&&(n.tagName==='button'||n.tagName==='a')&&norm(P.textOf(n))){out.buttons++;return}
+  for(const c of n.childNodes||[])visit(c,inText||n.tagName==='li');
+ };
+ try{visit(parse(String(html||'')),false)}catch{}
+ return done?out:{paragraphs:0,buttons:0};
+}
+function placeIssue(before){
+ if(!before||(!before.paragraphs&&!before.buttons))return null;
+ const parts=[];if(before.paragraphs)parts.push(before.paragraphs+' paragraph'+(before.paragraphs>1?'s':''));if(before.buttons)parts.push(before.buttons+' button'+(before.buttons>1?'s':''));
+ return 'The answer is not the first block under the title: '+parts.join(' and ')+' come'+((before.paragraphs||0)+(before.buttons||0)===1?'s':'')+' before it. AI answers and Google read the top first: put the answer right under the title.';
+}
+
 // The GRAAF ContentScore: the platform's own scan of the public page (as the Free Growth check uses it).
 async function platformScan(url){
  const r=await fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/scan',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -135,11 +173,11 @@ function registerWpInsights(app,pool,{readHtml=fetchPublicGrowthHtml,scan=platfo
    const r=await readHtml(url,{redirects:3,limit:1500000}).catch(()=>null);
    if(!r||r.status!==200||r.truncated||!r.html)return deny(res,422,'The public page could not be read'+(r&&r.status&&r.status!==200?' (HTTP '+r.status+')':'')+'. Publish the page first.');
    const page=r.final_url&&hostOf(r.final_url)===hostOf(url)?r.final_url:url;
-   const facts=P.pageFacts(page,r.html),question=E.mainPart(facts.h1||facts.title||'');
+   const facts=P.pageFacts(page,r.html),question=E.mainPart(facts.h1||facts.title||''),core=coreAnswerOf(r.html,question);
    const tracked=pageTracker?await pageTracker.pageByUrl(page).catch(()=>null):null;
    const guard=guardOf(tracked&&tracked.questions.map(q=>({query:q.query,now:q.now?q.now.position:null})));
    // At the top of Google: the warning first, no AI call and nothing counted until the editor confirms.
-   if(action==='draft'&&guard)return res.set('Cache-Control','no-store').json({success:true,url:page,question,current:facts.answer,draft:null,guard,note:guard.text});
+   if(action==='draft'&&guard)return res.set('Cache-Control','no-store').json({success:true,url:page,question,current:core.text,draft:null,guard,note:guard.text});
    await pool.query('INSERT INTO wp_insights_usage(site_key,kind,url) VALUES($1,$2,$3)',[usageKey,kind,page]);
    if(action==='page'){
     let score=null;
@@ -149,15 +187,15 @@ function registerWpInsights(app,pool,{readHtml=fetchPublicGrowthHtml,scan=platfo
       score={score:Number(s.score),measured_at:new Date().toISOString(),findings:(Array.isArray(s.recommendations)?s.recommendations:[]).slice(0,3).map(x=>({title:String(x.title||'').slice(0,160),description:String(x.description||'').slice(0,300)}))};
       await pool.query('INSERT INTO wp_insights_scans(url,result,at) VALUES($1,$2,NOW()) ON CONFLICT (url) DO UPDATE SET result=EXCLUDED.result,at=NOW()',[page,JSON.stringify(score)])}}catch{}}}
     return res.set('Cache-Control','no-store').json({success:true,url:page,question,guard,
-     score,core_answer:{text:facts.answer||'',issues:answerIssues(facts.answer,question)},
+     score,core_answer:{text:core.text,issues:[...answerIssues(core.text,question),placeIssue(core.before)].filter(Boolean),before:core.before},
      positions:tracked?{tracked:true,questions:tracked.questions.map(q=>({query:q.query,source:q.source,now:q.now?q.now.position:null,before:q.before?{position:q.before.position}:null,measured:q.now?q.now.day:null}))}:{tracked:false}});
    }
    if(kind==='draft'){
     if(!draftWriter)return deny(res,503,'Writing is not available right now');
-    if(!facts.answer)return deny(res,422,'No answer paragraph found to improve');
-    const d=await DL.writeDraft({question,before:facts.answer,pageText:mainText(r.html),language:(r.html.match(/<html[^>]*\blang="([a-z]{2})/i)||[])[1]||'en'},{generate:draftWriter});
+    if(!core.text)return deny(res,422,'No answer paragraph found to improve');
+    const d=await DL.writeDraft({question,before:core.text,pageText:mainText(r.html),language:(r.html.match(/<html[^>]*\blang="([a-z]{2})/i)||[])[1]||'en'},{generate:draftWriter});
     if(!d.draft)return deny(res,503,'No draft could be written; try again later');
-    return res.set('Cache-Control','no-store').json({success:true,url:page,question,current:facts.answer,draft:d.draft,issues:d.issues,guard,changes:changesOf(facts.answer,d.draft),
+    return res.set('Cache-Control','no-store').json({success:true,url:page,question,current:core.text,draft:d.draft,issues:d.issues,guard,changes:changesOf(core.text,d.draft),
      note:'Written from this page’s own text. Nothing was changed on your site: check it, then replace the paragraph yourself.'});
    }
    // track
@@ -171,4 +209,4 @@ function registerWpInsights(app,pool,{readHtml=fetchPublicGrowthHtml,scan=platfo
   }catch(e){return deny(res,503,'Temporarily unavailable')}
  });
 }
-module.exports={registerWpInsights,sign,signatureOk,answerIssues,guardOf,changesOf,LIMITS,FREE,LABEL};
+module.exports={registerWpInsights,sign,signatureOk,answerIssues,guardOf,changesOf,coreAnswerOf,placeIssue,LIMITS,FREE,LABEL};

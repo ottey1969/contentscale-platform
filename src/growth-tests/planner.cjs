@@ -295,4 +295,4 @@ function exclusionForSource(p,{origin,language,register}){
 }
 
 const notCoreAnswer=t=>BYLINE.test(norm(t))||META_INTRO.test(norm(t));
-module.exports={LIMITS,pageFacts,notCoreAnswer,similarQuestions,exclusion,buildRegister,clusters,questionOf,gscFromRows,gscFromCsv,priority,pairs,planSite};
+module.exports={LIMITS,BYLINE,META_INTRO,ANSWER_MARK,walk,textOf,pageFacts,notCoreAnswer,similarQuestions,exclusion,buildRegister,clusters,questionOf,gscFromRows,gscFromCsv,priority,pairs,planSite};

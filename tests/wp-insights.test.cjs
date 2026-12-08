@@ -174,3 +174,25 @@ test('editor box: confirm step without browser dialogs; the plugin signs the con
  const out=runPhp({action:'draft_confirmed',url:'https://client.test/a/',site_id:7,secret:SECRET,host:'client.test'});
  assert.equal(out.sent.endpoint,'https://app.contentscale.site/api/wp-connect/insights/draft_confirmed');
 });
+
+test('core answer: the defining paragraph is found, and what stands between the title and it is named',()=>{
+ // es.contentscale.site/que-es-un-ai-overview/ (owner 2026-12-08: "the direct answer must be at the top"):
+ // title, an intro line, two buttons, then the answer.
+ const page=`<html><body><header><nav><a href="/">Inicio</a></nav></header><main><article><h1>¿Qué es un AI Overview de Google?</h1>
+  <p>La guía completa en español: cómo funcionan los resúmenes de IA, qué le hacen a tu tráfico orgánico, y cómo estructurar tu contenido para ser citado como fuente.</p>
+  <div><a class="btn" href="/scan">Escanea tu página gratis →</a> <a class="btn2" href="/tracker">Prueba el AI Citations Tracker gratis</a></div>
+  <div class="box"><p><strong>¿Qué es un AI Overview?</strong> Un AI Overview es un resumen generado por inteligencia artificial que aparece en la parte superior de los resultados de búsqueda, antes de los enlaces orgánicos.</p></div>
+  <p>${'Más texto de la guía. '.repeat(20)}</p></article></main></body></html>`;
+ const a=W.coreAnswerOf(page,'¿Qué es un AI Overview de Google');
+ assert.match(a.text,/^¿Qué es un AI Overview\? Un AI Overview es un resumen/);
+ assert.deepEqual(a.before,{paragraphs:1,buttons:2});
+ assert.match(W.placeIssue(a.before),/not the first block under the title: 1 paragraph and 2 buttons come before it/);
+ // Right under the title: nothing to say.
+ const top=page.replace(/<p>La guía[\s\S]*?<\/div>\s*/,'');
+ assert.deepEqual(W.coreAnswerOf(top,'¿Qué es un AI Overview de Google').before,{paragraphs:0,buttons:0});
+ assert.equal(W.placeIssue({paragraphs:0,buttons:0}),null);
+ // A byline under the title does not count; a page without a defining paragraph keeps the first paragraph.
+ const byline=top.replace('<h1>','<h1>').replace('</h1>','</h1><p>Por Ottmar Francisca · Actualizado el 4 de agosto de 2026</p>');
+ assert.deepEqual(W.coreAnswerOf(byline,'¿Qué es un AI Overview de Google').before,{paragraphs:0,buttons:0});
+ assert.match(W.coreAnswerOf(page,'precio de tejados').text,/^La guía completa/);
+});
