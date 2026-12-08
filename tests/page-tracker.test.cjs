@@ -169,3 +169,26 @@ test('page tracker end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL no
   assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM page_tracker_results')).rows[0].n,0);
  });
 });
+
+test('pages grouped per domain (one tab each), domains and pages alphabetical by slug (owner 2026-12-08: "anders wordt het een bende")',()=>{
+ const {groupPages}=require('../src/page-tracker/routes.cjs');
+ const p=(id,url)=>({id,url});
+ const g=groupPages([p(1,'https://nl.contentscale.site/rank-tracker/'),p(2,'https://es.contentscale.site/consultor-geo/'),p(3,'https://www.perfectroofingteam.com/emergency-roof-repair/'),
+  p(4,'https://es.contentscale.site/que-es-un-ai-overview/'),p(5,'https://es.contentscale.site/ai-overview/'),p(6,'https://nl.contentscale.site/'),p(7,'https://es.contentscale.site/Bueno/')]);
+ assert.deepEqual(g.map(x=>x.host),['es.contentscale.site','nl.contentscale.site','perfectroofingteam.com'],'www is the same site; domains alphabetical');
+ assert.deepEqual(g[0].pages.map(x=>x.id),[5,7,2,4],'by slug, case does not matter');
+ assert.deepEqual(g[1].pages.map(x=>x.id),[6,1],'the homepage first');
+ assert.deepEqual(groupPages([]),[]);
+});
+
+test('page tracker client: the grouping is shipped with the script, tabs are buttons with aria-selected',async()=>{
+ const R=require('../src/page-tracker/routes.cjs'),src=R.client.toString();
+ assert.match(src,/groupPages\(/);assert.match(src,/role:'tab'/);assert.match(src,/'aria-selected'/);
+ // The served owner script defines groupPages before the client runs.
+ const express=require('express'),request=require('supertest');const app=express();
+ const pool={query:async()=>({rows:[]})};
+ const K='k'.repeat(40);R.registerPageTracker(app,pool,{adminKey:K,search:null,schedule:false});
+ const exp=Date.now()+3600000,cookie='gf_admin='+exp+'.'+sign(K,String(exp));
+ const js=(await request(app).get('/owner/pages.js').set('Cookie',cookie)).text;
+ assert.match(js,/^function groupPages\(/);assert.doesNotThrow(()=>new Function(js));
+});
