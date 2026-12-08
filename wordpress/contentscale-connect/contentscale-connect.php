@@ -2,7 +2,7 @@
 /**
  * Plugin Name: ContentScale Connect
  * Description: Connect this site to ContentScale with a pairing code. In the editor: the GRAAF ContentScore, the core answer and the Google positions of each published page. Approved internal links (also on Elementor pages) and approved Rank Math SEO titles and meta descriptions are placed with a backup, checked on the public page and can be restored.
- * Version: 0.12.1
+ * Version: 0.13.0
  * Requires PHP: 7.4
  */
 if (!defined('ABSPATH')) { exit; }
