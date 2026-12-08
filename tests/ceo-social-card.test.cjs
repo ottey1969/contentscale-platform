@@ -25,3 +25,12 @@ test('the /ceo share card is a complete 1200×630 PNG, and the page points to it
  assert.match(src,/<meta property="og:image" content="https:\/\/app\.contentscale\.site\/ceo-social-card\.png">/);
  assert.doesNotMatch(src,/_pqsCeoSocialCardPng=Buffer\.from\(/,'no second (embedded) copy that could shadow the file');
 });
+
+test('fb:app_id on /ceo comes from FB_APP_ID (digits only); without it the tag is left out, never invented',()=>{
+ const src=fs.readFileSync(path.join(ROOT,'src','index.js'),'utf8');
+ const m=src.match(/const _ceoFbRaw=([^;]+);/);assert.ok(m,'one place decides the app id');
+ const of=env=>new Function('process','const _ceoFbRaw='+m[1]+';return _ceoFbAppId')({env});
+ assert.equal(of({FB_APP_ID:'1234567890123'}),'1234567890123');
+ assert.equal(of({FB_APP_ID:'12"><script>'}),'');assert.equal(of({}),'');
+ assert.match(src,/\$\{_ceoFbAppId\?'<meta property="fb:app_id" content="'\+_ceoFbAppId\+'">':''\}<meta property="og:type" content="website"><meta property="og:site_name" content="ContentScale">/);
+});

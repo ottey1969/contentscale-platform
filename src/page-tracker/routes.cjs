@@ -86,17 +86,18 @@ input,select{width:100%;box-sizing:border-box;padding:8px;border-radius:8px;bord
 label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;padding:9px 13px;border-radius:8px;font-weight:700;cursor:pointer;margin:4px 6px 4px 0}button:disabled{background:#3a3f55;color:#9aa0b4;cursor:not-allowed}
 .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}.pill{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;background:#334155}
 .up{color:#34d399}.down{color:#f87171}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:18px 0 4px;border-bottom:1px solid #334155}.tab{background:#1e293b;color:#cbd5e1;border:1px solid #334155;border-bottom:0;border-radius:10px 10px 0 0;margin:0}.tab.on{background:#4338ca;color:#fff}
 </style></head><body><main><h1>Page tracker</h1><p class="muted">Paste a link: the server finds the searches of that page and reads its Google position (top 100) every other day. A position is Google's organic result for the country and language at that moment, not the Search Console average.</p>
 <div id="app" class="muted">Loading…</div></main><script src="/owner/pages.js"></script></body></html>`;
  app.get('/owner/pages',(req,res)=>{headers(res);if(!ownerSessionValid(req,adminKey))return res.redirect('/owner');res.type('html').send(PAGE)});
- app.get('/owner/pages.js',(req,res)=>{headers(res);if(!ownerSessionValid(req,adminKey))return res.status(404).end();res.type('js').send('('+client.toString()+')()')});
+ app.get('/owner/pages.js',(req,res)=>{headers(res);if(!ownerSessionValid(req,adminKey))return res.status(404).end();res.type('js').send(groupPages.toString()+'\n('+client.toString()+')()')});
  // Read-only view of one page for anyone with the link: positions, questions, chart. No budget, e-mail addresses,
  // Search Console property or controls; noindex.
  const SHARE=PAGE.replace('<title>ContentScale — Page tracker</title>','<title>Google positions — ContentScale</title>').replace('/owner/pages.js','/page-share.js').replace('<h1>Page tracker</h1>','<h1>Google positions</h1>')
   .replace(/<p class="muted">Paste a link:[^<]*<\/p>/,'<p class="muted">Google positions of one page (top 100), measured every other day for the country and language below. A position is Google’s organic result at that moment, not the Search Console average.</p>');
  const okToken=t=>/^[A-Za-z0-9_-]{20,40}$/.test(String(t||''));
  app.get('/share/page/:token',(req,res)=>{headers(res);res.type('html').send(SHARE)});
- app.get('/page-share.js',(req,res)=>{headers(res);res.type('js').send('('+client.toString()+')("share")')});
+ app.get('/page-share.js',(req,res)=>{headers(res);res.type('js').send(groupPages.toString()+'\n('+client.toString()+')("share")')});
  app.get('/api/share/page/:token',async(req,res)=>{headers(res);await ready;
   if(!okToken(req.params.token))return res.status(404).json({success:false,error:'Not found'});
   const row=(await pool.query('SELECT id FROM page_tracker_pages WHERE share_token=$1',[req.params.token])).rows[0];
@@ -224,6 +225,16 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
  return {pass,addPage,pageByUrl,countBySource};
 }
 
+// Pages per domain, one tab each (owner 2026-12-08: "anders wordt het een bende"): domains alphabetical, "www." is the
+// same site, and the pages of a domain alphabetical by slug (the homepage first). Also shipped to the browser.
+function groupPages(pages){
+ var by={};
+ (pages||[]).forEach(function(p){var u;try{u=new URL(p.url)}catch(e){u={hostname:'',pathname:String(p.url||'')}}
+  var host=u.hostname.toLowerCase().replace(/^www\./,'');(by[host]=by[host]||[]).push({p:p,slug:decodeURIComponent(u.pathname).toLowerCase()})});
+ return Object.keys(by).sort(function(a,b){return a.localeCompare(b)}).map(function(h){
+  return {host:h,pages:by[h].sort(function(a,b){return a.slug.localeCompare(b.slug)||a.p.id-b.p.id}).map(function(x){return x.p})}});
+}
+
 // Client (served as a file: no inline script). All page data is set with textContent.
 function client(mode){
  var app=document.getElementById('app'),share=mode==='share';
@@ -247,6 +258,7 @@ function client(mode){
   var z=mk('text',{x:W-Rr,y:H-6,'font-size':'10',fill:'#94a3b8','text-anchor':'end'});z.textContent=new Date(t1).toISOString().slice(0,10);svg.appendChild(z);
   return svg;
  }
+ var tab=null;
  function render(d){
   app.textContent='';
   var f=el('div',{class:'card'});f.appendChild(el('h2',null,'Add a page'));
@@ -256,13 +268,24 @@ function client(mode){
   var v={};[['url','https://nl.contentscale.site/rank-tracker/'],['country','nl'],['language','nl'],['gsc_property','optional, e.g. https://nl.contentscale.site/']].forEach(function(x){var l=el('label',null,x[0]==='gsc_property'?'Search Console property (optional: the real searches of the page)':x[0]);var i=el('input',{placeholder:x[1]});if(x[0]==='country'||x[0]==='language')i.value=x[1];v[x[0]]=i;l.appendChild(i);f.appendChild(l)});
   var fl=el('label',null,'Or the Search Console export (optional, ZIP): best filtered on this page — Performance → + New → Page → Exact URL → Export → Download CSV');var file=el('input',{type:'file',accept:'.zip,.csv'});fl.appendChild(file);f.appendChild(fl);
   var go=el('button',{type:'button'},'Track this page'),m=el('p',{class:'muted',role:'status'});
-  go.onclick=async function(){go.disabled=true;m.textContent='Reading the page and asking Google…';try{var b={};for(var k in v)b[k]=v[k].value.trim();if(file.files[0]){b.gsc_export_base64=await b64(file.files[0]);b.gsc_export_name=file.files[0].name}var x=await api('',{method:'POST',body:JSON.stringify(b)});render(Object.assign(d,{pages:x.pages}));if(x.gsc_note)alert(x.gsc_note)}catch(e){m.textContent=e.message}finally{go.disabled=false}};
+  go.onclick=async function(){go.disabled=true;m.textContent='Reading the page and asking Google…';try{var b={};for(var k in v)b[k]=v[k].value.trim();if(file.files[0]){b.gsc_export_base64=await b64(file.files[0]);b.gsc_export_name=file.files[0].name}var x=await api('',{method:'POST',body:JSON.stringify(b)});render(Object.assign(d,{pages:x.pages,focus:b.url}));if(x.gsc_note)alert(x.gsc_note)}catch(e){m.textContent=e.message}finally{go.disabled=false}};
   f.appendChild(go);f.appendChild(m);
   var el2=el('label',null,'E-mail for notable changes (10 places or more, or into/out of the top 10)');var ei=el('input',{'aria-label':'E-mail for notable changes'});ei.value=(d.emails||[]).join(', ');el2.appendChild(ei);f.appendChild(el2);
   var eb=el('button',{type:'button'},'Save e-mail'),em=el('span',{class:'muted',role:'status'});eb.onclick=async function(){try{var x=await api('/settings',{method:'POST',body:JSON.stringify({emails:ei.value})});em.textContent=' Saved: '+(x.emails.join(', ')||'no e-mail')}catch(e){em.textContent=' '+e.message}};f.appendChild(eb);f.appendChild(em);
   app.appendChild(f);
-  if(!d.pages.length)app.appendChild(el('p',{class:'card muted'},'No pages yet.'));
-  d.pages.forEach(function(p){app.appendChild(card(p,d))});
+  if(!d.pages.length){app.appendChild(el('p',{class:'card muted'},'No pages yet.'));return}
+  // One tab per domain; the chosen tab is kept for this browser.
+  var groups=groupPages(d.pages),hosts=groups.map(function(g){return g.host});
+  if(d.focus){try{var fh=new URL(d.focus).hostname.toLowerCase().replace(/^www\./,'');if(hosts.indexOf(fh)>=0)tab=fh}catch(e){}d.focus=null}
+  if(hosts.indexOf(tab)<0){try{tab=localStorage.getItem('cs-page-tracker-tab')}catch(e){}}
+  if(hosts.indexOf(tab)<0)tab=hosts[0];
+  var bar=el('div',{role:'tablist','aria-label':'Domains',class:'tabs'}),panel=el('div',{role:'tabpanel'});
+  groups.forEach(function(g){
+   var b=el('button',{type:'button',role:'tab','aria-selected':String(g.host===tab),class:g.host===tab?'tab on':'tab'},g.host+' ('+g.pages.length+')');
+   b.onclick=function(){tab=g.host;try{localStorage.setItem('cs-page-tracker-tab',tab)}catch(e){}render(d)};bar.appendChild(b)});
+  app.appendChild(bar);
+  groups.filter(function(g){return g.host===tab})[0].pages.forEach(function(p){panel.appendChild(card(p,d))});
+  app.appendChild(panel);
  }
  function card(p,d){var c=el('div',{class:'card'});
    var h=el('h3');var a=el('a',{href:p.url,target:'_blank',rel:'noopener'},p.title||p.url);h.appendChild(a);c.appendChild(h);
@@ -305,4 +328,4 @@ function client(mode){
    app.appendChild(card(x.page,null))}).catch(function(){app.textContent='Could not load this page.'});
  }else api('').then(render).catch(function(e){app.textContent=e.message});
 }
-module.exports={registerPageTracker,ensure,client};
+module.exports={registerPageTracker,ensure,client,groupPages};
