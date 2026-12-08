@@ -106,7 +106,8 @@ test('route end to end (Postgres): signed, own pages only, score cached, draft, 
   const TOP='https://client.test/top/',before=drafts,used=async()=>(await pool.query("SELECT COUNT(*)::int AS n FROM wp_insights_usage WHERE kind='draft'")).rows[0].n,u0=await used();
   const r=(await call('draft',{url:TOP}).expect(200)).body;
   assert.equal(r.draft,null);assert.equal(r.guard.position,1);assert.match(r.guard.text,/#1 for “dakreparatie kosten”/);assert.match(r.note,/#1/);
-  assert.equal(drafts,before,'no AI call');assert.equal(await used(),u0,'not counted');
+  assert.equal(drafts,before,'no AI call');assert.equal(await used(),u0,'not counted as a draft');
+  assert.equal((await pool.query("SELECT COUNT(*)::int AS n FROM wp_insights_usage WHERE kind='page' AND url=$1",[TOP])).rows[0].n,1,'counted as a page view, so it has a limit');
   const c=(await call('draft_confirmed',{url:TOP}).expect(200)).body;
   assert.match(c.draft,/^Dakreparatie kosten/);assert.equal(c.guard.position,1,'the warning stays with the draft');
   assert.equal(drafts,before+1);assert.equal(await used(),u0+1,'counted as a draft');
@@ -161,7 +162,7 @@ test('draft review: warning for a page in the top 3, what changes, new names, an
  const c=W.changesOf(before,after);
  assert.deepEqual(c.new_names,['ChatGPT','Perplexity','Claude','Gemini','Google AI Overviews']);
  assert.ok(c.added.includes('citada')&&c.removed.includes('atribución'));assert.equal(c.verdict,'changed');
- assert.match(c.notes.join(),/adds names.*ChatGPT/i);
+ assert.match(c.warnings.join(),/adds names.*ChatGPT/i);
  const same=W.changesOf(before,before.replace('mejora la visibilidad','aumenta la visibilidad'));
  assert.equal(same.verdict,'same');assert.match(same.notes.join(),/already says this/);
  assert.deepEqual(W.changesOf(before,before.replace('artificial.','artificial. Lo hace Ana.')).new_names,['Ana']);
@@ -195,4 +196,32 @@ test('core answer: the defining paragraph is found, and what stands between the 
  const byline=top.replace('<h1>','<h1>').replace('</h1>','</h1><p>Por Ottmar Francisca · Actualizado el 4 de agosto de 2026</p>');
  assert.deepEqual(W.coreAnswerOf(byline,'¿Qué es un AI Overview de Google').before,{paragraphs:0,buttons:0});
  assert.match(W.coreAnswerOf(page,'precio de tejados').text,/^La guía completa/);
+});
+
+test('review findings: names never pass as "no change"; WordPress header H1; intro that says "qué es"; plural subject; byline links; CTA paragraph',()=>{
+ const before='Un consultor GEO es un especialista que mejora la visibilidad de una empresa en respuestas generadas por inteligencia artificial. Analiza menciones y citas, verifica fuentes y optimiza contenido e información de marca para facilitar su comprensión y atribución.';
+ // 1. A draft that only adds names is a change, with a warning.
+ const names=W.changesOf(before,before+' Funciona en ChatGPT, Perplexity y Gemini.');
+ assert.equal(names.verdict,'changed');assert.deepEqual(names.new_names,['ChatGPT','Perplexity','Gemini']);assert.match(names.warnings.join(),/adds names/);
+ // Names at a sentence start and after a colon; reordered names already there are not new; negation is a change.
+ assert.deepEqual(W.changesOf(before,before+' ChatGPT y Perplexity lo citan: Gemini también.').new_names,['ChatGPT','Perplexity','Gemini']);
+ assert.deepEqual(W.changesOf('Aparece en AI Overviews de Google y más.','Aparece en Google AI Overviews y más.').new_names,[]);
+ assert.equal(W.changesOf(before,before.replace('es un especialista','no es un especialista')).verdict,'changed');
+ // 2. Standard WordPress theme: the H1 sits in <header class="entry-header">; the site header is still left out.
+ const wp=`<html><body><header class="site-header"><a href="/">ContentScale</a><nav><a href="/x">Menu</a></nav></header><main><article>
+  <header class="entry-header"><h1 class="entry-title">¿Qué es un AI Overview de Google?</h1><div class="entry-meta">Por <a href="/a">Ottmar Francisca</a> · <a href="#c">3 comentarios</a></div></header>
+  <div class="entry-content"><p>La guía completa en español: cómo funcionan los resúmenes de IA, qué le hacen a tu tráfico orgánico, y cómo estructurar tu contenido para ser citado como fuente.</p>
+  <p><a class="wp-block-button__link" href="/scan">Escanea tu página gratis</a></p>
+  <p>Un AI Overview es un resumen generado por inteligencia artificial que aparece en la parte superior de los resultados de búsqueda, antes de los enlaces orgánicos de Google.</p></div></article></main></body></html>`;
+ const a=W.coreAnswerOf(wp,'¿Qué es un AI Overview de Google');
+ assert.match(a.text,/^Un AI Overview es un resumen/);
+ assert.deepEqual(a.before,{paragraphs:1,buttons:1},'byline links are not buttons; a paragraph with only a button link is a button');
+ // 3. An intro that says "qué es" / "what … is" is not the answer.
+ const intro=wp.replace('La guía completa en español: cómo funcionan','En esta guía te explicamos qué es un AI Overview, cómo funcionan');
+ assert.match(W.coreAnswerOf(intro,'¿Qué es un AI Overview de Google').text,/^Un AI Overview es un resumen/);
+ const en=`<html><body><main><h1>What is an AI Overview?</h1><p>In this guide we explain what an AI Overview is, how it works and what it does to your organic traffic from Google search.</p>
+  <p>An AI Overview is a summary generated by artificial intelligence that Google shows at the top of the search results, above the organic links.</p></main></body></html>`;
+ assert.match(W.coreAnswerOf(en,'What is an AI Overview').text,/^An AI Overview is a summary/);
+ // 4. Plural question, singular answer; two-letter subject words count.
+ assert.match(W.coreAnswerOf(wp,'¿Qué son los AI Overviews').text,/^Un AI Overview es un resumen/);
 });

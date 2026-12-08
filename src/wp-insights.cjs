@@ -59,65 +59,91 @@ function guardOf(questions){
   'Then change one sentence at a time, note the date and watch the position for two to four weeks.'};
 }
 // What a draft changes compared with the current answer: words in and out, names it adds, and whether it says the same.
-// Words as written (accents kept for the editor), compared without case and accents; stop words of E.tokens left out.
+// Words as written (accents kept for the editor), compared without case and accents; stop words of E.tokens left out,
+// negations kept ("no es" is the opposite of "es").
+const NEGATION=new Set(['no','not','niet','geen','nunca','never','nooit','sin','without','zonder']);
+const fold=w=>w.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'');
 const wordsOf=t=>{const keep=E.tokens(t),m=new Map();
- for(const w of norm(t).match(/[\p{L}\p{N}]+/gu)||[]){const k=w.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'');if(k.length>=3&&keep.has(k)&&!m.has(k))m.set(k,w.toLowerCase())}
+ for(const w of norm(t).match(/[\p{L}\p{N}]+/gu)||[]){const k=fold(w);if((NEGATION.has(k)||k.length>=3&&keep.has(k))&&!m.has(k))m.set(k,w.toLowerCase())}
  return m};
-// Names: runs of capitalised words that do not start a sentence ("Google AI Overviews"). A short acronym alone ("IA",
-// "GEO") is an ordinary word of the topic, not a name.
+// Names: runs of capitalised words ("Google AI Overviews"). At the start of a sentence a word counts only when it looks
+// like a name (an inner capital or digit, "ChatGPT") or a name follows it. A short acronym alone ("IA", "GEO") is an
+// ordinary word of the topic, not a name.
 function namesOf(t){
  const out=[];
- for(const sentence of norm(t).split(/(?<=[.!?:])\s+/)){
+ for(const sentence of norm(t).split(/(?<=[.!?])\s+/)){
   let run=[];
   const flush=()=>{if(run.some(w=>!/^\p{Lu}{1,3}$/u.test(w)))out.push(run.join(' '));run=[]};
-  sentence.split(' ').forEach((w,i)=>{
-   const c=w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,'');
-   if(i>0&&/^\p{Lu}/u.test(c)){run.push(c);if(/[,;.!?:)]$/.test(w))flush()}else flush();
+  const ws=sentence.split(' '),clean=w=>w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,''),cap=c=>/^\p{Lu}/u.test(c);
+  ws.forEach((w,i)=>{
+   const c=clean(w),first=i===0;
+   const nameLike=cap(c)&&(!first||/\p{Lu}|\p{N}/u.test(c.slice(1))||(!/[,;.!?:)]$/.test(w)&&cap(clean(ws[i+1]||''))));
+   if(nameLike){run.push(c);if(/[,;.!?:)]$/.test(w))flush()}else flush();
   });
   flush();
  }
  return out;
 }
 function changesOf(before,after){
- const b=wordsOf(before),a=wordsOf(after),low=norm(before).toLowerCase();
+ const b=wordsOf(before),a=wordsOf(after),known=new Set([...b.keys()]);
  const added=[...a].filter(([k])=>!b.has(k)).map(([,w])=>w),removed=[...b].filter(([k])=>!a.has(k)).map(([,w])=>w);
- const new_names=[...new Set(namesOf(after))].filter(n=>!new RegExp('(^|[^\\p{L}\\p{N}])'+n.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^\\p{L}\\p{N}])','u').test(low));
- const verdict=added.length+removed.length<=6?'same':'changed',notes=[];
+ // A name is new unless all its words are already in the current answer ("AI Overviews de Google" ~ "Google AI Overviews").
+ const new_names=[...new Set(namesOf(after))].filter(n=>!n.split(' ').every(w=>known.has(fold(w))||w.length<=2&&norm(before).includes(w)));
+ const negated=[...added,...removed].some(w=>NEGATION.has(fold(w)));
+ const verdict=!new_names.length&&!negated&&added.length+removed.length<=6?'same':'changed',notes=[],warnings=[];
  if(verdict==='same')notes.push('Your current answer already says this: the draft changes only a few words. No change is needed.');
- if(new_names.length)notes.push('The draft adds names your current answer does not have: '+new_names.join(', ')+'. A list of names changes what Google reads as the answer; add them one at a time, if at all.');
- return {verdict,added,removed,new_names,notes};
+ if(new_names.length)warnings.push('The draft adds names your current answer does not have: '+new_names.join(', ')+'. A list of names changes what Google reads as the answer; add them one at a time, if at all.');
+ if(negated)warnings.push('The draft adds or removes a negation (“no”, “not”, “niet”): it may say the opposite of your current answer.');
+ return {verdict,added,removed,new_names,notes,warnings};
 }
 
 // The core answer as the editor box reads it (owner 2026-12-08: "the direct answer must be at the top"). The paragraph
 // that defines the subject of the question ("X es …", "X is …") is the answer, not an intro line above it; then what
 // stands between the title and that answer is counted, so the box can say when it is not the first block.
-const QWORDS=new Set(['que','what','wat','how','hoe','como','why','waarom','por','cual','which','welke']);
-const COPULA=/(^|[^\p{L}])(es|son|is|are|zijn|significa|means|betekent)([^\p{L}]|$)/iu;
+const QWORDS=new Set(['que','what','wat','how','hoe','como','why','waarom','por','cual','which','welke','es','son','is','are','zijn','los','las','el','la','un','una','the','an','een','het','de']);
+const COPULA=/^(es|son|is|are|zijn|significa|significan|means|mean|betekent)$/i;
+const stem=w=>w.length>4?w.replace(/(es|s)$/,''):w;
 function coreAnswerOf(html,question){
  const {parse}=require('parse5'),{contentHtml}=require('./growth-wordpress-client-link-audit.cjs');
  const cands=[];
  try{P.walk(parse(contentHtml(String(html||''))),n=>{if(n.tagName==='p'){const t=norm(P.textOf(n));
   if(t.split(' ').length>=15&&!P.BYLINE.test(t)&&!P.META_INTRO.test(t))cands.push(t)}})}catch{}
- const qt=[...E.tokens(question)].filter(w=>w.length>=3&&!QWORDS.has(w));
- const defines=t=>{const first=(t.split(/(?<=[.?!])\s/)[0]+' '+(t.split(/(?<=[.?!])\s/)[1]||'')).trim(),ft=E.tokens(first);
-  return qt.length>0&&qt.some(w=>ft.has(w))&&COPULA.test(first)};
+ const qt=new Set((fold(question).match(/[\p{L}\p{N}]+/gu)||[]).filter(w=>!QWORDS.has(w)).map(stem));
+ // Defining: the subject comes first and the verb "is" follows within a few words ("Un AI Overview es …"). A leading
+ // question ("¿Qué es un AI Overview?") is skipped; "En esta guía explicamos qué es X" is not a definition.
+ const defines=t=>{
+  const sentences=t.split(/(?<=[.?!])\s+/);const first=/\?$/.test(sentences[0])&&sentences[1]?sentences[1]:sentences[0];
+  const ws=(fold(first).match(/[\p{L}\p{N}]+/gu)||[]).slice(0,8),at=ws.findIndex(w=>COPULA.test(w));
+  return qt.size>0&&at>0&&ws.slice(0,at).some(w=>qt.has(stem(w)))};
  const text=(cands.find(t=>P.ANSWER_MARK.test(t))||cands.find(defines)||cands[0]||'');
  return {text:text.slice(0,600),before:text?blocksBefore(html,text):{paragraphs:0,buttons:0}};
 }
-// Paragraphs and buttons between the page title (H1) and the answer; menus, headers and bylines do not count.
+// Paragraphs and buttons between the page title (H1) and the answer. The site header, menus, sidebars and bylines do not
+// count (the post's own <header class="entry-header"> with the H1 does). A paragraph or a block that holds only links is
+// a button; links inside text (a byline "Por <a>…</a> · <a>…</a>") are not.
+const SITE_HEADER=/(^|\s)(site-header|masthead|site-branding|banner)(\s|$)/i;
 function blocksBefore(html,answer){
  const {parse}=require('parse5');const out={paragraphs:0,buttons:0};let started=false,done=false;
- const SKIP=new Set(['nav','header','footer','aside','script','style','form']);
- const visit=(n,inText)=>{
+ const SKIP=new Set(['nav','footer','aside','script','style','form']);
+ const attr=(n,k)=>((n.attrs||[]).find(a=>a.name===k)||{}).value||'';
+ const linkText=n=>{let t='';P.walk(n,x=>{if(x.tagName==='a'||x.tagName==='button')t+=' '+P.textOf(x)});return norm(t)};
+ const links=n=>{let k=0;P.walk(n,x=>{if((x.tagName==='a'||x.tagName==='button')&&norm(P.textOf(x)))k++});return k};
+ const onlyLinks=n=>{const t=norm(P.textOf(n)).replace(/[·|•→←\-–—]/g,'').replace(/\s+/g,'');return t.length>0&&t===linkText(n).replace(/[·|•→←\-–—]/g,'').replace(/\s+/g,'')};
+ const visit=n=>{
   if(done||SKIP.has(n.tagName))return;
+  if(n.tagName==='header'&&(SITE_HEADER.test(attr(n,'class'))||attr(n,'role')==='banner'))return;
   if(n.tagName==='h1'){started=true;return}
   if(started&&n.tagName==='p'){const t=norm(P.textOf(n));
    if(t===answer){done=true;return}
+   if(onlyLinks(n)){out.buttons+=links(n);return}
    if(t.split(' ').length>=3&&!P.BYLINE.test(t))out.paragraphs++;return}
-  if(started&&!inText&&(n.tagName==='button'||n.tagName==='a')&&norm(P.textOf(n))){out.buttons++;return}
-  for(const c of n.childNodes||[])visit(c,inText||n.tagName==='li');
+  if(started&&(n.tagName==='a'||n.tagName==='button')){if(norm(P.textOf(n)))out.buttons++;return}
+  if(started&&n.tagName==='li')return;
+  // A block of text with links in it (a byline, a breadcrumb): neither a paragraph nor buttons.
+  if(started&&n.tagName==='div'&&links(n)&&!onlyLinks(n)&&!(n.childNodes||[]).some(c=>['p','div','section','h2','h3'].includes(c.tagName)))return;
+  for(const c of n.childNodes||[])visit(c);
  };
- try{visit(parse(String(html||'')),false)}catch{}
+ try{visit(parse(String(html||'')))}catch{}
  return done?out:{paragraphs:0,buttons:0};
 }
 function placeIssue(before){
@@ -173,11 +199,16 @@ function registerWpInsights(app,pool,{readHtml=fetchPublicGrowthHtml,scan=platfo
    const r=await readHtml(url,{redirects:3,limit:1500000}).catch(()=>null);
    if(!r||r.status!==200||r.truncated||!r.html)return deny(res,422,'The public page could not be read'+(r&&r.status&&r.status!==200?' (HTTP '+r.status+')':'')+'. Publish the page first.');
    const page=r.final_url&&hostOf(r.final_url)===hostOf(url)?r.final_url:url;
-   const facts=P.pageFacts(page,r.html),question=E.mainPart(facts.h1||facts.title||''),core=coreAnswerOf(r.html,question);
-   const tracked=pageTracker?await pageTracker.pageByUrl(page).catch(()=>null):null;
+   const facts=P.pageFacts(page,r.html),question=E.mainPart(facts.h1||facts.title||'');
+   // Score, core answer and the top-of-Google warning are only needed for the page view and the drafts.
+   const core=kind==='track'?null:coreAnswerOf(r.html,question);
+   const tracked=kind!=='track'&&pageTracker?await pageTracker.pageByUrl(page).catch(()=>null):null;
    const guard=guardOf(tracked&&tracked.questions.map(q=>({query:q.query,now:q.now?q.now.position:null})));
-   // At the top of Google: the warning first, no AI call and nothing counted until the editor confirms.
-   if(action==='draft'&&guard)return res.set('Cache-Control','no-store').json({success:true,url:page,question,current:core.text,draft:null,guard,note:guard.text});
+   // At the top of Google: the warning first, no AI call until the editor confirms (counted as a page view).
+   if(action==='draft'&&guard){
+    await pool.query('INSERT INTO wp_insights_usage(site_key,kind,url) VALUES($1,$2,$3)',[usageKey,'page',page]);
+    return res.set('Cache-Control','no-store').json({success:true,url:page,question,current:core.text,draft:null,guard,note:guard.text});
+   }
    await pool.query('INSERT INTO wp_insights_usage(site_key,kind,url) VALUES($1,$2,$3)',[usageKey,kind,page]);
    if(action==='page'){
     let score=null;

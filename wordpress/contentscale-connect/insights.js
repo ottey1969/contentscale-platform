@@ -39,15 +39,17 @@
     var draftArea = el('div');
     function showDraft(x) {
       busy(''); draftArea.textContent = '';
+      // The top-of-Google warning is already shown above the button; it is repeated only when it was not.
+      if (x.guard && !d.guard) { draftArea.appendChild(el('p', '⚠ ' + x.guard.text, warn)); }
       if (x.guard && !x.draft) {
-        draftArea.appendChild(el('p', '⚠ ' + x.guard.text, warn));
+        draftArea.appendChild(el('p', 'Read the warning first. No draft was written.', 'margin:4px 0;font-size:12px'));
         draftArea.appendChild(button('I understand: write a draft anyway', function () { write('draft_confirmed'); }));
         return;
       }
-      if (x.guard) { draftArea.appendChild(el('p', '⚠ ' + x.guard.text, warn)); }
       var c = x.changes || {};
+      (c.warnings || []).forEach(function (n) { draftArea.appendChild(el('p', '⚠ ' + n, warn)); });
       if (c.verdict === 'same') { draftArea.appendChild(el('p', '✓ No change needed', 'margin:6px 0 2px;font-weight:600;color:#00762e')); }
-      (c.notes || []).forEach(function (n) { draftArea.appendChild(el('p', (c.verdict === 'same' ? '' : '⚠ ') + n, c.verdict === 'same' ? 'margin:2px 0;font-size:12px' : warn)); });
+      (c.notes || []).forEach(function (n) { draftArea.appendChild(el('p', n, 'margin:2px 0;font-size:12px')); });
       var t = el('textarea'); t.value = x.draft; t.rows = 6; t.style.width = '100%'; t.readOnly = true; draftArea.appendChild(t);
       if (c.verdict !== 'same' && ((c.added || []).length || (c.removed || []).length)) {
         draftArea.appendChild(el('p', 'What changes', 'margin:6px 0 2px;font-weight:600;font-size:12px'));
