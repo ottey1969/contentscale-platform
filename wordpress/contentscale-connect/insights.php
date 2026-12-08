@@ -11,7 +11,7 @@ if (!defined('ABSPATH')) { exit; }
 
 function contentscale_insights_endpoint($action) {
     $pair = contentscale_connect_endpoint();
-    if ($pair === '' || !in_array($action, array('page', 'draft', 'track'), true)) {
+    if ($pair === '' || !in_array($action, array('page', 'draft', 'draft_confirmed', 'track'), true)) {
         return '';
     }
     return preg_replace('#/pair$#', '/insights/' . $action, $pair);
@@ -104,7 +104,7 @@ add_action('admin_enqueue_scripts', function ($hook) {
     ));
 });
 
-foreach (array('page', 'draft', 'track') as $contentscale_action) {
+foreach (array('page', 'draft', 'draft_confirmed', 'track') as $contentscale_action) {
     add_action('wp_ajax_contentscale_insights_' . $contentscale_action, function () use ($contentscale_action) {
         check_ajax_referer('contentscale_insights', 'nonce');
         $id = isset($_POST['post']) ? (int) $_POST['post'] : 0;

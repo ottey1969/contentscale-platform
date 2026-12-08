@@ -48,6 +48,46 @@ function answerIssues(answer,question){
  return out;
 }
 
+// A page in the top 3 of Google for one of its searches (owner 2026-12-08: his #1 page fell to #26 after names were added
+// to its answer paragraph, and took weeks to come back). The box warns first and writes only after the editor confirms.
+const TOP=3;
+function guardOf(questions){
+ const best=(questions||[]).filter(q=>Number.isInteger(q&&q.now)&&q.now>=1&&q.now<=TOP).sort((a,b)=>a.now-b.now)[0];
+ if(!best)return null;
+ return {position:best.now,query:best.query,text:'This page is #'+best.now+' for “'+best.query+'” in Google. A new core answer can cost that position, '+
+  'and getting it back can take weeks. Change it only when Google shows an AI Overview for this search and does not cite this page. '+
+  'Then change one sentence at a time, note the date and watch the position for two to four weeks.'};
+}
+// What a draft changes compared with the current answer: words in and out, names it adds, and whether it says the same.
+// Words as written (accents kept for the editor), compared without case and accents; stop words of E.tokens left out.
+const wordsOf=t=>{const keep=E.tokens(t),m=new Map();
+ for(const w of norm(t).match(/[\p{L}\p{N}]+/gu)||[]){const k=w.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'');if(k.length>=3&&keep.has(k)&&!m.has(k))m.set(k,w.toLowerCase())}
+ return m};
+// Names: runs of capitalised words that do not start a sentence ("Google AI Overviews"). A short acronym alone ("IA",
+// "GEO") is an ordinary word of the topic, not a name.
+function namesOf(t){
+ const out=[];
+ for(const sentence of norm(t).split(/(?<=[.!?:])\s+/)){
+  let run=[];
+  const flush=()=>{if(run.some(w=>!/^\p{Lu}{1,3}$/u.test(w)))out.push(run.join(' '));run=[]};
+  sentence.split(' ').forEach((w,i)=>{
+   const c=w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,'');
+   if(i>0&&/^\p{Lu}/u.test(c)){run.push(c);if(/[,;.!?:)]$/.test(w))flush()}else flush();
+  });
+  flush();
+ }
+ return out;
+}
+function changesOf(before,after){
+ const b=wordsOf(before),a=wordsOf(after),low=norm(before).toLowerCase();
+ const added=[...a].filter(([k])=>!b.has(k)).map(([,w])=>w),removed=[...b].filter(([k])=>!a.has(k)).map(([,w])=>w);
+ const new_names=[...new Set(namesOf(after))].filter(n=>!new RegExp('(^|[^\\p{L}\\p{N}])'+n.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^\\p{L}\\p{N}])','u').test(low));
+ const verdict=added.length+removed.length<=6?'same':'changed',notes=[];
+ if(verdict==='same')notes.push('Your current answer already says this: the draft changes only a few words. No change is needed.');
+ if(new_names.length)notes.push('The draft adds names your current answer does not have: '+new_names.join(', ')+'. A list of names changes what Google reads as the answer; add them one at a time, if at all.');
+ return {verdict,added,removed,new_names,notes};
+}
+
 // The GRAAF ContentScore: the platform's own scan of the public page (as the Free Growth check uses it).
 async function platformScan(url){
  const r=await fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/scan',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -68,7 +108,8 @@ function registerWpInsights(app,pool,{readHtml=fetchPublicGrowthHtml,scan=platfo
  const deny=(res,code,error)=>res.status(code).set('Cache-Control','no-store').json({success:false,error});
  app.post('/api/wp-connect/insights/:action',async(req,res)=>{await ready;
   try{
-   const action=String(req.params.action);if(!['page','draft','track'].includes(action))return deny(res,404,'Not found');
+   const action=String(req.params.action);if(!['page','draft','draft_confirmed','track'].includes(action))return deny(res,404,'Not found');
+   const kind=action==='draft_confirmed'?'draft':action;
    const b=req.body&&typeof req.body==='object'?req.body:{};
    const fields={action,url:String(b.url||''),country:String(b.country||''),language:String(b.language||'')};
    if(fields.url.length>2000||fields.country.length>2||fields.language.length>2)return deny(res,400,'Invalid request');
@@ -87,15 +128,19 @@ function registerWpInsights(app,pool,{readHtml=fetchPublicGrowthHtml,scan=platfo
    const usageKey=free?'account:'+accountId:String(pairedId);
    const url=fields.url.trim();
    if(!/^https:\/\//.test(url)||hostOf(url)!==hostOf(site.origin))return deny(res,400,'Only public pages of this site');
-   const used=(await pool.query("SELECT COUNT(*)::int AS n FROM wp_insights_usage WHERE site_key=$1 AND kind=$2 AND at>NOW()-INTERVAL '1 day'",[usageKey,action])).rows[0].n;
-   if(used>=(free?FREE:LIMITS)[action])return deny(res,429,'The daily limit for this site is reached; try again tomorrow');
-   if(free){const all=(await pool.query("SELECT COUNT(*)::int AS n FROM wp_insights_usage WHERE site_key LIKE 'account:%' AND kind=$1 AND at>NOW()-INTERVAL '1 day'",[action])).rows[0].n;
-    if(all>=FREE.all[action])return deny(res,429,'The free service is busy today; try again tomorrow')}
+   const used=(await pool.query("SELECT COUNT(*)::int AS n FROM wp_insights_usage WHERE site_key=$1 AND kind=$2 AND at>NOW()-INTERVAL '1 day'",[usageKey,kind])).rows[0].n;
+   if(used>=(free?FREE:LIMITS)[kind])return deny(res,429,'The daily limit for this site is reached; try again tomorrow');
+   if(free){const all=(await pool.query("SELECT COUNT(*)::int AS n FROM wp_insights_usage WHERE site_key LIKE 'account:%' AND kind=$1 AND at>NOW()-INTERVAL '1 day'",[kind])).rows[0].n;
+    if(all>=FREE.all[kind])return deny(res,429,'The free service is busy today; try again tomorrow')}
    const r=await readHtml(url,{redirects:3,limit:1500000}).catch(()=>null);
    if(!r||r.status!==200||r.truncated||!r.html)return deny(res,422,'The public page could not be read'+(r&&r.status&&r.status!==200?' (HTTP '+r.status+')':'')+'. Publish the page first.');
    const page=r.final_url&&hostOf(r.final_url)===hostOf(url)?r.final_url:url;
    const facts=P.pageFacts(page,r.html),question=E.mainPart(facts.h1||facts.title||'');
-   await pool.query('INSERT INTO wp_insights_usage(site_key,kind,url) VALUES($1,$2,$3)',[usageKey,action,page]);
+   const tracked=pageTracker?await pageTracker.pageByUrl(page).catch(()=>null):null;
+   const guard=guardOf(tracked&&tracked.questions.map(q=>({query:q.query,now:q.now?q.now.position:null})));
+   // At the top of Google: the warning first, no AI call and nothing counted until the editor confirms.
+   if(action==='draft'&&guard)return res.set('Cache-Control','no-store').json({success:true,url:page,question,current:facts.answer,draft:null,guard,note:guard.text});
+   await pool.query('INSERT INTO wp_insights_usage(site_key,kind,url) VALUES($1,$2,$3)',[usageKey,kind,page]);
    if(action==='page'){
     let score=null;
     if(scan){const c=(await pool.query('SELECT result,at FROM wp_insights_scans WHERE url=$1',[page])).rows[0];
@@ -103,17 +148,16 @@ function registerWpInsights(app,pool,{readHtml=fetchPublicGrowthHtml,scan=platfo
      else{try{const s=await scan(page);if(s&&Number.isFinite(Number(s.score))){
       score={score:Number(s.score),measured_at:new Date().toISOString(),findings:(Array.isArray(s.recommendations)?s.recommendations:[]).slice(0,3).map(x=>({title:String(x.title||'').slice(0,160),description:String(x.description||'').slice(0,300)}))};
       await pool.query('INSERT INTO wp_insights_scans(url,result,at) VALUES($1,$2,NOW()) ON CONFLICT (url) DO UPDATE SET result=EXCLUDED.result,at=NOW()',[page,JSON.stringify(score)])}}catch{}}}
-    const tracked=pageTracker?await pageTracker.pageByUrl(page).catch(()=>null):null;
-    return res.set('Cache-Control','no-store').json({success:true,url:page,question,
+    return res.set('Cache-Control','no-store').json({success:true,url:page,question,guard,
      score,core_answer:{text:facts.answer||'',issues:answerIssues(facts.answer,question)},
      positions:tracked?{tracked:true,questions:tracked.questions.map(q=>({query:q.query,source:q.source,now:q.now?q.now.position:null,before:q.before?{position:q.before.position}:null,measured:q.now?q.now.day:null}))}:{tracked:false}});
    }
-   if(action==='draft'){
+   if(kind==='draft'){
     if(!draftWriter)return deny(res,503,'Writing is not available right now');
     if(!facts.answer)return deny(res,422,'No answer paragraph found to improve');
     const d=await DL.writeDraft({question,before:facts.answer,pageText:mainText(r.html),language:(r.html.match(/<html[^>]*\blang="([a-z]{2})/i)||[])[1]||'en'},{generate:draftWriter});
     if(!d.draft)return deny(res,503,'No draft could be written; try again later');
-    return res.set('Cache-Control','no-store').json({success:true,url:page,question,current:facts.answer,draft:d.draft,issues:d.issues,
+    return res.set('Cache-Control','no-store').json({success:true,url:page,question,current:facts.answer,draft:d.draft,issues:d.issues,guard,changes:changesOf(facts.answer,d.draft),
      note:'Written from this page’s own text. Nothing was changed on your site: check it, then replace the paragraph yourself.'});
    }
    // track
@@ -127,4 +171,4 @@ function registerWpInsights(app,pool,{readHtml=fetchPublicGrowthHtml,scan=platfo
   }catch(e){return deny(res,503,'Temporarily unavailable')}
  });
 }
-module.exports={registerWpInsights,sign,signatureOk,answerIssues,LIMITS,FREE,LABEL};
+module.exports={registerWpInsights,sign,signatureOk,answerIssues,guardOf,changesOf,LIMITS,FREE,LABEL};

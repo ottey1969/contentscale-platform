@@ -30,17 +30,39 @@
     box.appendChild(el('p', 'Core answer' + (d.question ? ' · “' + d.question + '”' : ''), 'margin:12px 0 2px;font-weight:600'));
     box.appendChild(el('p', d.core_answer.text || '—', 'font-size:12px;background:#f6f7f7;padding:6px;margin:0'));
     (d.core_answer.issues || []).forEach(function (x) { box.appendChild(el('p', '⚠ ' + x, 'margin:4px 0;font-size:12px;color:#996800')); });
+    if (!(d.core_answer.issues || []).length && d.core_answer.text) {
+      box.appendChild(el('p', '✓ This answer passes the checks (length, names the subject first). Change it only for a clear reason.', 'margin:4px 0;font-size:12px;color:#00762e'));
+    }
+    var warn = 'margin:6px 0;padding:6px;font-size:12px;background:#fcf0f1;border-left:4px solid #d63638';
+    // A page in the top 3 of Google: the warning is shown before anything is written.
+    if (d.guard) { box.appendChild(el('p', '⚠ ' + d.guard.text, warn)); }
     var draftArea = el('div');
-    box.appendChild(button('Write a better core answer', function () {
+    function showDraft(x) {
+      busy(''); draftArea.textContent = '';
+      if (x.guard && !x.draft) {
+        draftArea.appendChild(el('p', '⚠ ' + x.guard.text, warn));
+        draftArea.appendChild(button('I understand: write a draft anyway', function () { write('draft_confirmed'); }));
+        return;
+      }
+      if (x.guard) { draftArea.appendChild(el('p', '⚠ ' + x.guard.text, warn)); }
+      var c = x.changes || {};
+      if (c.verdict === 'same') { draftArea.appendChild(el('p', '✓ No change needed', 'margin:6px 0 2px;font-weight:600;color:#00762e')); }
+      (c.notes || []).forEach(function (n) { draftArea.appendChild(el('p', (c.verdict === 'same' ? '' : '⚠ ') + n, c.verdict === 'same' ? 'margin:2px 0;font-size:12px' : warn)); });
+      var t = el('textarea'); t.value = x.draft; t.rows = 6; t.style.width = '100%'; t.readOnly = true; draftArea.appendChild(t);
+      if (c.verdict !== 'same' && ((c.added || []).length || (c.removed || []).length)) {
+        draftArea.appendChild(el('p', 'What changes', 'margin:6px 0 2px;font-weight:600;font-size:12px'));
+        if ((c.added || []).length) { draftArea.appendChild(el('p', '+ in: ' + c.added.join(', '), 'margin:2px 0;font-size:12px;color:#00762e')); }
+        if ((c.removed || []).length) { draftArea.appendChild(el('p', '− out: ' + c.removed.join(', '), 'margin:2px 0;font-size:12px;color:#b32d2e')); }
+      }
+      (x.issues || []).forEach(function (i) { draftArea.appendChild(el('p', '⚠ ' + i, 'margin:4px 0;font-size:12px;color:#996800')); });
+      draftArea.appendChild(button('Copy', function () { t.select(); try { navigator.clipboard.writeText(t.value); } catch (e) { document.execCommand('copy'); } }));
+      draftArea.appendChild(el('p', x.note, 'font-size:11px;color:#646970'));
+    }
+    function write(action) {
       busy('Writing from this page’s own text…');
-      call('draft').then(function (x) {
-        busy(''); draftArea.textContent = '';
-        var t = el('textarea'); t.value = x.draft; t.rows = 6; t.style.width = '100%'; t.readOnly = true; draftArea.appendChild(t);
-        (x.issues || []).forEach(function (i) { draftArea.appendChild(el('p', '⚠ ' + i, 'margin:4px 0;font-size:12px;color:#996800')); });
-        draftArea.appendChild(button('Copy', function () { t.select(); try { navigator.clipboard.writeText(t.value); } catch (e) { document.execCommand('copy'); } }));
-        draftArea.appendChild(el('p', x.note, 'font-size:11px;color:#646970'));
-      }).catch(function (e) { busy(e.message); });
-    }));
+      call(action).then(showDraft).catch(function (e) { busy(e.message); });
+    }
+    box.appendChild(button('Write a better core answer', function () { write('draft'); }));
     box.appendChild(draftArea);
     box.appendChild(el('p', 'Google positions', 'margin:12px 0 2px;font-weight:600'));
     if (d.positions && d.positions.tracked) {
