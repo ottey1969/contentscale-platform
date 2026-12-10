@@ -48,27 +48,44 @@ test('"Start again" after a failed brief fills in everything that was sent', { s
   } finally { await browser.close(); srv.close(); }
 });
 
-// Owner 2026-12-10: "voor de onderzoek zonder website moeten de scan tekst worden aangepast". Research without a website
-// never reads a website, so step 1 must not say "Reading your website".
-test('research without a website does not say it reads a website', { skip: !chromium && 'Playwright not installed', timeout: 60000 }, async () => {
+// Owner 2026-12-10: "als ik alleen onderzoek doe moet dat niet getoond worden bij het scannen: Reading your website /
+// Checking facts, links and quality". Research without a website shows only its three steps, numbered 1 to 3.
+test('research without a website shows only the Google, ranking pages and writing steps', { skip: !chromium && 'Playwright not installed', timeout: 90000 }, async () => {
   const srv = app().listen(0), base = 'http://127.0.0.1:' + srv.address().port;
   const browser = await chromium.launch();
+  const visible = page => page.locator('#progress-list li:visible').allTextContents().then(x => x.map(t => t.trim()));
   try {
-    const expected = { en: 'Preparing the research (no website, so no site checks)', nl: 'Onderzoek voorbereiden (zonder website, dus geen sitecontrole)',
-      es: 'Preparando la investigación (sin sitio web, sin revisar ningún sitio)' };
+    const three = { en: ['Checking Google results', 'Reading the pages that rank', 'Writing the brief with AI'],
+      nl: ['Google-resultaten bekijken', 'De pagina’s lezen die goed scoren', 'De brief schrijven met AI'],
+      es: ['Revisando los resultados de Google', 'Leyendo las páginas que posicionan', 'Escribiendo el brief con IA'] };
+    const ofThree = { en: 'Step 2 of 3', nl: 'Stap 2 van 3', es: 'Paso 2 de 3' };
     for (const lang of ['en', 'nl', 'es']) {
       for (const researchOnly of [true, false]) {
         const page = await browser.newPage();
         await page.route('**/api/free-pre-write/result', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({
           success: true, status: 'generating', ...(researchOnly ? { research_only: true, website: null } : { website: 'https://site.example/' }),
-          keyword: 'adult ai chat', progress: { stage: 'serp', step: 2, steps: 5, elapsed_seconds: 12 } }) }));
+          keyword: 'adult ai chat', progress: { stage: 'competitor_scrape', step: 3, steps: 5, elapsed_seconds: 12 } }) }));
         await page.goto(base + '/free-pre-write/r?lang=' + lang + '#' + 'e'.repeat(64));
         await page.locator('#progress').waitFor({ state: 'visible' });
-        const first = (await page.locator('#progress-list li').first().textContent()).trim();
-        if (researchOnly) assert.equal(first, expected[lang], lang);
-        else assert.notEqual(first, expected[lang], lang + ' with website');
+        const items = await visible(page);
+        const kicker = await page.locator('#progress-step').textContent();
+        if (researchOnly) {
+          assert.deepEqual(items, three[lang], lang);
+          assert.ok(kicker.startsWith(ofThree[lang]), lang + ': ' + kicker);
+          assert.ok(kicker.endsWith(three[lang][1]), lang + ': ' + kicker);
+        } else {
+          assert.equal(items.length, 5, lang + ' with website');
+          assert.ok(kicker.includes(' 3 ') && /5/.test(kicker), lang + ' with website: ' + kicker);
+        }
         await page.close();
       }
     }
+    // A failure says the step in the same numbering.
+    const page = await browser.newPage();
+    await page.route('**/api/free-pre-write/result', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({
+      success: true, status: 'failed', research_only: true, website: null, keyword: 'x', failure: { stage: 'gemini', step: 4, reason: 'HTTP_502' } }) }));
+    await page.goto(base + '/free-pre-write/r?lang=en#' + 'e'.repeat(64));
+    await page.locator('#retry').waitFor({ state: 'visible' });
+    assert.match(await page.locator('#status').textContent(), /step 3 \(Writing the brief with AI\)/);
   } finally { await browser.close(); srv.close(); }
 });
