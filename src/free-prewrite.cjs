@@ -256,6 +256,53 @@ const limitTexts = {
 // The waiting page follows the real research step (owner 2026-11-28: "nu weet ik niet of het werkt of niet").
 const STEP_OF = { website: 1, start: 1, completion: 1, sitemap: 1, serp: 2, competitor_scrape: 3, gemini: 4, gemini_parse: 4,
   quality_gate: 5, evidence_quality_ladder: 5, link_validation: 5, fact_safety: 5, finalize: 5, persistence: 5, complete: 5 };
+// Why a free brief stopped (owner 2026-12-10: "Research could not be completed." alone said nothing). Only a short code,
+// the step and a hostname are kept: never an error message, prompt or key (internal data stays server-side).
+const FAILURE_REASON = /^[A-Z][A-Z0-9_]{1,39}$/;
+function failureOf(error, stage) {
+  const reason = [error?.reason, error?.code].map(value => String(value || '')).find(value => FAILURE_REASON.test(value)) || 'UNKNOWN';
+  const at = Object.hasOwn(STEP_OF, error?.stage) ? error.stage : Object.hasOwn(STEP_OF, stage) ? stage : 'website';
+  const host = String(error?.redirected_to || '').toLowerCase();
+  return { stage: at, reason, ...(/^[a-z0-9.-]{1,253}$/.test(host) ? { redirected_to: host } : {}) };
+}
+function publicFailure(failure) {
+  if (!failure || typeof failure !== 'object') return { stage: 'website', step: 1, reason: 'UNKNOWN' };
+  const clean = failureOf(failure, failure.stage);
+  return { stage: clean.stage, step: STEP_OF[clean.stage] || 1, reason: clean.reason, ...(clean.redirected_to ? { redirected_to: clean.redirected_to } : {}) };
+}
+// The shared generator answers in the Tracker's HTTP shape. A free brief has no browser waiting for that answer, so a
+// refusal (no Google results, Gemini parse, ...) is kept and raised here instead of disappearing in an empty json().
+function generatorResponse() {
+  const res = {
+    code: 200, body: null,
+    status(code) { this.code = Number(code) || 500; return this; },
+    json(body) { this.body = body; return this; },
+    check() {
+      if (this.code < 400) return;
+      const body = this.body && typeof this.body === 'object' ? this.body : {};
+      throw Object.assign(Error('Generator refused'), { code: 'GENERATOR_REFUSED', stage: body.stage,
+        reason: FAILURE_REASON.test(String(body.code || '')) ? body.code : 'HTTP_' + this.code });
+    }
+  };
+  return res;
+}
+const failureTexts = {
+  en: { blocked: 'This website does not let automated tools read its homepage, so the research could not start. Try another website, or ask the site owner to allow it.',
+    notFound: 'The homepage of this website was not found. Check the address.',
+    otherDomain: 'The homepage forwards to another domain (§). Start again with that address.',
+    unreachable: 'The website could not be reached or did not answer in time. Try again in a few minutes.',
+    step: 'The research stopped at step §. Try again; if it happens again, contact us.', retry: 'Start again' },
+  nl: { blocked: 'Deze website laat geautomatiseerde tools de homepage niet lezen, dus het onderzoek kon niet starten. Probeer een andere website, of vraag de eigenaar dit toe te staan.',
+    notFound: 'De homepage van deze website is niet gevonden. Controleer het adres.',
+    otherDomain: 'De homepage stuurt door naar een ander domein (§). Begin opnieuw met dat adres.',
+    unreachable: 'De website was niet bereikbaar of antwoordde niet op tijd. Probeer het over een paar minuten opnieuw.',
+    step: 'Het onderzoek stopte bij stap §. Probeer het opnieuw; gebeurt het weer, neem dan contact met ons op.', retry: 'Opnieuw beginnen' },
+  es: { blocked: 'Este sitio web no permite que herramientas automáticas lean su página de inicio, así que la investigación no pudo empezar. Prueba con otro sitio o pide al propietario que lo permita.',
+    notFound: 'No se encontró la página de inicio de este sitio. Comprueba la dirección.',
+    otherDomain: 'La página de inicio redirige a otro dominio (§). Empieza de nuevo con esa dirección.',
+    unreachable: 'No se pudo acceder al sitio web o no respondió a tiempo. Inténtalo de nuevo en unos minutos.',
+    step: 'La investigación se detuvo en el paso §. Inténtalo de nuevo; si vuelve a ocurrir, contáctanos.', retry: 'Empezar de nuevo' }
+};
 const stepTexts = {
   en: ['Reading your website (the sitemap is found automatically)', 'Checking Google results', 'Reading the pages that rank', 'Writing the brief with AI', 'Checking facts, links and quality', 'Step § of 5', 'Still working… this usually takes 1 to 3 minutes.'],
   nl: ['Je website lezen (de sitemap wordt vanzelf gevonden)', 'Google-resultaten bekijken', 'De pagina’s lezen die goed scoren', 'De brief schrijven met AI', 'Feiten, links en kwaliteit controleren', 'Stap § van 5', 'Bezig… dit duurt meestal 1 tot 3 minuten.'],
@@ -319,12 +366,12 @@ function page(lang, result, prefill = {}) {
     <form id="reopen"><h2>${t[19]}</h2><label>${t[20]}<input name="link" type="url" required></label><button>${t[21]}</button></form>`;
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${t[0]}</title>
     <style>main{overflow-wrap:anywhere}.not-passed{background:#fff7ed;border:1px solid #fed7aa;border-left:4px solid #c2410c;border-radius:10px;padding:12px 16px;margin:12px 0;color:#431407}.not-passed ul{margin:6px 0 6px 18px;padding:0}.readable{background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:14px 18px;margin:12px 0}.readable h3{margin:18px 0 6px;font-size:15px;padding-top:12px;border-top:1px solid #e2e8f0}.readable h4{margin:10px 0 2px;font-size:14px}.readable-table{max-width:100%;overflow-x:auto}.readable table{width:100%;min-width:34rem;border-collapse:collapse;font-size:13px}.readable td,.readable th{border:1px solid #e2e8f0;padding:6px;vertical-align:top;text-align:left}.readable .url{word-break:break-all;color:#475569}.readable dl{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:4px 12px;margin:6px 0}.readable dt{font-weight:600}.readable dd{margin:0}@media(max-width:540px){.readable dl{grid-template-columns:minmax(0,1fr)}.readable dd{margin-bottom:6px}}.current-intent{font-weight:600;background:#eef2ff;border-left:4px solid #4338ca;border-radius:6px;padding:10px 12px;margin:10px 0}button{transition:transform .12s ease,box-shadow .2s ease,filter .2s ease;cursor:pointer}button:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 6px 16px rgba(67,56,202,.28);filter:brightness(1.06)}button:active:not(:disabled){transform:translateY(0) scale(.97);box-shadow:none}button:disabled{cursor:default;opacity:.75}button[aria-busy=true]{opacity:1;cursor:progress}button[aria-busy=true]::before{content:'';display:inline-block;width:12px;height:12px;margin-right:8px;vertical-align:-2px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:pw-spin .7s linear infinite}@keyframes pw-spin{to{transform:rotate(360deg)}}.ai-prompt-copy.done,#copy-brief.done{animation:pw-pop .45s ease}@keyframes pw-pop{0%{transform:scale(1)}40%{transform:scale(1.08)}100%{transform:scale(1)}}@media (prefers-reduced-motion:reduce){button,button:hover,button:active{transition:none;transform:none}button[aria-busy=true]::before{animation-duration:2s}.ai-prompt-copy.done,#copy-brief.done{animation:none}}#progress{background:white;border:1px solid #cbd5e1;border-radius:10px;padding:20px;margin:16px 0}#progress .kicker{font-weight:700;color:#4338ca;margin:8px 0}.pulse{display:flex;gap:8px;height:18px;align-items:center}.pulse span{width:12px;height:12px;border-radius:50%;background:#4338ca;animation:pw-bounce 1.2s ease-in-out infinite}.pulse span:nth-child(2){animation-delay:.15s}.pulse span:nth-child(3){animation-delay:.3s}@keyframes pw-bounce{0%,80%,100%{transform:scale(.6);opacity:.4}40%{transform:scale(1);opacity:1}}#progress-list{padding-left:22px;margin:12px 0}#progress-list li{margin:6px 0;color:#64748b}#progress-list li.done{color:#15803d}#progress-list li.done::marker{content:'✓  '}#progress-list li.now{color:#172337;font-weight:700}.bar{height:8px;background:#e2e8f0;border-radius:99px;overflow:hidden}#progress-bar{height:100%;width:8%;border-radius:99px;transition:width .8s ease;background:linear-gradient(90deg,#4338ca,#818cf8,#4338ca);background-size:200% 100%;animation:pw-shine 1.6s linear infinite}@keyframes pw-shine{from{background-position:200% 0}to{background-position:0 0}}.note{color:#64748b;font-size:14px}#availability{margin:12px 0 0}#implementation button[data-complete="true"]{background:#047857;opacity:1}#implementation button[data-complete="true"]::before{content:"✓ ";}#implementation button[data-complete="true"][aria-busy="true"]::before{content:"";}.workflow-status{margin:10px 0;padding:9px 12px;border-radius:6px;background:#eff6ff;color:#1e3a8a}.workflow-status[data-kind="success"]{background:#ecfdf5;color:#065f46}.workflow-status[data-kind="error"]{background:#fef2f2;color:#991b1b}#handoff{border:2px solid #4338ca}#handoff h2,#implementation h2,#intent-adjust h2{font-size:1.1rem;margin:18px 0 4px}#handoff h2{margin-top:0}.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.button-link{display:inline-block;padding:8px 12px;border:1px solid #1d4ed8;color:#1d4ed8;border-radius:6px;text-decoration:none;font-weight:600}#editor{width:100%;box-sizing:border-box}#availability.blocked{color:#b91c1c;font-weight:700;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px}@media (prefers-reduced-motion:reduce){.pulse span,#progress-bar{animation:none}#progress-bar{transition:none}}body{margin:0;padding:24px;background:#f5f7fc;color:#172337;font:16px system-ui}main{margin:auto;max-width:750px}form,section{background:white;border:1px solid #cbd5e1;border-radius:10px;padding:20px;margin:16px 0}label{display:block;margin:12px 0}fieldset{min-inline-size:0;border:1px solid #cbd5e1;border-radius:8px;margin:12px 0}input,textarea,select{display:block;width:100%;box-sizing:border-box;padding:8px;border:1px solid #64748b;border-radius:4px;font:inherit}button{padding:8px 12px;background:#1d4ed8;color:white;border:0;border-radius:6px;cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#1d4ed8}</style></head>
-    <body><main><nav aria-label="Language">${["en","nl","es"].map(code => `<a href="${ROOT}${result ? "/r" : ""}?lang=${code}" data-lang-switch="${code}">${code.toUpperCase()}</a>`).join(" · ")}</nav><h1>${t[0]}</h1>${result ? "" : require("./tool-hero.cjs").prewriteHero(lang)}${control}</main><script>window.prewriteQuality=${JSON.stringify(qualityTexts[lang])};window.prewriteSeeds=${JSON.stringify(seed)};window.prewriteOffers=${JSON.stringify(offerTexts[lang])};window.prewriteLabels=${JSON.stringify(t)};window.prewritePricingHelp=${JSON.stringify(price[1])};window.prewriteSteps=${JSON.stringify(steps || stepTexts[lang])};window.prewritePromptTexts=${JSON.stringify(promptLabels[lang])};window.prewriteReadable=${JSON.stringify(readableTexts[lang])};window.prewriteNotPassed=${JSON.stringify(notPassedLabels(lang))};window.prewriteIntentTexts=${JSON.stringify({ ...currentIntentTexts[lang], labels: Object.fromEntries(intents.slice(1).map((value, index) => [value, intentLabels[lang][index + 2]])) })};window.prewriteFetchTexts=${JSON.stringify(fetchLabels[lang])};window.prewriteWorkflow=${JSON.stringify({ copied: workflowTexts[lang].copied, ...workflowFeedback[lang], verificationErrors: verificationFeedback[lang] })};</script><script src="/prewrite-ai-answer-research.js" defer></script>
-    <script src="/free-prewrite.js?v=admin-growth-handoff" defer></script></body></html>`;
+    <body><main><nav aria-label="Language">${["en","nl","es"].map(code => `<a href="${ROOT}${result ? "/r" : ""}?lang=${code}" data-lang-switch="${code}">${code.toUpperCase()}</a>`).join(" · ")}</nav><h1>${t[0]}</h1>${result ? "" : require("./tool-hero.cjs").prewriteHero(lang)}${control}</main><script>window.prewriteQuality=${JSON.stringify(qualityTexts[lang])};window.prewriteSeeds=${JSON.stringify(seed)};window.prewriteOffers=${JSON.stringify(offerTexts[lang])};window.prewriteLabels=${JSON.stringify(t)};window.prewritePricingHelp=${JSON.stringify(price[1])};window.prewriteSteps=${JSON.stringify(steps || stepTexts[lang])};window.prewriteFailures=${JSON.stringify(failureTexts[lang])};window.prewritePromptTexts=${JSON.stringify(promptLabels[lang])};window.prewriteReadable=${JSON.stringify(readableTexts[lang])};window.prewriteNotPassed=${JSON.stringify(notPassedLabels(lang))};window.prewriteIntentTexts=${JSON.stringify({ ...currentIntentTexts[lang], labels: Object.fromEntries(intents.slice(1).map((value, index) => [value, intentLabels[lang][index + 2]])) })};window.prewriteFetchTexts=${JSON.stringify(fetchLabels[lang])};window.prewriteWorkflow=${JSON.stringify({ copied: workflowTexts[lang].copied, ...workflowFeedback[lang], verificationErrors: verificationFeedback[lang] })};</script><script src="/prewrite-ai-answer-research.js" defer></script>
+    <script src="/free-prewrite.js?v=failure-reason-20261210" defer></script></body></html>`;
 }
 
 function view(row, strip) {
-  const brief = strip(row.brief_json);
+  const { failure: storedFailure, ...brief } = strip(row.brief_json) || {};
   let target, instructions, growth_url;
   let quality = row.status === 'failed' ? notPassed(row.brief_json) : null;
   if (quality) {
@@ -345,18 +392,25 @@ function view(row, strip) {
     });
   }
   return { status: row.status, language: row.language, target, instructions, growth_url, brief, website: row.public_site, keyword: row.keyword, region: row.region,
-    ...(quality ? { not_passed: quality } : {}) };
+    ...(quality ? { not_passed: quality } : {}),
+    ...(row.status === 'failed' && !target ? { failure: publicFailure(storedFailure) } : {}) };
 }
 
 // Site discovery (owner 2026-11-28): the homepage links, robots.txt "Sitemap:" lines, a sitemap index (Rank Math, Yoast) and
 // its child sitemaps, plus pages on a sister subdomain that the site itself links to (a scanner on app.example.com).
 async function discoverSite(site, { fetchHtml = fetchPublicGrowthHtml, homeReader } = {}) {
   const { publicDiscoveryUrl } = require('./prewrite-quality.cjs');
-  const home = await (homeReader || fetchHtml)(site, { redirects: 2, limit: 300000 });
-  const canonical = validateUrl(home.final_url);
-  if (home.status !== 200 || isBotCheck(home.html) || canonical.hostname.replace(/^www\./, '') !== new URL(site).hostname.replace(/^www\./, '')) {
-    throw Error('Website unavailable');
-  }
+  // Owner 2026-12-10: the reason travels with the error, so the visitor sees why (a bot block is respected, never bypassed).
+  const unreadable = (reason, redirectedTo) => Object.assign(Error('Website unavailable'),
+    { code: 'WEBSITE_UNREADABLE', stage: 'website', reason, ...(redirectedTo ? { redirected_to: redirectedTo } : {}) });
+  let home, canonical;
+  try {
+    home = await (homeReader || fetchHtml)(site, { redirects: 2, limit: 300000 });
+    canonical = validateUrl(home.final_url);
+  } catch (error) { throw unreadable(FAILURE_REASON.test(String(error?.code || '')) ? error.code : 'UNREACHABLE'); }
+  if (home.status !== 200) throw unreadable('HTTP_' + (Number(home.status) || 0));
+  if (isBotCheck(home.html)) throw unreadable('BOT_CHECK');
+  if (canonical.hostname.replace(/^www\./, '') !== new URL(site).hostname.replace(/^www\./, '')) throw unreadable('OTHER_DOMAIN', canonical.hostname.toLowerCase());
   site = canonical.origin + '/';
   const urls = new Set();
   const sister = new Set();
@@ -567,7 +621,9 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
     } finally { db?.release(); }
     if (weekly) await weeklyLimit.attach(pool, weekly.usage_id, 'prewrite:' + row.id).catch(() => {});
     res.status(202).json({ success: true });
-    const stage = name => saveProgress(pool, row.id, name);
+    let lastStage = 'website';
+    let failure = null;
+    const stage = name => { if (Object.hasOwn(STEP_OF, name)) lastStage = name; return saveProgress(pool, row.id, name); };
     try {
       await stage('website');
       const discovered = await discover(site);
@@ -578,9 +634,14 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
         intentOverride: changedSeed ? '' : intentOverride, pricingSource: changedSeed ? null : priceSource,
         manualAiEvidence: changedSeed ? manualEvidence({}) : manualAiEvidence, stage, slug, seedRevision });
     } catch (error) {
-      console.warn('[free-prewrite] generation failed', error.code || error.name);
+      failure = failureOf(error, lastStage);
     } finally {
-      const failed = await pool.query("UPDATE prewrite_briefs SET status='failed' WHERE id=$1 AND status='generating'", [row.id]).catch(() => null);
+      // A generator that returned without a brief leaves it 'generating': that is a failure too, at the last step reached.
+      failure = failure || { stage: lastStage, reason: 'NO_RESULT' };
+      const failed = await pool.query(`UPDATE prewrite_briefs SET status='failed',
+        brief_json=COALESCE(brief_json,'{}'::jsonb)||jsonb_build_object('failure',$2::jsonb) WHERE id=$1 AND status='generating'`,
+        [row.id, JSON.stringify(failure)]).catch(() => null);
+      if (failed?.rowCount) console.warn('[free-prewrite] failed brief=%s stage=%s reason=%s', row.id, failure.stage, failure.reason);
       // A brief that could not be made is given back.
       if (failed?.rowCount && weekly) await weeklyLimit.refund(pool, weekly.usage_id).catch(() => {});
     }
@@ -632,8 +693,13 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
   app.get(API + '/result', async (req, res) => {
     try {
       if (!credentials(req)) return res.status(404).json({ success: false });
-      await pool.query(`UPDATE prewrite_briefs SET status='failed' WHERE public_access_hash=$1
-        AND status='generating' AND created_at < NOW() - INTERVAL '15 minutes'`, [hash(credentials(req))]);
+      // A brief still running after 15 minutes is given up, with the step it was stuck at.
+      await ensureProgress(pool).catch(() => {});
+      await pool.query(`UPDATE prewrite_briefs b SET status='failed', brief_json=COALESCE(b.brief_json,'{}'::jsonb)||jsonb_build_object('failure',
+          jsonb_build_object('stage',COALESCE((SELECT p.progress->>'stage' FROM free_prewrite_progress p WHERE p.brief_id=b.id),'website'),'reason','TIMEOUT'))
+        WHERE b.public_access_hash=$1 AND b.status='generating' AND b.created_at < NOW() - INTERVAL '15 minutes'`, [hash(credentials(req))])
+        .catch(() => pool.query(`UPDATE prewrite_briefs SET status='failed' WHERE public_access_hash=$1
+          AND status='generating' AND created_at < NOW() - INTERVAL '15 minutes'`, [hash(credentials(req))]));
       const row = await lookup(req);
       if (!row) return res.status(404).json({ success: false });
       const progress = row.status === 'generating' ? await readProgress(pool, row) : undefined;
@@ -755,4 +821,4 @@ async function recordWordPressApproval(pool,{id,key,snapshot,report}) {
   return result.rows[0] || null;
 }
 
-module.exports = { prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug };
+module.exports = { prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug, generatorResponse };
