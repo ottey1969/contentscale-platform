@@ -421,6 +421,18 @@
     retry.textContent = f.retry || 'Start again';
     status.append(retry);
   }
+  function wireCopyBrief() {
+    const copyBrief = element('copy-brief');
+    if (copyBrief && !copyBrief.__wired) {
+      copyBrief.__wired = true;
+      copyBrief.addEventListener('click', async () => {
+        const note = element('copy-brief-status');
+        try { await navigator.clipboard.writeText(element('editor').value); note.textContent = (window.prewriteWorkflow || {}).copied || 'Copied.'; }
+        catch { element('editor').focus(); element('editor').select(); }
+        copyBrief.classList.remove('done'); void copyBrief.offsetWidth; copyBrief.classList.add('done');
+      });
+    }
+  }
   async function render() {
     const result = await call('/result');
     const privateLink = element('private-report-url');
@@ -526,7 +538,7 @@
     seedField.oninput = () => {
       const changed = seedField.value.trim() !== result.keyword;
       element('same-seed-adjustments').disabled = changed;
-      repair.hidden = changed || pricing?.state !== 'needs_input' || result.status !== 'open';
+      repair.hidden = changed || pricing?.state !== 'needs_input' || result.status !== 'open' || !!result.research_only;
     };
     seedField.oninput();
     repair.onclick = async () => {
@@ -551,7 +563,8 @@
         await call('', { website: result.website, keyword: seedField.value.trim(), region: result.region, language: result.language,
           intentOverride: adjust.elements.intent.value, pricingSource: adjust.elements['pricing-source'].value, manualAiEvidence: evidence(new FormData(adjust)),
           // A correction keeps the page address of the brief it corrects.
-          slug: result.target && result.target.mode === 'CREATE' ? (() => { try { return new URL(result.target.url).pathname; } catch { return ''; } })() : '',
+          slug: result.target && result.target.mode === 'RESEARCH' ? result.target.url
+            : result.target && result.target.mode === 'CREATE' ? (() => { try { return new URL(result.target.url).pathname; } catch { return ''; } })() : '',
           // A correction of this brief, not a new one: it does not use the weekly free brief.
           revisionOf: previousKey });
         if (adjust.__draft) adjust.__draft.clear();
@@ -565,6 +578,20 @@
     const research = JSON.stringify(result.brief, null, 2);
     element('research').textContent = research;
     element('history').hidden = false;
+    // Research only (no website, owner 2026-12-10): the brief to read, copy and download; no approval or publication steps.
+    if (result.research_only) {
+      if (result.research_note) addText(card, 'p', result.research_note).className = 'note';
+      element('implementation').hidden = true;
+      element('handoff').hidden = false;
+      renderReadable(result.editor_brief || {}, result);
+      const text = (result.instructions || '') + '\n\n' + JSON.stringify(result.editor_brief || {}, null, 2);
+      element('editor').value = text;
+      wireCopyBrief();
+      if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+      downloadUrl = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+      element('download').href = downloadUrl;
+      return;
+    }
     if (result.growth_url) {
       const link = addText(card, 'a', labels[8]);
       link.href = result.growth_url + '#prewrite=' + key;
@@ -604,16 +631,7 @@
     renderReadable(display.editor_brief || {}, result);
     const editorText = result.instructions + '\n\n' + JSON.stringify(display.editor_brief, null, 2);
     element('editor').value = editorText;
-    const copyBrief = element('copy-brief');
-    if (copyBrief && !copyBrief.__wired) {
-      copyBrief.__wired = true;
-      copyBrief.addEventListener('click', async () => {
-        const note = element('copy-brief-status');
-        try { await navigator.clipboard.writeText(element('editor').value); note.textContent = (window.prewriteWorkflow || {}).copied || 'Copied.'; }
-        catch { element('editor').focus(); element('editor').select(); }
-        copyBrief.classList.remove('done'); void copyBrief.offsetWidth; copyBrief.classList.add('done');
-      });
-    }
+    wireCopyBrief();
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);
     downloadUrl = URL.createObjectURL(new Blob([editorText], { type: 'text/plain;charset=utf-8' }));
     element('download').href = downloadUrl;
