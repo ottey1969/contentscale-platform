@@ -63614,10 +63614,10 @@ require('./free-link-audit.cjs').registerFreeLinkAudit(app, pool);
 require('./free-prewrite.cjs').registerFreePrewrite(app, pool, {
   generate: async context => {
     const { keyword, language, region, manualAiEvidence, intentOverride, pricingSource, slug } = context;
-    return _handlePrewriteBriefGeneration({ params: {}, query: {}, body: { keyword, language, region, manualAiEvidence, intentOverride, pricingSource, desiredSlug: slug || '' } }, {
-      status() { return this; },
-      json() {}
-    }, context);
+    // Owner 2026-12-10: a refusal of the generator (no Google results, Gemini parse, ...) is raised with its step, not dropped.
+    const res = require('./free-prewrite.cjs').generatorResponse();
+    await _handlePrewriteBriefGeneration({ params: {}, query: {}, body: { keyword, language, region, manualAiEvidence, intentOverride, pricingSource, desiredSlug: slug || '' } }, res, context);
+    res.check();
   },
   dailyLimit: /^\d+$/.test(process.env.FREE_PREWRITE_DAILY_LIMIT || '') ? Number(process.env.FREE_PREWRITE_DAILY_LIMIT) : 5
 });

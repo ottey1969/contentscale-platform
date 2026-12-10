@@ -399,6 +399,28 @@
     const seconds = Number(progress && progress.elapsed_seconds);
     if (Number.isFinite(seconds)) element('progress-time').textContent = (steps[6] || '') + ' ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
   }
+  // Why the research stopped, in plain words, with a link that starts again with the same site and topic (owner 2026-12-10).
+  function showFailure(result) {
+    const f = window.prewriteFailures || {};
+    const failure = result.failure || {};
+    const reason = String(failure.reason || 'UNKNOWN');
+    let website = result.website || '';
+    let why;
+    if (failure.stage === 'website' && (/^HTTP_(401|403|406|429)$/.test(reason) || reason === 'BOT_CHECK')) why = f.blocked;
+    else if (failure.stage === 'website' && /^HTTP_(404|410)$/.test(reason)) why = f.notFound;
+    else if (failure.stage === 'website' && reason === 'OTHER_DOMAIN' && failure.redirected_to) {
+      why = (f.otherDomain || '').replace('§', failure.redirected_to);
+      website = 'https://' + failure.redirected_to + '/';
+    } else if (failure.stage === 'website') why = f.unreachable;
+    else why = (f.step || '').replace('§', (Number(failure.step) || 1) + ' (' + ((window.prewriteSteps || [])[(Number(failure.step) || 1) - 1] || '') + ')');
+    status.textContent = labels[7] + ' ' + (why || '') + ' (' + reason + ') ';
+    const retry = document.createElement('a');
+    retry.id = 'retry';
+    retry.className = 'button-link';
+    retry.href = root + '?' + new URLSearchParams({ lang, website, keyword: result.keyword || '' }).toString();
+    retry.textContent = f.retry || 'Start again';
+    status.append(retry);
+  }
   async function render() {
     const result = await call('/result');
     const privateLink = element('private-report-url');
@@ -413,6 +435,7 @@
     }
     if (element('progress')) element('progress').hidden = true;
     if (!result.target) {
+      if (result.failure) { showFailure(result); return; }
       if (Object.keys(result.brief || {}).length) {
         element('research').textContent = JSON.stringify(result.brief, null, 2);
         element('history').hidden = false;
