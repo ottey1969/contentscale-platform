@@ -399,25 +399,28 @@
     if (plan.length) { section(t.plan); list(plan, true); }
   }
   // The waiting page: the real research step from the server, with a moving bar so the visitor sees it works.
-  // Research without a website reads no website: step 1 says so (owner 2026-12-10).
-  function stepsFor(result) {
-    const steps = (window.prewriteSteps || []).slice();
-    if (result && result.research_only && steps[7]) steps[0] = steps[7];
-    return steps;
+  // Research without a website shows only its own steps (owner 2026-12-10: "Reading your website / Checking facts, links
+  // and quality" must not be shown): Google, the ranking pages and writing, numbered 1 to 3. Server step 2..4 → 1..3.
+  function plan(result) {
+    const all = window.prewriteSteps || [];
+    if (!(result && result.research_only)) return { shown: [1, 2, 3, 4, 5], of: all[5] || '§', at: step => step };
+    return { shown: [2, 3, 4], of: String(all[5] || '§').replace(/5\s*$/, '3'), at: step => Math.min(3, Math.max(1, step - 1)) };
   }
   function showProgress(progress, result) {
     const box = element('progress');
     if (!box) return;
-    const steps = stepsFor(result);
-    const first = element('progress-list').children[0];
-    if (first && steps[0]) first.textContent = steps[0];
+    const steps = window.prewriteSteps || [];
+    const p = plan(result);
     const step = Math.min(5, Math.max(1, Number(progress && progress.step) || 1));
+    const at = p.at(step);
     box.hidden = false;
-    element('progress-step').textContent = (steps[5] || '§').replace('§', step) + ' · ' + (steps[step - 1] || '');
+    element('progress-step').textContent = p.of.replace('§', at) + ' · ' + (steps[p.shown[at - 1] - 1] || '');
     Array.from(element('progress-list').children).forEach((item, index) => {
-      item.className = index + 1 < step ? 'done' : index + 1 === step ? 'now' : '';
+      const shown = p.shown.indexOf(index + 1);
+      item.hidden = shown < 0;
+      item.className = shown < 0 ? '' : shown + 1 < at ? 'done' : shown + 1 === at ? 'now' : '';
     });
-    element('progress-bar').style.width = Math.round(((step - 1) + 0.5) / 5 * 100) + '%';
+    element('progress-bar').style.width = Math.round(((at - 1) + 0.5) / p.shown.length * 100) + '%';
     const seconds = Number(progress && progress.elapsed_seconds);
     if (Number.isFinite(seconds)) element('progress-time').textContent = (steps[6] || '') + ' ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
   }
@@ -436,7 +439,10 @@
     } else if (failure.stage === 'website') why = f.unreachable;
     else if (reason === 'NO_GOOGLE_RESULTS') why = f.noResults;
     else if (reason === 'GOOGLE_UNAVAILABLE') why = f.googleUnavailable;
-    else why = (f.step || '').replace('§', (Number(failure.step) || 1) + ' (' + (stepsFor(result)[(Number(failure.step) || 1) - 1] || '') + ')');
+    else {
+      const p = plan(result), at = p.at(Number(failure.step) || 1);
+      why = (f.step || '').replace('§', at + ' (' + ((window.prewriteSteps || [])[p.shown[at - 1] - 1] || '') + ')');
+    }
     status.textContent = labels[7] + ' ' + (why || '') + ' (' + reason + ') ';
     const retry = document.createElement('a');
     retry.id = 'retry';
