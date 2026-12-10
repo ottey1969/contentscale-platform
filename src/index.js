@@ -61966,6 +61966,7 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
     if (!serpUrls.length) return res.status(502).json({
       success:false,
       stage:'serp',
+      code:_pwbSerperStatus===200?'NO_GOOGLE_RESULTS':'GOOGLE_UNAVAILABLE',
       retryable:true,
       error:'Prewrite stopped because live SERP research returned no usable results.',
       diagnostic:{serper_key_present:!!serperKey,http_status:_pwbSerperStatus||null,attempts:_pwbSerperAttempts,error:_pwbSerperError||'no organic results',keyword:String(keyword),region:glParam}

@@ -412,6 +412,8 @@
       why = (f.otherDomain || '').replace('§', failure.redirected_to);
       website = 'https://' + failure.redirected_to + '/';
     } else if (failure.stage === 'website') why = f.unreachable;
+    else if (reason === 'NO_GOOGLE_RESULTS') why = f.noResults;
+    else if (reason === 'GOOGLE_UNAVAILABLE') why = f.googleUnavailable;
     else why = (f.step || '').replace('§', (Number(failure.step) || 1) + ' (' + ((window.prewriteSteps || [])[(Number(failure.step) || 1) - 1] || '') + ')');
     status.textContent = labels[7] + ' ' + (why || '') + ' (' + reason + ') ';
     const retry = document.createElement('a');
