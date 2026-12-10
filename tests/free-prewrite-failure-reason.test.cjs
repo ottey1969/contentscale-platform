@@ -97,6 +97,13 @@ test('a failed free brief stores, returns and shows the reason with a way to sta
     assert.deepEqual(silent.body.failure, { stage: 'serp', step: 2, reason: 'NO_RESULT' });
     assert.ok(warnings.some(w => /\[free-prewrite\] failed brief=\d+ stage=website reason=HTTP_403/.test(w)), warnings.join('\n'));
     assert.ok(warnings.some(w => /stage=serp reason=NO_RESULT/.test(w)), warnings.join('\n'));
+    // Owner 2026-12-10: "mislukte niet meetellen". A brief that was never made does not use the shared daily total.
+    const { body: day } = await request(app).get('/api/free-pre-write/availability?lang=en');
+    assert.equal(day.daily_left, 20, 'three failed briefs left the daily total untouched');
+    // A brief that was made but did not pass the quality check did cost research, so it still counts.
+    await pool.query(`INSERT INTO prewrite_briefs (keyword,language,region,brief_json,status,public_site,public_access_hash)
+      VALUES ('made','en','us','{"ai_quality_check":{"missing":["official_sources"]}}','failed','https://fine.example/','x')`);
+    assert.equal((await request(app).get('/api/free-pre-write/availability?lang=en')).body.daily_left, 19);
 
     if (chromium) {
       server = app.listen(0, '127.0.0.1');

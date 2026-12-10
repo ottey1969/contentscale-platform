@@ -259,6 +259,10 @@ const STEP_OF = { website: 1, start: 1, completion: 1, sitemap: 1, serp: 2, comp
 // Why a free brief stopped (owner 2026-12-10: "Research could not be completed." alone said nothing). Only a short code,
 // the step and a hostname are kept: never an error message, prompt or key (internal data stays server-side).
 const FAILURE_REASON = /^[A-Z][A-Z0-9_]{1,39}$/;
+// The shared daily total counts briefs that were made (owner 2026-12-10: "mislukte niet meetellen"). A brief that stopped
+// without one (a stored failure, or an empty brief from before failures were stored) is not counted; a brief that was
+// made but did not pass the quality check did cost research and still counts.
+const COUNTS_TOWARD_DAILY = "NOT (status = 'failed' AND (brief_json ? 'failure' OR brief_json = '{}'::jsonb))";
 function failureOf(error, stage) {
   const reason = [error?.reason, error?.code].map(value => String(value || '')).find(value => FAILURE_REASON.test(value)) || 'UNKNOWN';
   const at = Object.hasOwn(STEP_OF, error?.stage) ? error.stage : Object.hasOwn(STEP_OF, stage) ? stage : 'website';
@@ -601,7 +605,7 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
         return res.status(202).json({ success: true });
       }
       const { rows: [quota] } = await db.query(`SELECT COUNT(*) FILTER (
-        WHERE created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC'))::int AS daily,
+        WHERE created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC') AND ${COUNTS_TOWARD_DAILY})::int AS daily,
         COUNT(*) FILTER (WHERE status='generating' AND created_at >= NOW() - INTERVAL '15 minutes')::int AS active
         FROM prewrite_briefs WHERE public_access_hash IS NOT NULL`);
       if ((!owner && quota.daily >= dailyLimit) || quota.active >= 2) {
@@ -669,7 +673,7 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
     const t = availabilityTexts[lang];
     try {
       const { rows: [quota] } = await pool.query(`SELECT COUNT(*) FILTER (
-        WHERE created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC'))::int AS daily,
+        WHERE created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC') AND ${COUNTS_TOWARD_DAILY})::int AS daily,
         COUNT(*) FILTER (WHERE status='generating' AND created_at >= NOW() - INTERVAL '15 minutes')::int AS active
         FROM prewrite_briefs WHERE public_access_hash IS NOT NULL`);
       const now = new Date();
