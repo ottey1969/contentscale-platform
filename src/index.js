@@ -63329,7 +63329,6 @@ ${sourceText}`;
     brief.missing_information=_pwbMissingInfo;
     brief.cannibalization_review=_pwbOverlappingPlan&&brief.content_decision.recommended_treatment==='CREATE_NEW_PAGE'
       ?{state:'needs_review',reason:'same_market_create_plan'}:{state:'no_authorized_conflict_observed'};
-    _prewriteExistingPage.applyExistingPageDecision(brief,_pwbSameIntent);
     // Research only: no website, so no existing page could be checked; the brief is a new-page blueprint and says so.
     if(_pwbResearchOnly){
       brief.research_only=true;
@@ -63337,6 +63336,7 @@ ${sourceText}`;
         reason:'Research only: no website was given, so existing pages, internal links and your own offer were not checked. Check your site for a page on this topic before creating a new one.'};
       brief.preserve_sections=[];brief.surgical_changes=[];
     }
+    _prewriteExistingPage.applyExistingPageDecision(brief,_pwbSameIntent);
     const _finalTreatment=String(brief.content_decision.recommended_treatment||'').toUpperCase();
     brief.intent_plan=_pwbQuality.intentPlan(_chosenIntent,_observedFormats,_pwbOwnOffers,_finalTreatment);
     brief.image_brief=_pwbQuality.imageBrief(brief.intent_plan,_pwbSerpMarket.hl);
