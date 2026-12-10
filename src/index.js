@@ -61502,7 +61502,9 @@ async function _pwbCompleteMissingFromDiagnostic(opts,res){
 }
 
 async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
-  publicBrief = publicBrief?.site ? publicBrief : null;
+  // Research only (owner 2026-12-10: "een vraag onderzoeken maar geen url"): a Free brief without a website.
+  publicBrief = publicBrief?.site || publicBrief?.researchOnly ? publicBrief : null;
+  const _pwbResearchOnly = !!(publicBrief && publicBrief.researchOnly && !publicBrief.site);
   let _pwbStage='start';
   // Free Pre-Write waiting page (owner 2026-11-28): the real research step is saved, so the visitor sees it moving.
   const _pwbReport=()=>{try{if(publicBrief&&typeof publicBrief.stage==='function')Promise.resolve(publicBrief.stage(_pwbStage)).catch(()=>{})}catch(e){}};
@@ -61519,7 +61521,7 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
   try {
     let client;
     if (publicBrief) {
-      client = { id: null, domain: new URL(publicBrief.site).hostname, sitemap_urls: publicBrief.urls };
+      client = { id: null, domain: _pwbResearchOnly ? '' : new URL(publicBrief.site).hostname, sitemap_urls: _pwbResearchOnly ? [] : publicBrief.urls };
     } else {
       const cr = await pool.query('SELECT * FROM tracker_clients WHERE token=$1 AND (status IS NULL OR status != $2)', [req.params.token, 'deleted']);
       if (!cr.rows.length) return res.status(404).json({ success: false, error: 'Tracker not found. Check your link is correct.' });
@@ -63328,6 +63330,13 @@ ${sourceText}`;
     brief.cannibalization_review=_pwbOverlappingPlan&&brief.content_decision.recommended_treatment==='CREATE_NEW_PAGE'
       ?{state:'needs_review',reason:'same_market_create_plan'}:{state:'no_authorized_conflict_observed'};
     _prewriteExistingPage.applyExistingPageDecision(brief,_pwbSameIntent);
+    // Research only: no website, so no existing page could be checked; the brief is a new-page blueprint and says so.
+    if(_pwbResearchOnly){
+      brief.research_only=true;
+      brief.content_decision={...brief.content_decision,recommended_treatment:'CREATE_NEW_PAGE',closest_existing_url:'none',cannibalization_risk:'insufficient_data',
+        reason:'Research only: no website was given, so existing pages, internal links and your own offer were not checked. Check your site for a page on this topic before creating a new one.'};
+      brief.preserve_sections=[];brief.surgical_changes=[];
+    }
     const _finalTreatment=String(brief.content_decision.recommended_treatment||'').toUpperCase();
     brief.intent_plan=_pwbQuality.intentPlan(_chosenIntent,_observedFormats,_pwbOwnOffers,_finalTreatment);
     brief.image_brief=_pwbQuality.imageBrief(brief.intent_plan,_pwbSerpMarket.hl);
@@ -63546,7 +63555,7 @@ ${sourceText}`;
     let committedBriefsUsed = briefsUsed;
     if (publicBrief) {
       const { resolveTarget } = require('./prewrite-implementation.cjs');
-      const target = resolveTarget(brief, publicBrief.site);
+      const target = _pwbResearchOnly ? { mode: 'CREATE' } : resolveTarget(brief, publicBrief.site);
       if (target.mode !== 'CREATE' && !publicBrief.urls.includes(target.url)) {
         return res.status(422).json({ success: false, stage: 'unverified_existing_page' });
       }
