@@ -126,6 +126,19 @@
     // One draft for all page languages, so switching language keeps what was filled in (older per-language drafts are read once).
     try { if (!localStorage.getItem('cs-free-prewrite:intake')) { const old = localStorage.getItem('cs-free-prewrite:intake:' + lang); if (old) localStorage.setItem('cs-free-prewrite:intake', old); } } catch {}
     const draft = remember(intake, 'cs-free-prewrite:intake');
+    // "Start again" after a failed brief fills in everything that was sent (owner 2026-12-10: "start again is alles weer
+    // leeg"). The draft is cleared when a brief starts, so what was sent is kept apart, in this browser only.
+    if (new URLSearchParams(location.search).get('again') === '1') {
+      try {
+        const sent = JSON.parse(localStorage.getItem('cs-free-prewrite:sent') || '{}');
+        for (const el of intake.querySelectorAll('input[name], textarea[name], select[name]')) {
+          // The link's own website and topic win: after a redirect it carries the new address.
+          if ((el.name === 'website' || el.name === 'keyword') && new URLSearchParams(location.search).get(el.name)) continue;
+          if (typeof sent[el.name] === 'string' && sent[el.name]) el.value = sent[el.name];
+        }
+        intake.dispatchEvent(new Event('change'));
+      } catch {}
+    }
     // Before anyone fills in the form: how many free briefs are left today and whether this computer may start one.
     (async () => {
       const box = element('availability');
@@ -155,6 +168,7 @@
         key = newKey();
       }
       const form = new FormData(intake);
+      try { const sent = {}; for (const [name, value] of form) if (typeof value === 'string' && value) sent[name] = value; localStorage.setItem('cs-free-prewrite:sent', JSON.stringify(sent)); } catch {}
       const resultPath = root + '/r?lang=' + lang + '#' + key;
       try {
         await call('', { website: form.get('website'), keyword: form.get('keyword'), slug: form.get('slug') || '', email: form.get('email'), region: form.get('country'), language: lang, pricingSource: form.get('pricing-source'), manualAiEvidence: evidence(form) });
@@ -385,10 +399,18 @@
     if (plan.length) { section(t.plan); list(plan, true); }
   }
   // The waiting page: the real research step from the server, with a moving bar so the visitor sees it works.
-  function showProgress(progress) {
+  // Research without a website reads no website: step 1 says so (owner 2026-12-10).
+  function stepsFor(result) {
+    const steps = (window.prewriteSteps || []).slice();
+    if (result && result.research_only && steps[7]) steps[0] = steps[7];
+    return steps;
+  }
+  function showProgress(progress, result) {
     const box = element('progress');
     if (!box) return;
-    const steps = window.prewriteSteps || [];
+    const steps = stepsFor(result);
+    const first = element('progress-list').children[0];
+    if (first && steps[0]) first.textContent = steps[0];
     const step = Math.min(5, Math.max(1, Number(progress && progress.step) || 1));
     box.hidden = false;
     element('progress-step').textContent = (steps[5] || '§').replace('§', step) + ' · ' + (steps[step - 1] || '');
@@ -414,12 +436,12 @@
     } else if (failure.stage === 'website') why = f.unreachable;
     else if (reason === 'NO_GOOGLE_RESULTS') why = f.noResults;
     else if (reason === 'GOOGLE_UNAVAILABLE') why = f.googleUnavailable;
-    else why = (f.step || '').replace('§', (Number(failure.step) || 1) + ' (' + ((window.prewriteSteps || [])[(Number(failure.step) || 1) - 1] || '') + ')');
+    else why = (f.step || '').replace('§', (Number(failure.step) || 1) + ' (' + (stepsFor(result)[(Number(failure.step) || 1) - 1] || '') + ')');
     status.textContent = labels[7] + ' ' + (why || '') + ' (' + reason + ') ';
     const retry = document.createElement('a');
     retry.id = 'retry';
     retry.className = 'button-link';
-    retry.href = root + '?' + new URLSearchParams({ lang, website, keyword: result.keyword || '' }).toString();
+    retry.href = root + '?' + new URLSearchParams({ lang, website, keyword: result.keyword || '', again: '1' }).toString();
     retry.textContent = f.retry || 'Start again';
     status.append(retry);
   }
@@ -443,7 +465,7 @@
     element('private-report-link').hidden = false;
     if (result.status === 'generating') {
       status.textContent = labels[6];
-      showProgress(result.progress);
+      showProgress(result.progress, result);
       setTimeout(() => render().catch(reportError), 2500);
       return;
     }
