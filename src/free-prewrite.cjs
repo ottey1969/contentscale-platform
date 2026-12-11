@@ -55,6 +55,11 @@ function aiFields(lang) {
     <p class="ai-fetch-row" hidden><button type="button" class="ai-fetch-all">${f[1]}</button> <span>${f[6]}</span></p>
     ${aiEngines.map((engine, index) => `<label>${l[8 + index]}<textarea name="ai-${engine}" rows="4" maxlength="12000"></textarea></label><p class="ai-fetch-row" hidden><button type="button" class="ai-fetch" data-engine="${engine}">${f[0]}</button> <span class="ai-fetch-note" data-engine="${engine}" role="status"></span></p>`).join('')}</fieldset>`;
 }
+// The AI systems a brief really checks (owner 2026-12-11: no AI filled in, do not show it): the pasted answers, plus
+// Perplexity when the generator fetches it because its answer was left empty.
+function aiChecked(manual = {}, env = process.env) {
+  return aiEngines.filter(engine => (typeof manual[engine] === 'string' && manual[engine].trim()) || (engine === 'perplexity' && env.PERPLEXITY_API_KEY));
+}
 function manualEvidence(raw) {
   if (raw == null) return {};
   if (typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -320,9 +325,9 @@ const failureTexts = {
     step: 'La investigación se detuvo en el paso §. Inténtalo de nuevo; si vuelve a ocurrir, contáctanos.', retry: 'Empezar de nuevo' }
 };
 const stepTexts = {
-  en: ['Reading your website (the sitemap is found automatically)', 'Checking Google results', 'Reading the pages that rank', 'Writing the brief with AI', 'Checking facts, links and quality', 'Step § of 5', 'Still working… this usually takes 1 to 3 minutes.', 'Checking Google results and AI answers (ChatGPT, Perplexity, Gemini, Claude, Copilot)'],
-  nl: ['Je website lezen (de sitemap wordt vanzelf gevonden)', 'Google-resultaten bekijken', 'De pagina’s lezen die goed scoren', 'De brief schrijven met AI', 'Feiten, links en kwaliteit controleren', 'Stap § van 5', 'Bezig… dit duurt meestal 1 tot 3 minuten.', 'Google-resultaten en AI-antwoorden bekijken (ChatGPT, Perplexity, Gemini, Claude, Copilot)'],
-  es: ['Leyendo tu sitio web (el sitemap se encuentra solo)', 'Revisando los resultados de Google', 'Leyendo las páginas que posicionan', 'Escribiendo el brief con IA', 'Comprobando datos, enlaces y calidad', 'Paso § de 5', 'Trabajando… suele tardar de 1 a 3 minutos.', 'Revisando los resultados de Google y las respuestas de IA (ChatGPT, Perplexity, Gemini, Claude, Copilot)']
+  en: ['Reading your website (the sitemap is found automatically)', 'Checking Google results', 'Reading the pages that rank', 'Writing the brief with AI', 'Checking facts, links and quality', 'Step § of 5', 'Still working… this usually takes 1 to 3 minutes.', 'Checking Google results and AI answers (§)'],
+  nl: ['Je website lezen (de sitemap wordt vanzelf gevonden)', 'Google-resultaten bekijken', 'De pagina’s lezen die goed scoren', 'De brief schrijven met AI', 'Feiten, links en kwaliteit controleren', 'Stap § van 5', 'Bezig… dit duurt meestal 1 tot 3 minuten.', 'Google-resultaten en AI-antwoorden bekijken (§)'],
+  es: ['Leyendo tu sitio web (el sitemap se encuentra solo)', 'Revisando los resultados de Google', 'Leyendo las páginas que posicionan', 'Escribiendo el brief con IA', 'Comprobando datos, enlaces y calidad', 'Paso § de 5', 'Trabajando… suele tardar de 1 a 3 minutos.', 'Revisando los resultados de Google y las respuestas de IA (§)']
 };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const credentials = req => /^Bearer ([a-f0-9]{64})$/.exec(req.get('authorization') || '')?.[1];
@@ -573,24 +578,25 @@ function ensureProgress(pool) {
     brief_id INTEGER PRIMARY KEY, progress JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`).catch(error => { progressReady.delete(pool); throw error; }));
   return progressReady.get(pool);
 }
-async function saveProgress(pool, briefId, stage) {
+async function saveProgress(pool, briefId, stage, extra = {}) {
   if (!Object.hasOwn(STEP_OF, stage)) return;
   try {
     await ensureProgress(pool);
     await pool.query(`INSERT INTO free_prewrite_progress(brief_id,progress,updated_at) VALUES($1,$2,NOW())
-      ON CONFLICT(brief_id) DO UPDATE SET progress=EXCLUDED.progress,updated_at=NOW()`, [briefId, { stage }]);
+      ON CONFLICT(brief_id) DO UPDATE SET progress=EXCLUDED.progress,updated_at=NOW()`, [briefId, { stage, ...extra }]);
   } catch { /* The waiting page falls back to the general message; research continues. */ }
 }
 async function readProgress(pool, row) {
-  let stage = 'website', elapsed = null;
+  let stage = 'website', elapsed = null, ai = null;
   try {
     await ensureProgress(pool);
     const found = (await pool.query(`SELECT p.progress, GREATEST(0, EXTRACT(EPOCH FROM (LOCALTIMESTAMP - b.created_at)))::int AS elapsed
       FROM prewrite_briefs b LEFT JOIN free_prewrite_progress p ON p.brief_id=b.id WHERE b.id=$1`, [row.id])).rows[0];
     stage = found?.progress?.stage || stage;
+    if (Array.isArray(found?.progress?.ai)) ai = found.progress.ai.filter(engine => aiEngines.includes(engine));
     elapsed = Number.isFinite(found?.elapsed) ? found.elapsed : null;
   } catch {}
-  return { stage, step: STEP_OF[stage] || 1, steps: 5, elapsed_seconds: elapsed };
+  return { stage, step: STEP_OF[stage] || 1, steps: 5, elapsed_seconds: elapsed, ...(ai ? { ai } : {}) };
 }
 
 function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, discover = defaultDiscover, dailyLimit = 5, verification,
@@ -723,7 +729,8 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
     res.status(202).json({ success: true });
     let lastStage = 'website';
     let failure = null;
-    const stage = name => { if (Object.hasOwn(STEP_OF, name)) lastStage = name; return saveProgress(pool, row.id, name); };
+    const checkedAi = aiChecked(changedSeed ? {} : manualAiEvidence, aiEnv);
+    const stage = name => { if (Object.hasOwn(STEP_OF, name)) lastStage = name; return saveProgress(pool, row.id, name, { ai: checkedAi }); };
     try {
       await stage('website');
       const discovered = researchOnly ? { site: null, urls: [], sitemap_urls: 0 } : await discover(site);
@@ -955,4 +962,4 @@ async function recordWordPressApproval(pool,{id,key,snapshot,report}) {
   return result.rows[0] || null;
 }
 
-module.exports = { cleanTopic, prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug, generatorResponse };
+module.exports = { aiChecked, cleanTopic, prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug, generatorResponse };
