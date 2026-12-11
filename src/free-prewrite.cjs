@@ -320,9 +320,9 @@ const failureTexts = {
     step: 'La investigación se detuvo en el paso §. Inténtalo de nuevo; si vuelve a ocurrir, contáctanos.', retry: 'Empezar de nuevo' }
 };
 const stepTexts = {
-  en: ['Reading your website (the sitemap is found automatically)', 'Checking Google results', 'Reading the pages that rank', 'Writing the brief with AI', 'Checking facts, links and quality', 'Step § of 5', 'Still working… this usually takes 1 to 3 minutes.'],
-  nl: ['Je website lezen (de sitemap wordt vanzelf gevonden)', 'Google-resultaten bekijken', 'De pagina’s lezen die goed scoren', 'De brief schrijven met AI', 'Feiten, links en kwaliteit controleren', 'Stap § van 5', 'Bezig… dit duurt meestal 1 tot 3 minuten.'],
-  es: ['Leyendo tu sitio web (el sitemap se encuentra solo)', 'Revisando los resultados de Google', 'Leyendo las páginas que posicionan', 'Escribiendo el brief con IA', 'Comprobando datos, enlaces y calidad', 'Paso § de 5', 'Trabajando… suele tardar de 1 a 3 minutos.']
+  en: ['Reading your website (the sitemap is found automatically)', 'Checking Google results', 'Reading the pages that rank', 'Writing the brief with AI', 'Checking facts, links and quality', 'Step § of 5', 'Still working… this usually takes 1 to 3 minutes.', 'Checking Google results and AI answers (ChatGPT, Perplexity, Gemini, Claude, Copilot)'],
+  nl: ['Je website lezen (de sitemap wordt vanzelf gevonden)', 'Google-resultaten bekijken', 'De pagina’s lezen die goed scoren', 'De brief schrijven met AI', 'Feiten, links en kwaliteit controleren', 'Stap § van 5', 'Bezig… dit duurt meestal 1 tot 3 minuten.', 'Google-resultaten en AI-antwoorden bekijken (ChatGPT, Perplexity, Gemini, Claude, Copilot)'],
+  es: ['Leyendo tu sitio web (el sitemap se encuentra solo)', 'Revisando los resultados de Google', 'Leyendo las páginas que posicionan', 'Escribiendo el brief con IA', 'Comprobando datos, enlaces y calidad', 'Paso § de 5', 'Trabajando… suele tardar de 1 a 3 minutos.', 'Revisando los resultados de Google y las respuestas de IA (ChatGPT, Perplexity, Gemini, Claude, Copilot)']
 };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const credentials = req => /^Bearer ([a-f0-9]{64})$/.exec(req.get('authorization') || '')?.[1];

@@ -55,9 +55,11 @@ test('research without a website shows only the Google, ranking pages and writin
   const browser = await chromium.launch();
   const visible = page => page.locator('#progress-list li:visible').allTextContents().then(x => x.map(t => t.trim()));
   try {
-    const three = { en: ['Checking Google results', 'Reading the pages that rank', 'Writing the brief with AI'],
-      nl: ['Google-resultaten bekijken', 'De pagina’s lezen die goed scoren', 'De brief schrijven met AI'],
-      es: ['Revisando los resultados de Google', 'Leyendo las páginas que posicionan', 'Escribiendo el brief con IA'] };
+    // Owner 2026-12-11: "voor onderzoek alleen moet het ook zeggen dat het AI systemen onderzoekt". The AI answers are
+    // checked right after the Google results, so step 1 names both.
+    const three = { en: ['Checking Google results and AI answers (ChatGPT, Perplexity, Gemini, Claude, Copilot)', 'Reading the pages that rank', 'Writing the brief with AI'],
+      nl: ['Google-resultaten en AI-antwoorden bekijken (ChatGPT, Perplexity, Gemini, Claude, Copilot)', 'De pagina’s lezen die goed scoren', 'De brief schrijven met AI'],
+      es: ['Revisando los resultados de Google y las respuestas de IA (ChatGPT, Perplexity, Gemini, Claude, Copilot)', 'Leyendo las páginas que posicionan', 'Escribiendo el brief con IA'] };
     const ofThree = { en: 'Step 2 of 3', nl: 'Stap 2 van 3', es: 'Paso 2 de 3' };
     for (const lang of ['en', 'nl', 'es']) {
       for (const researchOnly of [true, false]) {
