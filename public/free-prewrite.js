@@ -409,8 +409,10 @@
   // and quality" must not be shown): Google, the ranking pages and writing, numbered 1 to 3. Server step 2..4 → 1..3.
   function plan(result) {
     const all = window.prewriteSteps || [];
-    if (!(result && result.research_only)) return { shown: [1, 2, 3, 4, 5], of: all[5] || '§', at: step => step };
-    return { shown: [2, 3, 4], of: String(all[5] || '§').replace(/5\s*$/, '3'), at: step => Math.min(3, Math.max(1, step - 1)) };
+    if (!(result && result.research_only)) return { shown: [1, 2, 3, 4, 5], of: all[5] || '§', at: step => step, label: n => all[n - 1] || '' };
+    // The AI answers are checked right after the Google results (owner 2026-12-11: say that AI systems are researched).
+    return { shown: [2, 3, 4], of: String(all[5] || '§').replace(/5\s*$/, '3'), at: step => Math.min(3, Math.max(1, step - 1)),
+      label: n => (n === 2 && all[7]) || all[n - 1] || '' };
   }
   function showProgress(progress, result) {
     const box = element('progress');
@@ -420,10 +422,11 @@
     const step = Math.min(5, Math.max(1, Number(progress && progress.step) || 1));
     const at = p.at(step);
     box.hidden = false;
-    element('progress-step').textContent = p.of.replace('§', at) + ' · ' + (steps[p.shown[at - 1] - 1] || '');
+    element('progress-step').textContent = p.of.replace('§', at) + ' · ' + p.label(p.shown[at - 1]);
     Array.from(element('progress-list').children).forEach((item, index) => {
       const shown = p.shown.indexOf(index + 1);
       item.hidden = shown < 0;
+      if (shown >= 0 && item.textContent !== p.label(index + 1)) item.textContent = p.label(index + 1);
       item.className = shown < 0 ? '' : shown + 1 < at ? 'done' : shown + 1 === at ? 'now' : '';
     });
     element('progress-bar').style.width = Math.round(((at - 1) + 0.5) / p.shown.length * 100) + '%';
@@ -447,7 +450,7 @@
     else if (reason === 'GOOGLE_UNAVAILABLE') why = f.googleUnavailable;
     else {
       const p = plan(result), at = p.at(Number(failure.step) || 1);
-      why = (f.step || '').replace('§', at + ' (' + ((window.prewriteSteps || [])[p.shown[at - 1] - 1] || '') + ')');
+      why = (f.step || '').replace('§', at + ' (' + p.label(p.shown[at - 1]) + ')');
     }
     status.textContent = labels[7] + ' ' + (why || '') + ' (' + reason + ') ';
     if (result.owner_view) return;
