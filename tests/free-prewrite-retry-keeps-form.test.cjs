@@ -57,16 +57,16 @@ test('research without a website shows only the Google, ranking pages and writin
   try {
     // Owner 2026-12-11: "voor onderzoek alleen moet het ook zeggen dat het AI systemen onderzoekt". The AI answers are
     // checked right after the Google results, so step 1 names both.
-    const three = { en: ['Checking Google results and AI answers (ChatGPT, Perplexity, Gemini, Claude, Copilot)', 'Reading the pages that rank', 'Writing the brief with AI'],
-      nl: ['Google-resultaten en AI-antwoorden bekijken (ChatGPT, Perplexity, Gemini, Claude, Copilot)', 'De pagina’s lezen die goed scoren', 'De brief schrijven met AI'],
-      es: ['Revisando los resultados de Google y las respuestas de IA (ChatGPT, Perplexity, Gemini, Claude, Copilot)', 'Leyendo las páginas que posicionan', 'Escribiendo el brief con IA'] };
+    const three = { en: ['Checking Google results and AI answers (Google AI, ChatGPT, Perplexity, Claude, Copilot)', 'Reading the pages that rank', 'Writing the brief with AI'],
+      nl: ['Google-resultaten en AI-antwoorden bekijken (Google AI, ChatGPT, Perplexity, Claude, Copilot)', 'De pagina’s lezen die goed scoren', 'De brief schrijven met AI'],
+      es: ['Revisando los resultados de Google y las respuestas de IA (Google AI, ChatGPT, Perplexity, Claude, Copilot)', 'Leyendo las páginas que posicionan', 'Escribiendo el brief con IA'] };
     const ofThree = { en: 'Step 2 of 3', nl: 'Stap 2 van 3', es: 'Paso 2 de 3' };
     for (const lang of ['en', 'nl', 'es']) {
       for (const researchOnly of [true, false]) {
         const page = await browser.newPage();
         await page.route('**/api/free-pre-write/result', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({
           success: true, status: 'generating', ...(researchOnly ? { research_only: true, website: null } : { website: 'https://site.example/' }),
-          keyword: 'adult ai chat', progress: { stage: 'competitor_scrape', step: 3, steps: 5, elapsed_seconds: 12 } }) }));
+          keyword: 'adult ai chat', progress: { stage: 'competitor_scrape', step: 3, steps: 5, elapsed_seconds: 12, ai: ['google_aio', 'chatgpt', 'perplexity', 'claude', 'copilot'] } }) }));
         await page.goto(base + '/free-pre-write/r?lang=' + lang + '#' + 'e'.repeat(64));
         await page.locator('#progress').waitFor({ state: 'visible' });
         const items = await visible(page);
@@ -90,4 +90,41 @@ test('research without a website shows only the Google, ranking pages and writin
     await page.locator('#retry').waitFor({ state: 'visible' });
     assert.match(await page.locator('#status').textContent(), /step 3 \(Writing the brief with AI\)/);
   } finally { await browser.close(); srv.close(); }
+});
+
+// Owner 2026-12-11: "bij free prewrite en onderzoek is er geen ai ingevuld, niet tonen, is er wel tonen". The step names
+// only the AI systems that are really checked: the pasted answers, plus Perplexity when it is fetched automatically.
+test('the Google step names only the AI systems that are checked, with and without a website', { skip: !chromium && 'Playwright not installed', timeout: 90000 }, async () => {
+  const srv = app().listen(0), base = 'http://127.0.0.1:' + srv.address().port;
+  const browser = await chromium.launch();
+  try {
+    const cases = [
+      [true, [], 'Checking Google results'],
+      [true, ['perplexity'], 'Checking Google results and AI answers (Perplexity)'],
+      [true, ['chatgpt', 'claude'], 'Checking Google results and AI answers (ChatGPT, Claude)'],
+      [false, [], 'Checking Google results'],
+      [false, ['claude', 'perplexity'], 'Checking Google results and AI answers (Claude, Perplexity)'],
+      [true, undefined, 'Checking Google results']
+    ];
+    for (const [researchOnly, ai, expected] of cases) {
+      const page = await browser.newPage();
+      await page.route('**/api/free-pre-write/result', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({
+        success: true, status: 'generating', ...(researchOnly ? { research_only: true, website: null } : { website: 'https://site.example/' }),
+        keyword: 'x', progress: { stage: 'serp', step: 2, steps: 5, elapsed_seconds: 3, ...(ai ? { ai } : {}) } }) }));
+      await page.goto(base + '/free-pre-write/r?lang=en#' + 'e'.repeat(64));
+      await page.locator('#progress').waitFor({ state: 'visible' });
+      const items = (await page.locator('#progress-list li:visible').allTextContents()).map(t => t.trim());
+      assert.equal(items[researchOnly ? 0 : 1], expected, JSON.stringify([researchOnly, ai]));
+      assert.ok((await page.locator('#progress-step').textContent()).endsWith(expected));
+      await page.close();
+    }
+  } finally { await browser.close(); srv.close(); }
+});
+
+test('the server records which AI systems are checked', () => {
+  const { aiChecked } = require('../src/free-prewrite.cjs');
+  assert.deepEqual(aiChecked({ chatgpt: 'answer', claude: '', perplexity: '' }, { PERPLEXITY_API_KEY: 'k' }), ['chatgpt', 'perplexity']);
+  assert.deepEqual(aiChecked({ perplexity: 'pasted' }, { PERPLEXITY_API_KEY: 'k' }), ['perplexity']);
+  assert.deepEqual(aiChecked({}, {}), []);
+  assert.deepEqual(aiChecked({ google_aio: 'a', copilot: 'b' }, {}), ['google_aio', 'copilot']);
 });
