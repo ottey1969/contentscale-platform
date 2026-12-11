@@ -409,10 +409,12 @@
   // and quality" must not be shown): Google, the ranking pages and writing, numbered 1 to 3. Server step 2..4 → 1..3.
   function plan(result) {
     const all = window.prewriteSteps || [];
-    if (!(result && result.research_only)) return { shown: [1, 2, 3, 4, 5], of: all[5] || '§', at: step => step, label: n => all[n - 1] || '' };
-    // The AI answers are checked right after the Google results (owner 2026-12-11: say that AI systems are researched).
-    return { shown: [2, 3, 4], of: String(all[5] || '§').replace(/5\s*$/, '3'), at: step => Math.min(3, Math.max(1, step - 1)),
-      label: n => (n === 2 && all[7]) || all[n - 1] || '' };
+    // The Google step names the AI systems that are really checked, and only when there are any (owner 2026-12-11).
+    const names = { google_aio: 'Google AI', chatgpt: 'ChatGPT', perplexity: 'Perplexity', claude: 'Claude', copilot: 'Copilot' };
+    const ai = (Array.isArray(result && result.progress && result.progress.ai) ? result.progress.ai : []).filter(x => names[x]).map(x => names[x]);
+    const label = n => (n === 2 && ai.length && all[7] ? all[7].replace('§', ai.join(', ')) : all[n - 1]) || '';
+    if (!(result && result.research_only)) return { shown: [1, 2, 3, 4, 5], of: all[5] || '§', at: step => step, label };
+    return { shown: [2, 3, 4], of: String(all[5] || '§').replace(/5\s*$/, '3'), at: step => Math.min(3, Math.max(1, step - 1)), label };
   }
   function showProgress(progress, result) {
     const box = element('progress');
