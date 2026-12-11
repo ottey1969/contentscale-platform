@@ -28,6 +28,7 @@ const seen = [];
 const pool = { query: async (sql, params = []) => {
   seen.push([sql, params]);
   if (/FROM prewrite_briefs/.test(sql) && /ORDER BY created_at DESC/.test(sql)) return { rows: ROWS };
+  if (/^\s*DELETE FROM prewrite_briefs/.test(sql)) return { rows: [], rowCount: params[0] === 7 ? 1 : 0 };
   if (/FROM prewrite_briefs/.test(sql) && /WHERE id=\$1/.test(sql) && /public_access_hash IS NOT NULL/.test(sql)) return { rows: params[0] === 7 ? [RESULT_ROW] : [] };
   return { rows: [] };
 } };
@@ -108,4 +109,33 @@ test('the result page opens an owner link and hides the actions', { skip: !chrom
     assert.equal(await page2.locator('#implementation').isVisible(), false);
     assert.equal(await page2.locator('#intent-adjust').isVisible(), false);
   } finally { await browser.close(); srv.close(); }
+});
+
+// Owner 2026-12-11: "it is completed en mogelijkheid te deleten". The page script had a fixed ?v= version, so browsers kept
+// the old script (without owner links) and showed "Research could not be completed". The version is now the file's hash.
+test('the page loads its scripts with a version that follows the file content', async () => {
+  const crypto = require('node:crypto'), fs = require('node:fs');
+  const page = (await request(app()).get('/free-pre-write/r?lang=en')).text;
+  for (const file of ['free-prewrite.js', 'prewrite-ai-answer-research.js']) {
+    const v = crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname, '..', 'public', file))).digest('hex').slice(0, 12);
+    assert.ok(page.includes(`<script src="/${file}?v=${v}" defer>`), file);
+  }
+});
+
+test('owner can delete a brief; nobody else can, and only public briefs', async () => {
+  const a = app();
+  seen.length = 0;
+  await request(a).post('/api/free-pre-write/owner/briefs/7/delete').expect(404);
+  assert.ok(!seen.some(([sql]) => /DELETE/.test(sql)), 'no delete without the owner session');
+  await request(a).post('/api/free-pre-write/owner/briefs/7/delete').set('Cookie', cookie()).expect(200, { success: true });
+  const del = seen.find(([sql]) => /^\s*DELETE FROM prewrite_briefs/.test(sql));
+  assert.match(del[0], /WHERE id=\$1 AND client_id IS NULL AND public_access_hash IS NOT NULL/);
+  assert.deepEqual(del[1], [7]);
+  assert.ok(seen.some(([sql, p]) => /DELETE FROM free_prewrite_progress WHERE brief_id=\$1/.test(sql) && p[0] === 7), 'progress removed too');
+  await request(a).post('/api/free-pre-write/owner/briefs/8/delete').set('Cookie', cookie()).expect(404);
+  await request(a).post('/api/free-pre-write/owner/briefs/x/delete').set('Cookie', cookie()).expect(404);
+  const page = (await request(a).get('/owner/pre-write').set('Cookie', cookie())).text;
+  assert.match(page, /<button class="del" data-delete="7" data-keyword="What is the best adult AI chat platform\?">Delete<\/button>/);
+  assert.match(page, /confirm\(/);
+  const js = page.match(/<script>([\s\S]*?)<\/script>/)[1]; assert.doesNotThrow(() => new Function(js));
 });
