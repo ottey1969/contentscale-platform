@@ -20,7 +20,9 @@ const ROWS = [
   { id: 7, created_at: new Date('2026-12-10T14:00:00Z'), keyword: 'What is the best adult AI chat platform?', language: 'en', region: 'us',
     public_site: null, status: 'failed', published_url: null },
   { id: 6, created_at: new Date('2026-12-09T09:30:00Z'), keyword: 'seo check <b>', language: 'nl', region: 'nl',
-    public_site: 'https://nl.contentscale.site/', status: 'open', published_url: null }
+    public_site: 'https://nl.contentscale.site/', status: 'open', published_url: null },
+  { id: 5, created_at: new Date('2026-12-08T08:00:00Z'), keyword: 'Adult AI Chat: Roleplay AI Platforms', language: 'en', region: 'us',
+    public_site: null, status: 'open', published_url: null }
 ];
 const RESULT_ROW = { id: 7, status: 'failed', keyword: ROWS[0].keyword, language: 'en', region: 'us', public_site: null,
   brief_json: { failure: { stage: 'serp', reason: 'NO_GOOGLE_RESULTS' } }, published_url: null, created_at: ROWS[0].created_at };
@@ -52,13 +54,19 @@ test('without the owner session: no list, no brief by id', async () => {
 test('owner: every brief with its seed keyword, website, status and an Open link', async () => {
   const a = app();
   const list = (await request(a).get('/api/free-pre-write/owner/briefs').set('Cookie', cookie()).expect(200)).body;
-  assert.equal(list.briefs.length, 2);
+  assert.equal(list.briefs.length, 3);
   assert.deepEqual(list.briefs[0], { id: 7, created_at: '2026-12-10T14:00:00.000Z', keyword: ROWS[0].keyword, language: 'en', region: 'us',
-    website: null, status: 'failed', published_url: null, open_url: '/free-pre-write/r?lang=en&owner_id=7' });
+    website: null, status: 'failed', status_label: 'Failed', state: 'failed', published_url: null, open_url: '/free-pre-write/r?lang=en&owner_id=7' });
+  // Owner 2026-12-11: "waarom op open en sommigen op finished". The raw status said "open" for a finished research brief.
+  assert.deepEqual(list.briefs.map(b => [b.id, b.status_label]), [[7, 'Failed'], [6, 'Ready to approve'], [5, 'Done']]);
   const page = (await request(a).get('/owner/pre-write').set('Cookie', cookie()).expect(200)).text;
   assert.match(page, /What is the best adult AI chat platform\?/);
   assert.match(page, /seo check &lt;b&gt;/);
   assert.match(page, /Research only/);
+  assert.match(page, /<span class="st st-done"[^>]*>Done<\/span>/);
+  assert.match(page, /<span class="st st-ready"[^>]*>Ready to approve<\/span>/);
+  assert.match(page, /<span class="st st-failed"[^>]*>Failed<\/span>/);
+  assert.doesNotMatch(page, />open<\/span>/);
   assert.match(page, /https:\/\/nl\.contentscale\.site\//);
   assert.match(page, /href="\/free-pre-write\/r\?lang=en&amp;owner_id=7"/);
   assert.match(page, /href="\/free-pre-write\/r\?lang=nl&amp;owner_id=6"/);
