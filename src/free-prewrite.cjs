@@ -339,19 +339,29 @@ function assetVersion(file) {
 // The owner opens any public brief by id, read-only (owner 2026-12-11): only a hash of each private key is stored.
 const ownerBriefId = req => { const v = String(req.query?.owner_id || ''); return /^\d{1,12}$/.test(v) && ownerSessionValid(req) ? Number(v) : null; };
 const escHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Plain status for the owner list (owner 2026-12-11: "waarom op open en sommigen op finished"): "open" is a finished brief;
+// with a website it still waits for approval, research only has nothing left to do.
+function ownerStatus(row) {
+  if (row.status === 'generating') return ['running', 'Running'];
+  if (row.status === 'open') return row.public_site ? ['ready', 'Ready to approve'] : ['done', 'Done'];
+  if (row.status === 'approved') return ['approved', 'Approved'];
+  if (row.status === 'published') return ['published', 'Published'];
+  if (row.status === 'failed') return notPassed(row.brief_json) ? ['not-passed', 'Made – not passed'] : ['failed', 'Failed'];
+  return ['other', String(row.status || '')];
+}
 const ownerOpenUrl = row => '/free-pre-write/r?' + new URLSearchParams({ lang: Object.hasOwn(texts, row.language) ? row.language : 'en', owner_id: String(row.id) });
 function ownerBriefsPage(briefs) {
   const head = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>ContentScale — Pre-Write briefs</title><style>body{margin:0;background:#0f172a;color:#e2e8f0;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}main{max-width:1200px;margin:auto;padding:28px 20px}
 h1{margin:0 0 4px;font-size:1.6rem}a{color:#a5b4fc}.muted{color:#94a3b8;font-size:14px}.wrap{overflow-x:auto;margin-top:16px}table{width:100%;border-collapse:collapse;background:#1e293b;border:1px solid #334155;border-radius:10px}
 th,td{padding:9px 10px;border-bottom:1px solid #334155;text-align:left;vertical-align:top}th{color:#94a3b8;font-size:13px;font-weight:600}td.kw{font-weight:600;color:#fff;max-width:420px}
-.st{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;background:#334155}.st-open,.st-approved,.st-published{background:#065f46}.st-failed{background:#7f1d1d}.st-generating{background:#1e3a8a}
+.st{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;background:#334155}.st-done,.st-approved,.st-published{background:#065f46}.st-ready{background:#92400e}.st-not-passed{background:#9a3412}.st-failed{background:#7f1d1d}.st-running{background:#1e3a8a}
 .open{display:inline-block;background:#4338ca;color:#fff;text-decoration:none;padding:6px 10px;border-radius:7px;font-weight:700;white-space:nowrap}.acts{white-space:nowrap}.del{background:transparent;color:#fca5a5;border:1px solid #7f1d1d;padding:5px 9px;border-radius:7px;font-weight:600;cursor:pointer;margin-left:6px}.del:hover{background:#7f1d1d;color:#fff}.del:disabled{opacity:.5;cursor:progress}</style></head><body><main>
 <p class="muted"><a href="/owner">← Owner overview</a></p><h1>Pre-Write briefs</h1>`;
   if (!briefs) return head + '<p class="muted">Sign in on the <a href="/owner">owner overview</a> first.</p></main></body></html>';
   const rows = briefs.map(b => `<tr><td>${escHtml(b.created_at.slice(0, 16).replace('T', ' '))} UTC</td><td class="kw">${escHtml(b.keyword)}</td>
 <td>${b.website ? `<a href="${escHtml(b.website)}" rel="noopener noreferrer" target="_blank">${escHtml(b.website)}</a>` : '<span class="muted">Research only</span>'}</td>
-<td>${escHtml(String(b.language || '').toUpperCase())} · ${escHtml(String(b.region || '').toUpperCase())}</td><td><span class="st st-${escHtml(b.status)}">${escHtml(b.status)}</span></td>
+<td>${escHtml(String(b.language || '').toUpperCase())} · ${escHtml(String(b.region || '').toUpperCase())}</td><td><span class="st st-${escHtml(b.state)}" title="${escHtml(b.status)}">${escHtml(b.status_label)}</span></td>
 <td class="acts"><a class="open" href="${escHtml(b.open_url)}">Open</a> <button class="del" data-delete="${b.id}" data-keyword="${escHtml(b.keyword)}">Delete</button></td></tr>`).join('');
   return head + `<p class="muted">${briefs.length} brief${briefs.length === 1 ? '' : 's'}, newest first (at most 500). Open shows the brief read-only.</p>
 <div class="wrap"><table><thead><tr><th>Date</th><th>Seed keyword</th><th>Website</th><th>Language · market</th><th>Status</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="muted">No briefs yet.</td></tr>'}</tbody></table></div>
@@ -781,10 +791,15 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
     }
   });
   async function ownerBriefs() {
-    const { rows } = await pool.query(`SELECT id,created_at,keyword,language,region,public_site,status,published_url
+    const { rows } = await pool.query(`SELECT id,created_at,keyword,language,region,public_site,status,published_url,
+      CASE WHEN status='failed' THEN brief_json->'ai_quality_check' END AS ai_quality_check,
+      CASE WHEN status='failed' THEN brief_json->'content_decision' END AS content_decision
       FROM prewrite_briefs WHERE public_access_hash IS NOT NULL AND client_id IS NULL ORDER BY created_at DESC LIMIT 500`);
-    return rows.map(row => ({ id: Number(row.id), created_at: new Date(row.created_at).toISOString(), keyword: row.keyword, language: row.language,
-      region: row.region, website: row.public_site || null, status: row.status, published_url: row.published_url || null, open_url: ownerOpenUrl(row) }));
+    return rows.map(row => {
+      const [state, label] = ownerStatus({ ...row, brief_json: { ai_quality_check: row.ai_quality_check, content_decision: row.content_decision } });
+      return { id: Number(row.id), created_at: new Date(row.created_at).toISOString(), keyword: row.keyword, language: row.language,
+        region: row.region, website: row.public_site || null, status: row.status, status_label: label, state, published_url: row.published_url || null, open_url: ownerOpenUrl(row) };
+    });
   }
   app.get(API + '/owner/briefs', async (req, res) => {
     if (!ownerSessionValid(req)) return res.status(404).json({ success: false });
