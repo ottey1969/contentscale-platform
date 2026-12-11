@@ -1,0 +1,111 @@
+'use strict';
+// Owner 2026-12-11: "prewrite brief heeft 15 briefs, maar als owner kan ik ze niet vinden, link om te openen en daarvoor
+// de onderzochte seed keyword is handig in owner". Only a hash of each brief's private key is stored, so the owner had no
+// way back to a brief. /owner/pre-write lists every public brief with its seed keyword and an Open link that works for the
+// owner session only (read-only, by id). Without the session everything answers 404 or asks to sign in.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const express = require('express');
+const request = require('supertest');
+const KEY = 'owner-briefs-secret-0123456789ab';
+process.env.GROWTH_FREE_ADMIN_KEY = KEY;
+const { sign } = require('../src/owner-session.cjs');
+const { registerFreePrewrite } = require('../src/free-prewrite.cjs');
+const { AREAS } = require('../src/owner-overview.cjs');
+let chromium = null; try { ({ chromium } = require('playwright')); } catch {}
+const cookie = (exp = Date.now() + 3600000) => 'gf_admin=' + exp + '.' + sign(KEY, String(exp));
+
+const ROWS = [
+  { id: 7, created_at: new Date('2026-12-10T14:00:00Z'), keyword: 'What is the best adult AI chat platform?', language: 'en', region: 'us',
+    public_site: null, status: 'failed', published_url: null },
+  { id: 6, created_at: new Date('2026-12-09T09:30:00Z'), keyword: 'seo check <b>', language: 'nl', region: 'nl',
+    public_site: 'https://nl.contentscale.site/', status: 'open', published_url: null }
+];
+const RESULT_ROW = { id: 7, status: 'failed', keyword: ROWS[0].keyword, language: 'en', region: 'us', public_site: null,
+  brief_json: { failure: { stage: 'serp', reason: 'NO_GOOGLE_RESULTS' } }, published_url: null, created_at: ROWS[0].created_at };
+const seen = [];
+const pool = { query: async (sql, params = []) => {
+  seen.push([sql, params]);
+  if (/FROM prewrite_briefs/.test(sql) && /ORDER BY created_at DESC/.test(sql)) return { rows: ROWS };
+  if (/FROM prewrite_briefs/.test(sql) && /WHERE id=\$1/.test(sql) && /public_access_hash IS NOT NULL/.test(sql)) return { rows: params[0] === 7 ? [RESULT_ROW] : [] };
+  return { rows: [] };
+} };
+function app() {
+  const a = express(); a.use(express.json()); a.use(express.static(path.join(__dirname, '..', 'public')));
+  registerFreePrewrite(a, pool); return a;
+}
+
+test('without the owner session: no list, no brief by id', async () => {
+  const a = app();
+  await request(a).get('/api/free-pre-write/owner/briefs').expect(404);
+  await request(a).get('/api/free-pre-write/owner/briefs').set('Cookie', 'gf_admin=' + (Date.now() + 3600000) + '.forged').expect(404);
+  await request(a).get('/api/free-pre-write/result?owner_id=7').expect(404);
+  const page = await request(a).get('/owner/pre-write').expect(200);
+  assert.match(page.text, /href="\/owner"/);
+  assert.doesNotMatch(page.text, /adult AI chat/);
+  assert.equal(page.headers['cache-control'], 'no-store');
+  assert.match(page.headers['x-robots-tag'], /noindex/);
+});
+
+test('owner: every brief with its seed keyword, website, status and an Open link', async () => {
+  const a = app();
+  const list = (await request(a).get('/api/free-pre-write/owner/briefs').set('Cookie', cookie()).expect(200)).body;
+  assert.equal(list.briefs.length, 2);
+  assert.deepEqual(list.briefs[0], { id: 7, created_at: '2026-12-10T14:00:00.000Z', keyword: ROWS[0].keyword, language: 'en', region: 'us',
+    website: null, status: 'failed', published_url: null, open_url: '/free-pre-write/r?lang=en&owner_id=7' });
+  const page = (await request(a).get('/owner/pre-write').set('Cookie', cookie()).expect(200)).text;
+  assert.match(page, /What is the best adult AI chat platform\?/);
+  assert.match(page, /seo check &lt;b&gt;/);
+  assert.match(page, /Research only/);
+  assert.match(page, /https:\/\/nl\.contentscale\.site\//);
+  assert.match(page, /href="\/free-pre-write\/r\?lang=en&amp;owner_id=7"/);
+  assert.match(page, /href="\/free-pre-write\/r\?lang=nl&amp;owner_id=6"/);
+});
+
+test('owner: the brief opens by id, read-only; other ids and non-numbers are not found', async () => {
+  const a = app();
+  const brief = (await request(a).get('/api/free-pre-write/result?owner_id=7').set('Cookie', cookie()).expect(200)).body;
+  assert.equal(brief.keyword, ROWS[0].keyword);
+  assert.equal(brief.research_only, true);
+  assert.equal(brief.owner_view, true);
+  await request(a).get('/api/free-pre-write/result?owner_id=8').set('Cookie', cookie()).expect(404);
+  await request(a).get('/api/free-pre-write/result?owner_id=7%20OR%201=1').set('Cookie', cookie()).expect(404);
+  // Actions stay key-only: the owner id never approves, saves or publishes.
+  await request(a).post('/api/free-pre-write/approve?owner_id=7').set('Cookie', cookie()).send({}).expect(res => assert.ok(res.status >= 400));
+});
+
+test('the owner overview links to the brief list', () => {
+  const area = AREAS.find(x => x.url === '/owner/pre-write');
+  assert.ok(area, 'card');
+  assert.equal(area.name, 'Pre-Write briefs');
+});
+
+test('the result page opens an owner link and hides the actions', { skip: !chromium && 'Playwright not installed', timeout: 60000 }, async () => {
+  const srv = app().listen(0), base = 'http://127.0.0.1:' + srv.address().port;
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const asked = [];
+    await page.route('**/api/free-pre-write/result**', r => { asked.push(r.request().url()); r.fulfill({ contentType: 'application/json', body: JSON.stringify({
+      success: true, owner_view: true, status: 'failed', research_only: true, website: null, keyword: 'adult ai chat', failure: { stage: 'serp', step: 2, reason: 'NO_GOOGLE_RESULTS' } }) }); });
+    await page.goto(base + '/free-pre-write/r?lang=en&owner_id=7');
+    await page.locator('#status').filter({ hasText: 'NO_GOOGLE_RESULTS' }).waitFor();
+    assert.ok(asked.some(u => u.includes('/result?owner_id=7')), asked.join());
+    assert.equal(await page.locator('#retry').count(), 0, 'no Start again: the owner did not send this form');
+    // A made brief with a website: the brief is readable, the actions are hidden, nothing else is asked.
+    const page2 = await browser.newPage();
+    const asked2 = [];
+    await page2.route('**/api/free-pre-write/**', r => { asked2.push(r.request().url()); r.fulfill({ contentType: 'application/json', body: JSON.stringify({
+      success: true, owner_view: true, status: 'open', website: 'https://site.example/', keyword: 'seo check',
+      target: { mode: 'CREATE', url: 'https://site.example/seo-check/' }, brief: { seed: 'seo check' }, editor_brief: {}, instructions: 'Write it.' }) }); });
+    const errors = []; page2.on('pageerror', e => errors.push(String(e)));
+    await page2.goto(base + '/free-pre-write/r?lang=en&owner_id=6');
+    await page2.locator('#research').filter({ hasText: 'seo check' }).waitFor({ state: 'attached' });
+    await page2.waitForTimeout(500);
+    assert.deepEqual(errors, []);
+    assert.ok(asked2.filter(u => !u.includes('/ai-answer/engines')).every(u => u.includes('/result?owner_id=6')), asked2.join());
+    assert.equal(await page2.locator('#implementation').isVisible(), false);
+    assert.equal(await page2.locator('#intent-adjust').isVisible(), false);
+  } finally { await browser.close(); srv.close(); }
+});

@@ -9,6 +9,8 @@
   const intake = document.getElementById('intake');
   const validKey = value => /^[a-f0-9]{64}$/.test(value);
   let key = location.hash.slice(1);
+  // The owner opens a brief from /owner/pre-write by id, read-only (owner 2026-12-11). The server checks the owner session.
+  const ownerId = (/^\d{1,12}$/.exec(new URLSearchParams(location.search).get('owner_id') || '') || [])[0] || '';
   let downloadUrl;
   const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), value => value.toString(16).padStart(2, '0')).join('');
   const element = id => document.getElementById(id);
@@ -22,7 +24,11 @@
   // animatie").
   const busy = (button, on) => { if (!button) return; button.disabled = on; if (on) button.setAttribute('aria-busy', 'true'); else button.removeAttribute('aria-busy'); };
   async function call(path, body) {
-    const headers = { Authorization: 'Bearer ' + key };
+    const byOwner = ownerId && !validKey(key);
+    const headers = byOwner ? {} : { Authorization: 'Bearer ' + key };
+    // Read-only: besides the brief itself the owner view asks nothing (no history, approval or publication).
+    if (byOwner && path !== '/result') return { history: [] };
+    if (byOwner) path += (path.includes('?') ? '&' : '?') + 'owner_id=' + ownerId;
     const options = { headers, cache: 'no-store' };
     if (body !== undefined) {
       options.method = 'POST';
@@ -444,6 +450,7 @@
       why = (f.step || '').replace('§', at + ' (' + ((window.prewriteSteps || [])[p.shown[at - 1] - 1] || '') + ')');
     }
     status.textContent = labels[7] + ' ' + (why || '') + ' (' + reason + ') ';
+    if (result.owner_view) return;
     const retry = document.createElement('a');
     retry.id = 'retry';
     retry.className = 'button-link';
@@ -465,6 +472,7 @@
   }
   async function render() {
     const result = await call('/result');
+    if (result.owner_view) document.body.classList.add('owner-view');
     const privateLink = element('private-report-url');
     privateLink.href = location.href;
     privateLink.textContent = privateLink.href;
@@ -730,6 +738,6 @@
   action('save', '/implementation-report', () => report(false), 'saved', 7);
   action('publish', '/publish', () => report(true), 'published', 7);
   action('verify', '/verify-live', () => ({}), null, 18);
-  if (validKey(key)) render().catch(reportError);
+  if (validKey(key) || ownerId) render().catch(reportError);
   else reportError();
 })();
