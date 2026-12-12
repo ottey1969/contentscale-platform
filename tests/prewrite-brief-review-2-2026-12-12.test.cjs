@@ -44,3 +44,65 @@ test('d. the writer gets no competitor row without anything to add and no quick 
   assert.deepEqual(writer.quick_facts.map(f => f.label), ['Audiencia Principal']);
   assert.deepEqual(writer.competition_gaps.map(g => g.position), [4]);
 });
+
+// Owner 2026-12-12, same brief: "niet relevant moet er niet in", fix the Title Case, and "is het beter: top 10 is toch
+// gecheckt" (commercial intent from the live top 10 → the page helps choose).
+const polish = require('../src/prewrite-brief-polish.cjs');
+const CORPUS_BRIEF = { language: 'es', keyword: 'Chat IA para adultos',
+  ai_system_evidence: { chatgpt: { text: 'En España, la AEPD recomienda revisar la privacidad y la tecnología de los chats para adultos con riesgos y un uso responsable.' } },
+  search_intent: { primary: 'commercial' },
+  meta_package: { h1: 'Chat IA para Adultos: Entendiendo la Tecnología, los Riesgos y el Uso Responsable', seo_title: 'Chat IA para Adultos en España: Guía Completa' },
+  page_blueprint: [{ h2: '¿Qué es un Chat IA para Adultos?', purpose: 'Definir.', cover: [] }, { h2: 'Riesgos y Consideraciones de Seguridad', purpose: 'Riesgos.', cover: [] }],
+  definitive_outline: [{ h2: '¿Qué es un Chat IA para Adultos?', purpose: 'Definir.', cover: [] }, { h2: 'Riesgos y Consideraciones de Seguridad', purpose: 'Riesgos.', cover: [] }],
+  action_plan: [{ step: 7, action: 'Compile and integrate external links to official sources (AEPD, Pew Research, etc.) to support claims.' },
+    { step: 8, action: 'Cite studies (Statista, Gartner).' }],
+  link_research: { external_other_meaning: [{ url: 'https://www.pewresearch.org/short-reads/x', title: 'Pew Research' }] } };
+
+test('6. a source name in the action plan that the research never found is left out', () => {
+  const b = JSON.parse(JSON.stringify(CORPUS_BRIEF));
+  polish.polishBrief(b);
+  assert.equal(b.action_plan[0].action, 'Compile and integrate external links to official sources (AEPD) to support claims.');
+  assert.equal(b.action_plan[1].action, 'Cite studies.');
+});
+
+test('7. AI source leads from another country are left out', () => {
+  const leads = ['https://www.aepd.es/infografias/x.pdf', 'https://www.euskadi.eus/noticia/', 'https://sinfully.ai/ai-girlfriend/spanish',
+    'https://www2.camara.leg.br/atividade/x.pdf', 'https://www.pagina12.com.ar/2026/05/03/x/', 'https://apps.apple.com/do/app/adam/id1', 'https://apps.apple.com/es/app/b/id2',
+    'https://play.google.com/store/apps/details?id=com.tranquilmind.mochi.chat&hl=en-US', 'https://maldita.es/x/', 'https://www.telemundo.com/x', 'https://edpb.europa.eu/x']
+    .map(url => ({ url, system: 'x', status: 'not_verified' }));
+  assert.deepEqual(research.leadsForMarket(leads, 'es').map(l => l.url), ['https://www.aepd.es/infografias/x.pdf', 'https://www.euskadi.eus/noticia/',
+    'https://sinfully.ai/ai-girlfriend/spanish', 'https://apps.apple.com/es/app/b/id2', 'https://maldita.es/x/', 'https://www.telemundo.com/x', 'https://edpb.europa.eu/x']);
+  assert.equal(research.leadsForMarket(leads, '').length, leads.length, 'no market: nothing left out');
+  // Saved leads are filtered; all leads still keep AI-only URLs out of the official sources.
+  assert.match(src, /brief\.ai_source_leads=_pwbAiSourceLeads;\n[\s\S]{0,250}brief\.ai_source_leads=_prewriteBriefResearch\.leadsForMarket\(brief\.ai_source_leads,_pwbSerpMarket&&_pwbSerpMarket\.gl\);/);
+});
+
+test('8. Title Case headings become sentence case in Spanish; names and acronyms keep their capitals', () => {
+  const b = JSON.parse(JSON.stringify(CORPUS_BRIEF));
+  polish.polishBrief(b);
+  assert.equal(b.meta_package.h1, 'Chat IA para adultos: Entendiendo la tecnología, los riesgos y el uso responsable');
+  assert.equal(b.meta_package.seo_title, 'Chat IA para adultos en España: Guía Completa');
+  assert.equal(b.page_blueprint[0].h2, '¿Qué es un Chat IA para Adultos?', 'not Title Case: unchanged');
+  assert.ok(b.page_blueprint.some(x => x.h2 === 'Riesgos y Consideraciones de Seguridad'), 'words never seen in lower case keep their capital');
+  const en = { ...JSON.parse(JSON.stringify(CORPUS_BRIEF)), language: 'en' };
+  polish.polishBrief(en);
+  assert.equal(en.meta_package.h1, CORPUS_BRIEF.meta_package.h1, 'English titles keep Title Case');
+});
+
+test('5. a commercial intent gets a section that helps choose, once, in the brief language', () => {
+  const b = JSON.parse(JSON.stringify(CORPUS_BRIEF));
+  polish.polishBrief(b); polish.polishBrief(b);
+  assert.deepEqual(b.page_blueprint.map(x => x.h2), ['¿Qué es un Chat IA para Adultos?', 'Cómo elegir: criterios para comparar las opciones', 'Riesgos y Consideraciones de Seguridad']);
+  assert.deepEqual(b.definitive_outline.map(x => x.h2), b.page_blueprint.map(x => x.h2));
+  assert.ok(b.page_blueprint[1].cover.length >= 3 && b.page_blueprint[1].purpose);
+  const has = JSON.parse(JSON.stringify(CORPUS_BRIEF)); has.page_blueprint[1].h2 = has.definitive_outline[1].h2 = 'Los mejores chats IA para adultos';
+  polish.polishBrief(has); assert.equal(has.page_blueprint.length, 2, 'already helps choose');
+  const info = JSON.parse(JSON.stringify(CORPUS_BRIEF)); info.search_intent.primary = 'informational';
+  polish.polishBrief(info); assert.equal(info.page_blueprint.length, 2, 'informational: unchanged');
+  const nl = JSON.parse(JSON.stringify(CORPUS_BRIEF)); nl.language = 'nl'; polish.polishBrief(nl);
+  assert.equal(nl.page_blueprint[1].h2, 'Zo kies je: criteria om de opties te vergelijken');
+});
+
+test('the polish runs in the final publication pass', () => {
+  assert.match(src, /function _pwbFinalPublicationPass\(b\)\{[\s\S]{0,300}_pwbBriefPolish\.polishBrief\(b\);/);
+});
