@@ -25,11 +25,23 @@
   // The same user-intent + cited-page research contract as Growth, before publication.
   // A business that has not published this page cannot measure citations of that page,
   // but the existing Search/AI source pages can still be read and compared.
-  function buildCustomerResearchPrompt(question) {
-    var q=cleanText(String(question||''),300);
+  // The language and market of the search country (owner 2026-12-12: a Dutch question came back in English or German;
+  // "Romantische AI-chat" is German too). The question stays unchanged; only this line is added. No market = as before.
+  function marketLine(opts) {
+    var lang=String(opts&&opts.language||'').toLowerCase(), country=String(opts&&opts.country||'').toLowerCase();
+    if(!/^[a-z]{2}$/.test(lang)) return '';
+    var region=/^[a-z]{2}$/.test(country)?(country==='uk'?'GB':country.toUpperCase()):'';
+    var name=function(type,code){try{var n=new Intl.DisplayNames(['en'],{type:type}).of(code);return n&&n!==code?n:''}catch(e){return ''}};
+    var language=name('language',lang); if(!language) return '';
+    var place=region?name('region',region):'';
+    return 'LANGUAGE AND MARKET: '+language+' ('+lang+')'+(place?' · '+place+' ('+region+')':'')+'. Write the ANSWER in '+language+
+      ' and search the web as a user in this market would. Do not switch to English or another language.';
+  }
+  function buildCustomerResearchPrompt(question, opts) {
+    var q=cleanText(String(question||''),300), market=marketLine(opts);
     return [
       'Answer this exact customer question as an independent user would receive it:',
-      'QUERY:',q||'[ENTER EXACT KEYWORD OR QUESTION]',
+      'QUERY:',q||'[ENTER EXACT KEYWORD OR QUESTION]'].concat(market?[market]:[]).concat([
       'Instructions:',
       '- Keep the exact question unchanged. Let its wording determine the intent; do not assume a purchase or local service request if it is informational.',
       '- Use a new, independent live web search when available; never rely on previous conversation or knowledge of the company being measured.',
@@ -44,7 +56,7 @@
       'RESOURCES:',
       '(every actual cited page URL, one per line; or NO VERIFIED RESOURCES)',
       'No separate MENTIONED, RECOMMENDED or company-monitoring section. Source pages will be studied independently for better original content.'
-    ].join(String.fromCharCode(10,10));
+    ]).join(String.fromCharCode(10,10));
   }
   function cleanText(v, n) { return typeof v === 'string' ? v.trim().slice(0, n == null ? MAX_ANSWER : n) : ''; }
   function cleanUrl(value) {

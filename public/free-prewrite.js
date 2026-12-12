@@ -9,6 +9,8 @@
   const intake = document.getElementById('intake');
   const validKey = value => /^[a-f0-9]{64}$/.test(value);
   let key = location.hash.slice(1);
+  // The owner opens a brief from /owner/pre-write by id, read-only (owner 2026-12-11). The server checks the owner session.
+  const ownerId = (/^\d{1,12}$/.exec(new URLSearchParams(location.search).get('owner_id') || '') || [])[0] || '';
   let downloadUrl;
   const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), value => value.toString(16).padStart(2, '0')).join('');
   const element = id => document.getElementById(id);
@@ -22,7 +24,11 @@
   // animatie").
   const busy = (button, on) => { if (!button) return; button.disabled = on; if (on) button.setAttribute('aria-busy', 'true'); else button.removeAttribute('aria-busy'); };
   async function call(path, body) {
-    const headers = { Authorization: 'Bearer ' + key };
+    const byOwner = ownerId && !validKey(key);
+    const headers = byOwner ? {} : { Authorization: 'Bearer ' + key };
+    // Read-only: besides the brief itself the owner view asks nothing (no history, approval or publication).
+    if (byOwner && path !== '/result') return { history: [] };
+    if (byOwner) path += (path.includes('?') ? '&' : '?') + 'owner_id=' + ownerId;
     const options = { headers, cache: 'no-store' };
     if (body !== undefined) {
       options.method = 'POST';
@@ -56,15 +62,26 @@
   }
   // The research prompt of the Tracker Pre-Write, filled in for the question (or the topic when the question is empty),
   // so the owner only copies and pastes it into each AI system (owner 2026-11-28).
-  function wirePrompt(form, topic) {
+  // The prompt names the language and market of the search country (owner 2026-12-12).
+  // A search language chosen in the form wins over the country's language (owner 2026-12-12).
+  function marketOfCountry(code, chosen) {
+    const country = String(code || '').trim().toLowerCase(), map = window.prewriteCountryLanguage || {};
+    return { language: chosen || map[country === 'uk' ? 'gb' : country] || '', country };
+  }
+  const chosenLanguageOf = form => () => (form.querySelector('[name=search-language]') || {}).value || '';
+  function wirePrompt(form, topic, country = () => (form.querySelector('[name=country]') || {}).value || '', language = chosenLanguageOf(form)) {
     if (!form) return;
     const box = form.querySelector('.ai-prompt'), question = form.querySelector('[name=ai-question]');
     const copy = form.querySelector('.ai-prompt-copy'), note = form.querySelector('.ai-prompt-status');
     const lib = window.PrewriteAiAnswerResearch;
     if (!box || !question || !lib || !lib.buildCustomerResearchPrompt) return;
     const texts = window.prewritePromptTexts || [];
-    const update = () => { box.value = lib.buildCustomerResearchPrompt(question.value.trim() || topic()); };
+    const update = () => { box.value = lib.buildCustomerResearchPrompt(question.value.trim() || topic(), marketOfCountry(country(), language())); };
+    const languageField = form.querySelector('[name=search-language]');
+    if (languageField) languageField.addEventListener('change', update);
     question.addEventListener('input', update);
+    const countryField = form.querySelector('[name=country]');
+    if (countryField) { countryField.addEventListener('input', update); countryField.addEventListener('change', update); }
     const keyword = form.querySelector('[name=keyword]');
     if (keyword) keyword.addEventListener('input', update);
     update();
@@ -79,7 +96,7 @@
   // The owner fetches the answers instead of pasting them (owner 2026-11-28: "per vraag moet ik de search in AI kunnen
   // opvragen"). The server says whether this browser is the owner and which systems have a key; visitors see nothing.
   const ownerEngines = fetch(api + '/ai-answer/engines', { cache: 'no-store' }).then(r => r.ok ? r.json() : { owner: false }).catch(() => ({ owner: false }));
-  function wireFetch(form, topic, country) {
+  function wireFetch(form, topic, country, language = chosenLanguageOf(form)) {
     if (!form || form.__fetchWired) return;
     form.__fetchWired = true;
     const t = window.prewriteFetchTexts || [];
@@ -98,7 +115,7 @@
       busy(button, true); note.textContent = t[2] || '';
       try {
         const response = await fetch(api + '/ai-answer', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ engine, question, language: lang, country: country() }) });
+          body: JSON.stringify({ engine, question, language: lang, searchLanguage: language(), country: country() }) });
         const body = await response.json().catch(() => ({}));
         if (!response.ok || !body.success) throw Error([body.status || String(response.status), body.code, body.detail, body.note].filter(Boolean).join(' · '));
         field.value = body.text || '';
@@ -126,6 +143,36 @@
     // One draft for all page languages, so switching language keeps what was filled in (older per-language drafts are read once).
     try { if (!localStorage.getItem('cs-free-prewrite:intake')) { const old = localStorage.getItem('cs-free-prewrite:intake:' + lang); if (old) localStorage.setItem('cs-free-prewrite:intake', old); } } catch {}
     const draft = remember(intake, 'cs-free-prewrite:intake');
+    // "Clear form": every field empty (the country back to its default), the draft and the "Start again" data forgotten, and
+    // the website and topic taken out of the address so a reload does not bring them back (owner 2026-12-12).
+    const clearButton = intake.querySelector('button.clear-form');
+    if (clearButton) clearButton.addEventListener('click', () => {
+      if (!confirm(clearButton.dataset.confirm || '')) return;
+      for (const el of intake.querySelectorAll('input[name], textarea[name], select[name]')) {
+        // A list goes back to its default choice (the country of the page), or to the first option.
+        if (el.tagName === 'SELECT') { const first = Array.from(el.options).find(o => o.defaultSelected) || el.options[0]; el.value = first ? first.value : ''; }
+        else if (el.name === 'country') el.value = el.defaultValue;
+        else el.value = '';
+      }
+      draft.clear();
+      try { localStorage.removeItem('cs-free-prewrite:sent'); } catch {}
+      try { history.replaceState(null, '', location.pathname + '?lang=' + encodeURIComponent(lang)); } catch {}
+      if (intake.__updatePrompt) intake.__updatePrompt();
+      const status = element('status'); if (status) status.textContent = '';
+    });
+    // "Start again" after a failed brief fills in everything that was sent (owner 2026-12-10: "start again is alles weer
+    // leeg"). The draft is cleared when a brief starts, so what was sent is kept apart, in this browser only.
+    if (new URLSearchParams(location.search).get('again') === '1') {
+      try {
+        const sent = JSON.parse(localStorage.getItem('cs-free-prewrite:sent') || '{}');
+        for (const el of intake.querySelectorAll('input[name], textarea[name], select[name]')) {
+          // The link's own website and topic win: after a redirect it carries the new address.
+          if ((el.name === 'website' || el.name === 'keyword') && new URLSearchParams(location.search).get(el.name)) continue;
+          if (typeof sent[el.name] === 'string' && sent[el.name]) el.value = sent[el.name];
+        }
+        intake.dispatchEvent(new Event('change'));
+      } catch {}
+    }
     // Before anyone fills in the form: how many free briefs are left today and whether this computer may start one.
     (async () => {
       const box = element('availability');
@@ -155,9 +202,10 @@
         key = newKey();
       }
       const form = new FormData(intake);
+      try { const sent = {}; for (const [name, value] of form) if (typeof value === 'string' && value) sent[name] = value; localStorage.setItem('cs-free-prewrite:sent', JSON.stringify(sent)); } catch {}
       const resultPath = root + '/r?lang=' + lang + '#' + key;
       try {
-        await call('', { website: form.get('website'), keyword: form.get('keyword'), slug: form.get('slug') || '', email: form.get('email'), region: form.get('country'), language: lang, pricingSource: form.get('pricing-source'), manualAiEvidence: evidence(form) });
+        await call('', { website: form.get('website'), keyword: form.get('keyword'), slug: form.get('slug') || '', email: form.get('email'), region: form.get('country'), language: lang, searchLanguage: form.get('search-language') || '', pricingSource: form.get('pricing-source'), manualAiEvidence: evidence(form) });
         draft.clear();
         location.assign(resultPath);
       } catch (error) {
@@ -246,7 +294,8 @@
       pairs([[t.who, str(a.who_is_it_for)], [t.why, str(a.why_it_matters)]]);
     }
     const offerText = window.prewriteOffers;
-    if (offerText && b.offer_research && Object.hasOwn(offerText, b.offer_research.state)) {
+    // Research only: no website was given, so there are no offers of a site to show (owner 2026-12-12).
+    if (offerText && !(result && result.research_only) && b.offer_research && Object.hasOwn(offerText, b.offer_research.state)) {
       section(offerText.title);
       addText(box, 'p', offerText[b.offer_research.state]).className = 'note';
       for (const offer of arr(b.first_party_offers)) {
@@ -385,34 +434,92 @@
     if (plan.length) { section(t.plan); list(plan, true); }
   }
   // The waiting page: the real research step from the server, with a moving bar so the visitor sees it works.
-  function showProgress(progress) {
+  // Research without a website shows only its own steps (owner 2026-12-10: "Reading your website / Checking facts, links
+  // and quality" must not be shown): Google, the ranking pages and writing, numbered 1 to 3. Server step 2..4 → 1..3.
+  function plan(result) {
+    const all = window.prewriteSteps || [];
+    // The Google step names the AI systems that are really checked, and only when there are any (owner 2026-12-11).
+    const names = { google_aio: 'Google AI', chatgpt: 'ChatGPT', perplexity: 'Perplexity', claude: 'Claude', copilot: 'Copilot' };
+    const ai = (Array.isArray(result && result.progress && result.progress.ai) ? result.progress.ai : []).filter(x => names[x]).map(x => names[x]);
+    const label = n => (n === 2 && ai.length && all[7] ? all[7].replace('§', ai.join(', ')) : all[n - 1]) || '';
+    if (!(result && result.research_only)) return { shown: [1, 2, 3, 4, 5], of: all[5] || '§', at: step => step, label };
+    return { shown: [2, 3, 4], of: String(all[5] || '§').replace(/5\s*$/, '3'), at: step => Math.min(3, Math.max(1, step - 1)), label };
+  }
+  function showProgress(progress, result) {
     const box = element('progress');
     if (!box) return;
     const steps = window.prewriteSteps || [];
+    const p = plan(result);
     const step = Math.min(5, Math.max(1, Number(progress && progress.step) || 1));
+    const at = p.at(step);
     box.hidden = false;
-    element('progress-step').textContent = (steps[5] || '§').replace('§', step) + ' · ' + (steps[step - 1] || '');
+    element('progress-step').textContent = p.of.replace('§', at) + ' · ' + p.label(p.shown[at - 1]);
     Array.from(element('progress-list').children).forEach((item, index) => {
-      item.className = index + 1 < step ? 'done' : index + 1 === step ? 'now' : '';
+      const shown = p.shown.indexOf(index + 1);
+      item.hidden = shown < 0;
+      if (shown >= 0 && item.textContent !== p.label(index + 1)) item.textContent = p.label(index + 1);
+      item.className = shown < 0 ? '' : shown + 1 < at ? 'done' : shown + 1 === at ? 'now' : '';
     });
-    element('progress-bar').style.width = Math.round(((step - 1) + 0.5) / 5 * 100) + '%';
+    element('progress-bar').style.width = Math.round(((at - 1) + 0.5) / p.shown.length * 100) + '%';
     const seconds = Number(progress && progress.elapsed_seconds);
     if (Number.isFinite(seconds)) element('progress-time').textContent = (steps[6] || '') + ' ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
   }
+  // Why the research stopped, in plain words, with a link that starts again with the same site and topic (owner 2026-12-10).
+  function showFailure(result) {
+    const f = window.prewriteFailures || {};
+    const failure = result.failure || {};
+    const reason = String(failure.reason || 'UNKNOWN');
+    let website = result.website || '';
+    let why;
+    if (failure.stage === 'website' && (/^HTTP_(401|403|406|429)$/.test(reason) || reason === 'BOT_CHECK')) why = f.blocked;
+    else if (failure.stage === 'website' && /^HTTP_(404|410)$/.test(reason)) why = f.notFound;
+    else if (failure.stage === 'website' && reason === 'OTHER_DOMAIN' && failure.redirected_to) {
+      why = (f.otherDomain || '').replace('§', failure.redirected_to);
+      website = 'https://' + failure.redirected_to + '/';
+    } else if (failure.stage === 'website') why = f.unreachable;
+    else if (reason === 'NO_GOOGLE_RESULTS') why = f.noResults;
+    else if (reason === 'GOOGLE_UNAVAILABLE') why = f.googleUnavailable;
+    else {
+      const p = plan(result), at = p.at(Number(failure.step) || 1);
+      why = (f.step || '').replace('§', at + ' (' + p.label(p.shown[at - 1]) + ')');
+    }
+    status.textContent = labels[7] + ' ' + (why || '') + ' (' + reason + ') ';
+    if (result.owner_view) return;
+    const retry = document.createElement('a');
+    retry.id = 'retry';
+    retry.className = 'button-link';
+    retry.href = root + '?' + new URLSearchParams({ lang, website, keyword: result.keyword || '', again: '1' }).toString();
+    retry.textContent = f.retry || 'Start again';
+    status.append(retry);
+  }
+  function wireCopyBrief() {
+    const copyBrief = element('copy-brief');
+    if (copyBrief && !copyBrief.__wired) {
+      copyBrief.__wired = true;
+      copyBrief.addEventListener('click', async () => {
+        const note = element('copy-brief-status');
+        try { await navigator.clipboard.writeText(element('editor').value); note.textContent = (window.prewriteWorkflow || {}).copied || 'Copied.'; }
+        catch { element('editor').focus(); element('editor').select(); }
+        copyBrief.classList.remove('done'); void copyBrief.offsetWidth; copyBrief.classList.add('done');
+      });
+    }
+  }
   async function render() {
     const result = await call('/result');
+    if (result.owner_view) document.body.classList.add('owner-view');
     const privateLink = element('private-report-url');
     privateLink.href = location.href;
     privateLink.textContent = privateLink.href;
     element('private-report-link').hidden = false;
     if (result.status === 'generating') {
       status.textContent = labels[6];
-      showProgress(result.progress);
+      showProgress(result.progress, result);
       setTimeout(() => render().catch(reportError), 2500);
       return;
     }
     if (element('progress')) element('progress').hidden = true;
     if (!result.target) {
+      if (result.failure) { showFailure(result); return; }
       if (Object.keys(result.brief || {}).length) {
         element('research').textContent = JSON.stringify(result.brief, null, 2);
         element('history').hidden = false;
@@ -459,7 +566,7 @@
     if (pricing?.state === 'needs_input') addText(card, 'p', window.prewritePricingHelp);
     const adjust = element('intent-adjust');
     adjust.hidden = result.status === 'published';
-    if (!adjust.__updatePrompt) { adjust.__draft = remember(adjust, 'cs-free-prewrite:adjust:' + key); wirePrompt(adjust, () => result.keyword || ''); wireFetch(adjust, () => result.keyword || '', () => result.region || ''); }
+    if (!adjust.__updatePrompt) { adjust.__draft = remember(adjust, 'cs-free-prewrite:adjust:' + key); wirePrompt(adjust, () => result.keyword || '', () => result.region || '', () => result.language || ''); wireFetch(adjust, () => result.keyword || '', () => result.region || '', () => result.language || ''); }
     const seedField = adjust.elements['refined-seed'];
     if (!seedField.value) seedField.value = result.keyword || '';
     const seedResearch = result.brief.seed_research;
@@ -503,7 +610,7 @@
     seedField.oninput = () => {
       const changed = seedField.value.trim() !== result.keyword;
       element('same-seed-adjustments').disabled = changed;
-      repair.hidden = changed || pricing?.state !== 'needs_input' || result.status !== 'open';
+      repair.hidden = changed || pricing?.state !== 'needs_input' || result.status !== 'open' || !!result.research_only;
     };
     seedField.oninput();
     repair.onclick = async () => {
@@ -525,10 +632,11 @@
       key = newKey();
       busy(adjust.querySelector('button[type=submit]'), true);
       try {
-        await call('', { website: result.website, keyword: seedField.value.trim(), region: result.region, language: result.language,
+        await call('', { website: result.website, keyword: seedField.value.trim(), region: result.region, language: result.language, searchLanguage: result.language,
           intentOverride: adjust.elements.intent.value, pricingSource: adjust.elements['pricing-source'].value, manualAiEvidence: evidence(new FormData(adjust)),
           // A correction keeps the page address of the brief it corrects.
-          slug: result.target && result.target.mode === 'CREATE' ? (() => { try { return new URL(result.target.url).pathname; } catch { return ''; } })() : '',
+          slug: result.target && result.target.mode === 'RESEARCH' ? result.target.url
+            : result.target && result.target.mode === 'CREATE' ? (() => { try { return new URL(result.target.url).pathname; } catch { return ''; } })() : '',
           // A correction of this brief, not a new one: it does not use the weekly free brief.
           revisionOf: previousKey });
         if (adjust.__draft) adjust.__draft.clear();
@@ -542,6 +650,20 @@
     const research = JSON.stringify(result.brief, null, 2);
     element('research').textContent = research;
     element('history').hidden = false;
+    // Research only (no website, owner 2026-12-10): the brief to read, copy and download; no approval or publication steps.
+    if (result.research_only) {
+      if (result.research_note) addText(card, 'p', result.research_note).className = 'note';
+      element('implementation').hidden = true;
+      element('handoff').hidden = false;
+      renderReadable(result.editor_brief || {}, result);
+      const text = (result.instructions || '') + '\n\n' + JSON.stringify(result.editor_brief || {}, null, 2);
+      element('editor').value = text;
+      wireCopyBrief();
+      if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+      downloadUrl = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+      element('download').href = downloadUrl;
+      return;
+    }
     if (result.growth_url) {
       const link = addText(card, 'a', labels[8]);
       link.href = result.growth_url + '#prewrite=' + key;
@@ -581,16 +703,7 @@
     renderReadable(display.editor_brief || {}, result);
     const editorText = result.instructions + '\n\n' + JSON.stringify(display.editor_brief, null, 2);
     element('editor').value = editorText;
-    const copyBrief = element('copy-brief');
-    if (copyBrief && !copyBrief.__wired) {
-      copyBrief.__wired = true;
-      copyBrief.addEventListener('click', async () => {
-        const note = element('copy-brief-status');
-        try { await navigator.clipboard.writeText(element('editor').value); note.textContent = (window.prewriteWorkflow || {}).copied || 'Copied.'; }
-        catch { element('editor').focus(); element('editor').select(); }
-        copyBrief.classList.remove('done'); void copyBrief.offsetWidth; copyBrief.classList.add('done');
-      });
-    }
+    wireCopyBrief();
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);
     downloadUrl = URL.createObjectURL(new Blob([editorText], { type: 'text/plain;charset=utf-8' }));
     element('download').href = downloadUrl;
@@ -659,6 +772,6 @@
   action('save', '/implementation-report', () => report(false), 'saved', 7);
   action('publish', '/publish', () => report(true), 'published', 7);
   action('verify', '/verify-live', () => ({}), null, 18);
-  if (validKey(key)) render().catch(reportError);
+  if (validKey(key) || ownerId) render().catch(reportError);
   else reportError();
 })();

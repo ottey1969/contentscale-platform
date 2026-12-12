@@ -196,6 +196,34 @@ test('Pre-Write research through the real server routes', { skip, timeout: 18000
       assert.ok((full.paa_questions || []).every(x => !/provided context|does not contain information/i.test(String(x.a || ''))));
     }
     assert.equal(Number((await db.query('SELECT COUNT(*) FROM tracker_clients')).rows[0].count), beforePublic);
+    // Owner 2026-12-10: research only (no website) runs the same generator to the end without reading any website.
+    const roKey = crypto.randomBytes(32).toString('hex');
+    const roHeaders = { authorization: 'Bearer ' + roKey, 'content-type': 'application/json' };
+    const roKeyword = 'TEST research only question';
+    await db.query("DELETE FROM free_tool_usage WHERE tool='FREE_PREWRITE'").catch(() => {});
+    const roLogStart = log.length;
+    const roAccepted = await fetch(base + '/api/free-pre-write', { method: 'POST', headers: roHeaders, body: JSON.stringify({
+      website: '', keyword: roKeyword, language: 'en', region: 'US', email: 'research-only@test-free-prewrite.example' }) });
+    assert.equal(roAccepted.status, 202, await roAccepted.text());
+    let ro;
+    for (let i = 0; i < 60; i++) {
+      ro = await (await fetch(base + '/api/free-pre-write/result', { headers: roHeaders })).json();
+      if (ro.status !== 'generating') break;
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    assert.equal(ro.failure, undefined, 'the generator ran to the end: ' + JSON.stringify(ro.failure) + log.slice(roLogStart).slice(-1500));
+    assert.ok(['open', 'failed'].includes(ro.status), JSON.stringify(ro).slice(0, 300));
+    assert.equal(ro.research_only, true);
+    assert.equal(ro.target.mode, 'RESEARCH');
+    assert.match(ro.target.url, /^\/[a-z0-9-]+(?:\/[a-z0-9-]+)*\/$/);
+    assert.ok(ro.editor_brief && ro.instructions);
+    assert.doesNotMatch(JSON.stringify(ro), /generation_usage|promptTokenCount/);
+    const roRow = (await db.query('SELECT public_site, brief_json FROM prewrite_briefs WHERE keyword=$1', [roKeyword])).rows[0];
+    assert.equal(roRow.public_site, null);
+    assert.equal(roRow.brief_json.research_only, true);
+    assert.equal(roRow.brief_json.content_decision.recommended_treatment, 'CREATE_NEW_PAGE');
+    assert.deepEqual(roRow.brief_json.website_evidence.pages_read, [], 'no website was read');
+    assert.ok(fs.readFileSync(capture, 'utf8').includes(roKeyword), 'the research-only route reaches the model');
   } finally {
     app.kill(); try { await db.end(); } catch (e) {} fs.rmSync(built, { force: true }); fs.rmSync(capture, { force: true });
   }
