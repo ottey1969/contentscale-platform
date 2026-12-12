@@ -31,7 +31,9 @@ test('"Start again" after a failed brief fills in everything that was sent', { s
       'ai-google_aio': 'Google answer', 'ai-chatgpt': 'ChatGPT answer', 'ai-perplexity': 'Perplexity answer',
       'ai-claude': 'Claude answer', 'ai-copilot': 'Copilot answer'
     };
-    for (const [name, value] of Object.entries(filled)) await page.fill(`[name="${name}"]`, value);
+    for (const [name, value] of Object.entries(filled)) {
+      if (name === 'country') await page.selectOption('[name=country]', value); else await page.fill(`[name="${name}"]`, value);
+    }
     await page.selectOption('[name=google-source]', 'ai_overview');
     await page.click('#intake button[type=submit]');
     await page.waitForURL(u => u.pathname === '/free-pre-write/r');

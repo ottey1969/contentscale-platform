@@ -149,7 +149,8 @@
     if (clearButton) clearButton.addEventListener('click', () => {
       if (!confirm(clearButton.dataset.confirm || '')) return;
       for (const el of intake.querySelectorAll('input[name], textarea[name], select[name]')) {
-        if (el.tagName === 'SELECT') el.selectedIndex = 0;
+        // A list goes back to its default choice (the country of the page), or to the first option.
+        if (el.tagName === 'SELECT') { const first = Array.from(el.options).find(o => o.defaultSelected) || el.options[0]; el.value = first ? first.value : ''; }
         else if (el.name === 'country') el.value = el.defaultValue;
         else el.value = '';
       }

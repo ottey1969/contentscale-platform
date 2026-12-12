@@ -283,9 +283,30 @@ const clearTexts = { en: ['Clear form', 'Clear every field, including the pasted
   es: ['Vaciar formulario', '¿Vaciar todos los campos, también las respuestas de IA pegadas?'] };
 // The search language next to the country (owner 2026-12-12: "language en market hoeft niet hetzelfde te zijn").
 // Only languages the brief is made in; empty = the language of the country.
-const searchLanguageTexts = { en: ['Search language', 'Same as country', 'English', 'Dutch', 'Spanish'],
-  nl: ['Zoektaal', 'Zelfde als land', 'Engels', 'Nederlands', 'Spaans'],
-  es: ['Idioma de búsqueda', 'Igual que el país', 'Inglés', 'Neerlandés', 'Español'] };
+const searchLanguageTexts = { en: ['Search language', 'Same as country', 'English', 'Dutch', 'Spanish',
+    'Example: United States + Spanish = Spanish speakers in the United States. The whole brief is written in this language.'],
+  nl: ['Zoektaal', 'Zelfde als land', 'Engels', 'Nederlands', 'Spaans',
+    'Voorbeeld: Verenigde Staten + Spaans = Spaanstaligen in de Verenigde Staten. De hele brief komt in deze taal.'],
+  es: ['Idioma de búsqueda', 'Igual que el país', 'Inglés', 'Neerlandés', 'Español',
+    'Ejemplo: Estados Unidos + Español = hispanohablantes en Estados Unidos. Todo el brief se escribe en este idioma.'] };
+// The search country as a list of named countries (owner 2026-12-12: "ik zie niet wat te doen"; "ar" is Argentina, not
+// Arabia). The Pre-Write country list, names in the language of the page, sorted by name.
+const { PREWRITE_REGIONS } = require('./growth-search-locale.cjs');
+const countryOptionsCache = new Map();
+function countryOptions(lang) {
+  if (!countryOptionsCache.has(lang)) {
+    let names = null; try { names = new Intl.DisplayNames([lang], { type: 'region' }); } catch {}
+    const chosen = { en: 'US', nl: 'NL', es: 'ES' }[lang] || 'US';
+    const list = PREWRITE_REGIONS.map(entry => {
+      const [code, english] = entry.split(' — ').map(x => x.trim());
+      const upper = code.toUpperCase();
+      let name = english; try { name = (names && names.of(upper)) || english; } catch {}
+      return { code: upper, name };
+    }).sort((a, b) => a.name.localeCompare(b.name, lang));
+    countryOptionsCache.set(lang, list.map(c => `<option value="${c.code}"${c.code === chosen ? ' selected' : ''}>${esc(c.name)} (${c.code})</option>`).join(''));
+  }
+  return countryOptionsCache.get(lang);
+}
 const requiredNote = { en: 'Required field', nl: 'Verplicht veld', es: 'Campo obligatorio' };
 const limitTexts = {
   en: ['E-mail address', 'One free brief per person per week. Your e-mail is only used for this limit and is not stored as text.'],
@@ -458,7 +479,7 @@ function page(lang, result, prefill = {}) {
     <label>${t[2]}<span class="req" aria-hidden="true">*</span><input name="keyword" maxlength="300" required value="${esc(prefill.keyword)}"></label>
     <label>${slugTexts[lang][0]}<input name="slug" maxlength="120" placeholder="/seo-checker/" autocomplete="off" value="${esc(prefill.slug)}"></label><p class="note">${slugTexts[lang][1]}</p>
     <label>${limitTexts[lang][0]}<span class="req" aria-hidden="true">*</span><input name="email" type="email" maxlength="200" autocomplete="email" required></label><p class="note">${limitTexts[lang][1]}</p>
-    <label>${t[3]}<span class="req" aria-hidden="true">*</span><input name="country" value="${{en:'US',nl:'NL',es:'ES'}[lang]}" pattern="[A-Za-z]{2}" maxlength="2" required></label><label>${searchLanguageTexts[lang][0]}<select name="search-language"><option value="">${searchLanguageTexts[lang][1]}</option><option value="en">${searchLanguageTexts[lang][2]}</option><option value="nl">${searchLanguageTexts[lang][3]}</option><option value="es">${searchLanguageTexts[lang][4]}</option></select></label>
+    <label>${t[3]}<span class="req" aria-hidden="true">*</span><select name="country" required>${countryOptions(lang)}</select></label><label>${searchLanguageTexts[lang][0]}<select name="search-language"><option value="">${searchLanguageTexts[lang][1]}</option><option value="en">${searchLanguageTexts[lang][2]}</option><option value="nl">${searchLanguageTexts[lang][3]}</option><option value="es">${searchLanguageTexts[lang][4]}</option></select></label><p class="note search-language-note">${searchLanguageTexts[lang][5]}</p>
     ${priceInput}${aiFields(lang)}<button type="submit">${t[4]}</button></form><p id="status" role="status"></p>
     <form id="reopen"><h2>${t[19]}</h2><label>${t[20]}<span class="req" aria-hidden="true">*</span><input name="link" type="url" required></label><button>${t[21]}</button></form>`;
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${t[0]}</title>

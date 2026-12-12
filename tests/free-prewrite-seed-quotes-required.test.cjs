@@ -39,9 +39,11 @@ test('required fields carry a visible asterisk and the form explains it, in EN, 
   fp.registerFreePrewrite(app, { query: () => { throw Error('no database in this test'); } });
   for (const lang of ['en', 'nl', 'es']) {
     const page = (await request(app).get('/free-pre-write?lang=' + lang).expect(200)).text;
-    for (const name of ['keyword', 'email', 'country']) {
+    for (const name of ['keyword', 'email']) {
       assert.match(page, new RegExp('<span class="req" aria-hidden="true">\\*</span><input name="' + name + '"'), lang + ' ' + name);
     }
+    // Since 2026-12-12 the country is a list (owner: "ik zie niet wat te doen"); it keeps its asterisk.
+    assert.match(page, /<span class="req" aria-hidden="true">\*<\/span><select name="country"/, lang + ' country');
     assert.doesNotMatch(page, /<span class="req" aria-hidden="true">\*<\/span><input name="website"/);
     assert.match(page, /<p class="note req-note">\* /);
     assert.match(page, /\.req\{/);
