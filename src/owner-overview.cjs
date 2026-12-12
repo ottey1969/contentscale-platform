@@ -38,8 +38,12 @@ const AREAS=[
   counts:[['Tests running',`SELECT COUNT(*)::int AS n FROM growth_tests WHERE status<>'DONE'`]]},
  {id:'pages',name:'Page tracker',url:'/owner/pages',what:'Paste a link: its Google positions (top 100) every other day, with a chart per page.',
   counts:[['Pages tracked',`SELECT COUNT(*)::int AS n FROM page_tracker_pages`]]},
- {id:'firecrawl',name:'Firecrawl usage',url:'/free-growth/admin#firecrawlSection',what:'Remaining credits per key, active key and usage per module.',counts:[]}
-];
+ {id:'firecrawl',name:'Firecrawl usage',url:'/free-growth/admin#firecrawlSection',what:'Remaining credits per key, active key and usage per module.',counts:[]},
+ // Owner 2026-12-12: the automatic Site Audit (1, 20 or 100 pages from the sitemap) belongs here too.
+ {id:'site_audit',name:'Site Audit',url:'/audit',what:'Automatic site audit: 1, 20 or 100 pages from the sitemap, with GSC and AI answers when you add them.',
+  counts:[['Shared reports','SELECT COUNT(*)::int AS n FROM audit_shares'],['Saved drafts','SELECT COUNT(*)::int AS n FROM audit_drafts']]}
+// Alphabetical, so a card is found by its name (owner 2026-12-12).
+].sort((a,b)=>a.name.localeCompare(b.name,'en',{sensitivity:'base'}));
 async function count(pool,sql){
  try{const r=(await pool.query(sql)).rows[0];return Number.isFinite(r?.n)?r.n:null}catch{return null}
 }
@@ -72,7 +76,12 @@ h1{margin:0 0 4px;font-size:1.7rem}.muted{color:#94a3b8;font-size:14px}a{color:#
 .card h2{margin:0;font-size:1.05rem}.card p{margin:0;color:#94a3b8;font-size:14px}
 .nums{display:flex;flex-wrap:wrap;gap:8px}.num{flex:1 1 80px;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:6px 10px}
 .num b{display:block;font-size:1.3rem;color:#fff}.num span{font-size:12px;color:#94a3b8}
-.go{margin-top:auto;display:inline-block;background:#4338ca;color:#fff;text-decoration:none;padding:8px 12px;border-radius:8px;font-weight:700;text-align:center}
+.go{margin-top:auto;display:inline-block;position:relative;overflow:hidden;background:#4338ca;color:#fff;text-decoration:none;padding:8px 12px;border-radius:8px;font-weight:700;text-align:center;transition:transform .18s,box-shadow .18s,background-color .18s}
+.go:before{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 30%,rgba(255,255,255,.22) 50%,transparent 70%);transform:translateX(-140%);transition:transform .55s}
+.go:hover{transform:translateY(-2px);box-shadow:0 12px 24px rgba(67,56,202,.35);background-color:#4f46e5}.go:hover:before{transform:translateX(140%)}
+.go:active{transform:translateY(0) scale(.98);box-shadow:0 4px 10px rgba(67,56,202,.3)}.go:focus-visible{outline:3px solid #a5b4fc;outline-offset:2px}
+.card{transition:border-color .18s,transform .18s}.card:hover{border-color:#6366f1}
+@media(prefers-reduced-motion:reduce){.go,.go:before,.card{transition:none}.go:hover,.go:active{transform:none}}
 form{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:20px;max-width:420px}input{width:100%;padding:10px;margin:8px 0;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#fff;box-sizing:border-box}
 button{background:#4338ca;color:#fff;border:0;padding:10px 14px;border-radius:8px;font-weight:700;cursor:pointer}
 </style></head><body><main><h1>Owner overview</h1>`;
