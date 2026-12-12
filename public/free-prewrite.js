@@ -294,7 +294,8 @@
       pairs([[t.who, str(a.who_is_it_for)], [t.why, str(a.why_it_matters)]]);
     }
     const offerText = window.prewriteOffers;
-    if (offerText && b.offer_research && Object.hasOwn(offerText, b.offer_research.state)) {
+    // Research only: no website was given, so there are no offers of a site to show (owner 2026-12-12).
+    if (offerText && !(result && result.research_only) && b.offer_research && Object.hasOwn(offerText, b.offer_research.state)) {
       section(offerText.title);
       addText(box, 'p', offerText[b.offer_research.state]).className = 'note';
       for (const offer of arr(b.first_party_offers)) {

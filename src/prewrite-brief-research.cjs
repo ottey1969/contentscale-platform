@@ -108,7 +108,7 @@ function stripTracking(u) {
 }
 // Not a source page: favicons and other images, Google's own search/redirect/static hosts (owner 2026-11-12: a brief listed
 // "google.com/s2/favicons?domain=…" as a source lead).
-const NOT_A_SOURCE = /\/s2\/favicons|favicon|\.(?:png|jpe?g|gif|svg|webp|ico|avif)(?:[?#]|$)|^https?:\/\/(?:www\.)?google\.[a-z.]+\/(?:search|url|imgres)\b|gstatic\.com|googleusercontent\.com|^https?:\/\/(?:[a-z0-9-]+\.)?(?:bing\.com\/(?:search|ck)|duckduckgo\.com\/\?)|^https?:\/\/vertexaisearch\.cloud\.google\.com\//i;
+const NOT_A_SOURCE = /\/s2\/favicons|favicon|\.(?:png|jpe?g|gif|svg|webp|ico|avif)(?:[?#]|$)|^https?:\/\/(?:www\.)?google\.[a-z.]+\/(?:search|url|imgres|goto)\b|gstatic\.com|googleusercontent\.com|^https?:\/\/(?:[a-z0-9-]+\.)?(?:bing\.com\/(?:search|ck)|duckduckgo\.com\/\?)|^https?:\/\/vertexaisearch\.cloud\.google\.com\//i;
 function aiSourceLeads(manualAi) {
   const out = [], seen = new Set();
   for (const k of ENGINE_KEYS) {
@@ -153,4 +153,27 @@ function scriptTags() {
   return _tags;
 }
 
-module.exports = { NOT_A_SOURCE, questionFromRequest, ENGINE_KEYS, stripTracking, aiSourceLeads, officialSourcesWithoutAiLeads, validateAnswer, validateGoogle, googleSourceOf, googleEvidence, screenManualAnswers, isValidAnswer, researchForRequest, attachToBrief, refreshAfterMissingOnly, scriptVersion, scriptTags };
+// AI source leads from another country are not relevant to the brief's market (owner 2026-12-12: a Brazilian parliament PDF,
+// an Argentinian article and a US app in a brief for Spain). A country-code domain of another country, or an app-store link
+// for another country, is left out; generic domains (.com, .ai, .io), .eu and the market's own regional domains stay.
+const GENERIC_TLD = new Set(['ai', 'io', 'co', 'me', 'tv', 'fm', 'ly', 'to', 'gg', 'cc', 'ws', 'sh', 'eu']);
+const REGIONAL_TLD = { es: ['es', 'eus', 'cat', 'gal'], gb: ['uk'], uk: ['uk'] };
+function leadsForMarket(leads, region) {
+  const market = String(region || '').trim().toLowerCase();
+  if (!/^[a-z]{2}$/.test(market)) return Array.isArray(leads) ? leads : [];
+  const own = new Set([market, ...(REGIONAL_TLD[market] || [])]);
+  const country = market === 'uk' ? 'gb' : market;
+  return (Array.isArray(leads) ? leads : []).filter(lead => {
+    let u; try { u = new URL(String(lead && lead.url || lead || '')); } catch (e) { return false; }
+    const host = u.hostname.toLowerCase(), tld = host.split('.').pop();
+    if (tld.length === 2 && !GENERIC_TLD.has(tld) && !own.has(tld)) return false;
+    if (/(^|\.)apps\.apple\.com$/.test(host)) { const cc = u.pathname.split('/')[1] || ''; if (/^[a-z]{2}$/.test(cc) && cc !== country) return false; }
+    if (/(^|\.)play\.google\.com$/.test(host)) {
+      const gl = (u.searchParams.get('gl') || (u.searchParams.get('hl') || '').split(/[-_]/)[1] || '').toLowerCase();
+      if (gl && gl !== country) return false;
+    }
+    return true;
+  });
+}
+
+module.exports = { leadsForMarket, NOT_A_SOURCE, questionFromRequest, ENGINE_KEYS, stripTracking, aiSourceLeads, officialSourcesWithoutAiLeads, validateAnswer, validateGoogle, googleSourceOf, googleEvidence, screenManualAnswers, isValidAnswer, researchForRequest, attachToBrief, refreshAfterMissingOnly, scriptVersion, scriptTags };
