@@ -63,18 +63,22 @@
   // The research prompt of the Tracker Pre-Write, filled in for the question (or the topic when the question is empty),
   // so the owner only copies and pastes it into each AI system (owner 2026-11-28).
   // The prompt names the language and market of the search country (owner 2026-12-12).
-  function marketOfCountry(code) {
+  // A search language chosen in the form wins over the country's language (owner 2026-12-12).
+  function marketOfCountry(code, chosen) {
     const country = String(code || '').trim().toLowerCase(), map = window.prewriteCountryLanguage || {};
-    return { language: map[country === 'uk' ? 'gb' : country] || '', country };
+    return { language: chosen || map[country === 'uk' ? 'gb' : country] || '', country };
   }
-  function wirePrompt(form, topic, country = () => (form.querySelector('[name=country]') || {}).value || '') {
+  const chosenLanguageOf = form => () => (form.querySelector('[name=search-language]') || {}).value || '';
+  function wirePrompt(form, topic, country = () => (form.querySelector('[name=country]') || {}).value || '', language = chosenLanguageOf(form)) {
     if (!form) return;
     const box = form.querySelector('.ai-prompt'), question = form.querySelector('[name=ai-question]');
     const copy = form.querySelector('.ai-prompt-copy'), note = form.querySelector('.ai-prompt-status');
     const lib = window.PrewriteAiAnswerResearch;
     if (!box || !question || !lib || !lib.buildCustomerResearchPrompt) return;
     const texts = window.prewritePromptTexts || [];
-    const update = () => { box.value = lib.buildCustomerResearchPrompt(question.value.trim() || topic(), marketOfCountry(country())); };
+    const update = () => { box.value = lib.buildCustomerResearchPrompt(question.value.trim() || topic(), marketOfCountry(country(), language())); };
+    const languageField = form.querySelector('[name=search-language]');
+    if (languageField) languageField.addEventListener('change', update);
     question.addEventListener('input', update);
     const countryField = form.querySelector('[name=country]');
     if (countryField) { countryField.addEventListener('input', update); countryField.addEventListener('change', update); }
@@ -92,7 +96,7 @@
   // The owner fetches the answers instead of pasting them (owner 2026-11-28: "per vraag moet ik de search in AI kunnen
   // opvragen"). The server says whether this browser is the owner and which systems have a key; visitors see nothing.
   const ownerEngines = fetch(api + '/ai-answer/engines', { cache: 'no-store' }).then(r => r.ok ? r.json() : { owner: false }).catch(() => ({ owner: false }));
-  function wireFetch(form, topic, country) {
+  function wireFetch(form, topic, country, language = chosenLanguageOf(form)) {
     if (!form || form.__fetchWired) return;
     form.__fetchWired = true;
     const t = window.prewriteFetchTexts || [];
@@ -111,7 +115,7 @@
       busy(button, true); note.textContent = t[2] || '';
       try {
         const response = await fetch(api + '/ai-answer', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ engine, question, language: lang, country: country() }) });
+          body: JSON.stringify({ engine, question, language: lang, searchLanguage: language(), country: country() }) });
         const body = await response.json().catch(() => ({}));
         if (!response.ok || !body.success) throw Error([body.status || String(response.status), body.code, body.detail, body.note].filter(Boolean).join(' · '));
         field.value = body.text || '';
@@ -200,7 +204,7 @@
       try { const sent = {}; for (const [name, value] of form) if (typeof value === 'string' && value) sent[name] = value; localStorage.setItem('cs-free-prewrite:sent', JSON.stringify(sent)); } catch {}
       const resultPath = root + '/r?lang=' + lang + '#' + key;
       try {
-        await call('', { website: form.get('website'), keyword: form.get('keyword'), slug: form.get('slug') || '', email: form.get('email'), region: form.get('country'), language: lang, pricingSource: form.get('pricing-source'), manualAiEvidence: evidence(form) });
+        await call('', { website: form.get('website'), keyword: form.get('keyword'), slug: form.get('slug') || '', email: form.get('email'), region: form.get('country'), language: lang, searchLanguage: form.get('search-language') || '', pricingSource: form.get('pricing-source'), manualAiEvidence: evidence(form) });
         draft.clear();
         location.assign(resultPath);
       } catch (error) {
@@ -560,7 +564,7 @@
     if (pricing?.state === 'needs_input') addText(card, 'p', window.prewritePricingHelp);
     const adjust = element('intent-adjust');
     adjust.hidden = result.status === 'published';
-    if (!adjust.__updatePrompt) { adjust.__draft = remember(adjust, 'cs-free-prewrite:adjust:' + key); wirePrompt(adjust, () => result.keyword || '', () => result.region || ''); wireFetch(adjust, () => result.keyword || '', () => result.region || ''); }
+    if (!adjust.__updatePrompt) { adjust.__draft = remember(adjust, 'cs-free-prewrite:adjust:' + key); wirePrompt(adjust, () => result.keyword || '', () => result.region || '', () => result.language || ''); wireFetch(adjust, () => result.keyword || '', () => result.region || '', () => result.language || ''); }
     const seedField = adjust.elements['refined-seed'];
     if (!seedField.value) seedField.value = result.keyword || '';
     const seedResearch = result.brief.seed_research;
@@ -626,7 +630,7 @@
       key = newKey();
       busy(adjust.querySelector('button[type=submit]'), true);
       try {
-        await call('', { website: result.website, keyword: seedField.value.trim(), region: result.region, language: result.language,
+        await call('', { website: result.website, keyword: seedField.value.trim(), region: result.region, language: result.language, searchLanguage: result.language,
           intentOverride: adjust.elements.intent.value, pricingSource: adjust.elements['pricing-source'].value, manualAiEvidence: evidence(new FormData(adjust)),
           // A correction keeps the page address of the brief it corrects.
           slug: result.target && result.target.mode === 'RESEARCH' ? result.target.url

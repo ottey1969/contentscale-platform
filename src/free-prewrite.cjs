@@ -66,18 +66,20 @@ function aiChecked(manual = {}, env = process.env) {
 // as the Perplexity answer and makes no bare-keyword call of its own. A failed fetch changes nothing: the generator keeps
 // its own fallback. Perplexity stays a fallback: a pasted answer is never replaced.
 // The language of the brief: the website's market (es./nl.), otherwise the search country when the brief supports its
-// language, otherwise the language of the page (owner 2026-12-12: "language": "en" while nl was chosen).
-function briefLanguageOf({ market, region, language }) {
+// language, otherwise the language of the page (owner 2026-12-12: "language": "en" while nl was chosen). A search
+// language chosen in the form wins over all of these: language and market need not be the same.
+function briefLanguageOf({ market, region, language, searchLanguage }) {
+  if (Object.hasOwn(texts, searchLanguage || '')) return searchLanguage;
   if (market) return market.language;
   const byCountry = countryLanguage(region);
   return Object.hasOwn(texts, byCountry) ? byCountry : language;
 }
-async function withPerplexityAnswer(manual, { keyword, region, language, env = process.env, fetchAiAnswer = aiFetch.fetchAiAnswer } = {}) {
+async function withPerplexityAnswer(manual, { keyword, region, language, searchLanguage, env = process.env, fetchAiAnswer = aiFetch.fetchAiAnswer } = {}) {
   if (!manual || (typeof manual.perplexity === 'string' && manual.perplexity.trim()) || !env.PERPLEXITY_API_KEY) return manual;
   const question = (manual.ai_question || keyword || '').trim();
   if (!question) return manual;
   try {
-    const out = await fetchAiAnswer('perplexity', question, { env, language: countryLanguage(region) || language || '', country: String(region || '').toLowerCase() });
+    const out = await fetchAiAnswer('perplexity', question, { env, language: (Object.hasOwn(texts, searchLanguage || '') ? searchLanguage : '') || countryLanguage(region) || language || '', country: String(region || '').toLowerCase() });
     return out && out.status === 'SUCCESS' && typeof out.text === 'string' && out.text.trim() ? { ...manual, perplexity: out.text.trim().slice(0, 12000) } : manual;
   } catch { return manual; }
 }
@@ -279,6 +281,11 @@ const inputErrors = {
 const clearTexts = { en: ['Clear form', 'Clear every field, including the pasted AI answers?'],
   nl: ['Formulier leegmaken', 'Alle velden leegmaken, ook de geplakte AI-antwoorden?'],
   es: ['Vaciar formulario', '¿Vaciar todos los campos, también las respuestas de IA pegadas?'] };
+// The search language next to the country (owner 2026-12-12: "language en market hoeft niet hetzelfde te zijn").
+// Only languages the brief is made in; empty = the language of the country.
+const searchLanguageTexts = { en: ['Search language', 'Same as country', 'English', 'Dutch', 'Spanish'],
+  nl: ['Zoektaal', 'Zelfde als land', 'Engels', 'Nederlands', 'Spaans'],
+  es: ['Idioma de búsqueda', 'Igual que el país', 'Inglés', 'Neerlandés', 'Español'] };
 const requiredNote = { en: 'Required field', nl: 'Verplicht veld', es: 'Campo obligatorio' };
 const limitTexts = {
   en: ['E-mail address', 'One free brief per person per week. Your e-mail is only used for this limit and is not stored as text.'],
@@ -451,7 +458,7 @@ function page(lang, result, prefill = {}) {
     <label>${t[2]}<span class="req" aria-hidden="true">*</span><input name="keyword" maxlength="300" required value="${esc(prefill.keyword)}"></label>
     <label>${slugTexts[lang][0]}<input name="slug" maxlength="120" placeholder="/seo-checker/" autocomplete="off" value="${esc(prefill.slug)}"></label><p class="note">${slugTexts[lang][1]}</p>
     <label>${limitTexts[lang][0]}<span class="req" aria-hidden="true">*</span><input name="email" type="email" maxlength="200" autocomplete="email" required></label><p class="note">${limitTexts[lang][1]}</p>
-    <label>${t[3]}<span class="req" aria-hidden="true">*</span><input name="country" value="${{en:'US',nl:'NL',es:'ES'}[lang]}" pattern="[A-Za-z]{2}" maxlength="2" required></label>
+    <label>${t[3]}<span class="req" aria-hidden="true">*</span><input name="country" value="${{en:'US',nl:'NL',es:'ES'}[lang]}" pattern="[A-Za-z]{2}" maxlength="2" required></label><label>${searchLanguageTexts[lang][0]}<select name="search-language"><option value="">${searchLanguageTexts[lang][1]}</option><option value="en">${searchLanguageTexts[lang][2]}</option><option value="nl">${searchLanguageTexts[lang][3]}</option><option value="es">${searchLanguageTexts[lang][4]}</option></select></label>
     ${priceInput}${aiFields(lang)}<button type="submit">${t[4]}</button></form><p id="status" role="status"></p>
     <form id="reopen"><h2>${t[19]}</h2><label>${t[20]}<span class="req" aria-hidden="true">*</span><input name="link" type="url" required></label><button>${t[21]}</button></form>`;
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${t[0]}</title>
@@ -658,7 +665,8 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
 
   app.post(API, async (req, res) => {
     let site, priceSource, market = null;
-    const { keyword: rawKeyword, region, language, intentOverride = '', pricingSource } = req.body || {};
+    const { keyword: rawKeyword, region, language, intentOverride = '', pricingSource, searchLanguage: rawSearchLanguage = '' } = req.body || {};
+    const searchLanguage = typeof rawSearchLanguage === 'string' && Object.hasOwn(texts, rawSearchLanguage) ? rawSearchLanguage : '';
     const keyword = typeof rawKeyword === 'string' ? cleanTopic(rawKeyword) : rawKeyword;
     // Every refusal says which field is wrong, in the page language (owner 2026-11-28: a bare 400 told him nothing).
     const lang = Object.hasOwn(texts, language) ? language : 'en';
@@ -682,7 +690,7 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
     if (typeof keyword !== 'string' || !keyword.trim() || keyword.length > 300) return refuse('TOPIC');
     if (typeof region !== 'string' || !/^[a-z]{2}$/i.test(region)) return refuse('COUNTRY');
     if (typeof language !== 'string' || !Object.hasOwn(texts, language) || !intents.includes(intentOverride)) return refuse('LANGUAGE');
-    const briefLanguage = briefLanguageOf({ market, region, language });
+    const briefLanguage = briefLanguageOf({ market, region, language, searchLanguage });
     const briefRegion = market ? market.region : region.toLowerCase();
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().slice(0, 200) : '';
     const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -763,7 +771,7 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
         await pool.query("UPDATE prewrite_briefs SET public_site=$2 WHERE id=$1 AND status='generating'", [row.id, discovered.site]);
       }
       const evidence = await withPerplexityAnswer(changedSeed ? manualEvidence({}) : manualAiEvidence,
-        { keyword: keyword.trim(), region: briefRegion, language: briefLanguage, env: aiEnv, fetchAiAnswer });
+        { keyword: keyword.trim(), region: briefRegion, language: briefLanguage, searchLanguage, env: aiEnv, fetchAiAnswer });
       await generate({ id: row.id, site: discovered.site, researchOnly, urls: discovered.urls, sitemapUrls: discovered.sitemap_urls || 0, keyword: keyword.trim(), language: briefLanguage, region: briefRegion,
         intentOverride: changedSeed ? '' : intentOverride, pricingSource: changedSeed ? null : priceSource,
         manualAiEvidence: evidence, stage, slug, seedRevision });
@@ -788,13 +796,13 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
   });
   app.post(API + '/ai-answer', async (req, res) => {
     if (!ownerSessionValid(req)) return res.status(403).json({ success: false, code: 'OWNER_ONLY' });
-    const { engine, question, language = '', country = '' } = req.body || {};
+    const { engine, question, language = '', country = '', searchLanguage = '' } = req.body || {};
     if (!aiFetch.ENGINES.includes(engine)) return res.status(400).json({ success: false, code: 'ENGINE' });
     if (typeof question !== 'string' || !question.trim() || question.length > 300) return res.status(400).json({ success: false, code: 'QUESTION' });
     // The answer language follows the search country, not the language of the page (owner 2026-12-12).
     const market = /^[a-z]{2}$/i.test(country) ? country.toLowerCase() : '';
     const out = await fetchAiAnswer(engine, question.trim(), { env: aiEnv,
-      language: countryLanguage(market) || (/^[a-z]{2}$/i.test(language) ? language.toLowerCase() : ''), country: market });
+      language: (typeof searchLanguage === 'string' && Object.hasOwn(texts, searchLanguage) ? searchLanguage : '') || countryLanguage(market) || (/^[a-z]{2}$/i.test(language) ? language.toLowerCase() : ''), country: market });
     const ok = out && (out.status === 'SUCCESS' || out.status === 'NO_AI_OVERVIEW');
     res.status(ok ? 200 : out && out.status === 'NOT_CONFIGURED' ? 409 : 502).json({ success: !!ok, engine, status: out && out.status,
       text: ok ? String(out.text || '') : '', google_source: out && out.google_source || '', provider: out && out.provider || '', note: out && out.note || '',
