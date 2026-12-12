@@ -28850,6 +28850,7 @@ function _briefStripHtml(h) {
 // ── Output-language lever: body `language` (code or full name) overrides env OUTPUT_LANGUAGE; default English ──
 // One language for the whole Pre-Write brief: prompt contract and repair of English leftovers (owner 2026-12-12).
 const _pwbLanguage = require('./prewrite-language.cjs');
+const _pwbBriefPolish = require('./prewrite-brief-polish.cjs');
 function _langPrefix(input) {
   var raw = String(input || process.env.OUTPUT_LANGUAGE || 'en').trim();
   var map = { en:'English', nl:'Dutch', zh:'Chinese (Simplified)', 'zh-cn':'Chinese (Simplified)', 'zh-tw':'Chinese (Traditional)', cn:'Chinese (Simplified)', de:'German', fr:'French', es:'Spanish', it:'Italian', pt:'Portuguese', ja:'Japanese', ko:'Korean', ar:'Arabic', ru:'Russian', hi:'Hindi', tr:'Turkish', pl:'Polish', sv:'Swedish', da:'Danish', fi:'Finnish', nb:'Norwegian', no:'Norwegian' };
@@ -60754,6 +60755,8 @@ app.post('/api/tracker-client/:token/prewrite-aio-fetch', async (req, res) => {
 // synchronizes already-verified evidence sources and exposes warnings separately
 // from the authoritative structural quality gate.
 function _pwbFinalPublicationPass(b){
+  // Owner 2026-12-12: unknown sources out of the action plan, sentence-case headings, a choice section for commercial intent.
+  try{_pwbBriefPolish.polishBrief(b);}catch(_pe){}
   if(!b||typeof b!=='object')return b;
   const _txt=v=>String(v==null?'':v).trim();
   const _good=v=>!!_txt(v)&&!/^insufficient_data$/i.test(_txt(v));
@@ -60778,6 +60781,11 @@ function _pwbFinalPublicationPass(b){
       .replace(/\bto\s+aims?\s+to\s+support\b/gi,'to support')
       .replace(/\bpotentially\s+which\s+may\s+support\b/gi,'which may support')
       .replace(/\s{2,}/g,' ').trim();
+  };
+  // An instruction to the writer ("ensure the opening passage is a direct answer") is no promise to the reader: only
+  // guarantee wording is softened there (owner 2026-12-12: "…and aims to support the opening passage is…").
+  const _softenInstruction=function(v){
+    return _txt(v).replace(/\bguarantees?\b/gi,'can support').replace(/\s{2,}/g,' ').trim();
   };
 
   // Keep every approved H2, but make obvious Introduction/Conclusion headings read in
@@ -60806,11 +60814,11 @@ function _pwbFinalPublicationPass(b){
   }
   if(Array.isArray(b.definitive_outline))b.definitive_outline=b.definitive_outline.map(function(x){
     if(!x||typeof x!=='object')return x;
-    return Object.assign({},x,{purpose:_soften(x.purpose),citation_hook:_soften(x.citation_hook)});
+    return Object.assign({},x,{purpose:_softenInstruction(x.purpose),citation_hook:_soften(x.citation_hook)});
   });
   if(Array.isArray(b.page_blueprint))b.page_blueprint=b.page_blueprint.map(function(x){
     if(!x||typeof x!=='object')return x;
-    return Object.assign({},x,{purpose:_soften(x.purpose),citation_hook:_soften(x.citation_hook)});
+    return Object.assign({},x,{purpose:_softenInstruction(x.purpose),citation_hook:_soften(x.citation_hook)});
   });
   if(b.entity_strategy&&Array.isArray(b.entity_strategy.relationships)){
     b.entity_strategy.relationships=b.entity_strategy.relationships.map(function(r){
@@ -60833,7 +60841,7 @@ function _pwbFinalPublicationPass(b){
           'Run fact, schema, metadata and link QA before publication, then verify the live page.';
         return Object.assign({},a,{action:repl});
       }
-      return Object.assign({},a,{action:_soften(raw)});
+      return Object.assign({},a,{action:_softenInstruction(raw)});
     });
   }
 
@@ -62824,6 +62832,9 @@ ${claimsBlock.slice(0,2400)}`;
     }).filter(Boolean);
     brief.evidence.official_sources=_prewriteBriefResearch.officialSourcesWithoutAiLeads(brief.evidence.official_sources,_pwbAiSourceLeads,(_pwbExternalCandidates||[]).map(function(x){return x.exact_url;}));
     brief.ai_source_leads=_pwbAiSourceLeads;
+    // Leads from another country are not relevant to this market (owner 2026-12-12); all leads still keep AI-only URLs out of
+    // the official sources above.
+    brief.ai_source_leads=_prewriteBriefResearch.leadsForMarket(brief.ai_source_leads,_pwbSerpMarket&&_pwbSerpMarket.gl);
     // E-E-A-T safety: "experience_to_include" is an instruction to the writer, never proof that
     // the author/client actually achieved a result. Rewrite suspicious implied case-study claims
     // into an explicit verify-first instruction rather than letting the model manufacture experience.
