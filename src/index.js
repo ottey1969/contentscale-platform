@@ -18401,6 +18401,20 @@ return result;
   summary{outline:none;}
   @media(max-width:900px){.form{grid-template-columns:1fr 1fr}.form button{width:100%}}
   @media(max-width:640px){.wrap{padding:16px 12px 40px}header{padding:26px 22px;border-radius:16px}.form{grid-template-columns:1fr;padding:16px}.field{min-width:0!important}.audit-capabilities{gap:6px}}
+  .audit-step{display:flex;align-items:center;gap:9px;font-size:12px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:#7dd3fc;}
+  .audit-step span{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:linear-gradient(135deg,#38bdf8,#2563eb);color:#03111f;font-size:12px;animation:auditDot 2.4s ease-in-out infinite;}
+  #auditStartBar{display:flex;flex-direction:column;gap:12px;border-radius:18px;padding:20px 22px;margin:0 0 20px;background:linear-gradient(145deg,#0c1725,#09111c);border:1px solid #25364d;box-shadow:var(--shadow);color:#e5edf8;animation:auditReveal .45s ease-out both;}
+  .audit-ready-list{display:flex;flex-wrap:wrap;gap:7px;}
+  .audit-ready-list span{font-size:11px;font-weight:700;padding:6px 10px;border-radius:999px;border:1px solid #25364d;background:#0f1e31;color:#cbd5e1;animation:auditReveal .3s ease-out both;}
+  .audit-ready-list span.ok{border-color:#166534;background:rgba(22,163,74,.14);color:#86efac;}
+  .audit-ready-list span.need{border-color:#b45309;background:rgba(245,158,11,.12);color:#fcd34d;}
+  .audit-start-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;}
+  .audit-start-actions #run{min-width:220px;min-height:50px;font-size:15px;}
+  #run.ready{animation:auditReady 2.2s ease-in-out infinite;}
+  #run.audit-pulse,#run:disabled{animation:auditPulse 1.25s ease-in-out infinite;}
+  #run:not(.ready):not(:disabled){opacity:.75;}
+  @keyframes auditReady{0%,100%{box-shadow:0 10px 24px rgba(37,99,235,.24),0 0 0 0 rgba(56,189,248,.45)}50%{box-shadow:0 12px 28px rgba(37,99,235,.34),0 0 0 9px rgba(56,189,248,0)}}
+  @media(prefers-reduced-motion:reduce){#run.ready,.audit-step span,.audit-ready-list span,#auditStartBar{animation:none!important}}
   @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
   @media print{.form,.actions,header .sub,.noprint{display:none!important;}body{background:#fff;}body:before,body:after{display:none!important;}details>summary{display:none!important;}details>*{display:block!important;}.box,article,tr{break-inside:avoid-page;}thead{display:table-header-group;}}
 
@@ -18479,23 +18493,19 @@ return result;
 </header>
 
 <div class="form noprint">
+  <div class="audit-step" style="grid-column:1/-1"><span>1</span>Stap 1 · Basis — toegang, website, modus en talen</div>
   <div class="field" id="adminCodeField" style="max-width:200px"><label>🔒 Toegangscode</label><input id="code" type="password" placeholder="geheime code"></div>
   <div class="field"><label>Website-URL van de klant</label><input id="url" placeholder="https://klant.nl" value="" oninput="_persistAuditUrlNow(this.value);_saveState(event)" onchange="_persistAuditUrlNow(this.value);_saveState(event)"></div>
   <div class="field" style="max-width:170px"><label>Modus</label><select id="mode"><option value="test">Test (1 pagina, snel)</option><option value="quick">Snel (20 pag.)</option><option value="full">Volledig</option></select></div>
   <div class="field" style="max-width:170px"><label>Pagina-taal</label><select id="pageLang"><option value="auto">Auto-detect</option><option value="ar">العربية</option><option value="en-gb">English (UK)</option><option value="en-us">English (US)</option><option value="fr">Français</option><option value="ja">日本語</option><option value="nl">Nederlands</option><option value="es">Español</option></select></div>
   <div class="field" style="max-width:170px"><label>Rapport-taal</label><select id="reportLang" onchange="window.csAuditCall('rerenderReport')"><option value="nl">Nederlands</option><option value="ar">العربية</option><option value="es">Español</option><option value="en-gb">English (UK)</option><option value="en-us">English (US)</option></select></div>
-  <button id="run" onclick="window.csAuditCall('runAudit')">Audit uitvoeren</button>
-  <button id="saveAuditBtn" onclick="window.csAuditCall('saveAuditNow',[true])" style="background:#fff;color:#4f46e5;border:1.5px solid #4f46e5;">Opslaan</button>
-  <button id="resetBtn" onclick="window.csAuditCall('resetAudit')" style="background:#fff;color:#dc2626;border:1.5px solid #dc2626;">Reset</button>
-  <span id="auditSaveStatus" style="font-size:12px;color:#64748b;min-width:110px"></span>
   <div id="auditAccessScope" style="flex-basis:100%;font-size:11px;color:#475569;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;"><strong>Owner/admin access:</strong> you may run 1-page, 20-page or all-page audits. A saved 1-page report remains read-only for the client unless you separately issue a 20-page Audit-tool access link.</div>
-  <label id="forceFreshWrap" style="flex-basis:100%;display:flex;align-items:center;gap:8px;font-size:11px;color:#475569;"><input id="forceFresh" type="checkbox" style="width:auto"> Force fresh rescan — ignore reusable page checkpoints from the last 24 hours</label>
   <div id="clientAccessShortcut" style="flex-basis:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:9px;padding:9px 11px;"><span style="font-size:11px;color:#4c1d95"><strong>Need a link for a client without admin access?</strong> Create a separate passwordless 1-page, 20-page or All-Pages Audit-tool link.</span><button type="button" onclick="document.getElementById('toolSharePanel').scrollIntoView({behavior:'smooth',block:'start'})" style="padding:7px 10px">Create client access link</button></div>
 </div>
 
 <div id="auditEvidenceInputs" class="noprint" style="background:#fff;border:1px solid var(--bd);border-radius:12px;padding:8px 20px;margin-bottom:20px;">
-  <details>
-    <summary style="cursor:pointer;font-weight:600;color:var(--p);padding:8px 0;">⚙️ Meer gegevens (optioneel — maakt het rapport sterker)</summary>
+  <details open>
+    <summary style="cursor:pointer;font-weight:600;color:var(--p);padding:8px 0;">Stap 2 · Gegevens (optioneel, maakt het rapport sterker): zoekwoorden, broncode, sitemap, GSC en AI-antwoorden</summary>
     <div style="padding:12px 0;display:flex;flex-wrap:wrap;gap:16px;">
       <div class="field" style="flex:1;min-width:280px;">
         <label>Handmatige sitemap-URL (als auto-detectie faalt, bijv. bij een extranet-redirect)</label>
@@ -18558,6 +18568,43 @@ return result;
     </div>
   </details>
 </div>
+
+<div id="auditStartBar" class="noprint">
+  <div class="audit-step"><span>3</span>Stap 3 · Audit starten</div>
+  <div id="auditReadyList" class="audit-ready-list" aria-live="polite"></div>
+  <label id="forceFreshWrap" style="display:flex;align-items:center;gap:8px;font-size:11px;color:#475569;"><input id="forceFresh" type="checkbox" style="width:auto"> Alles opnieuw scannen — geen opgeslagen paginascans van de laatste 24 uur hergebruiken</label>
+  <div class="audit-start-actions">
+  <button id="run" onclick="window.csAuditCall('runAudit')">▶ Audit uitvoeren</button>
+  <button id="saveAuditBtn" onclick="window.csAuditCall('saveAuditNow',[true])" style="background:#fff;color:#4f46e5;border:1.5px solid #4f46e5;">Opslaan</button>
+  <button id="resetBtn" onclick="window.csAuditCall('resetAudit')" style="background:#fff;color:#dc2626;border:1.5px solid #dc2626;">Reset</button>
+  <span id="auditSaveStatus" style="font-size:12px;color:#64748b;min-width:110px"></span>
+  </div>
+</div>
+<script>
+function _auditReadyUpdate(){
+  var v=function(id){var e=document.getElementById(id);return e?String(e.value||'').trim():'';};
+  var url=v('url'),mode=(document.getElementById('mode')||{}).value||'test';
+  var modeTxt={test:'Test (1 pagina)',quick:'Snel (20 pagina\u2019s)',full:'Volledig'}[mode]||mode;
+  var kw=v('auditKeywords').split(/[\n,;]+/).filter(function(x){return x.trim();}).length;
+  var src=v('sourceHtml'),docs=src?Math.max(1,(src.match(/<!doctype\s+html/gi)||[]).length):0;
+  var gsc=v('gscUrls').split(/\n/).filter(function(x){return /https?:\/\//.test(x);}).length;
+  var ai=v('aiAnswers');
+  var items=[
+    [!!url,url?'Website: '+url:'Vul eerst de website-URL in',!url],
+    [true,'Modus: '+modeTxt],
+    [kw>0,kw?kw+' zoekwoord'+(kw===1?'':'en'):'Zoekwoorden: uit de paginatitels'],
+    [docs>0,docs?'Broncode: '+docs+' pagina'+(docs===1?'':'\u2019s'):'Broncode: niet nodig als de site bereikbaar is'],
+    [gsc>0,gsc?'GSC: '+gsc+' rijen':'GSC: niet geplakt'],
+    [!!ai,ai?'AI-antwoorden: geplakt':'AI-antwoorden: automatisch opgehaald']
+  ];
+  var list=document.getElementById('auditReadyList');
+  if(list)list.innerHTML=items.map(function(x){return '<span class="'+(x[2]?'need':(x[0]?'ok':'auto'))+'">'+(x[2]?'\u25cb ':(x[0]?'\u2713 ':'\u2022 '))+x[1].replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];})+'</span>';}).join('');
+  var run=document.getElementById('run'); if(run)run.classList.toggle('ready',!!url&&!run.disabled);
+}
+document.addEventListener('input',_auditReadyUpdate,true);
+document.addEventListener('change',_auditReadyUpdate,true);
+window.addEventListener('load',function(){_auditReadyUpdate();setTimeout(_auditReadyUpdate,800);});
+</script>
 
 <div class="status" id="status"></div>
 
