@@ -16131,8 +16131,8 @@ return result;
                  }
                }
 
-               const _auditSearch = require('./audit-search-evidence.cjs');
                async function _auditSiteHandler(req, res) {
+                 const _auditSearch = require('./audit-search-evidence.cjs');
                  try {
                    // Beveiliging: admin-code OF een actieve passwordless Audit-tool share token.
                    const _access = await _auditToolAccess(req);
@@ -16656,7 +16656,7 @@ return result;
                      if (_jobRef) _jobRef.progress = 'Google-posities en AI-systemen worden gecontroleerd…';
                      const _seBrands = String(brandNames || '').split(',').map(x => x.trim()).filter(Boolean);
                      _searchEvidence = await _auditSearch.collect({ base, domain, pages, keywordsRaw: auditKeywords, pageLanguage: _pageLanguage, brands: _seBrands,
-                       aiAnswersGiven: !!(aiAnswers && String(aiAnswers).trim()), cancelled: _auditCancelled });
+                       aiAnswersGiven: !!(aiAnswers && String(aiAnswers).trim()), fetchImpl: fetch, cancelled: _auditCancelled });
                      if (_searchEvidence.ai && _searchEvidence.ai.paste_text) aiAnswers = _searchEvidence.ai.paste_text;
                    } catch (e) { _searchEvidence = { error: 'Google/AI check could not run: ' + String(e && e.message || e).slice(0, 160) }; }
                    let citations = {};

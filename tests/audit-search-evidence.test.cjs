@@ -91,6 +91,7 @@ test('the Audit uses pasted source in every mode, adds Google/AI evidence and re
   assert.match(part, /const _manualHtml=_pastedPages\.get\(_auditSearch\.normUrl\(u, base\)\)\|\|'';/);
   assert.match(part, /const _homeHtml = _pastedHome \|\| \(await/, 'a pasted homepage is the page list when the site blocks the scanner');
   assert.match(part, /_auditSearch\.collect\(/);
+  assert.match(part, /^async function _auditSiteHandler\(req, res\) \{\s*const _auditSearch = require\('\.\/audit-search-evidence\.cjs'\);/, 'the module is loaded inside the handler (tests run the handler on its own)');
   assert.match(part, /search_evidence: _searchEvidence,/);
   assert.match(part, /pages_not_scanned: scanFailures\.map\(/);
   const page = src.slice(src.indexOf("app.get('/audit', (req, res)"), src.indexOf("app.get('/audit', (req, res)") + 60000);
