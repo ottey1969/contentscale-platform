@@ -9,6 +9,7 @@ const { resolveTarget, editorInstructions, registerRoutes } = require('./prewrit
 const weeklyLimit = require('./free-weekly-limit.cjs');
 const { ownerSessionValid } = require('./owner-session.cjs');
 const aiFetch = require('./prewrite-ai-fetch.cjs');
+const { countryLanguage } = require('./country-language.cjs');
 
 const ROOT = '/free-pre-write';
 const API = '/api/free-pre-write';
@@ -54,6 +55,33 @@ function aiFields(lang) {
     <label>${l[3]}<select name="google-source">${sources}</select></label>
     <p class="ai-fetch-row" hidden><button type="button" class="ai-fetch-all">${f[1]}</button> <span>${f[6]}</span></p>
     ${aiEngines.map((engine, index) => `<label>${l[8 + index]}<textarea name="ai-${engine}" rows="4" maxlength="12000"></textarea></label><p class="ai-fetch-row" hidden><button type="button" class="ai-fetch" data-engine="${engine}">${f[0]}</button> <span class="ai-fetch-note" data-engine="${engine}" role="status"></span></p>`).join('')}</fieldset>`;
+}
+// The AI systems a brief really checks (owner 2026-12-11: no AI filled in, do not show it): the pasted answers, plus
+// Perplexity when the generator fetches it because its answer was left empty.
+function aiChecked(manual = {}, env = process.env) {
+  return aiEngines.filter(engine => (typeof manual[engine] === 'string' && manual[engine].trim()) || (engine === 'perplexity' && env.PERPLEXITY_API_KEY));
+}
+// When the Perplexity answer is empty, it is fetched here with the same research prompt as the owner's buttons, in the
+// language of the search country (owner 2026-12-12: answers came back in English or German). The generator then reads it
+// as the Perplexity answer and makes no bare-keyword call of its own. A failed fetch changes nothing: the generator keeps
+// its own fallback. Perplexity stays a fallback: a pasted answer is never replaced.
+// The language of the brief: the website's market (es./nl.), otherwise the search country when the brief supports its
+// language, otherwise the language of the page (owner 2026-12-12: "language": "en" while nl was chosen). A search
+// language chosen in the form wins over all of these: language and market need not be the same.
+function briefLanguageOf({ market, region, language, searchLanguage }) {
+  if (Object.hasOwn(texts, searchLanguage || '')) return searchLanguage;
+  if (market) return market.language;
+  const byCountry = countryLanguage(region);
+  return Object.hasOwn(texts, byCountry) ? byCountry : language;
+}
+async function withPerplexityAnswer(manual, { keyword, region, language, searchLanguage, env = process.env, fetchAiAnswer = aiFetch.fetchAiAnswer } = {}) {
+  if (!manual || (typeof manual.perplexity === 'string' && manual.perplexity.trim()) || !env.PERPLEXITY_API_KEY) return manual;
+  const question = (manual.ai_question || keyword || '').trim();
+  if (!question) return manual;
+  try {
+    const out = await fetchAiAnswer('perplexity', question, { env, language: (Object.hasOwn(texts, searchLanguage || '') ? searchLanguage : '') || countryLanguage(region) || language || '', country: String(region || '').toLowerCase() });
+    return out && out.status === 'SUCCESS' && typeof out.text === 'string' && out.text.trim() ? { ...manual, perplexity: out.text.trim().slice(0, 12000) } : manual;
+  } catch { return manual; }
 }
 function manualEvidence(raw) {
   if (raw == null) return {};
@@ -248,6 +276,38 @@ const inputErrors = {
     EMAIL: 'Escribe un email válido.' }
 };
 // Owner 2026-11-28: one free brief per person per week, counted on the e-mail address (and the same browser or IP).
+// Fields that must be filled in show an asterisk (owner 2026-12-10: "verplicht ... * plaatsen").
+// An empty form on request (owner 2026-12-12: "als ik de form leeg wil hebben moet er bovenaan een clear form knop komen").
+const clearTexts = { en: ['Clear form', 'Clear every field, including the pasted AI answers?'],
+  nl: ['Formulier leegmaken', 'Alle velden leegmaken, ook de geplakte AI-antwoorden?'],
+  es: ['Vaciar formulario', '¿Vaciar todos los campos, también las respuestas de IA pegadas?'] };
+// The search language next to the country (owner 2026-12-12: "language en market hoeft niet hetzelfde te zijn").
+// Only languages the brief is made in; empty = the language of the country.
+const searchLanguageTexts = { en: ['Search language', 'Same as country', 'English', 'Dutch', 'Spanish',
+    'Example: United States + Spanish = Spanish speakers in the United States. The whole brief is written in this language.'],
+  nl: ['Zoektaal', 'Zelfde als land', 'Engels', 'Nederlands', 'Spaans',
+    'Voorbeeld: Verenigde Staten + Spaans = Spaanstaligen in de Verenigde Staten. De hele brief komt in deze taal.'],
+  es: ['Idioma de búsqueda', 'Igual que el país', 'Inglés', 'Neerlandés', 'Español',
+    'Ejemplo: Estados Unidos + Español = hispanohablantes en Estados Unidos. Todo el brief se escribe en este idioma.'] };
+// The search country as a list of named countries (owner 2026-12-12: "ik zie niet wat te doen"; "ar" is Argentina, not
+// Arabia). The Pre-Write country list, names in the language of the page, sorted by name.
+const { PREWRITE_REGIONS } = require('./growth-search-locale.cjs');
+const countryOptionsCache = new Map();
+function countryOptions(lang) {
+  if (!countryOptionsCache.has(lang)) {
+    let names = null; try { names = new Intl.DisplayNames([lang], { type: 'region' }); } catch {}
+    const chosen = { en: 'US', nl: 'NL', es: 'ES' }[lang] || 'US';
+    const list = PREWRITE_REGIONS.map(entry => {
+      const [code, english] = entry.split(' — ').map(x => x.trim());
+      const upper = code.toUpperCase();
+      let name = english; try { name = (names && names.of(upper)) || english; } catch {}
+      return { code: upper, name };
+    }).sort((a, b) => a.name.localeCompare(b.name, lang));
+    countryOptionsCache.set(lang, list.map(c => `<option value="${c.code}"${c.code === chosen ? ' selected' : ''}>${esc(c.name)} (${c.code})</option>`).join(''));
+  }
+  return countryOptionsCache.get(lang);
+}
+const requiredNote = { en: 'Required field', nl: 'Verplicht veld', es: 'Campo obligatorio' };
 const limitTexts = {
   en: ['E-mail address', 'One free brief per person per week. Your e-mail is only used for this limit and is not stored as text.'],
   nl: ['E-mailadres', 'Eén gratis brief per persoon per week. Je e-mailadres wordt alleen voor deze limiet gebruikt en niet als tekst opgeslagen.'],
@@ -256,13 +316,118 @@ const limitTexts = {
 // The waiting page follows the real research step (owner 2026-11-28: "nu weet ik niet of het werkt of niet").
 const STEP_OF = { website: 1, start: 1, completion: 1, sitemap: 1, serp: 2, competitor_scrape: 3, gemini: 4, gemini_parse: 4,
   quality_gate: 5, evidence_quality_ladder: 5, link_validation: 5, fact_safety: 5, finalize: 5, persistence: 5, complete: 5 };
+// Why a free brief stopped (owner 2026-12-10: "Research could not be completed." alone said nothing). Only a short code,
+// the step and a hostname are kept: never an error message, prompt or key (internal data stays server-side).
+const FAILURE_REASON = /^[A-Z][A-Z0-9_]{1,39}$/;
+// The shared daily total counts briefs that were made (owner 2026-12-10: "mislukte niet meetellen"). A brief that stopped
+// without one (a stored failure, or an empty brief from before failures were stored) is not counted; a brief that was
+// made but did not pass the quality check did cost research and still counts.
+const COUNTS_TOWARD_DAILY = "NOT (status = 'failed' AND (brief_json ? 'failure' OR brief_json = '{}'::jsonb))";
+// Quotation marks around the whole topic are a Google exact-phrase operator: a full question in quotes has no results
+// (owner 2026-12-10, stopped at step 2). Only the wrapping quotes go; quotes inside the topic stay.
+const WRAPPING_QUOTES = /^[\s"'\u201C\u201D\u201E\u2018\u2019\u00AB\u00BB]+|[\s"'\u201C\u201D\u201E\u2018\u2019\u00AB\u00BB]+$/g;
+function cleanTopic(value) { return String(value || '').replace(WRAPPING_QUOTES, '').trim(); }
+function failureOf(error, stage) {
+  const reason = [error?.reason, error?.code].map(value => String(value || '')).find(value => FAILURE_REASON.test(value)) || 'UNKNOWN';
+  const at = Object.hasOwn(STEP_OF, error?.stage) ? error.stage : Object.hasOwn(STEP_OF, stage) ? stage : 'website';
+  const host = String(error?.redirected_to || '').toLowerCase();
+  return { stage: at, reason, ...(/^[a-z0-9.-]{1,253}$/.test(host) ? { redirected_to: host } : {}) };
+}
+function publicFailure(failure) {
+  if (!failure || typeof failure !== 'object') return { stage: 'website', step: 1, reason: 'UNKNOWN' };
+  const clean = failureOf(failure, failure.stage);
+  return { stage: clean.stage, step: STEP_OF[clean.stage] || 1, reason: clean.reason, ...(clean.redirected_to ? { redirected_to: clean.redirected_to } : {}) };
+}
+// The shared generator answers in the Tracker's HTTP shape. A free brief has no browser waiting for that answer, so a
+// refusal (no Google results, Gemini parse, ...) is kept and raised here instead of disappearing in an empty json().
+function generatorResponse() {
+  const res = {
+    code: 200, body: null,
+    status(code) { this.code = Number(code) || 500; return this; },
+    json(body) { this.body = body; return this; },
+    check() {
+      if (this.code < 400) return;
+      const body = this.body && typeof this.body === 'object' ? this.body : {};
+      throw Object.assign(Error('Generator refused'), { code: 'GENERATOR_REFUSED', stage: body.stage,
+        reason: FAILURE_REASON.test(String(body.code || '')) ? body.code : 'HTTP_' + this.code });
+    }
+  };
+  return res;
+}
+const failureTexts = {
+  en: { blocked: 'This website does not let automated tools read its homepage, so the research could not start. Try another website, or ask the site owner to allow it.',
+    notFound: 'The homepage of this website was not found. Check the address.',
+    otherDomain: 'The homepage forwards to another domain (§). Start again with that address.',
+    unreachable: 'The website could not be reached or did not answer in time. Try again in a few minutes.',
+    noResults: 'Google showed no results for this topic. Use a shorter search phrase, the way a customer types it into Google, without quotation marks.',
+    googleUnavailable: 'The Google results could not be fetched right now. Try again in a few minutes.',
+    step: 'The research stopped at step §. Try again; if it happens again, contact us.', retry: 'Start again' },
+  nl: { blocked: 'Deze website laat geautomatiseerde tools de homepage niet lezen, dus het onderzoek kon niet starten. Probeer een andere website, of vraag de eigenaar dit toe te staan.',
+    notFound: 'De homepage van deze website is niet gevonden. Controleer het adres.',
+    otherDomain: 'De homepage stuurt door naar een ander domein (§). Begin opnieuw met dat adres.',
+    unreachable: 'De website was niet bereikbaar of antwoordde niet op tijd. Probeer het over een paar minuten opnieuw.',
+    noResults: 'Google gaf geen resultaten voor dit onderwerp. Gebruik een kortere zoekterm, zoals een klant die in Google typt, zonder aanhalingstekens.',
+    googleUnavailable: 'De Google-resultaten konden nu niet worden opgehaald. Probeer het over een paar minuten opnieuw.',
+    step: 'Het onderzoek stopte bij stap §. Probeer het opnieuw; gebeurt het weer, neem dan contact met ons op.', retry: 'Opnieuw beginnen' },
+  es: { blocked: 'Este sitio web no permite que herramientas automáticas lean su página de inicio, así que la investigación no pudo empezar. Prueba con otro sitio o pide al propietario que lo permita.',
+    notFound: 'No se encontró la página de inicio de este sitio. Comprueba la dirección.',
+    otherDomain: 'La página de inicio redirige a otro dominio (§). Empieza de nuevo con esa dirección.',
+    unreachable: 'No se pudo acceder al sitio web o no respondió a tiempo. Inténtalo de nuevo en unos minutos.',
+    noResults: 'Google no mostró resultados para este tema. Usa una frase de búsqueda más corta, como la escribiría un cliente en Google, sin comillas.',
+    googleUnavailable: 'No se pudieron obtener los resultados de Google en este momento. Inténtalo de nuevo en unos minutos.',
+    step: 'La investigación se detuvo en el paso §. Inténtalo de nuevo; si vuelve a ocurrir, contáctanos.', retry: 'Empezar de nuevo' }
+};
 const stepTexts = {
-  en: ['Reading your website (the sitemap is found automatically)', 'Checking Google results', 'Reading the pages that rank', 'Writing the brief with AI', 'Checking facts, links and quality', 'Step § of 5', 'Still working… this usually takes 1 to 3 minutes.'],
-  nl: ['Je website lezen (de sitemap wordt vanzelf gevonden)', 'Google-resultaten bekijken', 'De pagina’s lezen die goed scoren', 'De brief schrijven met AI', 'Feiten, links en kwaliteit controleren', 'Stap § van 5', 'Bezig… dit duurt meestal 1 tot 3 minuten.'],
-  es: ['Leyendo tu sitio web (el sitemap se encuentra solo)', 'Revisando los resultados de Google', 'Leyendo las páginas que posicionan', 'Escribiendo el brief con IA', 'Comprobando datos, enlaces y calidad', 'Paso § de 5', 'Trabajando… suele tardar de 1 a 3 minutos.']
+  en: ['Reading your website (the sitemap is found automatically)', 'Checking Google results', 'Reading the pages that rank', 'Writing the brief with AI', 'Checking facts, links and quality', 'Step § of 5', 'Still working… this usually takes 1 to 3 minutes.', 'Checking Google results and AI answers (§)'],
+  nl: ['Je website lezen (de sitemap wordt vanzelf gevonden)', 'Google-resultaten bekijken', 'De pagina’s lezen die goed scoren', 'De brief schrijven met AI', 'Feiten, links en kwaliteit controleren', 'Stap § van 5', 'Bezig… dit duurt meestal 1 tot 3 minuten.', 'Google-resultaten en AI-antwoorden bekijken (§)'],
+  es: ['Leyendo tu sitio web (el sitemap se encuentra solo)', 'Revisando los resultados de Google', 'Leyendo las páginas que posicionan', 'Escribiendo el brief con IA', 'Comprobando datos, enlaces y calidad', 'Paso § de 5', 'Trabajando… suele tardar de 1 a 3 minutos.', 'Revisando los resultados de Google y las respuestas de IA (§)']
 };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const credentials = req => /^Bearer ([a-f0-9]{64})$/.exec(req.get('authorization') || '')?.[1];
+// Script versions follow the file content (owner 2026-12-11): a fixed ?v= kept browsers on an old script after a deploy.
+const assetVersions = new Map();
+function assetVersion(file) {
+  if (!assetVersions.has(file)) {
+    let v = 'dev';
+    try { v = require('node:crypto').createHash('sha256').update(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'public', file))).digest('hex').slice(0, 12); } catch {}
+    assetVersions.set(file, v);
+  }
+  return assetVersions.get(file);
+}
+// The owner opens any public brief by id, read-only (owner 2026-12-11): only a hash of each private key is stored.
+const ownerBriefId = req => { const v = String(req.query?.owner_id || ''); return /^\d{1,12}$/.test(v) && ownerSessionValid(req) ? Number(v) : null; };
+const escHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Plain status for the owner list (owner 2026-12-11: "waarom op open en sommigen op finished"): "open" is a finished brief;
+// with a website it still waits for approval, research only has nothing left to do.
+function ownerStatus(row) {
+  if (row.status === 'generating') return ['running', 'Running'];
+  if (row.status === 'open') return row.public_site ? ['ready', 'Ready to approve'] : ['done', 'Done'];
+  if (row.status === 'approved') return ['approved', 'Approved'];
+  if (row.status === 'published') return ['published', 'Published'];
+  if (row.status === 'failed') return notPassed(row.brief_json) ? ['not-passed', 'Made – not passed'] : ['failed', 'Failed'];
+  return ['other', String(row.status || '')];
+}
+const ownerOpenUrl = row => '/free-pre-write/r?' + new URLSearchParams({ lang: Object.hasOwn(texts, row.language) ? row.language : 'en', owner_id: String(row.id) });
+function ownerBriefsPage(briefs) {
+  const head = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>ContentScale — Pre-Write briefs</title><style>body{margin:0;background:#0f172a;color:#e2e8f0;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}main{max-width:1200px;margin:auto;padding:28px 20px}
+h1{margin:0 0 4px;font-size:1.6rem}a{color:#a5b4fc}.muted{color:#94a3b8;font-size:14px}.wrap{overflow-x:auto;margin-top:16px}table{width:100%;border-collapse:collapse;background:#1e293b;border:1px solid #334155;border-radius:10px}
+th,td{padding:9px 10px;border-bottom:1px solid #334155;text-align:left;vertical-align:top}th{color:#94a3b8;font-size:13px;font-weight:600}td.kw{font-weight:600;color:#fff;max-width:420px}
+.st{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;background:#334155}.st-done,.st-approved,.st-published{background:#065f46}.st-ready{background:#92400e}.st-not-passed{background:#9a3412}.st-failed{background:#7f1d1d}.st-running{background:#1e3a8a}
+.open{display:inline-block;background:#4338ca;color:#fff;text-decoration:none;padding:6px 10px;border-radius:7px;font-weight:700;white-space:nowrap}.acts{white-space:nowrap}.del{background:transparent;color:#fca5a5;border:1px solid #7f1d1d;padding:5px 9px;border-radius:7px;font-weight:600;cursor:pointer;margin-left:6px}.del:hover{background:#7f1d1d;color:#fff}.del:disabled{opacity:.5;cursor:progress}</style></head><body><main>
+<p class="muted"><a href="/owner">← Owner overview</a></p><h1>Pre-Write briefs</h1>`;
+  if (!briefs) return head + '<p class="muted">Sign in on the <a href="/owner">owner overview</a> first.</p></main></body></html>';
+  const rows = briefs.map(b => `<tr><td>${escHtml(b.created_at.slice(0, 16).replace('T', ' '))} UTC</td><td class="kw">${escHtml(b.keyword)}</td>
+<td>${b.website ? `<a href="${escHtml(b.website)}" rel="noopener noreferrer" target="_blank">${escHtml(b.website)}</a>` : '<span class="muted">Research only</span>'}</td>
+<td>${escHtml(String(b.language || '').toUpperCase())} · ${escHtml(String(b.region || '').toUpperCase())}</td><td><span class="st st-${escHtml(b.state)}" title="${escHtml(b.status)}">${escHtml(b.status_label)}</span></td>
+<td class="acts"><a class="open" href="${escHtml(b.open_url)}">Open</a> <button class="del" data-delete="${b.id}" data-keyword="${escHtml(b.keyword)}">Delete</button></td></tr>`).join('');
+  return head + `<p class="muted">${briefs.length} brief${briefs.length === 1 ? '' : 's'}, newest first (at most 500). Open shows the brief read-only.</p>
+<div class="wrap"><table><thead><tr><th>Date</th><th>Seed keyword</th><th>Website</th><th>Language · market</th><th>Status</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="muted">No briefs yet.</td></tr>'}</tbody></table></div>
+<script>document.addEventListener('click',async function(e){var b=e.target.closest('[data-delete]');if(!b)return;
+if(!confirm('Delete the brief for \u201C'+b.dataset.keyword+'\u201D? This cannot be undone.'))return;b.disabled=true;
+try{var r=await fetch('/api/free-pre-write/owner/briefs/'+b.dataset.delete+'/delete',{method:'POST',credentials:'same-origin'});if(!r.ok)throw Error();b.closest('tr').remove()}
+catch(x){b.disabled=false;alert('Delete failed. Sign in again on /owner and retry.')}});</script></main></body></html>`;
+}
 
 // Prefill from Free Growth (owner 2026-12-05): the site, the researched question and, for an expansion, the exact path.
 // Only an http(s) site address, at most 300 characters of question and a path starting with "/" are accepted.
@@ -308,25 +473,58 @@ function page(lang, result, prefill = {}) {
       <label>${t[13]}<textarea id="report" rows="7" maxlength="16000"></textarea></label><button id="save" type="button">${t[14]}</button><p class="workflow-status" id="save-status" role="status" hidden></p>
       <h2>${w.step4}</h2><p class="note">${w.step4Why}</p><p class="note">${changedAddress}</p>
       <button id="publish" type="button">${t[15]}</button> <button id="verify" type="button">${t[16]}</button><p class="workflow-status" id="publish-status" role="status" hidden></p><p class="workflow-status" id="verify-status" role="status" hidden></p></section>
-    <form id="intent-adjust" hidden><h2>${w.correct}</h2><p class="note">${w.correctWhy}</p><p id="intent-current" class="current-intent" role="status"></p><label>${seed.edit}<input name="refined-seed" maxlength="300" required></label><p id="seed-original" class="note" hidden></p><div id="seed-suggestions" hidden></div><p class="note">${seed.refresh}</p><fieldset id="same-seed-adjustments">${intent}${priceInput}${aiFields(lang)}</fieldset><button type="submit">${labels[0]}</button> <button type="button" id="repair-pricing" hidden>${price[2]}</button></form>
+    <form id="intent-adjust" hidden><h2>${w.correct}</h2><p class="note">${w.correctWhy}</p><p id="intent-current" class="current-intent" role="status"></p><label>${seed.edit}<span class="req" aria-hidden="true">*</span><input name="refined-seed" maxlength="300" required></label><p id="seed-original" class="note" hidden></p><div id="seed-suggestions" hidden></div><p class="note">${seed.refresh}</p><fieldset id="same-seed-adjustments">${intent}${priceInput}${aiFields(lang)}</fieldset><button type="submit">${labels[0]}</button> <button type="button" id="repair-pricing" hidden>${price[2]}</button></form>
     <section id="history" hidden><h2>${t[10]}</h2><div id="entries"></div><details><summary>${t[0]}</summary><pre id="research"></pre></details></section>` :
-    `<p id="availability" class="note" role="status"></p><form id="intake"><label>${t[1]}<input name="website" type="url" placeholder="https://" maxlength="500" required value="${esc(prefill.website)}"></label>
-    <label>${t[2]}<input name="keyword" maxlength="300" required value="${esc(prefill.keyword)}"></label>
+    `<p id="availability" class="note" role="status"></p><form id="intake"><p class="clear-row"><button type="button" class="clear-form" data-confirm="${esc(clearTexts[lang][1])}">${clearTexts[lang][0]}</button></p><p class="note req-note">* ${requiredNote[lang]}</p><label>${t[1]}<input name="website" type="url" placeholder="https://" maxlength="500" value="${esc(prefill.website)}"></label><p class="note" id="website-note">${websiteHints[lang]}</p>
+    <label>${t[2]}<span class="req" aria-hidden="true">*</span><input name="keyword" maxlength="300" required value="${esc(prefill.keyword)}"></label>
     <label>${slugTexts[lang][0]}<input name="slug" maxlength="120" placeholder="/seo-checker/" autocomplete="off" value="${esc(prefill.slug)}"></label><p class="note">${slugTexts[lang][1]}</p>
-    <label>${limitTexts[lang][0]}<input name="email" type="email" maxlength="200" autocomplete="email" required></label><p class="note">${limitTexts[lang][1]}</p>
-    <label>${t[3]}<input name="country" value="${{en:'US',nl:'NL',es:'ES'}[lang]}" pattern="[A-Za-z]{2}" maxlength="2" required></label>
+    <label>${limitTexts[lang][0]}<span class="req" aria-hidden="true">*</span><input name="email" type="email" maxlength="200" autocomplete="email" required></label><p class="note">${limitTexts[lang][1]}</p>
+    <label>${t[3]}<span class="req" aria-hidden="true">*</span><select name="country" required>${countryOptions(lang)}</select></label><label>${searchLanguageTexts[lang][0]}<select name="search-language"><option value="">${searchLanguageTexts[lang][1]}</option><option value="en">${searchLanguageTexts[lang][2]}</option><option value="nl">${searchLanguageTexts[lang][3]}</option><option value="es">${searchLanguageTexts[lang][4]}</option></select></label><p class="note search-language-note">${searchLanguageTexts[lang][5]}</p>
     ${priceInput}${aiFields(lang)}<button type="submit">${t[4]}</button></form><p id="status" role="status"></p>
-    <form id="reopen"><h2>${t[19]}</h2><label>${t[20]}<input name="link" type="url" required></label><button>${t[21]}</button></form>`;
+    <form id="reopen"><h2>${t[19]}</h2><label>${t[20]}<span class="req" aria-hidden="true">*</span><input name="link" type="url" required></label><button>${t[21]}</button></form>`;
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${t[0]}</title>
-    <style>main{overflow-wrap:anywhere}.not-passed{background:#fff7ed;border:1px solid #fed7aa;border-left:4px solid #c2410c;border-radius:10px;padding:12px 16px;margin:12px 0;color:#431407}.not-passed ul{margin:6px 0 6px 18px;padding:0}.readable{background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:14px 18px;margin:12px 0}.readable h3{margin:18px 0 6px;font-size:15px;padding-top:12px;border-top:1px solid #e2e8f0}.readable h4{margin:10px 0 2px;font-size:14px}.readable-table{max-width:100%;overflow-x:auto}.readable table{width:100%;min-width:34rem;border-collapse:collapse;font-size:13px}.readable td,.readable th{border:1px solid #e2e8f0;padding:6px;vertical-align:top;text-align:left}.readable .url{word-break:break-all;color:#475569}.readable dl{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:4px 12px;margin:6px 0}.readable dt{font-weight:600}.readable dd{margin:0}@media(max-width:540px){.readable dl{grid-template-columns:minmax(0,1fr)}.readable dd{margin-bottom:6px}}.current-intent{font-weight:600;background:#eef2ff;border-left:4px solid #4338ca;border-radius:6px;padding:10px 12px;margin:10px 0}button{transition:transform .12s ease,box-shadow .2s ease,filter .2s ease;cursor:pointer}button:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 6px 16px rgba(67,56,202,.28);filter:brightness(1.06)}button:active:not(:disabled){transform:translateY(0) scale(.97);box-shadow:none}button:disabled{cursor:default;opacity:.75}button[aria-busy=true]{opacity:1;cursor:progress}button[aria-busy=true]::before{content:'';display:inline-block;width:12px;height:12px;margin-right:8px;vertical-align:-2px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:pw-spin .7s linear infinite}@keyframes pw-spin{to{transform:rotate(360deg)}}.ai-prompt-copy.done,#copy-brief.done{animation:pw-pop .45s ease}@keyframes pw-pop{0%{transform:scale(1)}40%{transform:scale(1.08)}100%{transform:scale(1)}}@media (prefers-reduced-motion:reduce){button,button:hover,button:active{transition:none;transform:none}button[aria-busy=true]::before{animation-duration:2s}.ai-prompt-copy.done,#copy-brief.done{animation:none}}#progress{background:white;border:1px solid #cbd5e1;border-radius:10px;padding:20px;margin:16px 0}#progress .kicker{font-weight:700;color:#4338ca;margin:8px 0}.pulse{display:flex;gap:8px;height:18px;align-items:center}.pulse span{width:12px;height:12px;border-radius:50%;background:#4338ca;animation:pw-bounce 1.2s ease-in-out infinite}.pulse span:nth-child(2){animation-delay:.15s}.pulse span:nth-child(3){animation-delay:.3s}@keyframes pw-bounce{0%,80%,100%{transform:scale(.6);opacity:.4}40%{transform:scale(1);opacity:1}}#progress-list{padding-left:22px;margin:12px 0}#progress-list li{margin:6px 0;color:#64748b}#progress-list li.done{color:#15803d}#progress-list li.done::marker{content:'✓  '}#progress-list li.now{color:#172337;font-weight:700}.bar{height:8px;background:#e2e8f0;border-radius:99px;overflow:hidden}#progress-bar{height:100%;width:8%;border-radius:99px;transition:width .8s ease;background:linear-gradient(90deg,#4338ca,#818cf8,#4338ca);background-size:200% 100%;animation:pw-shine 1.6s linear infinite}@keyframes pw-shine{from{background-position:200% 0}to{background-position:0 0}}.note{color:#64748b;font-size:14px}#availability{margin:12px 0 0}#implementation button[data-complete="true"]{background:#047857;opacity:1}#implementation button[data-complete="true"]::before{content:"✓ ";}#implementation button[data-complete="true"][aria-busy="true"]::before{content:"";}.workflow-status{margin:10px 0;padding:9px 12px;border-radius:6px;background:#eff6ff;color:#1e3a8a}.workflow-status[data-kind="success"]{background:#ecfdf5;color:#065f46}.workflow-status[data-kind="error"]{background:#fef2f2;color:#991b1b}#handoff{border:2px solid #4338ca}#handoff h2,#implementation h2,#intent-adjust h2{font-size:1.1rem;margin:18px 0 4px}#handoff h2{margin-top:0}.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.button-link{display:inline-block;padding:8px 12px;border:1px solid #1d4ed8;color:#1d4ed8;border-radius:6px;text-decoration:none;font-weight:600}#editor{width:100%;box-sizing:border-box}#availability.blocked{color:#b91c1c;font-weight:700;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px}@media (prefers-reduced-motion:reduce){.pulse span,#progress-bar{animation:none}#progress-bar{transition:none}}body{margin:0;padding:24px;background:#f5f7fc;color:#172337;font:16px system-ui}main{margin:auto;max-width:750px}form,section{background:white;border:1px solid #cbd5e1;border-radius:10px;padding:20px;margin:16px 0}label{display:block;margin:12px 0}fieldset{min-inline-size:0;border:1px solid #cbd5e1;border-radius:8px;margin:12px 0}input,textarea,select{display:block;width:100%;box-sizing:border-box;padding:8px;border:1px solid #64748b;border-radius:4px;font:inherit}button{padding:8px 12px;background:#1d4ed8;color:white;border:0;border-radius:6px;cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#1d4ed8}</style></head>
-    <body><main><nav aria-label="Language">${["en","nl","es"].map(code => `<a href="${ROOT}${result ? "/r" : ""}?lang=${code}" data-lang-switch="${code}">${code.toUpperCase()}</a>`).join(" · ")}</nav><h1>${t[0]}</h1>${result ? "" : require("./tool-hero.cjs").prewriteHero(lang)}${control}</main><script>window.prewriteQuality=${JSON.stringify(qualityTexts[lang])};window.prewriteSeeds=${JSON.stringify(seed)};window.prewriteOffers=${JSON.stringify(offerTexts[lang])};window.prewriteLabels=${JSON.stringify(t)};window.prewritePricingHelp=${JSON.stringify(price[1])};window.prewriteSteps=${JSON.stringify(steps || stepTexts[lang])};window.prewritePromptTexts=${JSON.stringify(promptLabels[lang])};window.prewriteReadable=${JSON.stringify(readableTexts[lang])};window.prewriteNotPassed=${JSON.stringify(notPassedLabels(lang))};window.prewriteIntentTexts=${JSON.stringify({ ...currentIntentTexts[lang], labels: Object.fromEntries(intents.slice(1).map((value, index) => [value, intentLabels[lang][index + 2]])) })};window.prewriteFetchTexts=${JSON.stringify(fetchLabels[lang])};window.prewriteWorkflow=${JSON.stringify({ copied: workflowTexts[lang].copied, ...workflowFeedback[lang], verificationErrors: verificationFeedback[lang] })};</script><script src="/prewrite-ai-answer-research.js" defer></script>
-    <script src="/free-prewrite.js?v=admin-growth-handoff" defer></script></body></html>`;
+    <style>main{overflow-wrap:anywhere}.clear-row{display:flex;justify-content:flex-end;margin:0 0 6px}.clear-form{background:transparent;color:#475569;border:1px solid #cbd5e1;border-radius:7px;padding:6px 12px;font-weight:600;cursor:pointer}.clear-form:hover{border-color:#b91c1c;color:#b91c1c}body.owner-view #implementation,body.owner-view #intent-adjust,body.owner-view #approve,body.owner-view #approve-status,body.owner-view #repair-pricing,body.owner-view #same-seed-adjustments,body.owner-view #reopen{display:none!important}.req{color:#b91c1c;font-weight:700;margin-left:3px}.req-note{margin-top:0}.not-passed{background:#fff7ed;border:1px solid #fed7aa;border-left:4px solid #c2410c;border-radius:10px;padding:12px 16px;margin:12px 0;color:#431407}.not-passed ul{margin:6px 0 6px 18px;padding:0}.readable{background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:14px 18px;margin:12px 0}.readable h3{margin:18px 0 6px;font-size:15px;padding-top:12px;border-top:1px solid #e2e8f0}.readable h4{margin:10px 0 2px;font-size:14px}.readable-table{max-width:100%;overflow-x:auto}.readable table{width:100%;min-width:34rem;border-collapse:collapse;font-size:13px}.readable td,.readable th{border:1px solid #e2e8f0;padding:6px;vertical-align:top;text-align:left}.readable .url{word-break:break-all;color:#475569}.readable dl{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:4px 12px;margin:6px 0}.readable dt{font-weight:600}.readable dd{margin:0}@media(max-width:540px){.readable dl{grid-template-columns:minmax(0,1fr)}.readable dd{margin-bottom:6px}}.current-intent{font-weight:600;background:#eef2ff;border-left:4px solid #4338ca;border-radius:6px;padding:10px 12px;margin:10px 0}button{transition:transform .12s ease,box-shadow .2s ease,filter .2s ease;cursor:pointer}button:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 6px 16px rgba(67,56,202,.28);filter:brightness(1.06)}button:active:not(:disabled){transform:translateY(0) scale(.97);box-shadow:none}button:disabled{cursor:default;opacity:.75}button[aria-busy=true]{opacity:1;cursor:progress}button[aria-busy=true]::before{content:'';display:inline-block;width:12px;height:12px;margin-right:8px;vertical-align:-2px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:pw-spin .7s linear infinite}@keyframes pw-spin{to{transform:rotate(360deg)}}.ai-prompt-copy.done,#copy-brief.done{animation:pw-pop .45s ease}@keyframes pw-pop{0%{transform:scale(1)}40%{transform:scale(1.08)}100%{transform:scale(1)}}@media (prefers-reduced-motion:reduce){button,button:hover,button:active{transition:none;transform:none}button[aria-busy=true]::before{animation-duration:2s}.ai-prompt-copy.done,#copy-brief.done{animation:none}}#progress{background:white;border:1px solid #cbd5e1;border-radius:10px;padding:20px;margin:16px 0}#progress .kicker{font-weight:700;color:#4338ca;margin:8px 0}.pulse{display:flex;gap:8px;height:18px;align-items:center}.pulse span{width:12px;height:12px;border-radius:50%;background:#4338ca;animation:pw-bounce 1.2s ease-in-out infinite}.pulse span:nth-child(2){animation-delay:.15s}.pulse span:nth-child(3){animation-delay:.3s}@keyframes pw-bounce{0%,80%,100%{transform:scale(.6);opacity:.4}40%{transform:scale(1);opacity:1}}#progress-list{padding-left:22px;margin:12px 0}#progress-list li{margin:6px 0;color:#64748b}#progress-list li.done{color:#15803d}#progress-list li.done::marker{content:'✓  '}#progress-list li.now{color:#172337;font-weight:700}.bar{height:8px;background:#e2e8f0;border-radius:99px;overflow:hidden}#progress-bar{height:100%;width:8%;border-radius:99px;transition:width .8s ease;background:linear-gradient(90deg,#4338ca,#818cf8,#4338ca);background-size:200% 100%;animation:pw-shine 1.6s linear infinite}@keyframes pw-shine{from{background-position:200% 0}to{background-position:0 0}}.note{color:#64748b;font-size:14px}#availability{margin:12px 0 0}#implementation button[data-complete="true"]{background:#047857;opacity:1}#implementation button[data-complete="true"]::before{content:"✓ ";}#implementation button[data-complete="true"][aria-busy="true"]::before{content:"";}.workflow-status{margin:10px 0;padding:9px 12px;border-radius:6px;background:#eff6ff;color:#1e3a8a}.workflow-status[data-kind="success"]{background:#ecfdf5;color:#065f46}.workflow-status[data-kind="error"]{background:#fef2f2;color:#991b1b}#handoff{border:2px solid #4338ca}#handoff h2,#implementation h2,#intent-adjust h2{font-size:1.1rem;margin:18px 0 4px}#handoff h2{margin-top:0}.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.button-link{display:inline-block;padding:8px 12px;border:1px solid #1d4ed8;color:#1d4ed8;border-radius:6px;text-decoration:none;font-weight:600}#editor{width:100%;box-sizing:border-box}#availability.blocked{color:#b91c1c;font-weight:700;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px}@media (prefers-reduced-motion:reduce){.pulse span,#progress-bar{animation:none}#progress-bar{transition:none}}body{margin:0;padding:24px;background:#f5f7fc;color:#172337;font:16px system-ui}main{margin:auto;max-width:750px}form,section{background:white;border:1px solid #cbd5e1;border-radius:10px;padding:20px;margin:16px 0}label{display:block;margin:12px 0}fieldset{min-inline-size:0;border:1px solid #cbd5e1;border-radius:8px;margin:12px 0}input,textarea,select{display:block;width:100%;box-sizing:border-box;padding:8px;border:1px solid #64748b;border-radius:4px;font:inherit}button{padding:8px 12px;background:#1d4ed8;color:white;border:0;border-radius:6px;cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#1d4ed8}</style></head>
+    <body><main><nav aria-label="Language">${["en","nl","es"].map(code => `<a href="${ROOT}${result ? "/r" : ""}?lang=${code}" data-lang-switch="${code}">${code.toUpperCase()}</a>`).join(" · ")}</nav><h1>${t[0]}</h1>${result ? "" : require("./tool-hero.cjs").prewriteHero(lang)}${control}</main><script>window.prewriteQuality=${JSON.stringify(qualityTexts[lang])};window.prewriteSeeds=${JSON.stringify(seed)};window.prewriteOffers=${JSON.stringify(offerTexts[lang])};window.prewriteLabels=${JSON.stringify(t)};window.prewritePricingHelp=${JSON.stringify(price[1])};window.prewriteSteps=${JSON.stringify(steps || stepTexts[lang])};window.prewriteCountryLanguage=${JSON.stringify(require('./country-language.cjs').DEFAULT_LANGUAGE)};window.prewriteFailures=${JSON.stringify(failureTexts[lang])};window.prewritePromptTexts=${JSON.stringify(promptLabels[lang])};window.prewriteReadable=${JSON.stringify(readableTexts[lang])};window.prewriteNotPassed=${JSON.stringify(notPassedLabels(lang))};window.prewriteIntentTexts=${JSON.stringify({ ...currentIntentTexts[lang], labels: Object.fromEntries(intents.slice(1).map((value, index) => [value, intentLabels[lang][index + 2]])) })};window.prewriteFetchTexts=${JSON.stringify(fetchLabels[lang])};window.prewriteWorkflow=${JSON.stringify({ copied: workflowTexts[lang].copied, ...workflowFeedback[lang], verificationErrors: verificationFeedback[lang] })};</script><script src="/prewrite-ai-answer-research.js?v=${assetVersion('prewrite-ai-answer-research.js')}" defer></script>
+    <script src="/free-prewrite.js?v=${assetVersion('free-prewrite.js')}" defer></script></body></html>`;
 }
 
+// Research only (no website): the page address is a path, the writer gets the brief without CMS or publication steps.
+const researchTexts = {
+  en: { note: 'Research only: no website was given, so existing pages, internal links and your own offer were not checked. Check your site for a page on this topic before creating a new one; for the full brief, start again with your website.',
+    instructions: 'RESEARCH ONLY — write a new page at the proposed path on your own website.\nNo website was given: existing pages, internal links and the own offer were not checked. Check the site for a page on this topic first; if one exists, expand it instead.\nUse the blueprint below. Do not invent prices, statistics or quotes; every figure needs a source page.' },
+  nl: { note: 'Alleen onderzoek: er is geen website opgegeven, dus bestaande pagina’s, interne links en je eigen aanbod zijn niet gecontroleerd. Kijk eerst of je site al een pagina over dit onderwerp heeft; voor de volledige brief begin je opnieuw met je website.',
+    instructions: 'ALLEEN ONDERZOEK — schrijf een nieuwe pagina op het voorgestelde pad op je eigen website.\nEr is geen website opgegeven: bestaande pagina’s, interne links en het eigen aanbod zijn niet gecontroleerd. Kijk eerst of de site al een pagina over dit onderwerp heeft; zo ja, breid die uit.\nGebruik de blauwdruk hieronder. Verzin geen prijzen, statistieken of citaten; elk getal heeft een bronpagina nodig.' },
+  es: { note: 'Solo investigación: no se indicó ningún sitio web, así que no se revisaron las páginas existentes, los enlaces internos ni tu propia oferta. Comprueba si tu sitio ya tiene una página sobre este tema antes de crear una nueva; para el brief completo, empieza de nuevo con tu sitio web.',
+    instructions: 'SOLO INVESTIGACIÓN — escribe una página nueva en la ruta propuesta de tu propio sitio web.\nNo se indicó ningún sitio web: no se revisaron las páginas existentes, los enlaces internos ni la oferta propia. Comprueba primero si el sitio ya tiene una página sobre este tema; si existe, amplíala.\nUsa el esquema de abajo. No inventes precios, estadísticas ni citas; cada cifra necesita una página de origen.' }
+};
+const websiteHints = {
+  en: 'Optional. Empty: research only (Google, the ranking pages and the AI answers), without checking your existing pages or internal links.',
+  nl: 'Optioneel. Leeg: alleen onderzoek (Google, de pagina’s die scoren en de AI-antwoorden), zonder controle van je bestaande pagina’s of interne links.',
+  es: 'Opcional. Vacío: solo investigación (Google, las páginas que posicionan y las respuestas de IA), sin revisar tus páginas existentes ni enlaces internos.'
+};
+function researchPath(brief, keyword) {
+  const own = normalizeSlug(brief?.meta_package?.url_slug);
+  if (own) return own;
+  const words = String(keyword || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]+/g) || [];
+  return '/' + (words.slice(0, 8).join('-') || 'new-page') + '/';
+}
 function view(row, strip) {
-  const brief = strip(row.brief_json);
+  const { failure: storedFailure, ...brief } = strip(row.brief_json) || {};
   let target, instructions, growth_url;
   let quality = row.status === 'failed' ? notPassed(row.brief_json) : null;
+  if (!row.public_site) {
+    // Research only: readable whenever a brief was made (open, or made but not passed); otherwise the failure is shown.
+    const made = ['open', 'approved', 'published'].includes(row.status) || quality;
+    if (made) {
+      const lang = Object.hasOwn(researchTexts, row.language) ? row.language : 'en';
+      target = { mode: 'RESEARCH', url: researchPath(brief, row.keyword) };
+      instructions = researchTexts[lang].instructions;
+    }
+    return { status: row.status, language: row.language, research_only: true, target, instructions, brief, website: null, keyword: row.keyword, region: row.region,
+      ...(made ? { editor_brief: require('./prewrite-quality.cjs').writerBrief(brief), research_note: researchTexts[Object.hasOwn(researchTexts, row.language) ? row.language : 'en'].note } : {}),
+      ...(made && quality ? { not_passed: quality } : {}),
+      ...(row.status === 'failed' && !made ? { failure: publicFailure(storedFailure) } : {}) };
+  }
   if (quality) {
     // A brief that did not pass may be incomplete: if its page address or writer instructions cannot be made, the page
     // says the research could not be completed, as before.
@@ -345,18 +543,25 @@ function view(row, strip) {
     });
   }
   return { status: row.status, language: row.language, target, instructions, growth_url, brief, website: row.public_site, keyword: row.keyword, region: row.region,
-    ...(quality ? { not_passed: quality } : {}) };
+    ...(quality ? { not_passed: quality } : {}),
+    ...(row.status === 'failed' && !target ? { failure: publicFailure(storedFailure) } : {}) };
 }
 
 // Site discovery (owner 2026-11-28): the homepage links, robots.txt "Sitemap:" lines, a sitemap index (Rank Math, Yoast) and
 // its child sitemaps, plus pages on a sister subdomain that the site itself links to (a scanner on app.example.com).
 async function discoverSite(site, { fetchHtml = fetchPublicGrowthHtml, homeReader } = {}) {
   const { publicDiscoveryUrl } = require('./prewrite-quality.cjs');
-  const home = await (homeReader || fetchHtml)(site, { redirects: 2, limit: 300000 });
-  const canonical = validateUrl(home.final_url);
-  if (home.status !== 200 || isBotCheck(home.html) || canonical.hostname.replace(/^www\./, '') !== new URL(site).hostname.replace(/^www\./, '')) {
-    throw Error('Website unavailable');
-  }
+  // Owner 2026-12-10: the reason travels with the error, so the visitor sees why (a bot block is respected, never bypassed).
+  const unreadable = (reason, redirectedTo) => Object.assign(Error('Website unavailable'),
+    { code: 'WEBSITE_UNREADABLE', stage: 'website', reason, ...(redirectedTo ? { redirected_to: redirectedTo } : {}) });
+  let home, canonical;
+  try {
+    home = await (homeReader || fetchHtml)(site, { redirects: 2, limit: 300000 });
+    canonical = validateUrl(home.final_url);
+  } catch (error) { throw unreadable(FAILURE_REASON.test(String(error?.code || '')) ? error.code : 'UNREACHABLE'); }
+  if (home.status !== 200) throw unreadable('HTTP_' + (Number(home.status) || 0));
+  if (isBotCheck(home.html)) throw unreadable('BOT_CHECK');
+  if (canonical.hostname.replace(/^www\./, '') !== new URL(site).hostname.replace(/^www\./, '')) throw unreadable('OTHER_DOMAIN', canonical.hostname.toLowerCase());
   site = canonical.origin + '/';
   const urls = new Set();
   const sister = new Set();
@@ -426,24 +631,25 @@ function ensureProgress(pool) {
     brief_id INTEGER PRIMARY KEY, progress JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`).catch(error => { progressReady.delete(pool); throw error; }));
   return progressReady.get(pool);
 }
-async function saveProgress(pool, briefId, stage) {
+async function saveProgress(pool, briefId, stage, extra = {}) {
   if (!Object.hasOwn(STEP_OF, stage)) return;
   try {
     await ensureProgress(pool);
     await pool.query(`INSERT INTO free_prewrite_progress(brief_id,progress,updated_at) VALUES($1,$2,NOW())
-      ON CONFLICT(brief_id) DO UPDATE SET progress=EXCLUDED.progress,updated_at=NOW()`, [briefId, { stage }]);
+      ON CONFLICT(brief_id) DO UPDATE SET progress=EXCLUDED.progress,updated_at=NOW()`, [briefId, { stage, ...extra }]);
   } catch { /* The waiting page falls back to the general message; research continues. */ }
 }
 async function readProgress(pool, row) {
-  let stage = 'website', elapsed = null;
+  let stage = 'website', elapsed = null, ai = null;
   try {
     await ensureProgress(pool);
     const found = (await pool.query(`SELECT p.progress, GREATEST(0, EXTRACT(EPOCH FROM (LOCALTIMESTAMP - b.created_at)))::int AS elapsed
       FROM prewrite_briefs b LEFT JOIN free_prewrite_progress p ON p.brief_id=b.id WHERE b.id=$1`, [row.id])).rows[0];
     stage = found?.progress?.stage || stage;
+    if (Array.isArray(found?.progress?.ai)) ai = found.progress.ai.filter(engine => aiEngines.includes(engine));
     elapsed = Number.isFinite(found?.elapsed) ? found.elapsed : null;
   } catch {}
-  return { stage, step: STEP_OF[stage] || 1, steps: 5, elapsed_seconds: elapsed };
+  return { stage, step: STEP_OF[stage] || 1, steps: 5, elapsed_seconds: elapsed, ...(ai ? { ai } : {}) };
 }
 
 function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, discover = defaultDiscover, dailyLimit = 5, verification,
@@ -468,6 +674,8 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
   async function scope(req) {
     const row = await lookup(req);
     if (!row) return { error: 'Brief not found', code: 404 };
+    // Research only has no website: nothing to approve, publish or verify there.
+    if (!row.public_site) return { error: 'Research only', code: 409 };
     // A brief that was made but did not pass may be read (its editor brief), never approved, saved or published.
     const readable = req.method === 'GET' && row.status === 'failed' && notPassed(row.brief_json);
     if (!['open', 'approved', 'published'].includes(row.status) && !readable) return { error: 'Brief unavailable', code: 409 };
@@ -478,7 +686,9 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
 
   app.post(API, async (req, res) => {
     let site, priceSource, market = null;
-    const { keyword, region, language, intentOverride = '', pricingSource } = req.body || {};
+    const { keyword: rawKeyword, region, language, intentOverride = '', pricingSource, searchLanguage: rawSearchLanguage = '' } = req.body || {};
+    const searchLanguage = typeof rawSearchLanguage === 'string' && Object.hasOwn(texts, rawSearchLanguage) ? rawSearchLanguage : '';
+    const keyword = typeof rawKeyword === 'string' ? cleanTopic(rawKeyword) : rawKeyword;
     // Every refusal says which field is wrong, in the page language (owner 2026-11-28: a bare 400 told him nothing).
     const lang = Object.hasOwn(texts, language) ? language : 'en';
     const refuse = code => res.status(400).json({ success: false, code, error: inputErrors[lang][code] || inputErrors.en[code] });
@@ -486,18 +696,22 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
     if (!manualAiEvidence) return refuse('AI_ANSWERS');
     const slug = normalizeSlug(req.body?.slug);
     if (slug === null) return res.status(400).json({ success: false, code: 'SLUG', error: slugTexts[Object.hasOwn(slugTexts, language) ? language : 'en'][2] });
-    try {
+    // An empty website is research only (owner 2026-12-10): Google, the ranking pages and the AI answers, no site checks.
+    const researchOnly = req.body?.website == null || (typeof req.body.website === 'string' && !req.body.website.trim());
+    if (researchOnly) site = null;
+    else try {
       const url = validateUrl(req.body?.website);
       site = url.origin + '/';
       market = marketOf(url.href);
     } catch { return refuse('WEBSITE'); }
-    try { priceSource = pricingEvidenceUrl(site, pricingSource); } catch { return refuse('PRICING_URL'); }
+    if (researchOnly && pricingSource) return refuse('PRICING_URL');
+    try { priceSource = researchOnly ? null : pricingEvidenceUrl(site, pricingSource); } catch { return refuse('PRICING_URL'); }
     const key = credentials(req);
     if (!key) return refuse('LINK');
     if (typeof keyword !== 'string' || !keyword.trim() || keyword.length > 300) return refuse('TOPIC');
     if (typeof region !== 'string' || !/^[a-z]{2}$/i.test(region)) return refuse('COUNTRY');
     if (typeof language !== 'string' || !Object.hasOwn(texts, language) || !intents.includes(intentOverride)) return refuse('LANGUAGE');
-    const briefLanguage = market ? market.language : language;
+    const briefLanguage = briefLanguageOf({ market, region, language, searchLanguage });
     const briefRegion = market ? market.region : region.toLowerCase();
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().slice(0, 200) : '';
     const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -547,7 +761,7 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
         return res.status(202).json({ success: true });
       }
       const { rows: [quota] } = await db.query(`SELECT COUNT(*) FILTER (
-        WHERE created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC'))::int AS daily,
+        WHERE created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC') AND ${COUNTS_TOWARD_DAILY})::int AS daily,
         COUNT(*) FILTER (WHERE status='generating' AND created_at >= NOW() - INTERVAL '15 minutes')::int AS active
         FROM prewrite_briefs WHERE public_access_hash IS NOT NULL`);
       if ((!owner && quota.daily >= dailyLimit) || quota.active >= 2) {
@@ -567,20 +781,30 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
     } finally { db?.release(); }
     if (weekly) await weeklyLimit.attach(pool, weekly.usage_id, 'prewrite:' + row.id).catch(() => {});
     res.status(202).json({ success: true });
-    const stage = name => saveProgress(pool, row.id, name);
+    let lastStage = 'website';
+    let failure = null;
+    const checkedAi = aiChecked(changedSeed ? {} : manualAiEvidence, aiEnv);
+    const stage = name => { if (Object.hasOwn(STEP_OF, name)) lastStage = name; return saveProgress(pool, row.id, name, { ai: checkedAi }); };
     try {
       await stage('website');
-      const discovered = await discover(site);
-      if (discovered.site !== site) {
+      const discovered = researchOnly ? { site: null, urls: [], sitemap_urls: 0 } : await discover(site);
+      if (!researchOnly && discovered.site !== site) {
         await pool.query("UPDATE prewrite_briefs SET public_site=$2 WHERE id=$1 AND status='generating'", [row.id, discovered.site]);
       }
-      await generate({ id: row.id, site: discovered.site, urls: discovered.urls, sitemapUrls: discovered.sitemap_urls || 0, keyword: keyword.trim(), language: briefLanguage, region: briefRegion,
+      const evidence = await withPerplexityAnswer(changedSeed ? manualEvidence({}) : manualAiEvidence,
+        { keyword: keyword.trim(), region: briefRegion, language: briefLanguage, searchLanguage, env: aiEnv, fetchAiAnswer });
+      await generate({ id: row.id, site: discovered.site, researchOnly, urls: discovered.urls, sitemapUrls: discovered.sitemap_urls || 0, keyword: keyword.trim(), language: briefLanguage, region: briefRegion,
         intentOverride: changedSeed ? '' : intentOverride, pricingSource: changedSeed ? null : priceSource,
-        manualAiEvidence: changedSeed ? manualEvidence({}) : manualAiEvidence, stage, slug, seedRevision });
+        manualAiEvidence: evidence, stage, slug, seedRevision });
     } catch (error) {
-      console.warn('[free-prewrite] generation failed', error.code || error.name);
+      failure = failureOf(error, lastStage);
     } finally {
-      const failed = await pool.query("UPDATE prewrite_briefs SET status='failed' WHERE id=$1 AND status='generating'", [row.id]).catch(() => null);
+      // A generator that returned without a brief leaves it 'generating': that is a failure too, at the last step reached.
+      failure = failure || { stage: lastStage, reason: 'NO_RESULT' };
+      const failed = await pool.query(`UPDATE prewrite_briefs SET status='failed',
+        brief_json=COALESCE(brief_json,'{}'::jsonb)||jsonb_build_object('failure',$2::jsonb) WHERE id=$1 AND status='generating'`,
+        [row.id, JSON.stringify(failure)]).catch(() => null);
+      if (failed?.rowCount) console.warn('[free-prewrite] failed brief=%s stage=%s reason=%s', row.id, failure.stage, failure.reason);
       // A brief that could not be made is given back.
       if (failed?.rowCount && weekly) await weeklyLimit.refund(pool, weekly.usage_id).catch(() => {});
     }
@@ -593,11 +817,13 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
   });
   app.post(API + '/ai-answer', async (req, res) => {
     if (!ownerSessionValid(req)) return res.status(403).json({ success: false, code: 'OWNER_ONLY' });
-    const { engine, question, language = '', country = '' } = req.body || {};
+    const { engine, question, language = '', country = '', searchLanguage = '' } = req.body || {};
     if (!aiFetch.ENGINES.includes(engine)) return res.status(400).json({ success: false, code: 'ENGINE' });
     if (typeof question !== 'string' || !question.trim() || question.length > 300) return res.status(400).json({ success: false, code: 'QUESTION' });
+    // The answer language follows the search country, not the language of the page (owner 2026-12-12).
+    const market = /^[a-z]{2}$/i.test(country) ? country.toLowerCase() : '';
     const out = await fetchAiAnswer(engine, question.trim(), { env: aiEnv,
-      language: /^[a-z]{2}$/i.test(language) ? language.toLowerCase() : '', country: /^[a-z]{2}$/i.test(country) ? country.toLowerCase() : '' });
+      language: (typeof searchLanguage === 'string' && Object.hasOwn(texts, searchLanguage) ? searchLanguage : '') || countryLanguage(market) || (/^[a-z]{2}$/i.test(language) ? language.toLowerCase() : ''), country: market });
     const ok = out && (out.status === 'SUCCESS' || out.status === 'NO_AI_OVERVIEW');
     res.status(ok ? 200 : out && out.status === 'NOT_CONFIGURED' ? 409 : 502).json({ success: !!ok, engine, status: out && out.status,
       text: ok ? String(out.text || '') : '', google_source: out && out.google_source || '', provider: out && out.provider || '', note: out && out.note || '',
@@ -608,7 +834,7 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
     const t = availabilityTexts[lang];
     try {
       const { rows: [quota] } = await pool.query(`SELECT COUNT(*) FILTER (
-        WHERE created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC'))::int AS daily,
+        WHERE created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC') AND ${COUNTS_TOWARD_DAILY})::int AS daily,
         COUNT(*) FILTER (WHERE status='generating' AND created_at >= NOW() - INTERVAL '15 minutes')::int AS active
         FROM prewrite_briefs WHERE public_access_hash IS NOT NULL`);
       const now = new Date();
@@ -629,12 +855,51 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
       res.status(503).json({ success: false, code: 'UNAVAILABLE', error: unavailableTexts[lang] });
     }
   });
+  async function ownerBriefs() {
+    const { rows } = await pool.query(`SELECT id,created_at,keyword,language,region,public_site,status,published_url,
+      CASE WHEN status='failed' THEN brief_json->'ai_quality_check' END AS ai_quality_check,
+      CASE WHEN status='failed' THEN brief_json->'content_decision' END AS content_decision
+      FROM prewrite_briefs WHERE public_access_hash IS NOT NULL AND client_id IS NULL ORDER BY created_at DESC LIMIT 500`);
+    return rows.map(row => {
+      const [state, label] = ownerStatus({ ...row, brief_json: { ai_quality_check: row.ai_quality_check, content_decision: row.content_decision } });
+      return { id: Number(row.id), created_at: new Date(row.created_at).toISOString(), keyword: row.keyword, language: row.language,
+        region: row.region, website: row.public_site || null, status: row.status, status_label: label, state, published_url: row.published_url || null, open_url: ownerOpenUrl(row) };
+    });
+  }
+  app.get(API + '/owner/briefs', async (req, res) => {
+    if (!ownerSessionValid(req)) return res.status(404).json({ success: false });
+    try { res.json({ success: true, briefs: await ownerBriefs() }); } catch { res.status(503).json({ success: false }); }
+  });
+  app.post(API + '/owner/briefs/:id/delete', async (req, res) => {
+    if (!ownerSessionValid(req) || !/^\d{1,12}$/.test(req.params.id)) return res.status(404).json({ success: false });
+    const id = Number(req.params.id);
+    try {
+      const gone = await pool.query(`DELETE FROM prewrite_briefs WHERE id=$1 AND client_id IS NULL AND public_access_hash IS NOT NULL`, [id]);
+      if (!gone.rowCount) return res.status(404).json({ success: false });
+      await pool.query('DELETE FROM free_prewrite_progress WHERE brief_id=$1', [id]).catch(() => {});
+      res.json({ success: true });
+    } catch { res.status(503).json({ success: false }); }
+  });
+  app.get('/owner/pre-write', async (req, res) => {
+    res.set('Cache-Control', 'no-store').set('Referrer-Policy', 'no-referrer').set('X-Robots-Tag', 'noindex').set('Content-Security-Policy', "frame-ancestors 'none'");
+    if (!ownerSessionValid(req)) return res.type('html').send(ownerBriefsPage(null));
+    try { res.type('html').send(ownerBriefsPage(await ownerBriefs())); } catch { res.status(503).type('html').send(ownerBriefsPage([])); }
+  });
   app.get(API + '/result', async (req, res) => {
     try {
-      if (!credentials(req)) return res.status(404).json({ success: false });
-      await pool.query(`UPDATE prewrite_briefs SET status='failed' WHERE public_access_hash=$1
-        AND status='generating' AND created_at < NOW() - INTERVAL '15 minutes'`, [hash(credentials(req))]);
-      const row = await lookup(req);
+      const ownerId = credentials(req) ? null : ownerBriefId(req);
+      if (!credentials(req) && !ownerId) return res.status(404).json({ success: false });
+      // A brief still running after 15 minutes is given up, with the step it was stuck at.
+      await ensureProgress(pool).catch(() => {});
+      await pool.query(`UPDATE prewrite_briefs b SET status='failed', brief_json=COALESCE(b.brief_json,'{}'::jsonb)||jsonb_build_object('failure',
+          jsonb_build_object('stage',COALESCE((SELECT p.progress->>'stage' FROM free_prewrite_progress p WHERE p.brief_id=b.id),'website'),'reason','TIMEOUT'))
+        WHERE b.public_access_hash=$1 AND b.status='generating' AND b.created_at < NOW() - INTERVAL '15 minutes'`, [hash(credentials(req) || '')])
+        .catch(() => pool.query(`UPDATE prewrite_briefs SET status='failed' WHERE public_access_hash=$1
+          AND status='generating' AND created_at < NOW() - INTERVAL '15 minutes'`, [hash(credentials(req) || '')]));
+      const row = ownerId
+        ? (await pool.query(`SELECT id,status,keyword,language,region,public_site,brief_json,published_url,created_at
+            FROM prewrite_briefs WHERE id=$1 AND client_id IS NULL AND public_access_hash IS NOT NULL`, [ownerId])).rows[0] || null
+        : await lookup(req);
       if (!row) return res.status(404).json({ success: false });
       const progress = row.status === 'generating' ? await readProgress(pool, row) : undefined;
       const result = view(row, strip);
@@ -643,7 +908,7 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
         url: handoff.url, query: handoff.query, lang: row.language, language: row.language,
         market: String(row.region || '').toUpperCase().replace(/^UK$/, 'GB')
       }) : null;
-      res.json({ success: true, ...result, ...(growth_handoff_url ? {growth_handoff_url} : {}), ...(progress ? { progress } : {}) });
+      res.json({ success: true, ...result, ...(growth_handoff_url ? {growth_handoff_url} : {}), ...(progress ? { progress } : {}), ...(ownerId ? { owner_view: true } : {}) });
     } catch {
       res.status(503).json({ success: false });
     }
@@ -755,4 +1020,4 @@ async function recordWordPressApproval(pool,{id,key,snapshot,report}) {
   return result.rows[0] || null;
 }
 
-module.exports = { prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug };
+module.exports = { aiChecked, briefLanguageOf, withPerplexityAnswer, cleanTopic, prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug, generatorResponse };
