@@ -108,7 +108,7 @@ function stripTracking(u) {
 }
 // Not a source page: favicons and other images, Google's own search/redirect/static hosts (owner 2026-11-12: a brief listed
 // "google.com/s2/favicons?domain=…" as a source lead).
-const NOT_A_SOURCE = /\/s2\/favicons|favicon|\.(?:png|jpe?g|gif|svg|webp|ico|avif)(?:[?#]|$)|^https?:\/\/(?:www\.)?google\.[a-z.]+\/(?:search|url|imgres)\b|gstatic\.com|googleusercontent\.com|^https?:\/\/(?:[a-z0-9-]+\.)?(?:bing\.com\/(?:search|ck)|duckduckgo\.com\/\?)|^https?:\/\/vertexaisearch\.cloud\.google\.com\//i;
+const NOT_A_SOURCE = /\/s2\/favicons|favicon|\.(?:png|jpe?g|gif|svg|webp|ico|avif)(?:[?#]|$)|^https?:\/\/(?:www\.)?google\.[a-z.]+\/(?:search|url|imgres|goto)\b|gstatic\.com|googleusercontent\.com|^https?:\/\/(?:[a-z0-9-]+\.)?(?:bing\.com\/(?:search|ck)|duckduckgo\.com\/\?)|^https?:\/\/vertexaisearch\.cloud\.google\.com\//i;
 function aiSourceLeads(manualAi) {
   const out = [], seen = new Set();
   for (const k of ENGINE_KEYS) {

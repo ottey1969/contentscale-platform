@@ -60779,6 +60779,11 @@ function _pwbFinalPublicationPass(b){
       .replace(/\bpotentially\s+which\s+may\s+support\b/gi,'which may support')
       .replace(/\s{2,}/g,' ').trim();
   };
+  // An instruction to the writer ("ensure the opening passage is a direct answer") is no promise to the reader: only
+  // guarantee wording is softened there (owner 2026-12-12: "…and aims to support the opening passage is…").
+  const _softenInstruction=function(v){
+    return _txt(v).replace(/\bguarantees?\b/gi,'can support').replace(/\s{2,}/g,' ').trim();
+  };
 
   // Keep every approved H2, but make obvious Introduction/Conclusion headings read in
   // natural order. This is a pure reorder: no headings or facts are generated.
@@ -60806,11 +60811,11 @@ function _pwbFinalPublicationPass(b){
   }
   if(Array.isArray(b.definitive_outline))b.definitive_outline=b.definitive_outline.map(function(x){
     if(!x||typeof x!=='object')return x;
-    return Object.assign({},x,{purpose:_soften(x.purpose),citation_hook:_soften(x.citation_hook)});
+    return Object.assign({},x,{purpose:_softenInstruction(x.purpose),citation_hook:_soften(x.citation_hook)});
   });
   if(Array.isArray(b.page_blueprint))b.page_blueprint=b.page_blueprint.map(function(x){
     if(!x||typeof x!=='object')return x;
-    return Object.assign({},x,{purpose:_soften(x.purpose),citation_hook:_soften(x.citation_hook)});
+    return Object.assign({},x,{purpose:_softenInstruction(x.purpose),citation_hook:_soften(x.citation_hook)});
   });
   if(b.entity_strategy&&Array.isArray(b.entity_strategy.relationships)){
     b.entity_strategy.relationships=b.entity_strategy.relationships.map(function(r){
@@ -60833,7 +60838,7 @@ function _pwbFinalPublicationPass(b){
           'Run fact, schema, metadata and link QA before publication, then verify the live page.';
         return Object.assign({},a,{action:repl});
       }
-      return Object.assign({},a,{action:_soften(raw)});
+      return Object.assign({},a,{action:_softenInstruction(raw)});
     });
   }
 
