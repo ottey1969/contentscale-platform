@@ -683,7 +683,12 @@ function detectSearchIntent(kw, org, paaArr, aiOv, comps) {
   const toolRows = orgRows.slice(0, 8).filter(o => { const t = String(o.title||''), all = t + ' ' + String(o.snippet||'');
     return !listRe.test(t) && (toolTitleRe.test(t) || toolUseRe.test(all)); }).length;
   if (toolRows >= 3) { score.transactional += toolRows * 2; evidence.push(toolRows + ' of the top results are free online tools'); }
-  const fw = orgRows.slice(0,8).map(o => (o.title||'').toLowerCase().split(/[\s|\u2014-]/)[0]).filter(Boolean);
+  // A brand is a first title word that is also the site's own name (amazon.com: "Amazon…"), not a generic word that many
+  // titles start with (owner 2026-12-12: "One brand dominates the SERP ("chat")").
+  const _siteLabel = function(u){ try { const p = new URL(String(u||'')).hostname.toLowerCase().replace(/^www\./,'').split('.');
+    return (p.length > 2 && /^(co|com|gob|gov|org|net|ac|edu)$/.test(p[p.length-2]) ? p[p.length-3] : p[p.length-2]) || ''; } catch (_) { return ''; } };
+  const fw = orgRows.slice(0,8).map(o => ({ w: (String(o.title||'').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)[0] || ''), l: _siteLabel(o.link || o.url).replace(/[^a-z0-9]/g,'') }))
+    .filter(x => x.w.length >= 2 && x.w === x.l).map(x => x.w);
   const bc = {}; fw.forEach(w => { bc[w] = (bc[w]||0)+1; });
   const tb = Object.entries(bc).sort((a,b)=>b[1]-a[1])[0];
   if (tb && tb[1] >= 4) { score.navigational += 4; evidence.push('One brand dominates the SERP ("'+tb[0]+'")'); }
@@ -60980,7 +60985,10 @@ function _pwbInternalDestinationStateV506(b){
   return {required,target_domain:targetDomain,valid_count:valid.length,selected_url:valid[0]&&valid[0].link_to||'',complete:!required||valid.length>0};
 }
 function _pwbExtractHttpsV506(text){
-  return Array.from(new Set((String(text||'').match(/https:\/\/[^\s<>\]\[()"'`]+/gi)||[]).map(u=>String(u).replace(/[)\]>,.;]+$/,''))));
+  // One page is one source: tracking (utm, trk), an escaped & and #page are removed; Google's grounding redirects and other
+  // non-pages are left out (owner 2026-12-12: the same AEPD PDF listed four times, vertexaisearch redirects as sources).
+  const R=_prewriteBriefResearch||{},clean=typeof R.stripTracking==='function'?R.stripTracking:function(u){return u;},notSource=R.NOT_A_SOURCE instanceof RegExp?R.NOT_A_SOURCE:/$^/;
+  return Array.from(new Set((String(text||'').match(/https:\/\/[^\s<>\]\[()"'`]+/gi)||[]).map(u=>clean(String(u).replace(/[)\]>,.;]+$/,''))).filter(u=>u&&/^https:/i.test(u)&&!notSource.test(u))));
 }
 function _pwbCanonicalizeAiAnalysisV506(b){
   if(!b||typeof b!=='object')return b;
@@ -61896,7 +61904,7 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
         const _er=await fetch('https://google.serper.dev/search',{
           method:'POST',
           headers:{'X-API-KEY':serperKey,'Content-Type':'application/json'},
-          body:JSON.stringify({q:keyword+' official source research guide statistics',num:10,hl:_pwbSerpMarket.hl,gl:glParam}),
+          body:JSON.stringify({q:keyword+' '+_pwbLanguage.officialSearchWords(language),num:10,hl:_pwbSerpMarket.hl,gl:glParam}),
           signal:_ec.signal
         });
         clearTimeout(_ect);
@@ -63216,7 +63224,7 @@ ${sourceText}`;
     const _pwbFactNorm = function(v){return String(v||'').toLowerCase().replace(/&[a-z0-9#]+;/gi,' ').replace(/[^a-z0-9%+.$]+/g,' ').replace(/\s+/g,' ').trim();};
     const _pwbVerifiedNorm = _pwbVerified.map(_pwbFactNorm).filter(Boolean);
     const _pwbMetricRisk = function(v){
-      const s=String(v||'');
+      const s=_pwbQuality.withoutAgeLimits(String(v||''));
       if(_pwbQuality.metricRiskAnyLanguage(s))return true;
       return /(?:\b\d+(?:\.\d+)?\s*%|\b\d+(?:\.\d+)?\s*[x×](?=\s|$)|\b\d[\d,]*(?:\+|k\+?)?\s+(?:(?:monthly|manual|documented)\s+)?(?:clients?|customers?|websites?|sites?|projects?|recover(?:y|ies)|cases?|penalt(?:y|ies)|businesses?)\b|\b(?:success|recovery|improvement|conversion|traffic)\s+rate\b|\b(?:average|documented|guaranteed)\s+(?:recovery|result)[^.]{0,60}\b\d+\s+days?\b|\bwithin\s+\d+\s+days?\b|\b\d+\s*\+?\s*years?\b|\$\s*\d[\d,.]*)/i.test(s);
     };

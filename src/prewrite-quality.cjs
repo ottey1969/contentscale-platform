@@ -410,8 +410,14 @@ const QUANTITY = String.raw`(?:more\s+than|over|up\s+to|at\s+least|más\s+de|has
 const quantityRe = new RegExp(String.raw`(?<![\p{L}\p{N}])` + QUANTITY + String.raw`\s+\d[\d.,]*\s*\p{L}`, 'iu');
 const plusRe = /(?<![\p{L}\p{N}])\d[\d.,]*\s*\+\s*\p{L}/u;
 const countedRe = /(?<![\p{L}\p{N}-])\d[\d.,]*\s+(?:clientes?|empresas?|proyectos?|casos?|sitios(?:\s+web)?|negocios?|klanten|bedrijven|projecten|websites?|sites?|clients?|customers?|businesses?|projects?|años|jaar|jaren|years?)(?![\p{L}])/iu;
+// An age limit ("mayores de 18 años", "18+", "ouder dan 18 jaar") is a rule, not a quantified claim (owner 2026-12-12: the
+// definition of a Spanish brief was removed for "18 años"). Only ages 12-21 next to an age word or a plus sign are taken out.
+const AGE_WORDS = String.raw`mayores?|menores?|over|under|aged?|ages?|older|younger|ouder|jonger|vanaf|boven|onder|edad(?:\s+m[ií]nima)?|minimum|m[ií]nimo|at\s+least|al\s+menos|minstens|mindestens|ab|über|plus\s+de|moins\s+de|maiores|menos\s+de`;
+const AGE_LIMIT = new RegExp(String.raw`(?<![\p{L}])(?:` + AGE_WORDS + String.raw`)\s+(?:de\s+|than\s+|dan\s+|of\s+)?(?:1[2-9]|2[01])\s*(?:\+|años|years?(?:\s+old)?|jaar|jahren?|ans|anos)?(?![\p{L}\p{N}])`
+  + String.raw`|(?<![\p{L}\p{N}])\+\s?(?:1[2-9]|2[01])(?![\p{N}])|(?<![\p{L}\p{N}])(?:1[2-9]|2[01])\s*\+(?=\s*(?:$|[).,;:!?/]|(?:for|para|voor|only|solo|alleen|content|contenido|inhoud|users?|usuarios|gebruikers)(?![\p{L}])))`, 'giu');
+function withoutAgeLimits(text) { return String(text || '').replace(AGE_LIMIT, ''); }
 function metricRiskAnyLanguage(text) {
-  const value = String(text || '');
+  const value = withoutAgeLimits(text);
   return quantityRe.test(value) || plusRe.test(value) || countedRe.test(value);
 }
 // "[Tu Marca]", "[Your Brand]": a fill-in placeholder, never page text.
@@ -740,7 +746,7 @@ function geminiUsage(model, response) {
     usage_reported: Boolean(response?.usageMetadata), billing_verified: false };
 }
 
-module.exports = { competitorPlaceholder, ownPageFromRead, metricRiskAnyLanguage, marketOfUrl, wholeAnchor, repairMetadata,
+module.exports = { competitorPlaceholder, withoutAgeLimits, ownPageFromRead, metricRiskAnyLanguage, marketOfUrl, wholeAnchor, repairMetadata,
   serpFormats, websitePage, firstPartyOffers, offerResearch, seedResearch, intentPlan, imageBrief, publicDiscoveryUrl, readOwnPage, contentMatch, pricingEvidenceUrl, missingInformation, repairPricingDraft, alignOpening, overlappingPlan,
   prewritePublicationBlockers, metadataIssues, metadataRecommendations, gapReview, schemaAdvice, relevantInternalLinks, verifiedSourceTargets, sourceCaptureOrder, reviewSourceTargets, writerBrief, googleObservation, aiObservations,
   cutOff, isQuestionField, cleanPaa, sameSite, siteOf, suggestInternalLinks, linkResearch,
