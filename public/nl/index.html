@@ -2389,23 +2389,26 @@
          const errMsg = error.message || 'Onbekende fout';
          const isBlocked = errMsg.toLowerCase().includes('block') || errMsg.toLowerCase().includes('403') || errMsg.toLowerCase().includes('forbidden');
          const isTimeout = errMsg.toLowerCase().includes('timeout') || errMsg.toLowerCase().includes('timed out') || errMsg.toLowerCase().includes('econnreset');
-         const reason = isBlocked ? '🚫 This website is blocking automated scanners (403 / firewall).'
-         : isTimeout ? '⏱️ The website took too long to respond (timeout).'
+         // A firewall or anti-bot check instead of the page: say so, and what to do (owner 2026-12-12).
+         const isSecurity = /anti-bot|security page|invalid_response|captcha|challenge/i.test(errMsg);
+         const reason = isSecurity ? '🛡️ Deze website liet onze scanner een beveiligingscontrole in plaats van de pagina zien (firewall of anti-botbescherming). ContentScale omzeilt die beveiliging niet. Vraag de hostingpartij om scanners toe te laten, of vraag ons de pagina met de hand te controleren.'
+         : isBlocked ? '🚫 Deze website blokkeert automatische scanners (403 / firewall).'
+         : isTimeout ? '⏱️ De website reageerde te traag (time-out).'
          : '⚠️ ' + errMsg;
          const resultDiv = document.getElementById('singleResult');
          resultDiv.innerHTML = `
          <div style="background:#1a0a0a;border:2px solid #ef4444;border-radius:14px;padding:24px;margin-top:16px;text-align:center;">
          <div style="font-size:2.5rem;margin-bottom:8px;">❌</div>
-         <div style="font-weight:800;font-size:1.1rem;color:#f87171!important;margin-bottom:8px;">Scan Failed</div>
+         <div style="font-weight:800;font-size:1.1rem;color:#f87171!important;margin-bottom:8px;">Scan mislukt</div>
          <div style="font-size:0.9rem;color:#fca5a5!important;margin-bottom:16px;line-height:1.6;">${reason}</div>
          <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
          <button onclick="document.getElementById('singleUrlInput').value='${url}';document.getElementById('singleResult').classList.add('hidden');scanSingleURL()"
          style="background:#7f1d1d;color:white!important;border:1px solid #ef4444;border-radius:8px;padding:10px 20px;font-size:0.85rem;font-weight:700;cursor:pointer;">
-         🔄 Retry Scan
+         🔄 Opnieuw scannen
          </button>
          <button onclick="document.getElementById('singleResult').classList.add('hidden')"
          style="background:#1e293b;color:#94a3b8!important;border:1px solid #334155;border-radius:8px;padding:10px 20px;font-size:0.85rem;cursor:pointer;">
-         Dismiss
+         Sluiten
          </button>
          </div>
          </div>`;
