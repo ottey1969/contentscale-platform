@@ -1777,7 +1777,10 @@
          const errMsg = error.message || 'Unknown error';
          const isBlocked = errMsg.toLowerCase().includes('block') || errMsg.toLowerCase().includes('403') || errMsg.toLowerCase().includes('forbidden');
          const isTimeout = errMsg.toLowerCase().includes('timeout') || errMsg.toLowerCase().includes('timed out') || errMsg.toLowerCase().includes('econnreset');
-         const reason = isBlocked ? '🚫 This website is blocking automated scanners (403 / firewall).'
+         // A firewall or anti-bot check instead of the page: say so, and what to do (owner 2026-12-12).
+         const isSecurity = /anti-bot|security page|invalid_response|captcha|challenge/i.test(errMsg);
+         const reason = isSecurity ? '🛡️ This website showed our scanner a security check instead of the page (firewall or anti-bot protection). ContentScale does not bypass that protection. Ask the website\'s host to allow scanners, or ask us to check the page by hand.'
+         : isBlocked ? '🚫 This website is blocking automated scanners (403 / firewall).'
          : isTimeout ? '⏱️ The website took too long to respond (timeout).'
          : '⚠️ ' + errMsg;
          const resultDiv = document.getElementById('singleResult');
