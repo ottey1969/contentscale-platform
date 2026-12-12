@@ -42,3 +42,20 @@ test('?url= pre-fills the domain field safely',()=>{
  assert.equal(val({url:'https://www.Derayah.com/en/'}),'derayah.com');assert.equal(val({url:'example.nl'}),'example.nl');
  assert.equal(val({url:'"><script>alert(1)</script>'}),'');assert.equal(val({url:'javascript:alert(1)'}),'');assert.equal(val({}),'');assert.equal(val({url:'localhost'}),'');
 });
+
+test('shared links and landing content use distinct localized images under 100 KB',()=>{
+ for(const lang of ['en','nl','es']){
+  const html=page(lang);
+  const origin='https://app.contentscale.site';
+  const social='/ceo-assets/share-'+lang+'.jpg';
+  const content='/ceo-assets/overview-'+lang+'.webp';
+  assert.ok(html.includes('property="og:image" content="'+origin+social+'"'),lang);
+  assert.ok(html.includes('name="twitter:image" content="'+origin+social+'"'),lang);
+  assert.ok(html.includes('property="og:url" content="'+origin+'/ceo?lang='+lang+'"'),lang);
+  assert.ok(html.includes('src="'+content+'"'),lang);
+  for(const asset of [social,content]){
+   const size=fs.statSync(path.resolve(__dirname,'../public'+asset)).size;
+   assert.ok(size>0&&size<=100000,asset+' is '+size+' bytes');
+  }
+ }
+});
