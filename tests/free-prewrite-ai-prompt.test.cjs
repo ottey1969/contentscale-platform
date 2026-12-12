@@ -7,6 +7,10 @@ const path=require('node:path');
 const express=require('express');
 const request=require('supertest');
 const {buildCustomerResearchPrompt}=require('../public/prewrite-ai-answer-research.js');
+const {DEFAULT_LANGUAGE}=require('../src/country-language.cjs');
+// Since 2026-12-12 the prompt also names the language and market of the search country in the form (owner: Dutch questions
+// came back in English or German). The rest of the prompt is the exact Tracker prompt.
+const marketOf=async page=>{const c=(await page.inputValue('[name=country]')).trim().toLowerCase();return {language:DEFAULT_LANGUAGE[c]||'',country:c}};
 const {registerFreePrewrite}=require('../src/free-prewrite.cjs');
 function app(){const a=express();a.use(express.json());a.use(express.static(path.join(__dirname,'..','public')));registerFreePrewrite(a,{query:()=>{throw Error('no database')}});return a}
 
@@ -32,15 +36,15 @@ test('typing the question fills the exact Tracker prompt; empty question uses th
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+'/free-pre-write?lang=es');
   await page.fill('[name=keyword]','seo checker');
-  assert.equal(await page.inputValue('#intake .ai-prompt'),buildCustomerResearchPrompt('seo checker'),'without a question: the topic');
+  assert.equal(await page.inputValue('#intake .ai-prompt'),buildCustomerResearchPrompt('seo checker',await marketOf(page)),'without a question: the topic');
   const q='¿Qué seo checker gratis analiza el SEO de mi web?';
   await page.fill('[name=ai-question]',q);
   const prompt=await page.inputValue('#intake .ai-prompt');
-  assert.equal(prompt,buildCustomerResearchPrompt(q));
-  assert.match(prompt,/^Answer this exact customer question as an independent user would receive it:\n\nQUERY:\n\n¿Qué seo checker gratis analiza el SEO de mi web\?\n\nInstructions:/);
+  assert.equal(prompt,buildCustomerResearchPrompt(q,await marketOf(page)));
+  assert.match(prompt,/^Answer this exact customer question as an independent user would receive it:\n\nQUERY:\n\n¿Qué seo checker gratis analiza el SEO de mi web\?\n\n(?:LANGUAGE AND MARKET: [^\n]+\n\n)?Instructions:/);
   await page.click('#intake .ai-prompt-copy');
   await page.waitForFunction(()=>document.querySelector('#intake .ai-prompt-status').textContent.length>0);
-  assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),buildCustomerResearchPrompt(q));
+  assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),buildCustomerResearchPrompt(q,await marketOf(page)));
   assert.deepEqual(errors,[]);
  }finally{await browser.close();srv.close()}
 });
@@ -60,7 +64,7 @@ test('pasted text survives a refresh; a refused field is named in the page (pric
   await page.reload();
   assert.equal(await page.inputValue('[name=ai-chatgpt]'),'Respuesta pegada de ChatGPT con fuentes https://example.com/a');
   assert.equal(await page.inputValue('[name=keyword]'),'seo checker');
-  assert.equal(await page.inputValue('#intake .ai-prompt'),buildCustomerResearchPrompt('¿Qué seo checker gratis analiza el SEO de mi web?'));
+  assert.equal(await page.inputValue('#intake .ai-prompt'),buildCustomerResearchPrompt('¿Qué seo checker gratis analiza el SEO de mi web?',await marketOf(page)));
   await page.click('#intake button[type=submit]');
   await page.waitForFunction(()=>/misma|mismo dominio/.test(document.getElementById('status').textContent));
   assert.equal(await page.inputValue('[name=ai-chatgpt]'),'Respuesta pegada de ChatGPT con fuentes https://example.com/a','still there after the error');

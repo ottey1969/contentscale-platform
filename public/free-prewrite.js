@@ -62,15 +62,22 @@
   }
   // The research prompt of the Tracker Pre-Write, filled in for the question (or the topic when the question is empty),
   // so the owner only copies and pastes it into each AI system (owner 2026-11-28).
-  function wirePrompt(form, topic) {
+  // The prompt names the language and market of the search country (owner 2026-12-12).
+  function marketOfCountry(code) {
+    const country = String(code || '').trim().toLowerCase(), map = window.prewriteCountryLanguage || {};
+    return { language: map[country === 'uk' ? 'gb' : country] || '', country };
+  }
+  function wirePrompt(form, topic, country = () => (form.querySelector('[name=country]') || {}).value || '') {
     if (!form) return;
     const box = form.querySelector('.ai-prompt'), question = form.querySelector('[name=ai-question]');
     const copy = form.querySelector('.ai-prompt-copy'), note = form.querySelector('.ai-prompt-status');
     const lib = window.PrewriteAiAnswerResearch;
     if (!box || !question || !lib || !lib.buildCustomerResearchPrompt) return;
     const texts = window.prewritePromptTexts || [];
-    const update = () => { box.value = lib.buildCustomerResearchPrompt(question.value.trim() || topic()); };
+    const update = () => { box.value = lib.buildCustomerResearchPrompt(question.value.trim() || topic(), marketOfCountry(country())); };
     question.addEventListener('input', update);
+    const countryField = form.querySelector('[name=country]');
+    if (countryField) { countryField.addEventListener('input', update); countryField.addEventListener('change', update); }
     const keyword = form.querySelector('[name=keyword]');
     if (keyword) keyword.addEventListener('input', update);
     update();
@@ -537,7 +544,7 @@
     if (pricing?.state === 'needs_input') addText(card, 'p', window.prewritePricingHelp);
     const adjust = element('intent-adjust');
     adjust.hidden = result.status === 'published';
-    if (!adjust.__updatePrompt) { adjust.__draft = remember(adjust, 'cs-free-prewrite:adjust:' + key); wirePrompt(adjust, () => result.keyword || ''); wireFetch(adjust, () => result.keyword || '', () => result.region || ''); }
+    if (!adjust.__updatePrompt) { adjust.__draft = remember(adjust, 'cs-free-prewrite:adjust:' + key); wirePrompt(adjust, () => result.keyword || '', () => result.region || ''); wireFetch(adjust, () => result.keyword || '', () => result.region || ''); }
     const seedField = adjust.elements['refined-seed'];
     if (!seedField.value) seedField.value = result.keyword || '';
     const seedResearch = result.brief.seed_research;

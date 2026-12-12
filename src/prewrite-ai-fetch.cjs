@@ -97,7 +97,7 @@ async function google({question,env,fetchImpl,language,country}){
   const m=model(env.PREWRITE_GEMINI_MODEL||env.GROWTH_GROUNDED_ANSWER_MODEL,'gemini-2.5-flash');
   const data=await getJson(fetchImpl,'https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent?key='+encodeURIComponent(env.GEMINI_API_KEY),{
    method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({contents:[{role:'user',parts:[{text:buildCustomerResearchPrompt(question)}]}],tools:[{google_search:{}}],generationConfig:{temperature:0.2,maxOutputTokens:2500}})},env);
+   body:JSON.stringify({contents:[{role:'user',parts:[{text:buildCustomerResearchPrompt(question,{language,country})}]}],tools:[{google_search:{}}],generationConfig:{temperature:0.2,maxOutputTokens:2500}})},env);
   const c=data&&data.candidates&&data.candidates[0];
   const answer=answerPart((c&&c.content&&c.content.parts||[]).map(p=>p.text||'').join(''));
   if(!answer)return {status:'NO_ANSWER'};
@@ -112,22 +112,22 @@ async function google({question,env,fetchImpl,language,country}){
  if(shown)return {status:'NO_ANSWER',note:'Google shows an AI Overview, but its text could not be read; paste it by hand.'};
  return {status:'NO_AI_OVERVIEW',google_source:'no_ai_overview',provider:'Google search',note:'Google showed no AI Overview for this question.',text:''};
 }
-async function perplexity({question,env,fetchImpl}){
+async function perplexity({question,env,fetchImpl,language,country}){
  const m=model(env.PREWRITE_PERPLEXITY_MODEL,'sonar');
  const data=await getJson(fetchImpl,'https://api.perplexity.ai/chat/completions',{method:'POST',
   headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.PERPLEXITY_API_KEY},
-  body:JSON.stringify({model:m,messages:[{role:'user',content:buildCustomerResearchPrompt(question)}],max_tokens:2500})},env);
+  body:JSON.stringify({model:m,messages:[{role:'user',content:buildCustomerResearchPrompt(question,{language,country})}],max_tokens:2500})},env);
  const answer=answerPart(data&&data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content);
  if(!answer)return {status:'NO_ANSWER'};
  const cited=Array.isArray(data.citations)?data.citations:(data.search_results||[]).map(r=>r&&r.url);
  return {status:'SUCCESS',provider:'Perplexity API ('+m+')',text:format(answer,urlsOf(cited))};
 }
-async function claude({question,env,fetchImpl}){
+async function claude({question,env,fetchImpl,language,country}){
  const m=model(env.PREWRITE_CLAUDE_MODEL,'claude-sonnet-4-6');
  const data=await getJson(fetchImpl,'https://api.anthropic.com/v1/messages',{method:'POST',
   headers:{'Content-Type':'application/json','x-api-key':env.ANTHROPIC_API_KEY,'anthropic-version':'2023-06-01'},
   body:JSON.stringify({model:m,max_tokens:2500,tools:[{type:'web_search_20250305',name:'web_search',max_uses:5}],
-   messages:[{role:'user',content:buildCustomerResearchPrompt(question)}]})},env);
+   messages:[{role:'user',content:buildCustomerResearchPrompt(question,{language,country})}]})},env);
  const blocks=(data&&data.content)||[];
  const texts=blocks.filter(b=>b&&b.type==='text');
  const answer=answerPart(texts.map(b=>b.text||'').join(''));
@@ -135,11 +135,11 @@ async function claude({question,env,fetchImpl}){
  const cited=texts.flatMap(b=>(b.citations||[]).map(c=>c&&c.url));
  return {status:'SUCCESS',provider:'Claude API with web search ('+m+')',text:format(answer,urlsOf(cited))};
 }
-async function chatgpt({question,env,fetchImpl}){
+async function chatgpt({question,env,fetchImpl,language,country}){
  const m=model(env.PREWRITE_CHATGPT_MODEL,'gpt-5');
  const data=await getJson(fetchImpl,'https://api.openai.com/v1/responses',{method:'POST',
   headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.OPENAI_API_KEY},
-  body:JSON.stringify({model:m,tools:[{type:'web_search'}],input:buildCustomerResearchPrompt(question)})},env);
+  body:JSON.stringify({model:m,tools:[{type:'web_search'}],input:buildCustomerResearchPrompt(question,{language,country})})},env);
  const parts=((data&&data.output)||[]).filter(o=>o&&o.type==='message').flatMap(o=>o.content||[]).filter(c=>c&&c.type==='output_text');
  const answer=answerPart(parts.map(p=>p.text||'').join('\n'));
  if(!answer)return {status:'NO_ANSWER'};
