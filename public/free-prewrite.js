@@ -139,6 +139,22 @@
     // One draft for all page languages, so switching language keeps what was filled in (older per-language drafts are read once).
     try { if (!localStorage.getItem('cs-free-prewrite:intake')) { const old = localStorage.getItem('cs-free-prewrite:intake:' + lang); if (old) localStorage.setItem('cs-free-prewrite:intake', old); } } catch {}
     const draft = remember(intake, 'cs-free-prewrite:intake');
+    // "Clear form": every field empty (the country back to its default), the draft and the "Start again" data forgotten, and
+    // the website and topic taken out of the address so a reload does not bring them back (owner 2026-12-12).
+    const clearButton = intake.querySelector('button.clear-form');
+    if (clearButton) clearButton.addEventListener('click', () => {
+      if (!confirm(clearButton.dataset.confirm || '')) return;
+      for (const el of intake.querySelectorAll('input[name], textarea[name], select[name]')) {
+        if (el.tagName === 'SELECT') el.selectedIndex = 0;
+        else if (el.name === 'country') el.value = el.defaultValue;
+        else el.value = '';
+      }
+      draft.clear();
+      try { localStorage.removeItem('cs-free-prewrite:sent'); } catch {}
+      try { history.replaceState(null, '', location.pathname + '?lang=' + encodeURIComponent(lang)); } catch {}
+      if (intake.__updatePrompt) intake.__updatePrompt();
+      const status = element('status'); if (status) status.textContent = '';
+    });
     // "Start again" after a failed brief fills in everything that was sent (owner 2026-12-10: "start again is alles weer
     // leeg"). The draft is cleared when a brief starts, so what was sent is kept apart, in this browser only.
     if (new URLSearchParams(location.search).get('again') === '1') {
