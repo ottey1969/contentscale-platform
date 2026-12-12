@@ -101,14 +101,14 @@ function refreshAfterMissingOnly(brief, { query, language, region, rejected, aiQ
 
 // URLs inside pasted AI answers are source leads: never official or verified sources. Tracking parameters (utm_*, gclid,
 // fbclid and similar) are removed so the same page is recognised and no tracking reaches the writer.
-const TRACKING = /^(utm_[a-z]+|gclid|fbclid|msclkid|mc_[a-z]+|igshid|ref_src|srsltid)$/i;
+const TRACKING = /^(utm_[a-z]+|gclid|fbclid|msclkid|mc_[a-z]+|igshid|ref_src|srsltid|trk)$/i;
 function stripTracking(u) {
   try { const x = new URL(String(u || '').trim().replace(/\\(?=[&_*#()\[\]])/g, '').replace(/[)\]>,.;]+$/, '')); if (!/^https?:$/.test(x.protocol)) return null;
     [...x.searchParams.keys()].forEach(k => { if (TRACKING.test(k)) x.searchParams.delete(k); }); x.hash = ''; return x.toString(); } catch (e) { return null; }
 }
 // Not a source page: favicons and other images, Google's own search/redirect/static hosts (owner 2026-11-12: a brief listed
 // "google.com/s2/favicons?domain=…" as a source lead).
-const NOT_A_SOURCE = /\/s2\/favicons|favicon|\.(?:png|jpe?g|gif|svg|webp|ico|avif)(?:[?#]|$)|^https?:\/\/(?:www\.)?google\.[a-z.]+\/(?:search|url|imgres)\b|gstatic\.com|googleusercontent\.com|^https?:\/\/(?:[a-z0-9-]+\.)?(?:bing\.com\/(?:search|ck)|duckduckgo\.com\/\?)/i;
+const NOT_A_SOURCE = /\/s2\/favicons|favicon|\.(?:png|jpe?g|gif|svg|webp|ico|avif)(?:[?#]|$)|^https?:\/\/(?:www\.)?google\.[a-z.]+\/(?:search|url|imgres)\b|gstatic\.com|googleusercontent\.com|^https?:\/\/(?:[a-z0-9-]+\.)?(?:bing\.com\/(?:search|ck)|duckduckgo\.com\/\?)|^https?:\/\/vertexaisearch\.cloud\.google\.com\//i;
 function aiSourceLeads(manualAi) {
   const out = [], seen = new Set();
   for (const k of ENGINE_KEYS) {

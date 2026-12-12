@@ -17,6 +17,11 @@ const OFFICIAL = [
   /(^|\.)edu(\.[a-z]{2})?$/, /(^|\.)ac\.[a-z]{2}$/, /(^|\.)wikipedia\.org$/, /(^|\.)wikidata\.org$/, /(^|\.)schema\.org$/, /(^|\.)w3\.org$/, /(^|\.)iso\.org$/,
   /(^|\.)openai\.com$/, /(^|\.)google\.com$/, /(^|\.)googleblog\.com$/, /(^|\.)blog\.google$/, /(^|\.)web\.dev$/, /(^|\.)microsoft\.com$/, /(^|\.)bing\.com$/,
   /(^|\.)anthropic\.com$/, /(^|\.)perplexity\.ai$/, /(^|\.)apple\.com$/, /(^|\.)mozilla\.org$/, /(^|\.)arxiv\.org$/, /(^|\.)acm\.org$/, /(^|\.)ieee\.org$/,
+  // Data-protection authorities and regional or national governments without a gov/gob domain (owner 2026-12-12: the AEPD
+  // guide cited by ChatGPT and Perplexity was not an official source).
+  /(^|\.)aepd\.es$/, /(^|\.)euskadi\.eus$/, /(^|\.)gencat\.cat$/, /(^|\.)juntadeandalucia\.es$/, /(^|\.)comunidad\.madrid$/, /(^|\.)gva\.es$/, /(^|\.)xunta\.gal$/,
+  /(^|\.)autoriteitpersoonsgegevens\.nl$/, /(^|\.)ico\.org\.uk$/, /(^|\.)cnil\.fr$/, /(^|\.)gouv\.fr$/, /(^|\.)bund\.de$/, /(^|\.)gv\.at$/, /(^|\.)admin\.ch$/,
+  /(^|\.)belgium\.be$/, /(^|\.)gegevensbeschermingsautoriteit\.be$/, /(^|\.)garanteprivacy\.it$/, /(^|\.)cnpd\.pt$/, /(^|\.)datatilsynet\.(?:no|dk)$/, /(^|\.)imy\.se$/, /(^|\.)govt\.nz$/,
 ];
 const isOfficial = u => { const h = host(u); return !!h && OFFICIAL.some(re => re.test(h)); };
 

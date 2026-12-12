@@ -125,4 +125,10 @@ function contract(language) {
     + name + ' brief. Only JSON keys, enum values, URLs and proper names (companies, products) stay as they are.\n\n';
 }
 
-module.exports = { languageName, codeOf, looksEnglish, englishLeftovers, repairLanguage, contract };
+// The words added to the topic for the official-source search, in the language of the brief (owner 2026-12-12: a Spanish
+// brief searched "… official source research guide statistics").
+const OFFICIAL_WORDS = { en: 'official source research guide statistics', es: 'fuente oficial guía estadísticas', nl: 'officiële bron gids statistieken',
+  de: 'offizielle Quelle Leitfaden Statistik', fr: 'source officielle guide statistiques', pt: 'fonte oficial guia estatísticas', it: 'fonte ufficiale guida statistiche' };
+function officialSearchWords(language) { return OFFICIAL_WORDS[codeOf(language)] || OFFICIAL_WORDS.en; }
+
+module.exports = { officialSearchWords, languageName, codeOf, looksEnglish, englishLeftovers, repairLanguage, contract };
