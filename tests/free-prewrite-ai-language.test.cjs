@@ -99,14 +99,13 @@ test('the prompt to copy into each AI system follows the search country', { skip
     await page.route('**/api/free-pre-write/availability**', r => r.fulfill({ contentType: 'application/json', body: '{}' }));
     await page.goto(base + '/free-pre-write?lang=en');
     await page.fill('[name=ai-question]', 'Romantische AI-chat');
-    await page.fill('[name=country]', 'nl');
+    await page.selectOption('[name=country]', 'NL');
     const prompt = () => page.inputValue('#intake .ai-prompt');
     assert.match(await prompt(), /QUERY:\n\nRomantische AI-chat\n/);
     assert.match(await prompt(), /LANGUAGE AND MARKET: Dutch \(nl\) · Netherlands \(NL\)/);
-    await page.fill('[name=country]', 'mx');
+    await page.selectOption('[name=country]', 'MX');
     assert.match(await prompt(), /LANGUAGE AND MARKET: Spanish \(es\) · Mexico \(MX\)/);
-    await page.fill('[name=country]', 'zz');
-    assert.doesNotMatch(await prompt(), /LANGUAGE AND MARKET/);
+
   } finally { await browser.close(); srv.close(); }
 });
 
@@ -167,13 +166,33 @@ test('the form offers "Same as country" or a search language, and sends the choi
     const select = page.locator('#intake select[name=search-language]');
     assert.deepEqual(await select.locator('option').evaluateAll(o => o.map(x => x.value)), ['', 'en', 'nl', 'es']);
     assert.equal(await select.inputValue(), '', 'default: same as country');
-    await page.fill('[name=keyword]', 'romantic ai chat'); await page.fill('[name=country]', 'nl');
+    await page.fill('[name=keyword]', 'romantic ai chat'); await page.selectOption('[name=country]', 'NL');
     assert.match(await page.inputValue('#intake .ai-prompt'), /LANGUAGE AND MARKET: Dutch \(nl\) · Netherlands \(NL\)/);
     await select.selectOption('en');
     assert.match(await page.inputValue('#intake .ai-prompt'), /LANGUAGE AND MARKET: English \(en\) · Netherlands \(NL\)/);
     await page.fill('[name=email]', 'x@site.example');
     await page.click('#intake button[type=submit]');
     for (let i = 0; i < 40 && !sent; i++) await page.waitForTimeout(100);
-    assert.equal(sent.searchLanguage, 'en'); assert.equal(sent.region, 'nl');
+    assert.equal(sent.searchLanguage, 'en'); assert.equal(sent.region.toLowerCase(), 'nl');
   } finally { await browser.close(); srv.close(); }
+});
+
+// Owner 2026-12-12: "ik zie niet wat te doen" (the country was a bare text box with "US"; "ar" is Argentina, not Arabia).
+// The country is a list with names in the language of the page; the search language explains itself with an example.
+test('the country is a list of named countries, with the search language explained', async () => {
+  const app = express(); app.use(express.json());
+  fp.registerFreePrewrite(app, { query: () => { throw Error('no database'); } });
+  const expected = { en: ['Saudi Arabia (SA)', 'Argentina (AR)', 'US', 'Same as country'], nl: ['Saoedi-Arabië (SA)', 'Argentinië (AR)', 'NL', 'Zelfde als land'],
+    es: ['Arabia Saudí (SA)', 'Argentina (AR)', 'ES', 'Igual que el país'] };
+  for (const [lang, [sa, ar, chosen, same]] of Object.entries(expected)) {
+    const page = (await request(app).get('/free-pre-write?lang=' + lang).expect(200)).text;
+    const select = page.match(/<select name="country"[^>]*>([\s\S]*?)<\/select>/);
+    assert.ok(select, lang + ' country list');
+    assert.match(select[1], new RegExp('<option value="SA">' + sa.replace(/[()]/g, '\\$&') + '</option>'), lang);
+    assert.match(select[1], new RegExp('<option value="AR">' + ar.replace(/[()]/g, '\\$&') + '</option>'), lang);
+    assert.match(select[1], new RegExp('<option value="' + chosen + '" selected>'), lang + ' default');
+    assert.equal((select[1].match(/<option /g) || []).length, 48, lang + ' the Pre-Write country list');
+    assert.match(page, new RegExp('<option value="">' + same + '</option>'));
+    assert.match(page, /<p class="note search-language-note">/);
+  }
 });

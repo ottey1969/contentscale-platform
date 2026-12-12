@@ -21,7 +21,7 @@ test('"Clear form" at the top empties every field, forgets the draft and survive
       // At the top: before the first field.
       assert.ok(await page.evaluate(() => { const b = document.querySelector('#intake button.clear-form'), f = document.querySelector('#intake input[name=website]');
         return !!(b.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING); }), lang + ' at the top');
-      await page.fill('[name=email]', 'x@site.example'); await page.fill('[name=country]', 'MX');
+      await page.fill('[name=email]', 'x@site.example'); await page.selectOption('[name=country]', 'MX'); await page.selectOption('[name=search-language]', 'es');
       await page.fill('[name=ai-question]', 'Romantische AI-chat'); await page.fill('[name=ai-chatgpt]', 'Pasted answer');
       await page.selectOption('[name=google-source]', 'ai_overview');
       await page.evaluate(() => localStorage.setItem('cs-free-prewrite:sent', '{"email":"old@site.example"}'));
@@ -35,6 +35,7 @@ test('"Clear form" at the top empties every field, forgets the draft and survive
         assert.equal(await page.inputValue(`[name="${name}"]`), '', lang + ' ' + name);
       }
       assert.equal(await page.inputValue('[name=country]'), country, lang + ' country back to its default');
+      assert.equal(await page.inputValue('[name=search-language]'), '', lang + ' search language back to "same as country"');
       assert.equal(await page.inputValue('[name=google-source]'), await page.evaluate(() => document.querySelector('[name=google-source]').options[0].value));
       assert.equal(await page.evaluate(() => localStorage.getItem('cs-free-prewrite:sent')), null);
       assert.equal(await page.evaluate(() => location.search), '?lang=' + lang);
