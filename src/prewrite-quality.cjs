@@ -659,6 +659,10 @@ const writerFields = new Set(['keyword','language','search_intent','content_deci
   'definitive_outline','page_blueprint','fact_safety','internal_link_targets','external_link_targets','source_review','surgical_changes',
   'preserve_sections','action_plan','quick_facts','paa_questions','conclusion','first_party_offers','offer_research','seed_research','intent_plan','image_brief','schema_advice','missing_information','metadata_review','cannibalization_review',
   'entity_strategy','ai_systems_analysis','aio_citation_gap','ai_overview_citation_strategy','link_research']);
+// The placeholder for a competitor's name follows the brief language (owner 2026-12-12: "Describes a ranking page AI" in a
+// Spanish brief).
+const COMPETITOR_PLACEHOLDER = { es: 'una página del ranking', nl: 'een pagina uit de ranking', de: 'eine rankende Seite', fr: 'une page du classement', pt: 'uma página do ranking', it: 'una pagina in classifica' };
+function competitorPlaceholder(language) { return COMPETITOR_PLACEHOLDER[String(language || '').trim().toLowerCase().slice(0, 2)] || 'a ranking page'; }
 function writerBrief(brief) {
   const ownUrl = brief.website_evidence?.origin || brief.first_party_offers?.[0]?.url || brief.content_decision?.closest_existing_url;
   const sites = competitorSites({ competitorTable: brief.competitor_table, ownUrl });
@@ -672,7 +676,7 @@ function writerBrief(brief) {
   // Research stays useful for the writer: the competitor's name and links are taken out, the finding stays (owner 2026-11-28).
   const anonymize = value => {
     let text = value.replace(/https?:\/\/[^\s<>()"]+/gi, url => isCompetitorLink(url.replace(/[.,;:)]+$/, ''), sites) ? '' : url);
-    if (domains.length || names.length) text = text.replace(mention, 'a ranking page');
+    if (domains.length || names.length) text = text.replace(mention, competitorPlaceholder(brief.language));
     return text.replace(/\s+([.,;:])/g, '$1').replace(/\s{2,}/g, ' ').trim();
   };
   function safe(value) {
@@ -736,7 +740,7 @@ function geminiUsage(model, response) {
     usage_reported: Boolean(response?.usageMetadata), billing_verified: false };
 }
 
-module.exports = { ownPageFromRead, metricRiskAnyLanguage, marketOfUrl, wholeAnchor, repairMetadata,
+module.exports = { competitorPlaceholder, ownPageFromRead, metricRiskAnyLanguage, marketOfUrl, wholeAnchor, repairMetadata,
   serpFormats, websitePage, firstPartyOffers, offerResearch, seedResearch, intentPlan, imageBrief, publicDiscoveryUrl, readOwnPage, contentMatch, pricingEvidenceUrl, missingInformation, repairPricingDraft, alignOpening, overlappingPlan,
   prewritePublicationBlockers, metadataIssues, metadataRecommendations, gapReview, schemaAdvice, relevantInternalLinks, verifiedSourceTargets, sourceCaptureOrder, reviewSourceTargets, writerBrief, googleObservation, aiObservations,
   cutOff, isQuestionField, cleanPaa, sameSite, siteOf, suggestInternalLinks, linkResearch,

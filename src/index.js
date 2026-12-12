@@ -28843,6 +28843,8 @@ function _briefStripHtml(h) {
     .trim();
 }
 // ── Output-language lever: body `language` (code or full name) overrides env OUTPUT_LANGUAGE; default English ──
+// One language for the whole Pre-Write brief: prompt contract and repair of English leftovers (owner 2026-12-12).
+const _pwbLanguage = require('./prewrite-language.cjs');
 function _langPrefix(input) {
   var raw = String(input || process.env.OUTPUT_LANGUAGE || 'en').trim();
   var map = { en:'English', nl:'Dutch', zh:'Chinese (Simplified)', 'zh-cn':'Chinese (Simplified)', 'zh-tw':'Chinese (Traditional)', cn:'Chinese (Simplified)', de:'German', fr:'French', es:'Spanish', it:'Italian', pt:'Portuguese', ja:'Japanese', ko:'Korean', ar:'Arabic', ru:'Russian', hi:'Hindi', tr:'Turkish', pl:'Polish', sv:'Swedish', da:'Danish', fi:'Finnish', nb:'Norwegian', no:'Norwegian' };
@@ -62558,9 +62560,9 @@ ${claimsBlock.slice(0,2400)}`;
         _pwbGeminiAttempts=_gi+1; _pwbGeminiModelUsed=_model;
         try{
           const ctrl2=new AbortController(); const _t2=setTimeout(()=>ctrl2.abort(),75000);
-          const r2=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${_model}:generateContent?key=${geminiKey}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:_langPrefix(language)+finalPrompt}]}],generationConfig:{temperature:0.4,maxOutputTokens:_PWB_BRIEF_MAX_OUTPUT,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}}),signal:ctrl2.signal});
+          const r2=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${_model}:generateContent?key=${geminiKey}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:_langPrefix(language)+_pwbLanguage.contract(language)+finalPrompt}]}],generationConfig:{temperature:0.4,maxOutputTokens:_PWB_BRIEF_MAX_OUTPUT,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}}),signal:ctrl2.signal});
           clearTimeout(_t2); _pwbGeminiStatus=r2.status; const _txt=await r2.text(); let _json={}; try{_json=_txt?JSON.parse(_txt):{}}catch(_je){}
-          if(r2.ok){_pwbRecordUsage('full_brief',_model,_json,{prompt_chars:(_langPrefix(language)+finalPrompt).length,max_output_tokens:_PWB_BRIEF_MAX_OUTPUT,elapsed_ms:Date.now()-_pwbGeminiNetworkStartedAt});d2=_json;break}
+          if(r2.ok){_pwbRecordUsage('full_brief',_model,_json,{prompt_chars:(_langPrefix(language)+_pwbLanguage.contract(language)+finalPrompt).length,max_output_tokens:_PWB_BRIEF_MAX_OUTPUT,elapsed_ms:Date.now()-_pwbGeminiNetworkStartedAt});d2=_json;break}
           _pwbGeminiError=((_json.error&&_json.error.message)||_txt||('Gemini '+r2.status)).slice(0,700);
           console.warn('[prewrite-brief] Gemini model',_model,'attempt',_pwbGeminiAttempts,'failed:',r2.status,_pwbGeminiError.slice(0,220));
           if(!(r2.status===429||r2.status>=500))break;
@@ -62591,9 +62593,9 @@ ${claimsBlock.slice(0,2400)}`;
       const _model=_pwbGeminiModelUsed||_pwbBriefPrimary;
       try{
         const ctrl3=new AbortController(); const _t3=setTimeout(()=>ctrl3.abort(),75000);
-        const r3=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${_model}:generateContent?key=${geminiKey}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:_langPrefix(language)+finalPrompt}]}],generationConfig:{temperature:0.2,maxOutputTokens:_PWB_BRIEF_MAX_OUTPUT,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}}),signal:ctrl3.signal});
+        const r3=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${_model}:generateContent?key=${geminiKey}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:_langPrefix(language)+_pwbLanguage.contract(language)+finalPrompt}]}],generationConfig:{temperature:0.2,maxOutputTokens:_PWB_BRIEF_MAX_OUTPUT,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}}),signal:ctrl3.signal});
         clearTimeout(_t3); const _txt3=await r3.text(); let _j3={}; try{_j3=_txt3?JSON.parse(_txt3):{}}catch(_je){}
-        if(r3.ok){_pwbRecordUsage('full_brief_parse_retry',_model,_j3,{prompt_chars:(_langPrefix(language)+finalPrompt).length,max_output_tokens:_PWB_BRIEF_MAX_OUTPUT,elapsed_ms:Date.now()-_pwbStartedAt});
+        if(r3.ok){_pwbRecordUsage('full_brief_parse_retry',_model,_j3,{prompt_chars:(_langPrefix(language)+_pwbLanguage.contract(language)+finalPrompt).length,max_output_tokens:_PWB_BRIEF_MAX_OUTPUT,elapsed_ms:Date.now()-_pwbStartedAt});
           const _raw3=(_j3.candidates&&_j3.candidates[0]&&_j3.candidates[0].content&&_j3.candidates[0].content.parts&&_j3.candidates[0].content.parts[0]&&_j3.candidates[0].content.parts[0].text)||'';
           const _p3=_pwbJsonRepair.parseBriefJson(_raw3,_repairJsonG); if(_p3.obj){_pwbParsed=_p3;_pwbParsed.how='retry_'+_p3.how;}
           _pwbFinish=(_j3.candidates&&_j3.candidates[0]&&_j3.candidates[0].finishReason)||_pwbFinish;_pwbRawChars=_raw3.length||_pwbRawChars;}
@@ -62623,6 +62625,16 @@ ${claimsBlock.slice(0,2400)}`;
     if(brief&&typeof brief==='object'&&_pwbAiQuestion){brief.customer_question=_pwbAiQuestion;const _paa=Array.isArray(brief.paa_questions)?brief.paa_questions:[],_qn=x=>String(typeof x==='string'?x:(x&&x.question)||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
      if(!_paa.some(x=>_qn(x)===_qn(_pwbAiQuestion.text)))brief.paa_questions=[_pwbAiQuestion.text].concat(_paa);}
     if(!brief || typeof brief!=='object') return res.status(502).json({success:false,stage:'gemini_parse',retryable:true,error:'Generated Prewrite Brief was not a valid object.'});
+    // One language for the whole brief (owner 2026-12-12: "de brief zou niet gemengd moeten zijn"): readable fields still in
+    // English are translated in one extra call, only when found. A failed call leaves the brief as it is.
+    try{const _pwbLangReview=await _pwbLanguage.repairLanguage(brief,language,async function(items,name){
+      const _lp='Translate each "text" into '+name+'. Keep the meaning, proper names (companies, products), acronyms and URLs. Text in quotation marks that is already in '+name+' stays as it is. Return ONLY a JSON object that maps each "id" to its translation.\n\n'+JSON.stringify(items);
+      const _lc=new AbortController(),_lt=setTimeout(function(){_lc.abort();},30000);
+      try{const _lr=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${geminiKey}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:_lp}]}],generationConfig:{temperature:0,maxOutputTokens:8192,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}}),signal:_lc.signal});
+        if(!_lr.ok)return null;const _lj=await _lr.json();_pwbRecordUsage('language_repair',GEMINI_MODEL,_lj,{prompt_chars:_lp.length,max_output_tokens:8192});
+        return JSON.parse(((((_lj.candidates||[])[0]||{}).content||{}).parts||[]).map(function(x){return x.text||'';}).join(''));
+      }finally{clearTimeout(_lt);}
+    });if(_pwbLangReview.found)brief.language_review=_pwbLangReview;}catch(_le){console.warn('[prewrite-brief] language repair skipped:',String(_le&&_le.message||_le).slice(0,120));}
     const _pwbText=function(v){if(typeof v==='string')return v.trim();if(v&&typeof v==='object'&&!Array.isArray(v)){for(const k of ['title','text','value','summary','answer','recommendation','reason','gap','name']){if(typeof v[k]==='string'&&v[k].trim())return v[k].trim();}}return '';};
     ['recommended_title_h1','top10_gap','ai_overview_status'].forEach(function(k){brief[k]=_pwbText(brief[k]);});
     if(Array.isArray(brief.competitor_table)){
