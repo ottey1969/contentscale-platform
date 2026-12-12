@@ -101,7 +101,7 @@ async function google({question,env,fetchImpl,language,country}){
   const c=data&&data.candidates&&data.candidates[0];
   const answer=answerPart((c&&c.content&&c.content.parts||[]).map(p=>p.text||'').join(''));
   if(!answer)return {status:'NO_ANSWER'};
-  const urls=urlsOf((c.groundingMetadata&&c.groundingMetadata.groundingChunks||[]).map(x=>x&&x.web&&x.web.uri));
+  const urls=urlsOf((await Promise.all((c.groundingMetadata&&c.groundingMetadata.groundingChunks||[]).map(x=>resolveGrounding(fetchImpl,x&&x.web&&x.web.uri)))).filter(Boolean));
   const note=refused?refusedBy+' refused ('+refused.provider+(refused.detail?': '+refused.detail:'')+'); this is the Gemini answer, not the AI Overview.'
    :shown===true?'Google shows an AI Overview for this question, but Serper.dev does not return its text; this is the Gemini answer.'
    :shown===false?'Google showed no AI Overview for this question; this is the Gemini answer.'
@@ -151,6 +151,14 @@ async function copilot({question,env,fetchImpl}){
  const answer=[data&&data.header,blocksText(data&&data.text_blocks)].filter(Boolean).map(s=>String(s).trim()).join('\n');
  if(!answer)return {status:'NO_ANSWER'};
  return {status:'SUCCESS',provider:'Microsoft Copilot (SerpApi)',text:format(answer,urlsOf((data.references||[]).map(r=>r&&r.link)))};
+}
+// Gemini cites through Google's grounding redirects (vertexaisearch.cloud.google.com), not the pages themselves (owner
+// 2026-12-12). The redirect is read without following it; its Location is the page. An unresolved redirect is left out.
+async function resolveGrounding(fetchImpl,u){
+ if(!u||!/^https:\/\/vertexaisearch\.cloud\.google\.com\/grounding-api-redirect\//i.test(String(u)))return u||'';
+ try{const r=await fetchImpl(u,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(5000)});
+  const loc=r&&r.headers&&typeof r.headers.get==='function'?r.headers.get('location'):null;
+  return r&&r.status>=300&&r.status<400&&loc&&/^https:\/\//i.test(loc)&&!/vertexaisearch\.cloud\.google\.com/i.test(loc)?loc:'';}catch{return ''}
 }
 const HANDLERS={google_aio:google,chatgpt,perplexity,claude,copilot};
 
