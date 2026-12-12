@@ -669,6 +669,8 @@ const writerFields = new Set(['keyword','language','search_intent','content_deci
 // Spanish brief).
 const COMPETITOR_PLACEHOLDER = { es: 'una página del ranking', nl: 'een pagina uit de ranking', de: 'eine rankende Seite', fr: 'une page du classement', pt: 'uma página do ranking', it: 'una pagina in classifica' };
 function competitorPlaceholder(language) { return COMPETITOR_PLACEHOLDER[String(language || '').trim().toLowerCase().slice(0, 2)] || 'a ranking page'; }
+// A competitor row with nothing to add (another intent): "N/A", "No aplica", "Niet van toepassing", "None" (owner 2026-12-12).
+const NOTHING_TO_ADD = /^\s*(?:n\/?a\b|none\b|nothing\b|no\s+aplica\b|ninguno\b|niet\s+van\s+toepassing\b|geen\b|nicht\s+zutreffend\b|-+\s*$)/i;
 function writerBrief(brief) {
   const ownUrl = brief.website_evidence?.origin || brief.first_party_offers?.[0]?.url || brief.content_decision?.closest_existing_url;
   const sites = competitorSites({ competitorTable: brief.competitor_table, ownUrl });
@@ -698,8 +700,10 @@ function writerBrief(brief) {
   const gaps = (Array.isArray(brief.competitor_table) ? brief.competitor_table : []).map((entry, index) => ({
     position: Number(entry?.rank) || index + 1,
     has: safe(String(entry?.what_they_have || '')), gap: safe(String(entry?.the_gap || '')), add: safe(String(entry?.what_to_add || ''))
-  })).filter(entry => entry.gap || entry.add);
+  })).filter(entry => (entry.gap || entry.add) && !NOTHING_TO_ADD.test(entry.add));
   if (gaps.length) writer.competition_gaps = gaps;
+  // A quick fact without a value tells the writer nothing (owner 2026-12-12: "Regulación Relevante (España)" with no value).
+  if (Array.isArray(writer.quick_facts)) writer.quick_facts = writer.quick_facts.filter(f => !f || typeof f !== 'object' || String(f.value ?? '').trim());
   return writer;
 }
 
