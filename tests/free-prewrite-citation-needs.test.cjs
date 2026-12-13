@@ -33,7 +33,8 @@ test('Generator: citation_needs is kept for a checked system (max 3, plain text)
 
 const KEY='f'.repeat(64);
 const BRIEF={language:'en',keyword:'how to know if chatgpt mentions my company',
- content_decision:{recommended_treatment:'CREATE_NEW_PAGE'},
+ // An existing page (owner 2026-12-13: a new page cannot be cited yet; that case is in free-prewrite-ai-answer-feedback).
+ content_decision:{recommended_treatment:'EXPAND_EXISTING_PAGE'},
  meta_package:{h1:'How to know if ChatGPT mentions your company'},
  ai_systems_analysis:{
   google_aio:{checked:true,answer_summary:'Google lists three checks.',domain_citations:[],exact_page_citations:[],citation_sources:[],citation_needs:['Google: a numbered checklist in the first screen.']},
@@ -52,7 +53,7 @@ test('Step 1: own site cited only for the own domain; per AI system what it take
  try{
   const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/api/free-pre-write/result',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({success:true,status:'open',language:'en',region:'us',
-   website:'https://contentscale.site/',keyword:BRIEF.keyword,target:{mode:'CREATE',url:'https://contentscale.site/chatgpt-mentions/'},instructions:'CREATE',brief:BRIEF})}));
+   website:'https://contentscale.site/',keyword:BRIEF.keyword,target:{mode:'EXPAND',url:'https://contentscale.site/chatgpt-mentions/'},instructions:'EXPAND',brief:BRIEF})}));
   await page.route('**/api/free-pre-write/implementation-report',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({success:true,history:[],editor_brief:{}})}));
   await page.goto(base+'/free-pre-write/r?lang=en#'+KEY);
   const box=page.locator('#brief-readable');await box.waitFor({state:'visible'});

@@ -18,8 +18,9 @@ function screenManualAnswers(manualAi, query, googleSource, question) {
   const rejected = {};
   if (!manualAi || typeof manualAi !== 'object') return rejected;
   for (const k of ENGINE_KEYS) {
-    const v = String(manualAi[k] || '').trim();
+    const v = research.salvageAnswer(String(manualAi[k] || '').trim());
     if (!v) continue;
+    manualAi[k] = v;
     const check = k === 'google_aio' ? research.validateGoogle(v, googleSource, query, true, question) : research.validateAnswer(v, query, question);
     if (!check.valid) { rejected[k] = { answer: v, reason: check.reason, message: check.message }; manualAi[k] = ''; }
   }
@@ -176,4 +177,4 @@ function leadsForMarket(leads, region) {
   });
 }
 
-module.exports = { leadsForMarket, NOT_A_SOURCE, questionFromRequest, ENGINE_KEYS, stripTracking, aiSourceLeads, officialSourcesWithoutAiLeads, validateAnswer, validateGoogle, googleSourceOf, googleEvidence, screenManualAnswers, isValidAnswer, researchForRequest, attachToBrief, refreshAfterMissingOnly, scriptVersion, scriptTags };
+module.exports = { salvageAnswer: research.salvageAnswer, leadsForMarket, NOT_A_SOURCE, questionFromRequest, ENGINE_KEYS, stripTracking, aiSourceLeads, officialSourcesWithoutAiLeads, validateAnswer, validateGoogle, googleSourceOf, googleEvidence, screenManualAnswers, isValidAnswer, researchForRequest, attachToBrief, refreshAfterMissingOnly, scriptVersion, scriptTags };

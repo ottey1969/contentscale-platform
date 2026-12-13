@@ -133,6 +133,17 @@
       try { await Promise.all(Array.from(form.querySelectorAll('.ai-fetch')).filter(b => !b.disabled).map(one)); } finally { busy(all, false); }
     });
   }
+  // A Google/Gemini answer needs its source, or the research rejects it (owner 2026-12-13: the brief said nothing was
+  // added). Asked here, before sending, instead of a silent "not researched" in the report.
+  function googleSourceMissing(form) {
+    const field = form.querySelector('[name="ai-google_aio"]'), select = form.querySelector('[name=google-source]');
+    if (!field || !select || !field.value.trim() || select.value) return false;
+    select.setCustomValidity(select.dataset.missing || 'Choose the Google source.');
+    select.reportValidity();
+    select.addEventListener('change', () => select.setCustomValidity(''), { once: true });
+    select.focus();
+    return true;
+  }
   // The five AI systems (owner 2026-11-28), sent with a new brief and with a correction afterwards.
   const evidence = form => ({
     ai_question: form.get('ai-question') || '', google_source: form.get('google-source') || '',
@@ -195,6 +206,7 @@
     wireFetch(intake, () => (intake.querySelector('[name=keyword]').value || '').trim(), () => (intake.querySelector('[name=country]').value || '').trim());
     intake.addEventListener('submit', async event => {
       event.preventDefault();
+      if (googleSourceMissing(intake)) return;
       const submit = intake.querySelector('button[type=submit]');
       busy(submit, true);
       status.textContent = labels[6];
@@ -367,19 +379,27 @@
     if (ai || aioGap.length) {
       section(t.ai);
       const names = { google_aio: 'Google AI Overview / Gemini', chatgpt: 'ChatGPT Search', perplexity: 'Perplexity', claude: 'Claude', copilot: 'Microsoft Copilot' };
+      // Why a pasted answer was not used (owner 2026-12-13): the research keeps the reason per system.
+      const observed = Object.fromEntries(arr(b.prewrite_ai_answer_research?.observations).map(o => [o && o.engine === 'google' ? 'google_aio' : o && o.engine, o]));
+      // A new page cannot be cited yet (owner 2026-12-13: "het kan niet, is een nieuwe page"); research only has no own site.
+      const newPage = !/^(EXPAND|OPTIMI[SZ]E)_EXISTING_PAGE$/.test(String(b.content_decision?.recommended_treatment || '').toUpperCase());
       for (const key of Object.keys(names)) {
         const x = ai && ai[key];
         const extra = key === 'google_aio' ? aioGap : [];
-        if (!x && !extra.length) continue;
+        const o = observed[key];
+        const notUsed = !(x && x.checked) && o && o.validation_status === 'invalid' && o.error_reason;
+        if (!x && !extra.length && !notUsed) continue;
         const checked = !!(x && x.checked);
-        addText(box, 'h4', names[key] + (checked || extra.length ? '' : ' · ' + t.notChecked));
+        addText(box, 'h4', names[key] + (checked || extra.length ? '' : ' · ' + (notUsed ? t.aiNotUsed : t.notChecked)));
+        if (notUsed) addText(box, 'p', t.aiNotUsed + ': ' + ((t.aiReasons || {})[o.error_reason] || o.error_message || o.error_reason));
         if (checked) {
           if (str(x.answer_summary)) addText(box, 'p', x.answer_summary);
           const recommends = arr(x.recommended_companies).map(textOf).join(', ');
           if (recommends) addText(box, 'p', t.recommends + ': ' + recommends);
           // Cited means the own domain among the cited domains or pages; a competitor page is not your site.
           const cited = !!own && [...arr(x.domain_citations), ...arr(x.exact_page_citations)].some(d => hostOf(d) === own);
-          addText(box, 'p', t.ownCited + ': ' + (cited ? t.yes : t.no));
+          if (own && !newPage) addText(box, 'p', t.ownCited + ': ' + (cited ? t.yes : t.no));
+          else if (own && newPage) addText(box, 'p', cited ? t.citedOther : t.newPageCite);
           const sources = arr(x.citation_sources).map(s => [s.source_name, s.exact_url].filter(Boolean).join(' · ')).filter(Boolean);
           if (sources.length) { addText(box, 'p', t.sources + ':'); list(sources); }
         }
@@ -628,6 +648,7 @@
     };
     adjust.onsubmit = async event => {
       event.preventDefault();
+      if (googleSourceMissing(adjust)) return;
       const previousKey = key;
       key = newKey();
       busy(adjust.querySelector('button[type=submit]'), true);

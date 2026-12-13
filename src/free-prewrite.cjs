@@ -9,6 +9,7 @@ const { resolveTarget, editorInstructions, registerRoutes } = require('./prewrit
 const weeklyLimit = require('./free-weekly-limit.cjs');
 const { ownerSessionValid } = require('./owner-session.cjs');
 const aiFetch = require('./prewrite-ai-fetch.cjs');
+const research = require('../public/prewrite-ai-answer-research.js');
 const { countryLanguage } = require('./country-language.cjs');
 
 const ROOT = '/free-pre-write';
@@ -45,6 +46,7 @@ const fetchLabels = {
   nl: ['Automatisch ophalen', 'Alle antwoorden ophalen', 'Bezig met ophalen…', 'Niet gekoppeld (geen API-sleutel): plak het antwoord hierboven met de hand.', 'Ophalen mislukt', 'Vul eerst de vraag of het onderwerp in.', 'Stelt de vraag hierboven aan elk gekoppeld AI-systeem en vult het antwoord in met de bronnen die het noemt. Alleen voor de eigenaar.', 'Plak het antwoord hierboven met de hand.'],
   es: ['Obtener automáticamente', 'Obtener todas las respuestas', 'Obteniendo…', 'No conectado (sin clave API): pega la respuesta arriba a mano.', 'No se pudo obtener', 'Escribe primero la pregunta o el tema.', 'Hace la pregunta de arriba a cada sistema de IA conectado y rellena su respuesta con las fuentes que cita. Solo para el propietario.', 'Pega la respuesta arriba a mano.']
 };
+const googleMissing = { en: "Choose where the Google answer comes from (Google AI Overview or Gemini), or leave the field empty.", nl: "Kies waar het Google-antwoord vandaan komt (Google AI Overview of Gemini), of laat het veld leeg.", es: "Elige de dónde viene la respuesta de Google (Google AI Overview o Gemini), o deja el campo vacío." };
 function aiFields(lang) {
   const l = aiLabels[lang];
   const p = promptLabels[lang];
@@ -52,7 +54,7 @@ function aiFields(lang) {
   const sources = ['', 'ai_overview', 'gemini', 'no_ai_overview'].map((value, index) => `<option value="${value}">${l[4 + index]}</option>`).join('');
   return `<fieldset class="ai"><legend>${l[0]}</legend><p>${l[1]}</p><label>${l[2]}<input name="ai-question" maxlength="300"></label>
     <label>${p[0]}<textarea class="ai-prompt" rows="12" readonly></textarea></label><p><button type="button" class="ai-prompt-copy">${p[1]}</button> <span class="ai-prompt-status" role="status"></span></p>
-    <label>${l[3]}<select name="google-source">${sources}</select></label>
+    <label>${l[3]}<select name="google-source" data-missing="${googleMissing[lang]}">${sources}</select></label>
     <p class="ai-fetch-row" hidden><button type="button" class="ai-fetch-all">${f[1]}</button> <span>${f[6]}</span></p>
     ${aiEngines.map((engine, index) => `<label>${l[8 + index]}<textarea name="ai-${engine}" rows="4" maxlength="12000"></textarea></label><p class="ai-fetch-row" hidden><button type="button" class="ai-fetch" data-engine="${engine}">${f[0]}</button> <span class="ai-fetch-note" data-engine="${engine}" role="status"></span></p>`).join('')}</fieldset>`;
 }
@@ -88,7 +90,7 @@ function manualEvidence(raw) {
   if (typeof raw !== 'object' || Array.isArray(raw)) return null;
   const text = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
   const out = { ai_question: text(raw.ai_question, 300), google_source: ['ai_overview', 'gemini', 'no_ai_overview'].includes(raw.google_source) ? raw.google_source : '' };
-  for (const engine of aiEngines) out[engine] = text(raw[engine], 12000);
+  for (const engine of aiEngines) out[engine] = research.salvageAnswer(text(raw[engine], 12000));
   if (out.ai_question) out.ai_question_source = 'free_pre_write_owner';
   return out;
 }
@@ -117,7 +119,7 @@ const offerTexts = {
     no_relevant_offer_observed: 'No se encontraron ofertas relevantes en las páginas consultadas.', discovery_failed: 'No se pudieron leer las páginas encontradas.', discovery_incomplete: 'Todavía faltan datos del sitio.', relevant_offer_observed: 'Se han consultado estas páginas. Comprueba el funcionamiento y las condiciones de acceso antes de hacer afirmaciones.' }
 };
 const readableTexts = {
-  en: { intro: 'The brief in plain words, one topic per block, for you and for a writer or editor. Copy brief and Download below give the full brief, which an AI can also use.',
+  en: { aiNotUsed: "Answer received but not used", newPageCite: "New page: not published yet, so it cannot be cited yet.", citedOther: "Your site is cited, with another page", aiReasons: {"prompt_echo": "The pasted text is the research prompt, not the answer. Paste only the answer of the AI system.", "source_not_chosen": "Choose where this Google answer comes from: Google AI Overview or Gemini.", "source_conflict": "\"No AI Overview shown\" is selected, but there is text in the field.", "too_short": "Too short to be an AI answer.", "placeholder": "This is a placeholder, not an AI answer.", "query_only": "This is only the question, not the answer.", "context_contaminated": "The answer mentions ContentScale’s own workflow, so it came from a chat that knew the task. Ask the question in a new chat."}, intro: 'The brief in plain words, one topic per block, for you and for a writer or editor. Copy brief and Download below give the full brief, which an AI can also use.',
     decision: 'What to do', create: 'New page', expand: 'Expand the existing page', page: 'Page', h1: 'H1 (main heading)', title: 'SEO title', description: 'Meta description', slug: 'Address',
     intent: 'Search intent', opening: 'Start the page with this answer', takeaways: 'Key takeaways', who: 'Who it is for', why: 'Why it matters', facts: 'Quick facts',
     outline: 'Page plan: sections in this order', words: 'about § words', cover: 'Cover', hook: 'Sentence AI systems can quote',
@@ -127,7 +129,7 @@ const readableTexts = {
     questions: 'Questions to answer on the page', faqIdeas: 'More FAQ ideas', eeat: 'Evidence and trust (E-E-A-T)', trust: 'Trust signals', experience: 'Experience to include', leads: 'Source leads from AI answers: not verified, check before use',
     balance: 'Balanced view', limits: 'Limitations', notFor: 'Not for', compare: 'Comparisons', useCases: 'Use cases', conclusion: 'Conclusion', recap: 'Recap', outlook: 'Outlook', recommendation: 'Recommendation',
     verify: 'Check before you write it down', plan: 'Steps', noOfficial: 'Fewer than 2 official sources were found. Add an official source (government, standards body, official documentation) before you state a fact that needs one.' },
-  nl: { intro: 'De brief in gewone woorden, per onderwerp, voor jou en voor een schrijver of redacteur. Kopieer brief en Download hieronder geven de volledige brief, die ook een AI kan gebruiken.',
+  nl: { aiNotUsed: "Antwoord ontvangen maar niet gebruikt", newPageCite: "Nieuwe pagina: nog niet gepubliceerd, dus nog niet te citeren.", citedOther: "Je site wordt geciteerd, met een andere pagina", aiReasons: {"prompt_echo": "De geplakte tekst is de onderzoeksprompt, niet het antwoord. Plak alleen het antwoord van het AI-systeem.", "source_not_chosen": "Kies waar dit Google-antwoord vandaan komt: Google AI Overview of Gemini.", "source_conflict": "\"Geen AI Overview getoond\" is gekozen, maar er staat tekst in het veld.", "too_short": "Te kort voor een AI-antwoord.", "placeholder": "Dit is een invultekst, geen AI-antwoord.", "query_only": "Dit is alleen de vraag, niet het antwoord.", "context_contaminated": "Het antwoord noemt de werkwijze van ContentScale zelf, dus het kwam uit een chat die de opdracht kende. Stel de vraag in een nieuwe chat."}, intro: 'De brief in gewone woorden, per onderwerp, voor jou en voor een schrijver of redacteur. Kopieer brief en Download hieronder geven de volledige brief, die ook een AI kan gebruiken.',
     decision: 'Wat te doen', create: 'Nieuwe pagina', expand: 'Bestaande pagina uitbreiden', page: 'Pagina', h1: 'H1 (hoofdkop)', title: 'SEO-titel', description: 'Metabeschrijving', slug: 'Adres',
     intent: 'Zoekintentie', opening: 'Begin de pagina met dit antwoord', takeaways: 'Belangrijkste punten', who: 'Voor wie', why: 'Waarom het ertoe doet', facts: 'Korte feiten',
     outline: 'Paginaplan: secties in deze volgorde', words: 'ca. § woorden', cover: 'Behandel', hook: 'Zin die AI-systemen kunnen citeren',
@@ -137,7 +139,7 @@ const readableTexts = {
     questions: 'Vragen die de pagina beantwoordt', faqIdeas: 'Meer FAQ-ideeën', eeat: 'Bewijs en vertrouwen (E-E-A-T)', trust: 'Vertrouwenssignalen', experience: 'Ervaring om op te nemen', leads: 'Bronnen uit AI-antwoorden: niet gecontroleerd, eerst nakijken',
     balance: 'Eerlijk beeld', limits: 'Beperkingen', notFor: 'Niet voor', compare: 'Vergelijkingen', useCases: 'Toepassingen', conclusion: 'Conclusie', recap: 'Samenvatting', outlook: 'Vooruitblik', recommendation: 'Aanbeveling',
     verify: 'Controleer dit voordat je het opschrijft', plan: 'Stappen', noOfficial: 'Er zijn minder dan 2 officiële bronnen gevonden. Voeg een officiële bron toe (overheid, norminstantie, officiële documentatie) voordat je een feit noemt dat er een nodig heeft.' },
-  es: { intro: 'El brief en palabras sencillas, un tema por bloque, para ti y para un redactor o editor. Copiar brief y Descargar abajo dan el brief completo, que también puede usar una IA.',
+  es: { aiNotUsed: "Respuesta recibida pero no usada", newPageCite: "Página nueva: aún no publicada, así que todavía no se puede citar.", citedOther: "Tu sitio se cita, con otra página", aiReasons: {"prompt_echo": "El texto pegado es el prompt de investigación, no la respuesta. Pega solo la respuesta del sistema de IA.", "source_not_chosen": "Elige de dónde viene esta respuesta de Google: Google AI Overview o Gemini.", "source_conflict": "Está elegido \"No se mostró AI Overview\", pero hay texto en el campo.", "too_short": "Demasiado corto para ser una respuesta de IA.", "placeholder": "Es un texto de relleno, no una respuesta de IA.", "query_only": "Es solo la pregunta, no la respuesta.", "context_contaminated": "La respuesta menciona el flujo de trabajo de ContentScale, así que viene de un chat que conocía la tarea. Haz la pregunta en un chat nuevo."}, intro: 'El brief en palabras sencillas, un tema por bloque, para ti y para un redactor o editor. Copiar brief y Descargar abajo dan el brief completo, que también puede usar una IA.',
     decision: 'Qué hacer', create: 'Página nueva', expand: 'Ampliar la página existente', page: 'Página', h1: 'H1 (título principal)', title: 'Título SEO', description: 'Meta descripción', slug: 'Dirección',
     intent: 'Intención de búsqueda', opening: 'Empieza la página con esta respuesta', takeaways: 'Puntos clave', who: 'Para quién', why: 'Por qué importa', facts: 'Datos rápidos',
     outline: 'Plan de la página: secciones en este orden', words: 'unas § palabras', cover: 'Tratar', hook: 'Frase que los sistemas de IA pueden citar',
@@ -1020,4 +1022,4 @@ async function recordWordPressApproval(pool,{id,key,snapshot,report}) {
   return result.rows[0] || null;
 }
 
-module.exports = { aiChecked, briefLanguageOf, withPerplexityAnswer, cleanTopic, prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug, generatorResponse };
+module.exports = { __test: { reportTexts: readableTexts, aiFieldsHtml: lang => aiFields(lang) }, aiChecked, briefLanguageOf, withPerplexityAnswer, cleanTopic, prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug, generatorResponse };
