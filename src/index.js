@@ -61067,6 +61067,9 @@ function _pwbExtractHttpsV506(text){
   const R=_prewriteBriefResearch||{},clean=typeof R.stripTracking==='function'?R.stripTracking:function(u){return u;},notSource=R.NOT_A_SOURCE instanceof RegExp?R.NOT_A_SOURCE:/$^/;
   return Array.from(new Set((String(text||'').match(/https:\/\/[^\s<>\]\[()"'`]+/gi)||[]).map(u=>clean(String(u).replace(/[)\]>,.;]+$/,''))).filter(u=>u&&/^https:/i.test(u)&&!notSource.test(u))));
 }
+// A status instead of a summary ("not checked" copied from the template, then translated: owner 2026-12-13 saw "NIET
+// GECONTROLEERD" above a pasted Gemini answer). For a checked system the real answer replaces it.
+const _PWB_NOT_CHECKED_TEXT_V506=/^\W*(?:not (?:checked|researched|available)|niet (?:gecontroleerd|onderzocht|gecheckt|beschikbaar)|no (?:comprobado|verificado|investigado|revisado|disponible)|nicht (?:geprüft|überprüft|recherchiert)|non (?:vérifié|contrôlé|recherché)|n\/?a|none|geen|ninguno|-+)?\W*$/i;
 function _pwbCanonicalizeAiAnalysisV506(b){
   if(!b||typeof b!=='object')return b;
   const ae=b.ai_system_evidence&&typeof b.ai_system_evidence==='object'?b.ai_system_evidence:{};
@@ -61076,7 +61079,7 @@ function _pwbCanonicalizeAiAnalysisV506(b){
     const ev=ae[k]&&typeof ae[k]==='object'?ae[k]:{},old=prior[k]&&typeof prior[k]==='object'?prior[k]:{},raw=String(ev.text||'').trim(),checked=ev.checked===true;
     const urls=_pwbExtractHttpsV506(raw);
     let summary=String(old.answer_summary||'').trim();
-    if(checked&&(!summary||/^not checked$/i.test(summary))&&raw){let a=raw;const at=a.toUpperCase().indexOf('RESOURCES:');if(at>=0)a=a.slice(0,at);summary=a.replace(/^ANSWER:\s*/i,'').trim().slice(0,900);}
+    if(checked&&(!summary||_PWB_NOT_CHECKED_TEXT_V506.test(summary))&&raw){let a=raw;const at=a.toUpperCase().indexOf('RESOURCES:');if(at>=0)a=a.slice(0,at);summary=a.replace(/^ANSWER:\s*/i,'').trim().slice(0,900);}
     out[k]={checked:checked,evidence_source:checked?String(ev.source||'manual'):'not_checked',answer_summary:checked?summary:'NOT CHECKED',recommended_companies:checked&&Array.isArray(old.recommended_companies)?old.recommended_companies:[],mentioned_companies:checked&&Array.isArray(old.mentioned_companies)?old.mentioned_companies:[],domain_citations:checked&&Array.isArray(old.domain_citations)?old.domain_citations:[],exact_page_citations:checked&&Array.isArray(old.exact_page_citations)?old.exact_page_citations.filter(u=>urls.includes(String(u))):[],citation_sources:checked?urls.map(function(u){let host='';try{host=new URL(u).hostname.replace(/^www\./,'');}catch(_e){}return {source_name:host||'Source',page_title:'',exact_url:u};}):[],citation_needs:checked&&Array.isArray(old.citation_needs)?old.citation_needs.filter(x=>typeof x==='string'&&x.trim()).map(x=>x.trim().slice(0,300)).slice(0,3):[],raw_evidence_chars:raw.length};
   });
   b.ai_systems_analysis=out;
