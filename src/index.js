@@ -60960,8 +60960,16 @@ function _pwbFinalPublicationPass(b){
     const floor=Math.max(24,Math.floor(max*0.62)),sp=cut.lastIndexOf(' ');
     if(sp>=floor)cut=cut.slice(0,sp);
     // Never end on a connector or punctuation (owner 2026-12-13: "…kopen: PVC, dikte &").
-    const _dangling=/(?:[\s,;:|\/+&\-–—]+|\s(?:and|or|of|the|with|for|to|a|an|en|of|met|voor|van|de|het|een|in|op|y|o|e|con|para|por|del|de|la|el|los|las|en|und|oder|mit|für|et|ou|avec|pour))+$/i;
+    const _dangling=/(?:[\s,;:|\/+&\-–—]+|\s(?:and|or|of|the|with|for|to|a|an|en|of|met|voor|van|de|het|een|in|op|over|bij|naar|je|jouw|uw|mijn|ons|onze|dit|deze|die|about|from|at|on|by|your|my|our|this|these|its|their|sobre|tu|tus|su|sus|mi|este|esta|y|o|e|con|para|por|del|de|la|el|los|las|en|und|oder|mit|für|et|ou|avec|pour))+$/i;
     let _prev;do{_prev=cut;cut=cut.replace(_dangling,'').trim();}while(cut!==_prev&&cut);
+    // A title keeps whole parts (owner 2026-12-14: "…kopen: gids, soorten" lost the rest of its list): when the part after
+    // the last ":", "|", "–" or " - " was cut inside a list, the title ends before that part.
+    if(max<=70){const _sep=/\s*(?::|\||–|—|\s-\s)\s*/g;let _m,_last=-1;while((_m=_sep.exec(cut)))_last=_m.index;
+      if(_last>=20&&/,|&|\s(?:and|en|y|und|et)\s/i.test(cut.slice(_last+1)))cut=cut.slice(0,_last).trim();}
+    // A description ends at its last full sentence when at least 110 characters are left; otherwise on a whole word with
+    // "…", never with a period after half a sentence.
+    else{const _ends=[...cut.matchAll(/[.!?](?=\s|$)/g)].map(x=>x.index+1).filter(i=>i>=110);
+      cut=_ends.length?cut.slice(0,_ends[_ends.length-1]).trim():(/[.!?]$/.test(cut)?cut:cut.slice(0,max-1).trim()+'…');}
     return cut.slice(0,max).trim();
   };
   const _metaAdjustments=[];
@@ -60969,7 +60977,7 @@ function _pwbFinalPublicationPass(b){
   if(_titleBefore.length>60){mp.seo_title=_metaTrim(_titleBefore,60,60);_metaAdjustments.push({field:'seo_title',from:_titleBefore.length,to:mp.seo_title.length,reason:'hard_max_60'});}
   if(_descBefore.length>160){
     let d=_metaTrim(_descBefore,159,159);
-    if(d&&d.length<160&&!/[.!?]$/.test(d)&&d.length<=158)d+='.';
+    if(d&&d.length<160&&!/[.!?…]$/.test(d)&&d.length<=158)d+='.';
     mp.meta_description=d;_metaAdjustments.push({field:'meta_description',from:_descBefore.length,to:d.length,reason:'hard_max_160_target_150_159'});
   }
   b.meta_package=mp;
