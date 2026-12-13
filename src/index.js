@@ -2099,7 +2099,7 @@ const _badgeInflight = new Map();
 const _badgeOffDomains = new Set(['contentscale.site', 'app.contentscale.site']);
 
 // ── Public sitemap + robots (registered BEFORE express.static so it always wins) ──
-const SITEMAP_PATHS = ['/', '/nl/', '/es/', '/blog', '/tools', '/handleiding', '/seo-audit', '/audit-process/nl', '/audit-process/en-gb', '/audit-process/en-us', '/audit-process/es']; // edit: public pages only, keep gated tools out
+const SITEMAP_PATHS = ['/', '/nl/', '/es/', '/blog', '/tools', '/handleiding', '/seo-audit', '/audit-process/nl', '/audit-process/en-gb', '/audit-process/en-us', '/audit-process/es', '/pre-write-intelligence/nl', '/pre-write-intelligence/en-gb', '/pre-write-intelligence/en-us', '/pre-write-intelligence/es']; // edit: public pages only, keep gated tools out
 app.get('/sitemap.xml', (req, res) => {
   const base = 'https://app.contentscale.site';
   const today = new Date().toISOString().slice(0, 10);
@@ -18227,6 +18227,16 @@ return result;
 
                // Public, read-only explanation of the Audit process. These pages contain no
                // client data or admin controls and can safely be shared before an audit starts.
+               // Owner 2026-12-13: Pre-Write Brief Intelligence page (free research), same design as /audit-process.
+               app.get('/pre-write-intelligence/en', (req,res) => res.redirect(302,'/pre-write-intelligence/en-gb'));
+               app.get(/^\/pre-write-intelligence\/?$/, (req,res) => {
+                 const al=String(req.headers['accept-language']||'').toLowerCase();
+                 res.redirect(302,'/pre-write-intelligence/'+(al.startsWith('nl')?'nl':(al.startsWith('es')?'es':(al.startsWith('en-gb')?'en-gb':'en-us'))));
+               });
+               app.get(/^\/pre-write-intelligence\/(nl|en-gb|en-us|es)\/?$/, (req,res) => {
+                 res.set('Cache-Control','no-cache');
+                 res.type('html').send(require('./prewrite-process-page.cjs').renderPrewriteProcessPage(req.params[0]));
+               });
                app.get('/audit-process/en', (req,res) => res.redirect(302,'/audit-process/en-gb'));
                // Owner 2026-12-04: /audit-process (no language) gave "Cannot GET". Send it to the visitor's language.
                app.get(/^\/audit-process\/?$/, (req,res) => {

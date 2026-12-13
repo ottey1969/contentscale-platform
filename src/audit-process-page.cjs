@@ -134,7 +134,7 @@ function heroArt() {
 
 // Owner 2026-12-04: "discoverable voor google?" — indexable, canonical per language, social cards and structured data
 // that only states what the page itself says (a service offered by Ottmar; no ratings, prices or numbers).
-function seoHead(c, lang, url, htmlLang) {
+function seoHead(c, lang, url, htmlLang, serviceType = 'SEO and GEO content audit') {
   const og = { nl: 'nl_NL', 'en-gb': 'en_GB', 'en-us': 'en_US', es: 'es_ES' }[lang] || 'en_US';
   const img = 'https://app.contentscale.site/blog/images/ottmar-francisca.jpg';
   const ld = {
@@ -143,7 +143,7 @@ function seoHead(c, lang, url, htmlLang) {
       { '@type': 'WebPage', '@id': url + '#webpage', url, name: c.seoTitle, description: c.metaDesc, inLanguage: htmlLang,
         isPartOf: { '@type': 'WebSite', name: 'ContentScale', url: 'https://app.contentscale.site/' },
         breadcrumb: { '@id': url + '#breadcrumb' }, about: { '@id': url + '#service' } },
-      { '@type': 'Service', '@id': url + '#service', name: c.whatH, serviceType: 'SEO and GEO content audit', description: c.sub,
+      { '@type': 'Service', '@id': url + '#service', name: c.whatH, serviceType, description: c.sub,
         provider: { '@id': url + '#ottmar' }, areaServed: 'Worldwide', availableLanguage: ['nl', 'en', 'es'],
         hasOfferCatalog: { '@type': 'OfferCatalog', name: c.whatH, itemListElement: c.features.map(f => ({ '@type': 'Offer', itemOffered: { '@type': 'Service', name: f[1], description: f[2] } })) } },
       { '@type': 'Person', '@id': url + '#ottmar', name: c.meName, jobTitle: c.meRole.split(' · ')[0], image: img, knowsLanguage: ['nl', 'en', 'es'],
@@ -159,12 +159,14 @@ function seoHead(c, lang, url, htmlLang) {
     + '<script type="application/ld+json">' + JSON.stringify(ld).replace(/</g, '\\u003c') + '</script>';
 }
 
-function renderAuditProcessPage(lang) {
-  const c = copyFor(lang);
-  const url = 'https://app.contentscale.site/audit-process/' + lang;
+// Shared by the 20-Page Audit page and the Pre-Write Brief Intelligence page (src/prewrite-process-page.cjs).
+// opts: base ('/audit-process'), art (hero SVG), serviceType (structured data), ctas (c, openChat) → buttons HTML.
+function renderProcessPage(c, lang, opts) {
+  const base = opts.base;
+  const url = 'https://app.contentscale.site' + base + '/' + lang;
   const htmlLang = lang === 'en-gb' ? 'en-GB' : (lang === 'en-us' ? 'en-US' : lang);
-  const langLink = (code, label) => '<a class="' + (lang === code ? 'on' : '') + '" href="/audit-process/' + code + '"' + (lang === code ? ' aria-current="page"' : '') + '>' + label + '</a>';
-  const features = c.features.map((f, i) => '<article class="feat rv" style="--d:' + (i * 0.07).toFixed(2) + 's"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ICONS[f[0]] + '</svg></span><h3>' + esc(f[1]) + '</h3><p>' + esc(f[2]) + '</p></article>').join('');
+  const langLink = (code, label) => '<a class="' + (lang === code ? 'on' : '') + '" href="' + base + '/' + code + '"' + (lang === code ? ' aria-current="page"' : '') + '>' + label + '</a>';
+  const features = c.features.map((f, i) => '<article class="feat rv" style="--d:' + (i * 0.07).toFixed(2) + 's"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (opts.icons || ICONS)[f[0]] + '</svg></span><h3>' + esc(f[1]) + '</h3><p>' + esc(f[2]) + '</p></article>').join('');
   const steps = c.steps.map((s, i) => '<li class="rv" style="--d:' + (i * 0.1).toFixed(2) + 's"><b>' + (i + 1) + '</b><h3>' + esc(s[0]) + '</h3><p>' + esc(s[1]) + '</p></li>').join('');
   const decisions = c.decisions.map((d, i) => '<div class="dec rv" style="--d:' + (i * 0.05).toFixed(2) + 's"><code class="k' + i + '">' + esc(d[0]) + '</code><span>' + esc(d[1]) + '</span></div>').join('');
   const get = c.get.map(x => '<li>' + esc(x) + '</li>').join('');
@@ -200,21 +202,27 @@ section.blk{margin-top:70px}.blk>.eye{display:block}.blk h2{font-size:clamp(26px
   const openChat = "if(window.Tawk_API&&Tawk_API.maximize)Tawk_API.maximize();";
   const h1 = esc(c.h1).replace(/^([^.]+\.)/, '$1<span>').replace(/$/, '</span>');
   return '<!doctype html><html lang="' + htmlLang + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="index,follow,max-image-preview:large"><title>' + esc(c.seoTitle) + '</title><meta name="description" content="' + esc(c.metaDesc) + '">'
-    + '<link rel="canonical" href="' + url + '">' + seoHead(c, lang, url, htmlLang) + '<link rel="alternate" hreflang="nl" href="https://app.contentscale.site/audit-process/nl"><link rel="alternate" hreflang="en-GB" href="https://app.contentscale.site/audit-process/en-gb"><link rel="alternate" hreflang="en-US" href="https://app.contentscale.site/audit-process/en-us"><link rel="alternate" hreflang="es" href="https://app.contentscale.site/audit-process/es"><link rel="alternate" hreflang="x-default" href="https://app.contentscale.site/audit-process/en-us">'
+    + '<link rel="canonical" href="' + url + '">' + seoHead(c, lang, url, htmlLang, opts.serviceType) + [['nl', 'nl'], ['en-GB', 'en-gb'], ['en-US', 'en-us'], ['es', 'es'], ['x-default', 'en-us']].map(([h, l]) => '<link rel="alternate" hreflang="' + h + '" href="https://app.contentscale.site' + base + '/' + l + '">').join('')
     + '<style>' + css + '</style></head><body><main class="wrap">'
     + '<header class="nav"><div class="logo"><i>CS</i>ContentScale</div><nav class="langs" aria-label="' + esc(c.langs) + '">' + langLink('nl', 'NL') + langLink('en-gb', 'EN-UK') + langLink('en-us', 'EN-US') + langLink('es', 'ES') + '</nav></header>'
-    + '<section class="hero"><div><div class="eye">' + esc(c.eyebrow) + '</div><h1>' + h1 + '</h1><p class="sub">' + esc(c.sub) + '</p><div class="ctas"><button type="button" class="btn p" onclick="' + openChat + '">' + esc(c.ctaChat) + ' →</button><a class="btn s" href="https://calendly.com/aioeditors" target="_blank" rel="noopener noreferrer">' + esc(c.ctaCall) + '</a></div></div><div class="art">' + heroArt() + '</div></section>'
+    + '<section class="hero"><div><div class="eye">' + esc(c.eyebrow) + '</div><h1>' + h1 + '</h1><p class="sub">' + esc(c.sub) + '</p><div class="ctas">' + opts.ctas(c, openChat) + '</div></div><div class="art">' + opts.art + '</div></section>'
     + '<section class="blk"><span class="eye">' + esc(c.whatEye) + '</span><h2>' + esc(c.whatH) + '</h2><div class="feats">' + features + '</div></section>'
     + '<section class="blk"><span class="eye">' + esc(c.howEye) + '</span><h2>' + esc(c.howH) + '</h2><ol class="steps">' + steps + '</ol></section>'
     + '<section class="blk"><span class="eye">' + esc(c.decEye) + '</span><h2>' + esc(c.decH) + '</h2><div class="decs">' + decisions + '</div></section>'
     + '<section class="blk"><span class="eye">' + esc(c.proofEye) + '</span><div class="two" style="margin-top:16px"><div class="card ev rv"><h3>' + esc(c.boundaryH) + '</h3><p>' + esc(c.boundary) + '</p></div><div class="card gs rv" style="--d:.1s"><h3>' + esc(c.gscH) + '</h3><p>' + esc(c.gsc) + '</p></div></div></section>'
     + '<section class="blk"><span class="eye">' + esc(c.getEye) + '</span><h2>' + esc(c.getH) + '</h2><ul class="get">' + get + '</ul></section>'
     + '<section class="blk"><span class="eye">' + esc(c.meEye) + '</span><div class="me rv" style="margin-top:16px"><img src="/blog/images/ottmar-francisca.jpg" alt="' + esc(c.meName) + '" width="150" height="150" loading="lazy"><div><h3>' + esc(c.meName) + '</h3><p class="role">' + esc(c.meRole) + '</p><p>' + esc(c.meText) + '</p></div></div></section>'
-    + '<section class="end"><h2>' + esc(c.endH) + '</h2><p>' + esc(c.endText) + '</p><div class="ctas"><button type="button" class="btn p" onclick="' + openChat + '">' + esc(c.ctaChat) + ' →</button><a class="btn s" href="https://calendly.com/aioeditors" target="_blank" rel="noopener noreferrer">' + esc(c.ctaCall) + '</a></div></section>'
+    + '<section class="end"><h2>' + esc(c.endH) + '</h2><p>' + esc(c.endText) + '</p><div class="ctas">' + opts.ctas(c, openChat) + '</div></section>'
     + '<div class="foot">ContentScale · GRAAF Framework · ' + esc(c.eyebrow.replace(/^CONTENTSCALE · /, '')) + '</div></main>'
     + reveal
     + '<script type="text/javascript">(function(w,d){if(w.__csTawkLoading||d.querySelector(\'script[data-cs-tawk]\'))return;w.__csTawkLoading=true;w.Tawk_API=w.Tawk_API&&typeof w.Tawk_API===\'object\'?w.Tawk_API:{};w.Tawk_LoadStart=new Date();var s=d.createElement(\'script\');s.async=true;s.src=\'https://embed.tawk.to/68cac7f84318b419244f3308/default\';s.charset=\'UTF-8\';s.crossOrigin=\'anonymous\';s.setAttribute(\'data-cs-tawk\',\'1\');s.onerror=function(){w.__csTawkLoading=false;s.remove();};(d.head||d.documentElement).appendChild(s);})(window,document);</script>'
     + '<script src="https://app.contentscale.site/badge-loader.js?v=5"></script><script src="https://app.contentscale.site/consent-widget.js?v=1"></script></body></html>';
 }
 
-module.exports = { renderAuditProcessPage, copyFor, COPY };
+const auditCtas = (c, openChat) => '<button type="button" class="btn p" onclick="' + openChat + '">' + esc(c.ctaChat) + ' →</button><a class="btn s" href="https://calendly.com/aioeditors" target="_blank" rel="noopener noreferrer">' + esc(c.ctaCall) + '</a>';
+
+function renderAuditProcessPage(lang) {
+  return renderProcessPage(copyFor(lang), lang, { base: '/audit-process', art: heroArt(), serviceType: 'SEO and GEO content audit', ctas: auditCtas });
+}
+
+module.exports = { renderAuditProcessPage, renderProcessPage, copyFor, COPY, esc };
