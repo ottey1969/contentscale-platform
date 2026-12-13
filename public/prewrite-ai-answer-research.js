@@ -107,6 +107,21 @@
     if (CONTEXT_MARKERS.some(function (m) { return low.indexOf(m) >= 0 && (!ql || ql.indexOf(fold(m).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()) < 0); })) return 'context_contaminated';
     return null;
   }
+  // A pasted conversation: the research prompt followed by the AI system's answer (owner 2026-12-13: "ik heb beide gedaan
+  // ook handmatig" and the answer counted as not added). The answer after the last ANSWER: line is kept when it is a real
+  // answer on its own; the prompt alone (whose ANSWER: line only holds the template text) stays as pasted and is rejected.
+  function salvageAnswer(text) {
+    var a = cleanText(text);
+    if (!a || markerReason(a.toLowerCase(), '') !== 'prompt_echo') return a;
+    var re = /^[ \t*#_>]*answer[ \t*_]*:[ \t*_]*$/gim, m, last = -1;
+    while ((m = re.exec(a))) last = re.lastIndex;
+    if (last < 0) return a;
+    var tail = a.slice(last).replace(/^\s+/, '');
+    if (/^\(the natural answer to the exact customer question\)/i.test(tail) || markerReason(tail.toLowerCase(), '')) return a;
+    var body = tail.split(/^[ \t*#_>]*resources[ \t*_]*:/im)[0];
+    if (words(body).length < 3) return a;
+    return 'ANSWER:\n' + tail.trim();
+  }
   var PLACEHOLDERS = [/^paste the (actual|real)\b/i, /^\[?\s*(?:paste(?:\s+(?:the|your|complete))?\s+answer(?:\s+here)?|insert\s+answer(?:\s+here)?)\s*\]?$/i, /^\[?target query\b/i, /^(n\/?a|none|not checked|todo|tbd|-+|\.+|\?+)$/i, /lorem ipsum/i];
   var REASONS = {
     prompt_echo: 'This is the research instruction (or a reply to it), not an answer to the search query. Ask the AI system the search query itself and paste its answer.',
@@ -356,6 +371,6 @@
       'Do not claim that any answer or source establishes that the target domain is cited.'
     ].filter(function (x) { return x != null; }).join('\n\n');
   }
-  return { ENGINES: ENGINES, OBJECTIVE: OBJECTIVE, MISSION: MISSION, GOOGLE_SOURCES: GOOGLE_SOURCES, normalizeAnswer: normalizeAnswer, validateAnswer: validateAnswer, validateGoogle: validateGoogle, provenanceOf: provenanceOf, revalidate: revalidate,
+  return { ENGINES: ENGINES, OBJECTIVE: OBJECTIVE, MISSION: MISSION, GOOGLE_SOURCES: GOOGLE_SOURCES, normalizeAnswer: normalizeAnswer, validateAnswer: validateAnswer, salvageAnswer: salvageAnswer, validateGoogle: validateGoogle, provenanceOf: provenanceOf, revalidate: revalidate,
     buildCustomerResearchPrompt: buildCustomerResearchPrompt, makePrewriteAiAnswerResearch: makePrewriteAiAnswerResearch, preserveResearchEvidence: preserveResearchEvidence, recount: recount, buildPrewriteResearchPrompt: buildPrewriteResearchPrompt };
 });
