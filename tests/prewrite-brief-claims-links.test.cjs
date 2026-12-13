@@ -65,7 +65,8 @@ test('readable brief: per AI system "what it takes to be cited" from its citatio
   const brief={ai_systems_analysis:{claude:{checked:true,answer_summary:'Claude lists tools.',citation_needs:['Explain the limits of free versions.','List what is analysed on-page.']}}};
   await page.route('**/api/free-pre-write/result',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({success:true,status:'open',language:'es',region:'es',website:'https://es.contentscale.site/',keyword:'x',target:{mode:'CREATE',url:'https://es.contentscale.site/x/'},instructions:'CREATE',brief})}));
   await page.route('**/api/free-pre-write/implementation-report',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({success:true,history:[],editor_brief:{}})}));
-  await page.goto(base+'/free-pre-write/r?lang=en#'+'f'.repeat(64));
+  // The reader picked English (rl=1; owner 2026-12-13: by default the report follows the brief).
+  await page.goto(base+'/free-pre-write/r?lang=en&rl=1#'+'f'.repeat(64));
   const box=page.locator('#brief-readable');await box.waitFor({state:'visible'});
   const text=await box.innerText();
   assert.match(text,/To be cited by Claude, the page needs:\s*\n?\s*Explain the limits of free versions\./);

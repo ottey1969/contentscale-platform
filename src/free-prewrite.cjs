@@ -285,6 +285,11 @@ const clearTexts = { en: ['Clear form', 'Clear every field, including the pasted
   es: ['Vaciar formulario', '¿Vaciar todos los campos, también las respuestas de IA pegadas?'] };
 // The search language next to the country (owner 2026-12-12: "language en market hoeft niet hetzelfde te zijn").
 // Only languages the brief is made in; empty = the language of the country.
+// The language of the report page itself (owner 2026-12-13: "als ik NL kies moet de taal in NL, wellicht brief language
+// toevoegen?"). Default: the language of the brief; a reader who picks another language keeps it (&rl=1 in the link).
+const reportLanguageTexts = { en: ['Report language', 'Same as the brief', 'English', 'Dutch', 'Spanish', 'The language of the headings and buttons of your report. The brief itself is written in the search language.'],
+  nl: ['Rapporttaal', 'Zelfde als de brief', 'Engels', 'Nederlands', 'Spaans', 'De taal van de kopjes en knoppen van je rapport. De brief zelf komt in de zoektaal.'],
+  es: ['Idioma del informe', 'Igual que el brief', 'Inglés', 'Neerlandés', 'Español', 'El idioma de los títulos y botones de tu informe. El brief se escribe en el idioma de búsqueda.'] };
 const searchLanguageTexts = { en: ['Search language', 'Same as country', 'English', 'Dutch', 'Spanish',
     'Example: United States + Spanish = Spanish speakers in the United States. The whole brief is written in this language.'],
   nl: ['Zoektaal', 'Zelfde als land', 'Engels', 'Nederlands', 'Spaans',
@@ -481,7 +486,7 @@ function page(lang, result, prefill = {}) {
     <label>${t[2]}<span class="req" aria-hidden="true">*</span><input name="keyword" maxlength="300" required value="${esc(prefill.keyword)}"></label>
     <label>${slugTexts[lang][0]}<input name="slug" maxlength="120" placeholder="/seo-checker/" autocomplete="off" value="${esc(prefill.slug)}"></label><p class="note">${slugTexts[lang][1]}</p>
     <label>${limitTexts[lang][0]}<span class="req" aria-hidden="true">*</span><input name="email" type="email" maxlength="200" autocomplete="email" required></label><p class="note">${limitTexts[lang][1]}</p>
-    <label>${t[3]}<span class="req" aria-hidden="true">*</span><select name="country" required>${countryOptions(lang)}</select></label><label>${searchLanguageTexts[lang][0]}<select name="search-language"><option value="">${searchLanguageTexts[lang][1]}</option><option value="en">${searchLanguageTexts[lang][2]}</option><option value="nl">${searchLanguageTexts[lang][3]}</option><option value="es">${searchLanguageTexts[lang][4]}</option></select></label><p class="note search-language-note">${searchLanguageTexts[lang][5]}</p>
+    <label>${t[3]}<span class="req" aria-hidden="true">*</span><select name="country" required>${countryOptions(lang)}</select></label><label>${searchLanguageTexts[lang][0]}<select name="search-language"><option value="">${searchLanguageTexts[lang][1]}</option><option value="en">${searchLanguageTexts[lang][2]}</option><option value="nl">${searchLanguageTexts[lang][3]}</option><option value="es">${searchLanguageTexts[lang][4]}</option></select></label><p class="note search-language-note">${searchLanguageTexts[lang][5]}</p><label>${reportLanguageTexts[lang][0]}<select name="report-language"><option value="">${reportLanguageTexts[lang][1]}</option><option value="en">${reportLanguageTexts[lang][2]}</option><option value="nl">${reportLanguageTexts[lang][3]}</option><option value="es">${reportLanguageTexts[lang][4]}</option></select></label><p class="note report-language-note">${reportLanguageTexts[lang][5]}</p>
     ${priceInput}${aiFields(lang)}<button type="submit">${t[4]}</button></form><p id="status" role="status"></p>
     <form id="reopen"><h2>${t[19]}</h2><label>${t[20]}<span class="req" aria-hidden="true">*</span><input name="link" type="url" required></label><button>${t[21]}</button></form>`;
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${t[0]}</title>

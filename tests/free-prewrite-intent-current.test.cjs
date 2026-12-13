@@ -19,7 +19,8 @@ async function open(browser,base,lang,result){
  const page=await browser.newPage();
  await page.route('**/api/free-pre-write/result',r=>r.fulfill({contentType:'application/json',body:JSON.stringify(result)}));
  await page.route('**/api/free-pre-write/implementation-report',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({success:true,history:[],editor_brief:{}})}));
- await page.goto(base+'/free-pre-write/r?lang='+lang+'#'+KEY);
+ // The reader picked this language (rl=1; owner 2026-12-13: by default the report follows the brief).
+ await page.goto(base+'/free-pre-write/r?lang='+lang+'&rl=1#'+KEY);
  await page.locator('#intent-adjust').waitFor({state:'visible'});
  return page;
 }

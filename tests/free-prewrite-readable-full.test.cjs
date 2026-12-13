@@ -53,7 +53,8 @@ test('Step 1: the whole brief in plain words, one block per topic, before Copy b
   await page.route('**/api/free-pre-write/result',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({success:true,status:'open',language:'es',region:'es',
    website:'https://es.contentscale.site/',keyword:BRIEF.keyword,target:{mode:'CREATE',url:'https://es.contentscale.site/chatgpt-menciona-mi-empresa/'},instructions:'CREATE',brief:BRIEF})}));
   await page.route('**/api/free-pre-write/implementation-report',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({success:true,history:[],editor_brief:{meta_package:BRIEF.meta_package}})}));
-  await page.goto(base+'/free-pre-write/r?lang=en#'+KEY);
+  // The reader picked English for a Spanish brief (rl=1; owner 2026-12-13: by default the report follows the brief).
+  await page.goto(base+'/free-pre-write/r?lang=en&rl=1#'+KEY);
   const box=page.locator('#brief-readable');await box.waitFor({state:'visible'});
   assert.ok((await box.boundingBox()).y<(await page.locator('#copy-brief').boundingBox()).y);
   const headings=await box.locator('h3').allInnerTexts();
