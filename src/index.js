@@ -63439,7 +63439,10 @@ ${sourceText}`;
     if(_pwbResearchOnly){
       brief.research_only=true;
       brief.content_decision={...brief.content_decision,recommended_treatment:'CREATE_NEW_PAGE',closest_existing_url:'none',cannibalization_risk:'insufficient_data',
-        reason:'Research only: no website was given, so existing pages, internal links and your own offer were not checked. Check your site for a page on this topic before creating a new one.'};
+        // In the language of the brief (owner 2026-12-14: an English reason in a Dutch brief).
+        reason:({nl:'Alleen onderzoek: er is geen website opgegeven, dus bestaande pagina’s, interne links en je eigen aanbod zijn niet gecontroleerd. Kijk eerst of je site al een pagina over dit onderwerp heeft voordat je een nieuwe maakt.',
+          es:'Solo investigación: no se indicó ningún sitio web, así que no se revisaron las páginas existentes, los enlaces internos ni tu propia oferta. Comprueba si tu sitio ya tiene una página sobre este tema antes de crear una nueva.'})[String(brief.language||language||'').slice(0,2).toLowerCase()]
+          ||'Research only: no website was given, so existing pages, internal links and your own offer were not checked. Check your site for a page on this topic before creating a new one.'};
       brief.preserve_sections=[];brief.surgical_changes=[];
     }
     _prewriteExistingPage.applyExistingPageDecision(brief,_pwbSameIntent);
