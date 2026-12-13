@@ -15,10 +15,12 @@
   const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), value => value.toString(16).padStart(2, '0')).join('');
   const element = id => document.getElementById(id);
   // A different document URL makes each revision load its own brief and form state.
-  const openRevision = revisionKey => location.replace(root + '/r?lang=' + lang + '&revision=' + Date.now() + '#' + revisionKey);
+  const openRevision = revisionKey => location.replace(root + '/r?lang=' + lang + (new URLSearchParams(location.search).get('rl') === '1' ? '&rl=1' : '') + '&revision=' + Date.now() + '#' + revisionKey);
   // Switching language keeps the brief (its private key in the address) and the half-filled form (owner 2026-11-29).
   document.querySelectorAll('[data-lang-switch]').forEach(link => link.addEventListener('click', () => {
-    link.href = link.pathname + link.search + (/^#[a-f0-9]{64}$/.test(location.hash) ? location.hash : '');
+    // The reader's own choice wins over the language of the brief (see render): rl=1 stays in the link.
+    const chosen = new URLSearchParams(link.search); if (/\/r$/.test(link.pathname)) chosen.set('rl', '1');
+    link.href = link.pathname + '?' + chosen + (/^#[a-f0-9]{64}$/.test(location.hash) ? location.hash : '');
   }));
   // Every button shows it is working while its request runs (owner 2026-11-28: "generate brief en alle andere knoppen
   // animatie").
@@ -215,7 +217,9 @@
       }
       const form = new FormData(intake);
       try { const sent = {}; for (const [name, value] of form) if (typeof value === 'string' && value) sent[name] = value; localStorage.setItem('cs-free-prewrite:sent', JSON.stringify(sent)); } catch {}
-      const resultPath = root + '/r?lang=' + lang + '#' + key;
+      // The report language chosen in the form (default: the language of the brief, set when the report opens).
+      const reportLang = /^(en|nl|es)$/.test(form.get('report-language') || '') ? form.get('report-language') : '';
+      const resultPath = root + '/r?lang=' + (reportLang || lang) + (reportLang ? '&rl=1' : '') + '#' + key;
       try {
         await call('', { website: form.get('website'), keyword: form.get('keyword'), slug: form.get('slug') || '', email: form.get('email'), region: form.get('country'), language: lang, searchLanguage: form.get('search-language') || '', pricingSource: form.get('pricing-source'), manualAiEvidence: evidence(form) });
         draft.clear();
@@ -526,6 +530,15 @@
   }
   async function render() {
     const result = await call('/result');
+    // The report speaks the language of the brief (owner 2026-12-13: a Dutch brief opened with ?lang=en showed
+    // "Search intent: Commercial: compare options before buying"), unless the reader picked a language himself.
+    const chosen = new URLSearchParams(location.search).get('rl') === '1';
+    const briefLang = String(result.language || '');
+    if (/^(en|nl|es)$/.test(briefLang) && briefLang !== lang && !chosen) {
+      const next = new URL(location.href); next.searchParams.set('lang', briefLang);
+      location.replace(next.pathname + next.search + location.hash);
+      return;
+    }
     if (result.owner_view) document.body.classList.add('owner-view');
     const privateLink = element('private-report-url');
     privateLink.href = location.href;

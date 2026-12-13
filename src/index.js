@@ -60959,7 +60959,9 @@ function _pwbFinalPublicationPass(b){
     let cut=s.slice(0,Math.min(max,prefer||max));
     const floor=Math.max(24,Math.floor(max*0.62)),sp=cut.lastIndexOf(' ');
     if(sp>=floor)cut=cut.slice(0,sp);
-    cut=cut.replace(/[\s,;:|\-–—]+$/g,'').trim();
+    // Never end on a connector or punctuation (owner 2026-12-13: "…kopen: PVC, dikte &").
+    const _dangling=/(?:[\s,;:|\/+&\-–—]+|\s(?:and|or|of|the|with|for|to|a|an|en|of|met|voor|van|de|het|een|in|op|y|o|e|con|para|por|del|de|la|el|los|las|en|und|oder|mit|für|et|ou|avec|pour))+$/i;
+    let _prev;do{_prev=cut;cut=cut.replace(_dangling,'').trim();}while(cut!==_prev&&cut);
     return cut.slice(0,max).trim();
   };
   const _metaAdjustments=[];
