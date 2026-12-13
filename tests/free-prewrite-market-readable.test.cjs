@@ -99,7 +99,8 @@ test('Step 1 shows the brief in plain words before Copy brief and Download',{ski
   await page.route('**/api/free-pre-write/result',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({success:true,status:'open',language:'es',region:'es',
    website:'https://es.contentscale.site/',keyword:EDITOR.keyword,target:{mode:'CREATE',url:'https://es.contentscale.site/seo-checker/'},instructions:'CREATE https://es.contentscale.site/seo-checker/',brief:{search_intent:EDITOR.search_intent}})}));
   await page.route('**/api/free-pre-write/implementation-report',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({success:true,history:[],editor_brief:EDITOR})}));
-  await page.goto(base+'/free-pre-write/r?lang=nl#'+KEY);
+  // The reader picked Dutch for a Spanish brief (rl=1; owner 2026-12-13: by default the report follows the brief).
+  await page.goto(base+'/free-pre-write/r?lang=nl&rl=1#'+KEY);
   const box=page.locator('#brief-readable');await box.waitFor({state:'visible'});
   const y=async s=>(await page.locator(s).boundingBox()).y;
   assert.ok(await y('#brief-readable')<await y('#copy-brief'),'readable brief above the buttons');
