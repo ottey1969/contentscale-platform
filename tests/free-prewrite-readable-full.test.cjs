@@ -63,7 +63,7 @@ test('Step 1: the whole brief in plain words, one block per topic, before Copy b
   let at=-1;for(const h of want){const i=headings.indexOf(h);assert.ok(i>at,'"'+h+'" in order in '+JSON.stringify(headings));at=i;}
   const text=await box.innerText();
   for(const s of ['Cómo aparecer en ChatGPT','https://tumarca.digital/como-aparecer-en-chatgpt/','Explica que ChatGPT no indexa.','No da un método para saber si ya te menciona.','Un método paso a paso de verificación.',
-   'ChatGPT Search','ChatGPT recomienda hacer pruebas con prompts.','https://www.enjoybedigital.com/como-saber/','Your site cited: no','Claude','not researched',
+   'ChatGPT Search','ChatGPT recomienda hacer pruebas con prompts.','https://www.enjoybedigital.com/como-saber/',/* new page (owner 2026-12-13): cannot be cited yet, not "Your site cited: no" */'New page: not published yet, so it cannot be cited yet.','Claude','not researched',
    'The AI Overview cites guides with a numbered method; add one.','Importancia de la visibilidad en IA','La forma más fiable es simular las consultas de un cliente.',
    'https://chatgpt.com/features/deep-research/','Cómo ChatGPT usa fuentes.','OAI-SearchBot → rastrea → tu web','Simula búsquedas de clientes.','¿Es lo mismo una mención que una recomendación?',
    'Método paso a paso claro.','Incluye las pruebas que hiciste.','https://relevantia.ai/como-saber/','Las respuestas varían entre sesiones.','Quien busca resultados garantizados.',
