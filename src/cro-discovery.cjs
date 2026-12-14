@@ -68,11 +68,24 @@ async function discover(job, raw, { read, inspect, target }) {
   const items = new Map(),
     maps = new Set(),
     visited = new Set();
+  const edges = new Map();
+  const totals = job.totals = {maps:0,links:0,both:0,duplicates:0,excluded:0};
+  job.checks = [];
+  function check(kind,url){
+    job.phase=kind;
+    const row={kind,url,status:'Bezig',added:0};
+    job.checks.push(row);
+    return row;
+  }
+  function failure(e){
+    return /^HTTP_\d{3}$/.test(e.code)?e.code:e.code==='REDIRECT_LIMIT'?'Redirect':'Leesfout';
+  }
   let robots = parseRobots(''),
     partial = false,
     validMaps = 0;
   const get = (url, opts = {}) =>
     read(url, { limit: 1500000, timeout: 6000, redirects: 0, ...opts });
+  const robotCheck=check('robots.txt',origin+'/robots.txt');
   try {
     const file = await get(origin + '/robots.txt', {
       allowText: true,
@@ -80,6 +93,7 @@ async function discover(job, raw, { read, inspect, target }) {
     });
     if (file.truncated) throw Error('robots');
     robots = parseRobots(file.html);
+    robotCheck.status='Gelezen · '+robots.sitemaps.length+' sitemapverwijzingen';
     if (
       robots.rules.length > 1000 ||
       robots.rules.some(
@@ -88,35 +102,35 @@ async function discover(job, raw, { read, inspect, target }) {
     )
       throw Error('robots');
   } catch (e) {
+    robotCheck.status=failure(e);
     if (!['HTTP_404', 'HTTP_410'].includes(e.code)) throw Error('robots');
   }
-  const add = (raw, source, priority = 0) => {
-    const url = safe(raw, origin, robots);
-    if (!url || /\.xml$/i.test(url)) return;
-    if (items.has(url)) {
-      const entry = items.get(url);
-      entry.rank = Math.max(entry.rank, priority);
-      if (!entry.sources.includes(source)) entry.sources.push(source);
-      return;
+  // Count candidates after the HTML reader has deduplicated links on each page.
+  function add(raw, source, priority=0, row){
+    const url=safe(raw,origin,robots);
+    if(!url||/\.xml$/i.test(url)){totals.excluded++;return}
+    let entry=items.get(url);
+    if(!entry){
+      if(items.size>=MAX){partial=true;return}
+      const type=classify(decodeURIComponent(new URL(url).pathname).toLowerCase());
+      const commercial=!['Blog','Juridisch','Overig'].includes(type);
+      entry={url,type,commercial,sources:[],rank:url===start?10:commercial?5:priority,depth:null};
+      items.set(url,entry);
+      if(row)row.added++;
+      job.found=items.size;
+    }else{
+      totals.duplicates++;
+      entry.rank=Math.max(entry.rank,priority);
     }
-    if (items.size >= MAX) {
-      partial = true;
-      return;
+    if(!entry.sources.includes(source)){
+      entry.sources.push(source);
+      if(source==='Link')totals.links++;
+      if(source==='Sitemap'){totals.maps++;entry.mapUrl=row.url}
+      if(source!=='Start'&&entry.sources.includes('Link')&&entry.sources.includes('Sitemap'))totals.both++;
     }
-    const type = classify(
-      decodeURIComponent(new URL(url).pathname).toLowerCase(),
-    );
-    const commercial = !['Blog', 'Juridisch', 'Overig'].includes(type);
-    items.set(url, {
-      url,
-      type,
-      commercial,
-      sources: [source],
-      rank: url === start ? 10 : commercial ? 5 : priority,
-    });
-    job.found = items.size;
-  };
-  add(start, 'Start');
+    return url;
+  }
+  add(start,'Start');
   const pushMap = (raw) => {
     const url = safe(raw, origin, robots);
     if (!url || visited.has(url)) return;
@@ -130,12 +144,21 @@ async function discover(job, raw, { read, inspect, target }) {
     origin + '/wp-sitemap.xml',
   ];
   const readPage = async (url) => {
+    const row=check('Interne crawl',url);
     try {
       const page = await get(url);
-      if (page.truncated) partial = true;
-      for (const [href, rank] of inspect(page).discovery)
-        add(href, 'Link', rank);
+      const parsed=inspect(page);
+      const limited=page.truncated||parsed.linksLimited;
+      if(limited)partial=true;
+      row.status=limited?'Gedeeltelijk gelezen':'Gelezen';
+      const links=[];
+      edges.set(url,links);
+      for(const [href,rank] of parsed.discovery){
+        const dest=add(href,'Link',rank,row);
+        if(dest)links.push([dest,parsed.linkLabels.get(href)||'']);
+      }
     } catch (e) {
+      row.status=failure(e);
       if (blocked(e)) throw e;
       partial = true;
     }
@@ -150,17 +173,20 @@ async function discover(job, raw, { read, inspect, target }) {
     const url = maps.values().next().value;
     maps.delete(url);
     visited.add(url);
+    const row=check('Sitemap',url);
     try {
       const file = await get(url, { allowSitemapXml: true, limit: 3000000 });
       if (file.truncated) partial = true;
       const parsed = sitemapLocs(file.html);
+      row.status=file.truncated?'Gedeeltelijk gelezen':parsed.sitemaps.length?'Index · '+parsed.sitemaps.length:parsed.urls.length?'URL’s · '+parsed.urls.length:'Geen bruikbare vermeldingen';
       if (parsed.urls.length || parsed.sitemaps.length) validMaps++;
       parsed.sitemaps.forEach(pushMap);
       for (const page of parsed.urls) {
-        add(page.url, 'Sitemap');
+        add(page.url, 'Sitemap',0,row);
         if (items.size >= MAX) break;
       }
     } catch (e) {
+      row.status=failure(e);
       if (blocked(e)) throw e;
       if (!fallback.includes(url) && !['HTTP_404', 'HTTP_410'].includes(e.code))
         partial = true;
@@ -185,6 +211,19 @@ async function discover(job, raw, { read, inspect, target }) {
   )
     job.navigationSample = true;
   if (!items.size) throw Error('empty');
+  // Shortest observed link path, independent of priority-based crawl order.
+  const queue=[];
+  if(items.has(start)){items.get(start).depth=0;queue.push(start)}
+  for(const parent of queue){
+    for(const [href,anchor] of edges.get(parent)||[]){
+      const child=items.get(href);
+      if(child.depth!==null)continue;
+      child.depth=items.get(parent).depth+1;
+      child.parent=parent;
+      child.anchor=anchor;
+      queue.push(href);
+    }
+  }
   job.items = [...items.values()].sort((a, b) => b.rank - a.rank);
   job.start = start;
   job.validMaps = validMaps;
@@ -264,6 +303,7 @@ function registerJobs(
         done: j.done,
         total: j.total,
         found: j.found,
+        phase:j.phase,totals:j.totals,
         failed: j.failed,
       });
     res.json(j);
