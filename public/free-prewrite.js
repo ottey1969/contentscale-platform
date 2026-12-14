@@ -135,6 +135,12 @@
       try { await Promise.all(Array.from(form.querySelectorAll('.ai-fetch')).filter(b => !b.disabled).map(one)); } finally { busy(all, false); }
     });
   }
+  // The copied and downloaded brief ends with where it was made (owner 2026-12-14), in the report language, marked as not
+  // part of the page so a writer or an AI does not publish it.
+  const briefFooter = () => ({
+    nl: '\n\n---\nNiet voor de pagina. Deze brief is gemaakt met de gratis Pre-Write Brief van ContentScale:\nGratis Pre-Write Brief: zoekwoord- en AI-onderzoek | ContentScale\nhttps://app.contentscale.site/pre-write-intelligence/nl\n',
+    es: '\n\n---\nNo forma parte de la página. Este brief se ha hecho con el Pre-Write Brief gratuito de ContentScale:\nPre-Write Brief gratis: investigación de palabras clave e IA | ContentScale\nhttps://app.contentscale.site/pre-write-intelligence/es\n'
+  })[lang] || '\n\n---\nNot part of the page. This brief was made with the free Pre-Write Brief by ContentScale:\nFree Pre-Write Brief: Keyword & AI Search Research | ContentScale\nhttps://app.contentscale.site/pre-write-intelligence/en-us\n';
   // A Google/Gemini answer needs its source, or the research rejects it (owner 2026-12-13: the brief said nothing was
   // added). Asked here, before sending, instead of a silent "not researched" in the report.
   function googleSourceMissing(form) {
@@ -690,7 +696,7 @@
       element('implementation').hidden = true;
       element('handoff').hidden = false;
       renderReadable(result.editor_brief || {}, result);
-      const text = (result.instructions || '') + '\n\n' + JSON.stringify(result.editor_brief || {}, null, 2);
+      const text = (result.instructions || '') + '\n\n' + JSON.stringify(result.editor_brief || {}, null, 2) + briefFooter();
       element('editor').value = text;
       wireCopyBrief();
       if (downloadUrl) URL.revokeObjectURL(downloadUrl);
@@ -735,7 +741,7 @@
     element('implementation').hidden = false;
     element('handoff').hidden = false;
     renderReadable(display.editor_brief || {}, result);
-    const editorText = result.instructions + '\n\n' + JSON.stringify(display.editor_brief, null, 2);
+    const editorText = result.instructions + '\n\n' + JSON.stringify(display.editor_brief, null, 2) + briefFooter();
     element('editor').value = editorText;
     wireCopyBrief();
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);

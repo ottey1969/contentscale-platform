@@ -40,7 +40,7 @@ test('result page: Step 1, Steps 2-4, then the optional correction, which says t
   await page.close();
   const owner=await open(browser,base,'nl',{...RESULT,brief:{...RESULT.brief,search_intent:{primary:'informational',secondary_intents:[],user_override:'informational',overridden:true,evidence:[]}}});
   const nl=await owner.locator('#intent-current').textContent();
-  assert.match(nl,/Huidige zoekintentie: Informatief: leren of begrijpen/);assert.match(nl,/door jou gecorrigeerd/);
+  assert.match(nl,/Huidige zoekintentie: Informatief: leren of begrijpen/);/* one formal form of address (owner 2026-12-14) */assert.match(nl,/door u gecorrigeerd/);
   assert.equal(await owner.locator('[name=intent]').inputValue(),'informational');
  }finally{await browser.close();srv.close()}
 });
