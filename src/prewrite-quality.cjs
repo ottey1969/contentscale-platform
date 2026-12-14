@@ -682,17 +682,21 @@ function writerBrief(brief) {
     .map(escape).sort((a, b) => b.length - a.length).join('|') + ')', 'gi');
   const competitorUrl = value => typeof value === 'string' && /^https?:\/\//i.test(value.trim()) && isCompetitorLink(value.trim(), sites);
   // Research stays useful for the writer: the competitor's name and links are taken out, the finding stays (owner 2026-11-28).
-  const anonymize = value => {
+  // In the research itself, the summaries of what each AI answered, the names stay (owner 2026-12-14: "bol.com" became "een
+  // pagina uit de ranking" in the middle of an AI answer). The text the writer turns into the page stays anonymous.
+  const anonymize = (value, keepNames) => {
     let text = value.replace(/https?:\/\/[^\s<>()"]+/gi, url => isCompetitorLink(url.replace(/[.,;:)]+$/, ''), sites) ? '' : url);
-    if (domains.length || names.length) text = text.replace(mention, competitorPlaceholder(brief.language));
+    if (!keepNames && (domains.length || names.length)) text = text.replace(mention, competitorPlaceholder(brief.language));
     return text.replace(/\s+([.,;:])/g, '$1').replace(/\s{2,}/g, ' ').trim();
   };
-  function safe(value) {
-    if (typeof value === 'string') return anonymize(value);
-    if (Array.isArray(value)) return value.map(safe).filter(item => item !== undefined && item !== '');
+  // inAi: inside ai_systems_analysis, where only answer_summary (what that AI answered) keeps its names; the gaps and other
+  // findings the writer acts on stay anonymous.
+  function safe(value, inAi, keepNames) {
+    if (typeof value === 'string') return anonymize(value, keepNames);
+    if (Array.isArray(value)) return value.map(item => safe(item, inAi)).filter(item => item !== undefined && item !== '');
     if (value && typeof value === 'object') {
       if (['exact_url', 'url', 'link_to', 'source_url'].some(key => competitorUrl(value[key]))) return undefined;
-      return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, safe(child)]).filter(([, child]) => child !== undefined));
+      return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, safe(child, inAi || key === 'ai_systems_analysis', inAi && key === 'answer_summary')]).filter(([, child]) => child !== undefined));
     }
     return value;
   }

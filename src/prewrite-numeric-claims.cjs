@@ -166,15 +166,21 @@ function removeUnverified(brief, left) {
     if (out === String(t)) return t;
     out = out.replace(/\s*\+(?=[\s,;]|$)/g, ' ').replace(/(?:\s*[,;/]\s*)+(?=\s*(?:[,;]|$|\b(?:en|and|y|und|et|of|or|o)\b))/gi, ' ')
       .replace(/([:(])\s*[,;]\s*/g, '$1 ').replace(/\s*:\s*(?=(?:en|and|y|und|et|of|or|o)\b)/gi, ' ').replace(/\s*[:,;]\s*$/, '')
+      // An example marker left without its example: "(bv.)", "(bijv. )", "(e.g.)", "(p. ej.)" (owner 2026-12-14).
+      .replace(/\(\s*(?:bv\.?|bijv\.?|b\.v\.|e\.g\.?|eg\.?|i\.e\.?|p\.\s?ej\.?|por ejemplo|bijvoorbeeld|for example|z\.\s?b\.?)\s*[,;:]?\s*\)/gi, '')
       .replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').replace(/\s+([,.;:)])/g, '$1').trim();
     removed.push({ field, text: String(t) });
     return /\p{L}{3}/u.test(out) ? out : null;
   };
   for (const list of [brief.definitive_outline, brief.page_blueprint]) if (Array.isArray(list)) for (const sec of list)
     if (sec && Array.isArray(sec.cover)) sec.cover = sec.cover.map(c => typeof c === 'string' && hasBad(c) ? strip(c, 'outline_cover') : c).filter(c => c != null);
-  // A frequently asked question keeps its answer without the unverified sentences; an answer left empty takes its question.
+  // A frequently asked question keeps its answer without the unverified sentences. When the first sentence (the answer
+  // itself) had no source and one sentence or less is left, that does not answer the question (owner 2026-12-14: "Hoe kies ik
+  // de juiste dikte?" kept only "Het gewicht (g/m²) geeft ook een indicatie …"), so the question leaves the FAQ.
   if (Array.isArray(brief.paa_questions)) brief.paa_questions = brief.paa_questions.filter(x => {
     if (!x || typeof x.a !== 'string' || !hasBad(x.a)) return true;
+    const all = sentences(x.a);
+    if (hasBad(all[0]) && all.filter(z => !hasBad(z)).length < 2) { removed.push({ field: 'paa_questions', text: String(x.q || '') + ' ' + x.a }); return false; }
     x.a = clean(x.a, 'paa_questions'); return !!x.a; });
   return removed;
 }
