@@ -60965,7 +60965,9 @@ function _pwbFinalPublicationPass(b){
     // A title keeps whole parts (owner 2026-12-14: "…kopen: gids, soorten" lost the rest of its list): when the part after
     // the last ":", "|", "–" or " - " was cut inside a list, the title ends before that part.
     if(max<=70){const _sep=/\s*(?::|\||–|—|\s-\s)\s*/g;let _m,_last=-1;while((_m=_sep.exec(cut)))_last=_m.index;
-      if(_last>=20&&/,|&|\s(?:and|en|y|und|et)\s/i.test(cut.slice(_last+1)))cut=cut.slice(0,_last).trim();}
+      // A last part that was cut short is no whole part either (owner 2026-12-14: "…op maat | Dikte" from "| Dikte & UV-bestendig …").
+      const _whole=/^\s*(?:$|[:|–—]|-\s)/.test(s.slice(cut.length));
+      if(_last>=20&&(!_whole||/,|&|\s(?:and|en|y|und|et)\s/i.test(cut.slice(_last+1))))cut=cut.slice(0,_last).trim();}
     // A description ends at its last full sentence when at least 110 characters are left; otherwise on a whole word with
     // "…", never with a period after half a sentence.
     else{const _ends=[...cut.matchAll(/[.!?](?=\s|$)/g)].map(x=>x.index+1).filter(i=>i>=110);
