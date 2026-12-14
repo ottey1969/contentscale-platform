@@ -7,7 +7,8 @@ const {audit} = require('../src/cro-audit.cjs');
 test('inventory scope, registration advice and A4 output in all report languages', async t => {
   const result = await audit('example.org', async url => ({
     final_url: url,
-    html: '<h1>Example</h1><main><a href="https://join.example.org/' + 'a'.repeat(300) +
+    html: url.endsWith('/blog/guide')?'<main><a href="/services">Explore services</a></main>':
+      '<a href="/blog/guide">Guide</a><h1>Example</h1><main><a href="https://join.example.org/' + 'a'.repeat(300) +
       '">Sign up</a><a href="/contact">Contact</a></main>' +
       (url.endsWith('contact') ? '<form><input type=email required></form>' :
         Array.from({length:22}, (_,i)=>'<a href="/product-long-name-example-'+i+'">Product</a>').join('')),
@@ -52,6 +53,7 @@ test('inventory scope, registration advice and A4 output in all report languages
   for (const [lang,word] of [['EN','registration'],['ES','registro'],['NL','registratie']]) {
     await page.select('#lang',lang);
     const text = await page.$eval('#report',e=>e.innerText);
+    assert.ok(text.includes('Explore services') && text.includes('HTML main'));
     assert.ok(text.includes(word) && text.includes('sign_up'));
     assert.ok(!text.includes('a'.repeat(100)));
     assert.deepEqual(await page.$$eval('.sheet table',els=>els.map(el=>el.scrollWidth<=el.parentElement.clientWidth+1)),Array(6).fill(true));
