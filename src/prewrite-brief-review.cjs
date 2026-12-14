@@ -25,6 +25,7 @@ const TEXT = {
     SAME_GAP: n => `For ${n} ranking page(s) the gap repeated a gap already given; those repeats are left out.`,
     NO_VERIFIED_NUMBERS: 'No number in this brief was found on a source page. Check every size, price and percentage before you publish it.',
     CONTRADICTION: (a, b) => `These two statements contradict each other: "${a}" and "${b}".`,
+    HOOK_REPEATS_AI: (n, list) => `${n} citation hook(s) mostly repeat what the AI answers already say: ${list}. Add your practice knowledge or a point the AI answers miss.`,
     ownPage: 'Is one of these pages yours? Then start again with your website: the brief will advise expanding that page.'
   },
   nl: {
@@ -37,6 +38,7 @@ const TEXT = {
     SAME_GAP: n => `Bij ${n} pagina(’s) uit de ranking herhaalde het gat een eerder gat; die herhalingen zijn weggelaten.`,
     NO_VERIFIED_NUMBERS: 'Geen enkel getal in deze brief is op een bronpagina gevonden. Controleer elke maat, prijs en elk percentage voordat u het publiceert.',
     CONTRADICTION: (a, b) => `Deze twee uitspraken spreken elkaar tegen: "${a}" en "${b}".`,
+    HOOK_REPEATS_AI: (n, list) => `${n} citation hooks herhalen vooral wat de AI-antwoorden al zeggen: ${list}. Voeg uw praktijkkennis toe of een punt dat de AI-antwoorden missen.`,
     ownPage: 'Is een van deze pagina’s van u? Begin dan opnieuw met uw website: de brief adviseert dan die pagina uit te breiden.'
   },
   es: {
@@ -49,6 +51,7 @@ const TEXT = {
     SAME_GAP: n => `En ${n} página(s) del ranking la carencia repetía una ya indicada; esas repeticiones se han omitido.`,
     NO_VERIFIED_NUMBERS: 'Ninguna cifra de este brief se encontró en una página de origen. Compruebe cada medida, precio y porcentaje antes de publicarlo.',
     CONTRADICTION: (a, b) => `Estas dos afirmaciones se contradicen: "${a}" y "${b}".`,
+    HOOK_REPEATS_AI: (n, list) => `${n} citation hooks repiten sobre todo lo que ya dicen las respuestas de IA: ${list}. Añada su conocimiento práctico o un punto que falte en las respuestas de IA.`,
     ownPage: '¿Alguna de estas páginas es suya? Empiece de nuevo con su sitio web: el brief le aconsejará ampliar esa página.'
   }
 };
@@ -127,6 +130,9 @@ function checks(b) {
   if (/^(?:commercial|transactional)$/.test(intent) && treatment === 'CREATE_NEW_PAGE' && guide && !(b.content_decision && b.content_decision.placement === 'CATEGORY_PAGE_FIRST'))
     add('GUIDE_FOR_BUYING_SEARCH', T.GUIDE_FOR_BUYING_SEARCH, 'content_decision');
   if (BUY.test(str(m.seo_title)) && GUIDE.test(str(m.h1)) && !BUY.test(str(m.h1))) add('TITLE_SELLS_H1_EXPLAINS', T.TITLE_SELLS_H1_EXPLAINS, 'meta_package');
+  // A citation hook that mostly repeats the AI answers gives an AI no reason to cite this page (owner 2026-12-14).
+  const repeating = require('./prewrite-expert-input.cjs').hooksRepeatingAi(b);
+  if (repeating.length) add('HOOK_REPEATS_AI', T.HOOK_REPEATS_AI(repeating.length, repeating.map(x => '"' + x.h2 + '"').join(', ')), 'definitive_outline');
   const fs = b.fact_safety || {}, ov = fs.output_validation || {};
   if (ov.passed === false && !arr(b.price_facts).length && !arr(b.measurement_facts).length) add('NO_VERIFIED_NUMBERS', T.NO_VERIFIED_NUMBERS, 'fact_safety');
   return flags;

@@ -61022,6 +61022,7 @@ function _pwbFinalPublicationPass(b){
 
   // Owner 2026-12-14 ("Kwaliteit + presentatie"): what a reader would stumble over is flagged, repeated competitor gaps are
   // left out, and the domains each AI cites are listed. No model call here.
+  try{require('./prewrite-expert-input.cjs').cleanInformationGain(b);}catch(_ge){}
   try{require('./prewrite-brief-review.cjs').reviewBrief(b);}catch(_re){}
   b.publication_quality_check=_pwbPublicationQa(b);
   b.final_qa_version='v504-meta-policy';
@@ -61698,7 +61699,9 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
     _pwbNetworkFastLane = _pwbNetworkAuthorized && _pwbSyntheticNetworkTracker;
 
     const _pwbQuality=require('./prewrite-quality.cjs');
-    const { keyword, workingTitle, language, region, searchLocation, manualAioText, manualAiEvidence, intentOverride, recommendationContext, existingSiteHtml, completionFromJobId, pricingSource, desiredSlug } = req.body || {};
+    const { keyword, workingTitle, language, region, searchLocation, manualAioText, manualAiEvidence, intentOverride, recommendationContext, existingSiteHtml, completionFromJobId, pricingSource, desiredSlug, expertInput } = req.body || {};
+    // Owner 2026-12-14 ("Informatiewinst"): the business's own practice knowledge, optional.
+    const _pwbExpert=require('./prewrite-expert-input.cjs'),_pwbExpertInput=_pwbExpert.clean(expertInput);
     // The page address the owner fixed on the form (Free Pre-Write; Tracker can send desiredSlug too).
     const _pwbDesiredSlug=(()=>{try{return require('./free-prewrite.cjs').normalizeSlug(desiredSlug)||'';}catch(e){return '';}})();
     if (!keyword) return res.status(400).json({ success: false, error: 'keyword required' });
@@ -62319,6 +62322,7 @@ Return ONLY valid JSON, no markdown, no preamble.
       existing_page:_pwbSameContent?.url||null,missing_information:_pwbMissingInfo,overlapping_create:_pwbOverlappingPlan};
     const finalPrompt = prompt + '\n\nPRE-PUBLICATION AI WRITING RESEARCH:\n' + _pwbAiWritingPrompt + '\n\nFINAL TREATMENT CONTRACT (supersedes the narrower enum in the JSON example): content_decision.recommended_treatment MUST be one of OPTIMIZE_EXISTING_PAGE, EXPAND_EXISTING_PAGE or CREATE_NEW_PAGE. For OPTIMIZE_EXISTING_PAGE also return preserve_sections and surgical_changes [{"where":"exact current location","change":"focused change","why":"evidence","complete_when":"observable result"}]. For EXPAND_EXISTING_PAGE return preserve_sections and use page_blueprint only for justified additions. Never turn either existing-page mode into a full rewrite.' + '\n\nACTUAL GOOGLE SERP REQUEST SCOPE: '+JSON.stringify({country:_pwbSerpMarket.gl,language:_pwbSerpMarket.hl,requested_location:_pwbSerpLocation||null,location_applied:!!_pwbSerpLocation})+'; observed SERP URLs are from this request, not verified rankings for every city. Do not claim a different locale was searched.'
       + '\n\nWEBSITE AND DECISION EVIDENCE: ' + JSON.stringify(_pwbDecisionEvidence)
+      + _pwbExpert.promptBlock(_pwbExpertInput)
       + (()=>{try{_pwbBrands=_pwbQuality.competitorBrands({serpUrls,aiLeads:_pwbAiSourceLeads,competitorTable:[],ownUrl:_pwbOwnOrigin});}catch(e){_pwbBrands=[];}
           return '\n\nNEVER NAME THESE COMPANIES OR TOOLS in opening_passage, ai_answer, page_blueprint, definitive_outline, quick_facts, use_cases, paa_questions answers, faq, titles or meta: '
             +(_pwbBrands.map(b=>b.name).join(', ')||'none listed')+'. They are research only. Do not write "best tools" lists or comparison tables of named competitors; compare criteria instead.'
@@ -63454,6 +63458,7 @@ ${sourceText}`;
       brief.meta_package.url_slug=_pwbDesiredSlug;brief.slug_source='owner';
     }
     brief.website_evidence={origin:_pwbOwnOrigin||null,pages_read:_pwbOwnPages.map(page=>page.url)};
+    brief.expert_input=_pwbExpertInput;
     brief.missing_information=_pwbMissingInfo;
     brief.cannibalization_review=_pwbOverlappingPlan&&brief.content_decision.recommended_treatment==='CREATE_NEW_PAGE'
       ?{state:'needs_review',reason:'same_market_create_plan'}:{state:'no_authorized_conflict_observed'};
@@ -63771,10 +63776,10 @@ require('./wp-insights.cjs').registerWpInsights(app, pool, { pageTracker: pageTr
 require('./free-link-audit.cjs').registerFreeLinkAudit(app, pool);
 require('./free-prewrite.cjs').registerFreePrewrite(app, pool, {
   generate: async context => {
-    const { keyword, language, region, manualAiEvidence, intentOverride, pricingSource, slug } = context;
+    const { keyword, language, region, manualAiEvidence, intentOverride, pricingSource, slug, expertInput } = context;
     // Owner 2026-12-10: a refusal of the generator (no Google results, Gemini parse, ...) is raised with its step, not dropped.
     const res = require('./free-prewrite.cjs').generatorResponse();
-    await _handlePrewriteBriefGeneration({ params: {}, query: {}, body: { keyword, language, region, manualAiEvidence, intentOverride, pricingSource, desiredSlug: slug || '' } }, res, context);
+    await _handlePrewriteBriefGeneration({ params: {}, query: {}, body: { keyword, language, region, manualAiEvidence, intentOverride, pricingSource, desiredSlug: slug || '', expertInput } }, res, context);
     res.check();
   },
   dailyLimit: /^\d+$/.test(process.env.FREE_PREWRITE_DAILY_LIMIT || '') ? Number(process.env.FREE_PREWRITE_DAILY_LIMIT) : 5
