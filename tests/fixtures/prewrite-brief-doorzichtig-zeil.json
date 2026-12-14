@@ -1,0 +1,430 @@
+{
+ "keyword": "Doorzichtig en transparant zeil",
+ "language": "nl",
+ "ai_answer": {
+  "direct_answer": "Een doorzichtig of transparant zeil is een veelzijdig product dat lichtdoorlatendheid combineert met bescherming tegen weersinvloeden zoals wind en regen. Het wordt vervaardigd uit materialen als PVC of PE en is verkrijgbaar in diverse diktes en uitvoeringen, elk geschikt voor specifieke toepassingen zoals veranda's, bootkappen, tafelbescherming of windschermen.",
+  "key_takeaways": [
+   "Transparant zeil combineert zicht met bescherming.",
+   "PVC is vaak duurzamer en helderder dan PE.",
+   "Dikte (mm) en gewicht (g/m²) bepalen de geschiktheid voor toepassingen.",
+   "UV-bestendigheid en waterdichtheid zijn belangrijk voor buitengebruik.",
+   "Maatwerk en bevestigingsopties (ogen) zijn beschikbaar."
+  ],
+  "who_is_it_for": "Consumenten die op zoek zijn naar een lichtdoorlatende, weerbestendige afdekking voor diverse toepassingen zoals veranda's, boten, tafels of dierenverblijven.",
+  "why_it_matters": "Deze passage vat de essentie van transparante zeilen samen, inclusief materiaalkeuze, diktes en toepassingen, wat cruciaal is voor consumenten die een weloverwogen aankoop willen doen.",
+  "primary_question": "Wat is doorzichtig en transparant zeil en hoe kies ik het juiste type?",
+  "secondary_questions": [
+   "Wat zijn de verschillende soorten transparante zeilen?",
+   "Welke dikte en welk gewicht zijn geschikt voor mijn toepassing?",
+   "Waarvoor kan ik transparant zeil allemaal gebruiken?",
+   "Waar moet ik op letten bij het kopen van transparant zeil?",
+   "Hoe onderhoud ik transparant zeil?"
+  ]
+ },
+ "conclusion": {
+  "recap": "Doorzichtig en transparant zeil is een veelzijdig product met talloze toepassingen, van het beschermen van veranda's en boten tot het afdekken van tafels en dierenverblijven. De keuze voor het juiste type, dikte en materiaal is cruciaal voor optimale prestaties en levensduur.",
+  "outlook": "De markt voor transparante zeilen zal waarschijnlijk blijven groeien, met verdere innovaties in duurzaamheid, milieuvriendelijkheid en specifieke functionaliteiten voor diverse niche-toepassingen.",
+  "recommendation": "Kies uw transparante zeil zorgvuldig op basis van de specifieke toepassing, let op materiaaleigenschappen zoals UV-bestendigheid en dikte, en overweeg maatwerkopties voor de perfecte pasvorm."
+ },
+ "action_plan": [
+  {
+   "step": 1,
+   "action": "Creëer een nieuwe pagina met de titel 'Doorzichtig en Transparant Zeil: De Complete Gids voor Materiaal, Toepassingen en Keuze'.",
+   "priority": "high"
+  },
+  {
+   "step": 2,
+   "action": "Ontwikkel de secties zoals beschreven in de 'page_blueprint', met een focus op diepgaande informatie en vergelijkingen.",
+   "priority": "high"
+  },
+  {
+   "step": 3,
+   "action": "Integreer de 'ai_answer', 'quick_facts' en 'paa_questions' secties verbatim in de content.",
+   "priority": "high"
+  },
+  {
+   "step": 4,
+   "action": "Voeg externe links toe zoals gespecificeerd in 'external_link_targets' ter ondersteuning van claims.",
+   "priority": "medium"
+  },
+  {
+   "step": 5,
+   "action": "Schrijf de 'conclusion' en 'use_cases' secties om de gebruiker te helpen bij de uiteindelijke beslissing.",
+   "priority": "medium"
+  },
+  {
+   "step": 6,
+   "action": "Implementeer de 'entity_strategy' door relevante termen en relaties te verwerken in de tekst.",
+   "priority": "low"
+  }
+ ],
+ "quick_facts": [
+  {
+   "label": "Belangrijkste materialen",
+   "value": "PVC, PE"
+  },
+  {
+   "label": "Typische diktes",
+   "value": "0,3 mm - 1 mm+"
+  },
+  {
+   "label": "Belangrijke eigenschappen",
+   "value": "Lichtdoorlatend, waterdicht, UV-bestendig (optioneel)"
+  },
+  {
+   "label": "Veelgebruikte toepassingen",
+   "value": "Veranda's, overkappingen, bootkappen, tafelzeil"
+  },
+  {
+   "label": "Beschikbare vormen",
+   "value": "Op rol, per strekkende meter, op maat gemaakt"
+  }
+ ],
+ "meta_package": {
+  "h1": "Doorzichtig en transparant zeil: uw complete Keuzegids",
+  "url_slug": "doorzichtig-transparant-zeil",
+  "seo_title": "Doorzichtig & transparant zeil kopen: gids, soorten",
+  "recommendations": {
+   "robots": "check_indexability_on_publication",
+   "status": "proposed",
+   "twitter": {
+    "title": "Doorzichtig & transparant zeil kopen: gids, soorten",
+    "description": "Ontdek alles over doorzichtig en transparant zeil. Vergelijk materialen (PVC, PE), diktes en vind de perfecte oplossing voor veranda, bootkap, tafelzeil.",
+    "image_brief": null
+   },
+   "language": "nl",
+   "canonical": null,
+   "open_graph": {
+    "title": "Doorzichtig & transparant zeil kopen: gids, soorten",
+    "description": "Ontdek alles over doorzichtig en transparant zeil. Vergelijk materialen (PVC, PE), diktes en vind de perfecte oplossing voor veranda, bootkap, tafelzeil.",
+    "image_brief": null
+   }
+  },
+  "meta_description": "Ontdek alles over doorzichtig en transparant zeil. Vergelijk materialen (PVC, PE), diktes en vind de perfecte oplossing voor veranda, bootkap, tafelzeil."
+ },
+ "paa_questions": [
+  {
+   "a": "In de praktijk worden de termen 'doorzichtig' en 'transparant' zeil vaak door elkaar gebruikt en verwijzen ze naar hetzelfde type materiaal: een kunststof zeil waar je doorheen kunt kijken en dat licht doorlaat. Het belangrijkste onderscheid zit vaak in de specifieke materiaalkeuze (zoals PVC of PE) en de mate van helderheid.",
+   "q": "Wat is het verschil tussen doorzichtig en transparant zeil?"
+  },
+  {
+   "a": "Voor een veranda wordt vaak een dikte van 0,5 mm tot 1 mm aanbevolen. Deze diktes bieden een goede balans tussen flexibiliteit, stevigheid en weerstand tegen wind en regen, terwijl het zicht behouden blijft. Dikkere varianten (vanaf 0,75 mm) zijn doorgaans duurzamer en scheurvaster.",
+   "q": "Welke dikte transparant zeil heb ik nodig voor mijn veranda?"
+  },
+  {
+   "a": "Ja, transparant zeil is uitermate geschikt voor buitengebruik, mits het UV-bestendig is. Veel transparante zeilen, met name PVC-varianten, zijn behandeld om bestand te zijn tegen zonlicht, regen en wind, waardoor ze ideaal zijn voor toepassingen zoals veranda's, overkappingen en bootkappen.",
+   "q": "Kan ik transparant zeil buiten gebruiken?"
+  },
+  {
+   "a": "Transparant zeil kan meestal worden schoongemaakt met lauw water en een milde zeep. Gebruik een zachte doek of spons en vermijd schurende middelen of hogedrukspuiten, omdat deze het materiaal kunnen beschadigen. Spoel het zeil na het reinigen goed af en laat het volledig drogen voordat u het oprolt of opbergt.",
+   "q": "Hoe maak ik transparant zeil schoon?"
+  },
+  {
+   "a": "PVC transparant zeil is over het algemeen duurzamer, UV-bestendiger en helderder dan PE zeil, wat resulteert in beter zicht. PVC is vaak ook beter bestand tegen extreme temperaturen en mechanische belasting, waardoor het geschikter is voor langdurig buitengebruik en intensievere toepassingen zoals bootkappen.",
+   "q": "Wat zijn de voordelen van PVC ten opzichte van PE transparant zeil?"
+  }
+ ],
+ "page_blueprint": [
+  {
+   "h2": "Wat is doorzichtig en transparant zeil?",
+   "cover": [
+    "Definitie van doorzichtig/transparant zeil",
+    "Kernfunctie: lichtdoorlatendheid en bescherming",
+    "Veelgebruikte materialen (PVC, PE)"
+   ],
+   "purpose": "Definieert het product, legt de basis voor de rest van de content en beantwoordt de kernvraag van de zoekopdracht.",
+   "target_words": 300,
+   "citation_hook": "Een doorzichtig of transparant zeil is een materiaal dat licht doorlaat en tegelijkertijd bescherming biedt tegen elementen zoals wind en regen, waardoor het ideaal is voor diverse afschermingen en afdekkingen."
+  },
+  {
+   "h2": "Soorten transparante zeilen: PVC vs. PE en meer",
+   "cover": [
+    "PVC zeil: eigenschappen, voordelen, nadelen",
+    "PE zeil: eigenschappen, voordelen, nadelen",
+    "Gewapend/semi-transparant zeil: kenmerken en toepassingen"
+   ],
+   "purpose": "Differentieert de belangrijkste materiaaltypen en varianten, helpt de lezer bij het maken van een keuze op basis van materiaal.",
+   "target_words": 400,
+   "citation_hook": "De keuze tussen PVC en PE transparant zeil hangt af van de gewenste balans tussen duurzaamheid, flexibiliteit, helderheid en prijs, waarbij PVC vaak duurzamer en helderder is, terwijl PE lichter en voordeliger kan zijn."
+  },
+  {
+   "h2": "Dikte en gewicht: cruciale factoren voor de juiste keuze",
+   "cover": [
+    "Uitleg van diktemaatstaven (mm)",
+    "Uitleg van gewicht (g/m²)",
+    "Typische diktes en gewichten voor verschillende toepassingen (licht, medium, zwaar)"
+   ],
+   "purpose": "Legt uit hoe dikte en gewicht (g/m²) de eigenschappen en geschiktheid van het zeil beïnvloeden.",
+   "target_words": 400,
+   "citation_hook": "De dikte van transparant zeil, vaak uitgedrukt in millimeters (bijv. 0,3 mm tot 1 mm of meer), bepaalt mede de stevigheid, scheurweerstand en geschiktheid voor specifieke toepassingen zoals lichte afschermingen of zware windschermen."
+  },
+  {
+   "h2": "Toepassingen van doorzichtig zeil: van veranda tot bootkap",
+   "cover": [
+    "Veranda's en overkappingen (winddicht maken, licht behouden)",
+    "Bootkappen en cabrioletkappen (ramen)",
+    "Tafelzeil (bescherming, decoratie)"
+   ],
+   "purpose": "Geeft concrete voorbeelden van hoe transparant zeil gebruikt kan worden, met advies per toepassing.",
+   "target_words": 500,
+   "citation_hook": "Transparant zeil is ideaal voor het winddicht maken van veranda's en overkappingen, waarbij het zicht en de lichtinval behouden blijven, wat zorgt voor een comfortabele buitenruimte het hele jaar door."
+  },
+  {
+   "h2": "Waar Let U Op Bij de Aankoop?",
+   "cover": [
+    "UV-bestendigheid",
+    "Waterdichtheid",
+    "Scheurvastheid en duurzaamheid"
+   ],
+   "purpose": "Biedt een checklist met belangrijke overwegingen voor consumenten bij het kopen van transparant zeil.",
+   "target_words": 300,
+   "citation_hook": "Bij de aankoop van transparant zeil is het cruciaal om te letten op UV-bestendigheid voor buitengebruik, waterdichtheid, de kwaliteit van de afwerking zoals zeilogen, en de beschikbaarheid van maatwerkopties."
+  },
+  {
+   "h2": "Onderhoud en Levensduur",
+   "cover": [
+    "Reinigen van het zeil",
+    "Opslag (droog, opgerold)",
+    "Omgaan met krimp/uitzetting (acclimatiseren)"
+   ],
+   "purpose": "Geeft advies over hoe het zeil het beste onderhouden kan worden om de levensduur te maximaliseren.",
+   "target_words": 200,
+   "citation_hook": "Om de levensduur van transparant zeil te verlengen, is regelmatig reinigen met milde middelen en correct opslaan in droge omstandigheden essentieel, waarbij het zeil bij ontvangst eerst moet acclimatiseren."
+  },
+  {
+   "h2": "Veelgestelde vragen over doorzichtig zeil",
+   "cover": [
+    "Antwoorden op de 5 PAA-vragen."
+   ],
+   "purpose": "Beantwoordt specifieke vragen van gebruikers om de informatie compleet te maken en te voldoen aan PAA-intentie.",
+   "target_words": 300,
+   "citation_hook": ""
+  }
+ ],
+ "definitive_outline": [
+  {
+   "h2": "Wat is doorzichtig en transparant zeil?",
+   "cover": [
+    "Definitie van doorzichtig/transparant zeil",
+    "Kernfunctie: lichtdoorlatendheid en bescherming",
+    "Veelgebruikte materialen (PVC, PE)"
+   ],
+   "purpose": "Definieert het product, legt de basis voor de rest van de content en beantwoordt de kernvraag van de zoekopdracht.",
+   "target_words": 300,
+   "citation_hook": "Een doorzichtig of transparant zeil is een materiaal dat licht doorlaat en tegelijkertijd bescherming biedt tegen elementen zoals wind en regen, waardoor het ideaal is voor diverse afschermingen en afdekkingen."
+  },
+  {
+   "h2": "Soorten transparante zeilen: PVC vs. PE en meer",
+   "cover": [
+    "PVC zeil: eigenschappen, voordelen, nadelen",
+    "PE zeil: eigenschappen, voordelen, nadelen",
+    "Gewapend/semi-transparant zeil: kenmerken en toepassingen"
+   ],
+   "purpose": "Differentieert de belangrijkste materiaaltypen en varianten, helpt de lezer bij het maken van een keuze op basis van materiaal.",
+   "target_words": 400,
+   "citation_hook": "De keuze tussen PVC en PE transparant zeil hangt af van de gewenste balans tussen duurzaamheid, flexibiliteit, helderheid en prijs, waarbij PVC vaak duurzamer en helderder is, terwijl PE lichter en voordeliger kan zijn."
+  },
+  {
+   "h2": "Dikte en gewicht: cruciale factoren voor de juiste keuze",
+   "cover": [
+    "Uitleg van diktemaatstaven (mm)",
+    "Uitleg van gewicht (g/m²)",
+    "Typische diktes en gewichten voor verschillende toepassingen (licht, medium, zwaar)"
+   ],
+   "purpose": "Legt uit hoe dikte en gewicht (g/m²) de eigenschappen en geschiktheid van het zeil beïnvloeden.",
+   "target_words": 400,
+   "citation_hook": "De dikte van transparant zeil, vaak uitgedrukt in millimeters (bijv. 0,3 mm tot 1 mm of meer), bepaalt mede de stevigheid, scheurweerstand en geschiktheid voor specifieke toepassingen zoals lichte afschermingen of zware windschermen."
+  },
+  {
+   "h2": "Toepassingen van doorzichtig zeil: van veranda tot bootkap",
+   "cover": [
+    "Veranda's en overkappingen (winddicht maken, licht behouden)",
+    "Bootkappen en cabrioletkappen (ramen)",
+    "Tafelzeil (bescherming, decoratie)"
+   ],
+   "purpose": "Geeft concrete voorbeelden van hoe transparant zeil gebruikt kan worden, met advies per toepassing.",
+   "target_words": 500,
+   "citation_hook": "Transparant zeil is ideaal voor het winddicht maken van veranda's en overkappingen, waarbij het zicht en de lichtinval behouden blijven, wat zorgt voor een comfortabele buitenruimte het hele jaar door."
+  },
+  {
+   "h2": "Waar Let U Op Bij de Aankoop?",
+   "cover": [
+    "UV-bestendigheid",
+    "Waterdichtheid",
+    "Scheurvastheid en duurzaamheid"
+   ],
+   "purpose": "Biedt een checklist met belangrijke overwegingen voor consumenten bij het kopen van transparant zeil.",
+   "target_words": 300,
+   "citation_hook": "Bij de aankoop van transparant zeil is het cruciaal om te letten op UV-bestendigheid voor buitengebruik, waterdichtheid, de kwaliteit van de afwerking zoals zeilogen, en de beschikbaarheid van maatwerkopties."
+  },
+  {
+   "h2": "Onderhoud en Levensduur",
+   "cover": [
+    "Reinigen van het zeil",
+    "Opslag (droog, opgerold)",
+    "Omgaan met krimp/uitzetting (acclimatiseren)"
+   ],
+   "purpose": "Geeft advies over hoe het zeil het beste onderhouden kan worden om de levensduur te maximaliseren.",
+   "target_words": 200,
+   "citation_hook": "Om de levensduur van transparant zeil te verlengen, is regelmatig reinigen met milde middelen en correct opslaan in droge omstandigheden essentieel, waarbij het zeil bij ontvangst eerst moet acclimatiseren."
+  },
+  {
+   "h2": "Veelgestelde vragen over doorzichtig zeil",
+   "cover": [
+    "Antwoorden op de 5 PAA-vragen."
+   ],
+   "purpose": "Beantwoordt specifieke vragen van gebruikers om de informatie compleet te maken en te voldoen aan PAA-intentie.",
+   "target_words": 300,
+   "citation_hook": ""
+  }
+ ],
+ "entity_strategy": {
+  "primary": [
+   "Doorzichtig zeil",
+   "Transparant zeil"
+  ],
+  "secondary": [
+   "PVC zeil",
+   "PE zeil",
+   "Gewapend zeil",
+   "Raamzeil",
+   "Tafelzeil"
+  ],
+  "supporting": [
+   "Veranda",
+   "Overkapping",
+   "Bootkap",
+   "Dierenverblijf",
+   "Dikte (mm)",
+   "Gewicht (g/m²)",
+   "UV-bestendigheid",
+   "Waterdichtheid",
+   "Zeilogen",
+   "Maatwerk"
+  ],
+  "relationships": [
+   {
+    "object": "PVC",
+    "subject": "Doorzichtig zeil",
+    "relation": "is gemaakt van"
+   },
+   {
+    "object": "PE",
+    "subject": "Doorzichtig zeil",
+    "relation": "is gemaakt van"
+   },
+   {
+    "object": "Wind",
+    "subject": "Doorzichtig zeil",
+    "relation": "biedt bescherming tegen"
+   },
+   {
+    "object": "Regen",
+    "subject": "Doorzichtig zeil",
+    "relation": "biedt bescherming tegen"
+   },
+   {
+    "object": "Licht",
+    "subject": "Doorzichtig zeil",
+    "relation": "laat toe"
+   },
+   {
+    "object": "Veranda",
+    "subject": "Doorzichtig zeil",
+    "relation": "is geschikt voor"
+   },
+   {
+    "object": "Bootkap",
+    "subject": "Doorzichtig zeil",
+    "relation": "is geschikt voor"
+   },
+   {
+    "object": "Geschiktheid voor toepassing",
+    "subject": "Dikte van zeil",
+    "relation": "bepaalt"
+   },
+   {
+    "object": "Buitengebruik",
+    "subject": "UV-bestendigheid",
+    "relation": "is belangrijk voor"
+   }
+  ]
+ },
+ "external_link_targets": [],
+ "internal_link_targets": [],
+ "competition_gaps": [
+  {
+   "position": 1,
+   "has": "Biedt transparant PVC raamzeil aan met specificaties over dikte (0,5mm) en gewicht (625 gr/m²), en noemt toepassingen zoals veranda, tafelzeil en bootkap. Vermeldt Europese kwaliteit en levering per strekkende meter.",
+   "gap": "Mist een duidelijke vergelijking tussen verschillende diktes en materialen. De informatie over 'diverse diktes' en 'rolbreedtes' is niet uitgewerkt. Geen specifieke adviezen voor specifieke toepassingen.",
+   "add": "Een gedetailleerde vergelijking van verschillende diktes en materialen, met specifieke adviezen voor diverse toepassingen (veranda, bootkap, tafelzeil, etc.)."
+  },
+  {
+   "position": 2,
+   "has": "Focust op maatwerk transparant PVC zeil met specificaties zoals 630gr/m² en 0,5mm dikte. Beschrijft afwerkingen zoals dubbel gestikte polyester band en zeilogen, en geeft informatie over plaatsing van ogen.",
+   "gap": "Beperkt zich tot maatwerk en noemt slechts één dikte/gewicht. Geen informatie over standaardmaten, andere materialen of algemene toepassingen buiten maatwerk.",
+   "add": "Informatie over standaardmaten, andere materiaaldiktes en een breder scala aan toepassingen dan alleen maatwerk."
+  },
+  {
+   "position": 3,
+   "has": "Biedt een breed assortiment transparante afdekzeilen aan, waaronder een specifiek product (2x2,5m) dat waterdicht, PVC, met oogjes en versterkt wordt genoemd. Geschikt voor overkapping, tuin, terras, veranda & carport.",
+   "gap": "Dit is een productpagina/categoriepagina op een marktplaats. Er is geen diepgaande informatie over materiaalkeuze, diktes, specifieke toepassingen of vergelijkingen.",
+   "add": "Een gids die de verschillende soorten, materialen, diktes en toepassingen van transparante zeilen vergelijkt, in plaats van een productoverzicht."
+  },
+  {
+   "position": 4,
+   "has": "Biedt diverse uitvoeringen en diktes doorzichtig zeil aan, snijdt per 10 strekkende cm, en noemt UV-bestendigheid en plastic folie.",
+   "gap": "De specifieke diktes en uitvoeringen worden niet gedetailleerd beschreven. De focus ligt op tentdoek/zeildoek, mogelijk minder op andere toepassingen zoals veranda's.",
+   "add": "Meer details over de verschillende diktes en uitvoeringen, en een bredere scope van toepassingen."
+  },
+  {
+   "position": 5,
+   "has": "Specialiseert zich in doorzichtig tafelzeil op maat, in elke vorm (rechthoekig, rond, ovaal), met de mogelijkheid om achteraf te betalen.",
+   "gap": "Focus ligt uitsluitend op tafelzeil. Geen informatie over andere toepassingen of materiaalsoorten buiten tafelzeil.",
+   "add": "Een bredere dekking van transparante zeilen voor diverse toepassingen, niet alleen tafelzeil."
+  },
+  {
+   "position": 6,
+   "has": "Biedt transparant afdekzeil aan met ringen, in diverse standaardmaten (vanaf 3x4m). Noemt toepassingen zoals overkappingen, balkons en noodvoorzieningen. Vermeldt PP-235 als type.",
+   "gap": "De informatie over 'verschillende maten' is beperkt tot een lijst. Details over materiaaldikte, UV-stabiliteit en andere soorten transparante zeilen ontbreken.",
+   "add": "Meer gedetailleerde specificaties per type zeil, inclusief materiaaldikte, UV-bestendigheid en een vergelijking van verschillende soorten."
+  }
+ ],
+ "search_intent": {
+  "moment": "WANT-TO-BUY",
+  "primary": "commercial",
+  "conflict": null,
+  "evidence": [
+   "2 commercial-decision signal(s) in SERP",
+   "2 transactional signal(s) in SERP"
+  ],
+  "language": "nl",
+  "strategy": "commercial primary + transactional secondary",
+  "secondary": "transactional",
+  "confidence": "medium",
+  "overridden": false,
+  "moment_label": "Deciding moment",
+  "query_format": "standard",
+  "auto_detected": "commercial",
+  "intent_bridge": "Keep commercial as the dominant page format while explicitly satisfying the secondary transactional need where it changes the reader's next decision.",
+  "user_override": null,
+  "moment_mindset": "The searcher is comparing before deciding. Help them choose: criteria, a comparison, a clear recommendation.",
+  "observed_formats": {
+   "primary": null,
+   "evidence": [],
+   "secondary": null
+  },
+  "secondary_intents": [
+   "transactional"
+  ],
+  "needs_confirmation": false,
+  "secondary_requirement": "Do not silently discard the secondary intent.",
+  "keyword_suggested_intent": null
+ },
+ "content_decision": {
+  "reason": "Research only: no website was given, so existing pages, internal links and your own offer were not checked. Check your site for a page on this topic before creating a new one.",
+  "cannibalization_risk": "insufficient_data",
+  "closest_existing_url": "none",
+  "recommended_treatment": "CREATE_NEW_PAGE"
+ }
+}

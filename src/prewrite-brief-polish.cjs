@@ -29,23 +29,37 @@ function dropUnknownSources(text, corpus) {
   }).replace(/\s+([.,;:!?])/g, '$1').replace(/\s{2,}/g, ' ').trim();
 }
 
-function sentenceCase(title, corpus) {
+// Every later word that starts with a capital is lowered, unless the brief writes it with a capital in the middle of a
+// sentence of its own text (a name: "En España", "bij Praxis"). The proof comes from the body of the brief, not from its titles or links (owner
+// 2026-12-14: "uw complete Keuzegids", "Waar Let U Op Bij de Aankoop?", "Onderhoud en Levensduur"). Acronyms ("PVC",
+// "IA") and a brand after " | " keep their capitals.
+function sentenceCase(title, body) {
   const text = String(title || '');
-  const parts = text.split(/(\s+)/);
-  const words = parts.filter(p => /\p{L}/u.test(p));
-  const later = words.slice(1).map(w => w.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '')).filter(w => w.length > 3);
-  const capital = later.filter(w => /^\p{Lu}\p{Ll}+$/u.test(w)).length;
-  if (capital < 3 || capital / Math.max(1, later.length) < 0.6) return text;
+  const bar = text.lastIndexOf(' | ');
+  const head = bar > 0 ? text.slice(0, bar) : text, tail = bar > 0 ? text.slice(bar) : '';
+  const plain = String(body || '').replace(/https?:\/\/\S+|[\w.-]+\.(?:com|nl|es|be|de|fr|eu|org|net|site)\b\S*/gi, ' ');
+  const esc = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   let first = true;
-  return parts.map(part => {
+  return head.split(/(\s+)/).map(part => {
     if (!/\p{L}/u.test(part)) return part;
     if (first) { first = false; return part; }
-    const m = part.match(/^([^\p{L}]*)(\p{Lu}\p{Ll}+)([^\p{L}]*)$/u);
+    const m = part.match(/^([^\p{L}]*)(\p{Lu}\p{Ll}*)([^\p{L}]*)$/u);
     if (!m) return part;
     const lower = m[2].toLowerCase();
-    const seen = new RegExp('(?<![\\p{L}])' + lower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}])', 'u').test(corpus);
-    return seen ? m[1] + lower + m[3] : part;
-  }).join('');
+    if (new RegExp('(?<![\\p{L}])' + esc(lower) + '(?![\\p{L}])', 'u').test(plain)) return m[1] + lower + m[3];
+    if (new RegExp('\\p{Ll}[,;:)]?\\s+' + esc(m[2]) + '(?![\\p{L}])', 'u').test(plain)) return part;
+    return m[1] + lower + m[3];
+  }).join('') + tail;
+}
+
+// The text of the brief without its titles, headings and action plan: where a name shows how it is written.
+function bodyText(b) {
+  const copy = JSON.parse(JSON.stringify(b || {}));
+  delete copy.meta_package; delete copy.action_plan;
+  for (const k of ['page_blueprint', 'definitive_outline']) if (Array.isArray(copy[k])) copy[k].forEach(x => { if (x) delete x.h2; });
+  const out = [];
+  (function walk(v) { if (typeof v === 'string') out.push(v); else if (v && typeof v === 'object') Object.values(v).forEach(walk); })(copy);
+  return out.join(' .\n');
 }
 
 const CHOICE = /(?<![\p{L}])(?:elegir|escoger|comparar|comparativa|comparaci[oó]n|mejor(?:es)?|alternativas?|choose|choosing|compare|comparison|best|alternatives?|kiezen|kies|vergelijk(?:en|ing)?|beste|choisir|comparatif|meilleur[es]*|scegliere|confronto|migliori|escolher|comparar|melhores|vs\.?|versus|criteri(?:a|os|en))(?![\p{L}])/iu;
@@ -66,13 +80,54 @@ function ensureChoiceSection(b) {
   for (const k of outlines) b[k].splice(Math.min(1, b[k].length), 0, { h2: t.h2, purpose: t.purpose, cover: t.cover.slice(), target_words: 300, citation_hook: '' });
 }
 
+// The action plan in plain words (owner 2026-12-14, brief "doorzichtig en transparant zeil": steps named 'page_blueprint',
+// 'quick_facts' and 'external_link_targets', asked to add external links when there were none, named a 'use_cases' section
+// that does not exist, and gave the page another title than the H1).
+const SECTION_NAMES = {
+  page_blueprint: ['the page plan', 'het paginaplan', 'el plan de página'], definitive_outline: ['the page plan', 'het paginaplan', 'el plan de página'],
+  ai_answer: ['the opening answer', 'het openingsantwoord', 'la respuesta inicial'], opening_passage: ['the opening answer', 'het openingsantwoord', 'la respuesta inicial'],
+  quick_facts: ['the quick facts', 'de snelle feiten', 'los datos rápidos'], paa_questions: ['the frequently asked questions', 'de veelgestelde vragen', 'las preguntas frecuentes'],
+  external_link_targets: ['the external sources', 'de externe bronnen', 'las fuentes externas'], internal_link_targets: ['the internal links', 'de interne links', 'los enlaces internos'],
+  entity_strategy: ['the entities', 'de entiteiten', 'las entidades'], conclusion: ['the conclusion', 'de conclusie', 'la conclusión'],
+  competition_gaps: ['the competitor gaps', 'de gaten bij concurrenten', 'las carencias de la competencia'], key_takeaways: ['the key takeaways', 'de kernpunten', 'los puntos clave'],
+  schema_advice: ['the schema advice', 'het schema-advies', 'el consejo de schema'], meta_package: ['the meta data', 'de metadata', 'los metadatos']
+};
+const filled = v => Array.isArray(v) ? v.length > 0 : v && typeof v === 'object' ? Object.values(v).some(x => x != null && x !== '' && !(Array.isArray(x) && !x.length)) : typeof v === 'string' ? v.trim() !== '' : v != null;
+function readableActionPlan(b) {
+  if (!Array.isArray(b.action_plan)) return;
+  const li = { en: 0, nl: 1, es: 2 }[langOf(b)] ?? 0;
+  const h1 = String(b.meta_package && b.meta_package.h1 || '').trim();
+  const has = key => key === 'ai_answer' ? filled(b.ai_answer) || filled(b.opening_passage) : filled(b[key]) || (key === 'key_takeaways' && filled(b.ai_answer && b.ai_answer.key_takeaways));
+  const out = [];
+  for (const a of b.action_plan) {
+    if (!a || typeof a !== 'object' || typeof a.action !== 'string') { out.push(a); continue; }
+    let t = a.action;
+    // Field names: any snake_case word, and a quoted single word that is a section of the brief ('conclusion').
+    const keys = [...t.matchAll(/\b([a-z]+(?:_[a-z]+)+)\b/g), ...t.matchAll(/['‘’"“”`]([a-z]+)['‘’"“”`]/g)].map(m => m[1]);
+    const mentioned = [...new Set(keys.filter(k => SECTION_NAMES[k] || /_/.test(k)))];
+    // A step only about sections that are empty or do not exist is left out.
+    if (mentioned.length && mentioned.every(k => !SECTION_NAMES[k] || !has(k))) continue;
+    for (const k of mentioned) {
+      const q = "['‘’\"“”`]?" + k + "['‘’\"“”`]?";
+      if (SECTION_NAMES[k] && has(k)) t = t.replace(new RegExp(q + '(?:\\s+(?:secties|sectie|sections?|secciones|sección))?', 'g'), SECTION_NAMES[k][li]);
+      else t = t.replace(new RegExp('\\s*(?:,|\\ben\\b|\\band\\b|\\by\\b)\\s*' + q + '|' + q + '\\s*(?:,|\\ben\\b|\\band\\b|\\by\\b)\\s*', 'g'), ' ').replace(new RegExp(q, 'g'), '');
+    }
+    // "de het paginaplan" → "het paginaplan"; doubled spaces; "secties"/"sections" after a readable name stays readable.
+    t = t.replace(/\b(?:de|het|the|la|el|los|las)\s+(?=(?:de|het|the|la|el|los|las)\s)/gi, '').replace(/\s{2,}/g, ' ').replace(/\s+([,.;:])/g, '$1').trim();
+    // The page title in a step is the H1.
+    if (h1 && /\b(?:titel|title|t[ií]tulo)\b/i.test(t)) t = t.replace(/(['‘“"])([^'’”"]{12,})(['’”"])/, (m, o, inner, c) => inner.trim() === h1 ? m : o + h1 + c);
+    out.push(Object.assign({}, a, { action: t }));
+  }
+  b.action_plan = out.map((a, i) => a && typeof a === 'object' && 'step' in a ? Object.assign({}, a, { step: i + 1 }) : a);
+}
+
 function polishBrief(b) {
   if (!b || typeof b !== 'object') return b;
   const corpus = evidenceText(b);
   if (Array.isArray(b.action_plan)) b.action_plan = b.action_plan.map(a => a && typeof a === 'object' && typeof a.action === 'string'
     ? Object.assign({}, a, { action: dropUnknownSources(a.action, corpus) }) : a);
   if (SENTENCE_CASE.has(langOf(b))) {
-    const all = JSON.stringify(b);
+    const all = bodyText(b);
     const m = b.meta_package && typeof b.meta_package === 'object' ? b.meta_package : null;
     if (m) {
       for (const k of ['h1', 'seo_title']) if (typeof m[k] === 'string') m[k] = sentenceCase(m[k], all);
@@ -81,8 +136,9 @@ function polishBrief(b) {
     }
     for (const k of ['page_blueprint', 'definitive_outline']) if (Array.isArray(b[k])) b[k].forEach(x => { if (x && typeof x.h2 === 'string') x.h2 = sentenceCase(x.h2, all); });
   }
+  readableActionPlan(b);
   ensureChoiceSection(b);
   return b;
 }
 
-module.exports = { polishBrief, dropUnknownSources, sentenceCase, ensureChoiceSection };
+module.exports = { polishBrief, dropUnknownSources, sentenceCase, ensureChoiceSection, bodyText, readableActionPlan };
