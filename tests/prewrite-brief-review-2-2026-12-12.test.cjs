@@ -77,13 +77,15 @@ test('7. AI source leads from another country are left out', () => {
   assert.match(src, /brief\.ai_source_leads=_pwbAiSourceLeads;\n[\s\S]{0,250}brief\.ai_source_leads=_prewriteBriefResearch\.leadsForMarket\(brief\.ai_source_leads,_pwbSerpMarket&&_pwbSerpMarket\.gl\);/);
 });
 
+// Owner 2026-12-14 (Dutch brief "uw complete Keuzegids", "Waar Let U Op Bij de Aankoop?"): every Title Case word is lowered
+// unless the brief writes it as a name mid-sentence; "Guía Completa" and "Consideraciones de Seguridad" were leftovers.
 test('8. Title Case headings become sentence case in Spanish; names and acronyms keep their capitals', () => {
   const b = JSON.parse(JSON.stringify(CORPUS_BRIEF));
   polish.polishBrief(b);
-  assert.equal(b.meta_package.h1, 'Chat IA para adultos: Entendiendo la tecnología, los riesgos y el uso responsable');
-  assert.equal(b.meta_package.seo_title, 'Chat IA para adultos en España: Guía Completa');
-  assert.equal(b.page_blueprint[0].h2, '¿Qué es un Chat IA para Adultos?', 'not Title Case: unchanged');
-  assert.ok(b.page_blueprint.some(x => x.h2 === 'Riesgos y Consideraciones de Seguridad'), 'words never seen in lower case keep their capital');
+  assert.equal(b.meta_package.h1, 'Chat IA para adultos: entendiendo la tecnología, los riesgos y el uso responsable');
+  assert.equal(b.meta_package.seo_title, 'Chat IA para adultos en España: guía completa', 'España is a name in the text; guía completa is not');
+  assert.equal(b.page_blueprint[0].h2, '¿Qué es un chat IA para adultos?', 'IA (acronym) keeps its capitals');
+  assert.ok(b.page_blueprint.some(x => x.h2 === 'Riesgos y consideraciones de seguridad'));
   const en = { ...JSON.parse(JSON.stringify(CORPUS_BRIEF)), language: 'en' };
   polish.polishBrief(en);
   assert.equal(en.meta_package.h1, CORPUS_BRIEF.meta_package.h1, 'English titles keep Title Case');
@@ -92,7 +94,7 @@ test('8. Title Case headings become sentence case in Spanish; names and acronyms
 test('5. a commercial intent gets a section that helps choose, once, in the brief language', () => {
   const b = JSON.parse(JSON.stringify(CORPUS_BRIEF));
   polish.polishBrief(b); polish.polishBrief(b);
-  assert.deepEqual(b.page_blueprint.map(x => x.h2), ['¿Qué es un Chat IA para Adultos?', 'Cómo elegir: criterios para comparar las opciones', 'Riesgos y Consideraciones de Seguridad']);
+  assert.deepEqual(b.page_blueprint.map(x => x.h2), ['¿Qué es un chat IA para adultos?', 'Cómo elegir: criterios para comparar las opciones', 'Riesgos y consideraciones de seguridad']);
   assert.deepEqual(b.definitive_outline.map(x => x.h2), b.page_blueprint.map(x => x.h2));
   assert.ok(b.page_blueprint[1].cover.length >= 3 && b.page_blueprint[1].purpose);
   const has = JSON.parse(JSON.stringify(CORPUS_BRIEF)); has.page_blueprint[1].h2 = has.definitive_outline[1].h2 = 'Los mejores chats IA para adultos';
