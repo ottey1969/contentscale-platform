@@ -93,6 +93,8 @@ async function card(pool, days, at, [name, table, label, where, metrics]) {
   }
 }
 function register(app, pool, key) {
+  const traffic = require("./home-traffic.cjs");
+  traffic.register(app,pool,key);
   app.get('/owner/metrics', async (req, res) => {
     res.set({
       'Cache-Control': 'private, no-store',
@@ -114,6 +116,7 @@ function register(app, pool, key) {
  <p>ContentScale · afgelopen ${days} dagen tot ${at.slice(0, 16).replace('T', ' ')} UTC</p>
  ${[7, 30, 90].map((n) => '<a href="?days=' + n + '">' + n + ' dagen</a>').join('')}
  <main>${cards.join('')}</main>
+ ${await traffic.report(pool,days)}
  <p>De cijfers tonen de huidige status van records die binnen de periode zijn aangemaakt. Een scanresultaat kan gereed zijn terwijl de AI-controle nog loopt. Bij nul starts blijft het percentage leeg.</p>
  <p>Ook eigen tests kunnen meetellen. Dit overzicht telt geen unieke bezoekers. Aanvragen zijn afzonderlijk geteld en kunnen niet aan een specifieke verkeersbron worden toegeschreven.</p></html>`);
   });
