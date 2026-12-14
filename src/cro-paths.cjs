@@ -14,6 +14,36 @@ function anchor(node, attrs) {
   return label.replace(/\s+/g,' ').trim().slice(0,80);
 }
 const vague = /^(?:click here|here|more|read more|learn more|klik hier|hier|meer|lees meer|meer informatie|aquí|haz clic aquí|más|leer más|ver más|más información)?[. …›→»]*$/i;
+const categories = [
+  [
+    'Registratie',
+    /register|registr|sign[-_]?up|aanmeld|open[-_]?(an[-_]?)?account|abrir[-_]cuenta/,
+  ],
+  [
+    'Contact',
+    /contact|call-us|offerte|quote|afspraak|booking|presupuesto|consulta/,
+  ],
+  ['Prijzen', /pricing|prices?|fees|tarie|prijzen|precio|tarifa/],
+  [
+    'Juridisch',
+    /privacy|legal|cookie|disclaimer|terms|voorwaarden|condiciones/,
+  ],
+
+  ['Producten', /product|shop|winkel|tienda|funds?|fondsen|fondos/],
+  [
+    'Diensten',
+    /service|dienst|servicio|invest|beleggen|inversi|trading|solutions/,
+  ],
+  [
+    'Landingspagina’s',
+    /landing|campaign|campagne|oferta|aanbieding|demo|trial/,
+  ],
+];
+function classify(path) {
+  if (/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/?)?$/.test(path)) return 'Homepage';
+  if (/(?:^|\/)(?:blog|news|nieuws|noticias|articles?|artikelen|articulos|insights?|kennisbank|guides?|gids|guias?|webinars?|resources|faq)(?:[-/]|$)/.test(path)) return 'Blog';
+  return categories.find(([, pattern]) => pattern.test(path))?.[0] || 'Overig';
+}
 function failureStatus(code) {
   return /^(HTTP_\d{3}|NOT_HTML|REDIRECT_LIMIT|REDIRECT_LOOP|REDIRECT_WITHOUT_LOCATION|FETCH_TIMEOUT|PUBLIC_IPV4_UNAVAILABLE)$/.test(code) ? code : '?';
 }
@@ -54,9 +84,11 @@ function attachPaths(result, inventory = []) {
       const weak=vague.test(label);
       if(weak)n.weak++;
       if(['HTTP_404','HTTP_410'].includes(status))n.broken++;
-      n.links.push({to,label,status,weak,...(to===undefined?{url}:{})});
+      const region=p.linkRegions?.get(url);
+      n.links.push({to,label,status,weak,...(region?{region}:{}),...(to===undefined?{url}:{})});
     }
     delete p.linkLabels;
+    delete p.linkRegions;
     n.out=n.links.length;
     n.deadEnd=!p.partial&&!p.linksLimited&&!n.goal&&!p.chat&&!p.buttons&&
       !p.actions.some(a=>!a.internal)&&n.out===n.broken;
@@ -82,6 +114,44 @@ function attachPaths(result, inventory = []) {
   pages.forEach((p,i)=>{
     p.network.noInbound=mapped.has(p.url)&&i!==root&&!p.network.incoming.length&&pages.length>1;
   });
+  attachContentRoutes(pages);
   return result;
 }
-module.exports={failureStatus,anchor,attachPaths};
+// Keep the offer-to-contact path independent of contact shortcuts on the article.
+function attachContentRoutes(pages) {
+  const types=pages.map(p=>{
+    const path=new URL(p.url).pathname;
+    try { return classify(decodeURIComponent(path).toLowerCase()); }
+    catch { return 'Overig'; }
+  });
+  const offers=new Set(['Producten','Diensten','Prijzen','Landingspagina’s']);
+  const next=new Map(), queue=[];
+  pages.forEach((p,i)=>{
+    if(types[i]!=='Blog' && p.network.goal){
+      queue.push(i);
+      next.set(i,null);
+    }
+  });
+  for(const i of queue){
+    for(const from of pages[i].network.incoming){
+      if(types[from]==='Blog' || next.has(from)) continue;
+      next.set(from,i);
+      queue.push(from);
+    }
+  }
+  pages.forEach((page,i)=>{
+    if(types[i]!=='Blog') return;
+    const candidates=page.network.links.filter(link=>offers.has(types[link.to]));
+    const score=link=>4*Number(next.has(link.to))+2*Number(link.region==='main')+Number(!link.weak);
+    const best=candidates.sort((a,b)=>score(b)-score(a))[0];
+    const route=page.contentRoute={steps:[],goal:null};
+    if(!best)return;
+    route.label=best.label;
+    route.region=best.region;
+    for(let j=best.to;j!=null;j=next.get(j)){
+      route.steps.push(j);
+      route.goal=pages[j].network.goal;
+    }
+  });
+}
+module.exports={classify,failureStatus,anchor,attachPaths};

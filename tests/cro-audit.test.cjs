@@ -379,3 +379,36 @@ test('direct audit respects the chosen language folder and excludes redirected t
  assert.equal(result.failed[0].status,'LANGUAGE_SCOPE');
  await assert.rejects(audit('example.org/ar/',read,4,'en'),/LANGUAGE_SCOPE/);
 });
+
+test('content route follows a contextual offer to contact even with a phone on the article',async()=>{
+ const html={
+  '/blog/tips':'<a href="tel:1">Call</a><nav><a href="/diensten">Menu</a></nav><main><a href="/diensten">Bekijk diensten</a></main>',
+  '/diensten':'<a href="/blog/tips">Tips</a><a href="/contact">Contact</a>',
+  '/contact':'<form><input required></form>',
+ };
+ const scan=()=>audit('example.org/blog/tips',async url=>({final_url:url,html:html[new URL(url).pathname]}));
+ const result=await scan();
+ const route=result.pages[0].contentRoute;
+ assert.equal(route.label,'Bekijk diensten');
+ assert.equal(route.region,'main');
+ assert.deepEqual(route.steps.map(i=>new URL(result.pages[i].url).pathname),['/diensten','/contact']);
+ assert.equal(route.goal,'form');
+ html['/diensten']='<a href="/blog/tips">Tips</a>';
+ assert.equal((await scan()).pages[0].contentRoute.goal,null);
+ html['/blog/tips']='<a href="/contact">Contact</a>';
+ assert.deepEqual((await scan()).pages[0].contentRoute.steps,[]);
+});
+
+test('CRO preset samples ten matching articles and preserves commercial pages',()=>{
+ const html=require('fs').readFileSync(require.resolve('../src/cro-audit.html'),'utf8');
+ const script=html.split('<script>')[1].split('</script>')[0];
+ const nodes={mode:{value:'commercial'},localeScope:{value:'en'}};
+ const getElementById=id=>nodes[id]??={replaceChildren(){},append(){}};
+ const selected=require('vm').runInNewContext(script+`
+ choices=()=>{};
+ catalog={items:[{url:'https://example.org/ar/blog/',type:'Blog'},
+ ...Array.from({length:12},(_,i)=>({url:'https://example.org/en/blog/'+i,type:'Blog'})),
+ {url:'https://example.org/en/contact',commercial:true}]};
+ preset(); [...chosen].join(',')`,{URL,document:{createElement:()=>({}),getElementById,querySelector:getElementById,documentElement:{}}});
+ assert.equal(selected,'1,2,3,4,5,6,7,8,9,10,13');
+});

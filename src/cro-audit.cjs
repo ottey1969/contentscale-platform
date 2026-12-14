@@ -41,6 +41,7 @@ function inspect({ html, final_url, truncated }) {
     actions: [],
     discovery: new Map(),
     linkLabels: new Map(),
+    linkRegions: new Map(),
     excludedForms:new Set(),
     tags: [],
     trust: false,
@@ -139,7 +140,11 @@ function inspect({ html, final_url, truncated }) {
             if (link.origin === url.origin && link.href !== url.href) {
               const priority = active ? 3 : /service|product|dienst|producto|invest|fund|account|plan|tarief|fees/i.test(text) ? 2 : 1;
               p.discovery.set(link.href, Math.max(priority,p.discovery.get(link.href)||0));
-              if(!p.linkLabels.get(link.href))p.linkLabels.set(link.href,label);
+              if(!p.linkLabels.has(link.href) || (region==='main' && p.linkRegions.get(link.href)!=='main') ||
+                 (!p.linkLabels.get(link.href) && label)){
+                p.linkLabels.set(link.href,label);
+                p.linkRegions.set(link.href,region);
+              }
             }
             if (active && p.actions.length < 40 && !p.actions.some((x) => x.href === link.href))
               p.actions.push({
