@@ -36,6 +36,8 @@ test('owner metrics gate, bounded window and unavailable sources', async () => {
     .expect(200);
   assert.equal(calls, 5);
   assert.match(r.text, /75%/);
+  assert.match(r.text, /href="\?days=30" aria-current="page"/);
+  assert.match(r.text, /prefers-reduced-motion/);
   assert.match(r.text, /Niet beschikbaar/);
   assert.doesNotMatch(r.text, /private/);
   assert.match(r.headers['cache-control'], /no-store/);

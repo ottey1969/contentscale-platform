@@ -68,6 +68,29 @@
     button:disabled {
       opacity: 0.55;
     }
+    @media screen {
+      button {transition:transform .16s,background-color .16s,box-shadow .16s}
+      button:enabled:hover {transform:translateY(-2px);box-shadow:0 4px 10px #10334724}
+      button:enabled:hover:not(.edit):not(th button):not([data-state]){background-color:#00554d}
+      button:enabled:active {transform:scale(.97)}
+      button:focus-visible {outline:3px solid #13679e;outline-offset:3px}
+      button[aria-busy=true] {cursor:progress;opacity:1}
+      button[aria-busy=true]::before {
+        content:'';display:inline-block;width:.85em;height:.85em;vertical-align:-.12em;
+        margin-right:.45em;border:2px solid;border-right-color:transparent;
+        border-radius:50%;animation:turn .75s linear infinite
+      }
+      button[data-state=success] {background:#126a39}
+      button[data-state=error] {background:#a32b23}
+      button[data-state=success]::before {content:'✓ ';animation:appear .2s ease-out}
+      button[data-state=error]::before {content:'! ';animation:appear .2s ease-out}
+      @keyframes turn {to{transform:rotate(360deg)}}
+      @keyframes appear {from{opacity:0}}
+    }
+    @media (prefers-reduced-motion:reduce) {
+      button,button:enabled:hover,button:enabled:active {transition:none;transform:none;animation:none}
+      button[aria-busy=true]::before,button[data-state]::before {animation:none}
+    }
     .row {
       display: flex;
       gap: 10px;
@@ -460,6 +483,19 @@
       el.className = cls;
       parent.append(el);
       return el;
+    }
+    const resets = new Map();
+    function feedback(id,state) {
+      const button=$(id);
+      clearTimeout(resets.get(id));
+      resets.delete(id);
+      button.removeAttribute('data-state');
+      button.removeAttribute('aria-busy');
+      if(state==='busy') button.setAttribute('aria-busy','true');
+      else if(state){
+        button.setAttribute('data-state',state);
+        resets.set(id,setTimeout(()=>feedback(id),2200));
+      }
     }
     let data;
     function render() {
@@ -1158,10 +1194,12 @@
           JSON.stringify(rows.sort((a, b) => b.at.localeCompare(a.at))),
         );
         list();
+        feedback(save?'save':'remove','success');
         $('status').textContent = save
           ? 'Bewaard in deze browser.'
           : 'Verwijderd uit deze browser.';
       } catch {
+        feedback(save?'save':'remove','error');
         $('status').textContent = 'Opslag niet beschikbaar of vol.';
       }
     }
@@ -1174,15 +1212,32 @@
       $('url').value = r.start;
       render();
     }
-    $('open').onclick = () =>
-      show(historyRows().find((r) => r.at === $('historyList').value));
+    $('open').onclick = () => {
+      const saved=historyRows().find(r=>r.at===$('historyList').value);
+      if(saved) show(saved);
+      feedback('open',saved?'success':'error');
+      $('status').textContent=saved?'Audit geopend.':'Audit niet meer beschikbaar. Herlaad de pagina.';
+    };
     $('remove').onclick = () => update(false);
     $('save').onclick = () => update(true);
     $('editor').oninput = (e) => {
       data.notes = $('notes').textContent = e.target.value;
     };
     $('lang').onchange = render;
-    $('pdf').onclick = () => window.print();
+    $('pdf').onclick = async () => {
+      if ($('pdf').disabled) return;
+      $('pdf').disabled=true;
+      $('pdf').textContent='Afdrukken voorbereiden…';
+      feedback('pdf','busy');
+      try {
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        window.print();
+        feedback('pdf');
+      } catch {
+        feedback('pdf','error');
+        $('status').textContent='Afdrukken mislukt. Probeer het afdrukmenu van de browser.';
+      } finally { $('pdf').disabled=false; $('pdf').textContent='Afdrukken / PDF'; }
+    };
     $('files').onchange = (e) => {
       const box = $('images');
       box.replaceChildren();
@@ -1377,6 +1432,7 @@
       if (!busy && !historyRows().length)
         $('open').disabled = $('remove').disabled = true;
       $('inventory').inert = busy;
+      if (busy) $('work').removeAttribute('value');
       $('work').hidden = !busy;
       $('stopJob').hidden = !busy;
       $('stopJob').disabled = false;
@@ -1392,17 +1448,22 @@
       }
     }
     async function runJob(body, resumeId) {
+      if ($('run').disabled) return;
+      const trigger=body?.inventory?'selectedRun':'discover';
+      feedback(trigger,'busy');
       lock(true);
+      $('selectedRun').disabled=true;
+      $('stopJob').disabled=true;
       document.querySelector('main').hidden = true;
       $('title').textContent = 'CRO Quick Audit';
       $('date').textContent = '';
       data = null;
-      $('work').removeAttribute('value');
       $('status').textContent = 'Controle starten…';
       try {
         const id = resumeId || (await requestJob(jobs, body)).id;
         pending(id);
         active = id;
+        $('stopJob').disabled=false;
         while (true) {
           const job = await requestJob(jobs + '/' + id);
           if (job.state !== 'running') {pending(null);provenance(job)}
@@ -1410,6 +1471,7 @@
           if (job.state !== 'running') {
             if (job.result) show({ ...job.result, omit: [] });
             else if (job.state === 'ready') displayInventory(job);
+            feedback(trigger,job.refused?'error':job.state==='stopped'?null:'success');
             $('status').textContent = job.refused
               ? 'Gestopt wegens toegangsbeperking.'
               : job.state === 'stopped'
@@ -1439,18 +1501,24 @@
           await new Promise((resolve) => setTimeout(resolve, 900));
         }
       } catch (err) {
+        feedback(trigger,'error');
         $('status').textContent =
           err.message +
           (pending() ? ' Herlaad om de taak weer te openen.' : '');
       } finally {
         active = null;
+        $('stopJob').textContent='Stoppen';
+        feedback('stopJob');
         lock(false);
         if (catalog) count();
       }
     }
     $('stopJob').onclick = async () => {
-      if (!active) return;
+      if (!active || $('stopJob').disabled) return;
+      const stopping=active;
+      feedback('stopJob','busy');
       $('stopJob').disabled = true;
+      $('stopJob').textContent = 'Stoppen…';
       try {
         const res = await fetch(jobs + '/' + active + '/stop', {
           method: 'POST',
@@ -1459,6 +1527,9 @@
         });
         if (!res.ok) throw Error();
       } catch {
+        if(active!==stopping)return;
+        $('stopJob').textContent='Stoppen';
+        feedback('stopJob','error');
         $('stopJob').disabled = false;
         $('status').textContent = 'Stoppen niet bevestigd.';
       }
@@ -1475,8 +1546,11 @@
       });
     $('scan').onsubmit = async (e) => {
       e.preventDefault();
+      if ($('run').disabled) return;
       resetInventory();
-      $('discover').disabled = $('run').disabled = true;
+      feedback('run','busy');
+      lock(true);
+      $('stopJob').hidden=true;
       $('status').textContent = 'Bezig met controleren…';
       document.querySelector('main').hidden = true;
       data = null;
@@ -1500,11 +1574,13 @@
                 : (await res.json()).error,
           );
         show({ ...(await res.json()), omit: [] });
-        $('status').textContent = '';
+        feedback('run','success');
+        $('status').textContent = 'Audit gereed · '+data.pages.length+' gelezen.';
       } catch (err) {
-        $('status').textContent = err.message;
+        feedback('run','error');
+        $('status').textContent = err.message || 'Controle mislukt. Probeer opnieuw.';
       } finally {
-        $('discover').disabled = $('run').disabled = false;
+        lock(false);
       }
     };
     list();
