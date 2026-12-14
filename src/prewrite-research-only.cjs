@@ -39,14 +39,29 @@ const ADVICE = {
 // The model's own "create the new page" step.
 const NEW_PAGE_STEP = /^\s*(?:creëer|creeer|maak|create|build|cree|crea)\b.{0,40}\b(?:nieuwe|new|nueva)\s+(?:pagina|page|página)\b/i;
 
+// Google shows shops (owner 2026-12-14, "Paginatype uit Google"): the page type from the SERP, with its count.
+const shopSerp = b => !!(b && b.intent_plan && b.intent_plan.page_type === 'category_page');
+const SERP_COUNT = {
+  en: (n, of) => `In the search results, ${n} of the ${of} recognised pages are shop, category or product pages.`,
+  nl: (n, of) => `In de zoekresultaten staan ${n} van de ${of} herkende pagina’s als webshop-, categorie- of productpagina.`,
+  es: (n, of) => `En los resultados de búsqueda, ${n} de las ${of} páginas reconocidas son de tienda, categoría o producto.`
+};
+const NO_SELL = {
+  en: 'Put this buying guide on your category page for this product, below the products. If you do not sell this product, a stand-alone guide has little chance among these shops.',
+  nl: 'Zet deze koopgids op uw categoriepagina voor dit product, onder de producten. Verkoopt u dit product niet, dan maakt een losse gids weinig kans tussen deze webshops.',
+  es: 'Ponga esta guía de compra en su página de categoría para este producto, debajo de los productos. Si no vende este producto, una guía independiente tiene pocas posibilidades entre estas tiendas.'
+};
+const serpCount = b => { const p = b.intent_plan || {}; return shopSerp(b) && p.serp_pages_seen ? SERP_COUNT[langOf(b)](p.serp_shop_pages, p.serp_pages_seen) + ' ' : ''; };
+
 function researchOnlyAdvice(b) {
   if (!b || typeof b !== 'object' || !b.research_only) return b;
   const t = ADVICE[langOf(b)];
   const internal = b.link_research && b.link_research.internal;
   if (internal && typeof internal === 'object' && !(Number(internal.targets_selected) > 0) && !(Array.isArray(b.internal_link_targets) && b.internal_link_targets.length)) internal.reason = t.links;
-  if (!buyingIntent(b)) return b;
-  const p = pathOf(b);
-  b.content_decision = Object.assign({}, b.content_decision, { placement: 'CATEGORY_PAGE_FIRST', reason: t.reason(p) });
+  if (!buyingIntent(b) && !shopSerp(b)) return b;
+  const p = pathOf(b), placed = b.content_decision && b.content_decision.placement === 'CATEGORY_PAGE_FIRST';
+  b.content_decision = Object.assign({}, b.content_decision, { placement: 'CATEGORY_PAGE_FIRST', reason: serpCount(b) + t.reason(p) });
+  if (placed) return b;
   if (Array.isArray(b.action_plan)) {
     const i = b.action_plan.findIndex(a => a && typeof a.action === 'string' && NEW_PAGE_STEP.test(a.action));
     if (i >= 0) b.action_plan[i] = Object.assign({}, b.action_plan[i], { action: t.step(p) });
@@ -54,6 +69,25 @@ function researchOnlyAdvice(b) {
     b.action_plan = b.action_plan.map((a, n) => a && typeof a === 'object' && 'step' in a ? Object.assign({}, a, { step: n + 1 }) : a);
   }
   return b;
+}
+// With a website: a new page among shops becomes the category page; expanding an existing page stays as it is.
+function serpPlacement(b) {
+  if (!b || typeof b !== 'object') return b;
+  if (b.research_only) return researchOnlyAdvice(b);
+  const d = b.content_decision || {};
+  if (!shopSerp(b) || String(d.recommended_treatment || '').toUpperCase() !== 'CREATE_NEW_PAGE' || d.placement === 'CATEGORY_PAGE_FIRST') return b;
+  const reason = String(d.reason || '').trim();
+  b.content_decision = Object.assign({}, d, { placement: 'CATEGORY_PAGE_FIRST', reason: (reason ? reason.replace(/([^.!?])$/, '$1.') + ' ' : '') + serpCount(b) + NO_SELL[langOf(b)] });
+  return b;
+}
+// What Google shows, for the generator: a buying guide on a category page, not a long stand-alone article.
+function serpFormatPrompt(f) {
+  const n = Number(f && f.shop_count) || 0, of = Number(f && f.rows_seen) || 0;
+  if (!(f && (f.primary === 'category_page' || f.primary === 'product_page'))) return '';
+  return `\n\nSERP FORMAT: ${n} of the ${of} recognised top results are shop, category or product pages. Google shows pages where people buy. `
+    + 'Plan the content as a buying guide that sits on a category page, below the products: concise, scannable sections that help the reader choose '
+    + '(criteria, a comparison table, the frequently asked questions), not a long stand-alone article. Keep target_words modest per section, and do not put '
+    + '"guide" in the H1 or title of a page that sells.';
 }
 const researchInstructions = (b, fallback) => b && b.content_decision && b.content_decision.placement === 'CATEGORY_PAGE_FIRST'
   ? String(fallback || '').replace(/^[^\n]*/, ADVICE[langOf(b)].instructions) : fallback;
@@ -137,6 +171,8 @@ const TEMPLATES = [
     (m, i) => [`${m[1]} van de ${m[2]} sitemappagina’s gelezen; minder dan drie gaan over dit onderwerp. Voeg interne links zelf toe.`, `Se leyeron ${m[1]} de ${m[2]} páginas del sitemap; menos de tres tratan este tema. Añada los enlaces internos usted mismo.`][i]],
   [/^(\d+) (informational|commercial-decision|transactional) signal\(s\) in SERP$/,
     (m, i) => i ? `${m[1]} ${SIGNAL[m[2]][1]} en los resultados de búsqueda` : `${m[1]} ${SIGNAL[m[2]][0]} in de zoekresultaten`],
+  [/^(\d+) shop, category or product page\(s\) in the top (\d+)$/,
+    (m, i) => i ? `${m[1]} páginas de tienda, categoría o producto entre los ${m[2]} primeros` : `${m[1]} webshop-, categorie- of productpagina’s in de top ${m[2]}`],
   [/^Keep (\w+) as the dominant page format while explicitly satisfying the secondary (\w+) need where it changes the reader's next decision\.$/,
     (m, i, l) => i ? `Mantenga la intención ${INTENT[l][m[1]] || m[1]} como formato principal y dé un lugar claro a la necesidad secundaria (${INTENT[l][m[2]] || m[2]}) donde cambie la siguiente decisión del lector.`
       : `Houd ${INTENT[l][m[1]] || m[1]} als hoofdvorm van de pagina en geef de tweede behoefte (${INTENT[l][m[2]] || m[2]}) duidelijk een plek waar die de volgende keuze van de lezer verandert.`],
@@ -162,4 +198,4 @@ function localizeReport(b) {
   return b;
 }
 
-module.exports = { researchOnlyAdvice, researchInstructions, localizeReport, buyingIntent };
+module.exports = { researchOnlyAdvice, serpPlacement, serpFormatPrompt, researchInstructions, localizeReport, buyingIntent };
