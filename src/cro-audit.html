@@ -11,7 +11,7 @@
     }
     body {
       margin: auto;
-      max-width: 1000px;
+      max-width: 1180px;
       padding: 24px;
       background: #f2f6f8;
       color: #152e42;
@@ -117,7 +117,9 @@
       color: #923e17;
     }
     @media print {
-      section:has(#notes:empty):has(#images:empty) {display:none}
+      section:has(#notes:empty):has(#images:empty) {
+        display: none;
+      }
       .tools,
       .omit {
         display: none !important;
@@ -139,6 +141,159 @@
       }
       h2 {
         break-after: avoid;
+      }
+    }
+    .sheet {
+      padding: 0;
+      overflow: hidden;
+      margin: 24px 0;
+    }
+    .sheet h2 {
+      margin: 0;
+      padding: 15px 18px;
+      background: #103347;
+      color: white;
+      font-size: 19px;
+    }
+    .sheet > p {
+      margin: 12px 18px;
+      color: #466175;
+      font-size: 14px;
+    }
+    .scroll {
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 730px;
+      font-size: 14px;
+    }
+    tr:nth-child(even) {
+      background: #f3f8fa;
+    }
+    td,
+    th {
+      padding: 12px 9px;
+      border-bottom: 1px solid #dce6eb;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #e1f2ee;
+      color: #11504e;
+    }
+    th button,
+    .edit {
+      background: transparent;
+      color: inherit;
+      padding: 0;
+      font-size: inherit;
+      text-align: left;
+    }
+    .edit {
+      display: block;
+      color: #067667;
+      margin-top: 8px;
+      font-size: 13px;
+    }
+    .comment {
+      white-space: pre-wrap;
+      color: #005950;
+      font-weight: 600;
+    }
+    .comment:empty {
+      display: none;
+    }
+    .flag {
+      border-radius: 5px;
+      font-weight: 700;
+      padding: 2px 6px;
+      background: #d8eee7;
+      color: #065247;
+    }
+    .P1 {
+      background: #ffded9;
+      color: #8b2417;
+    }
+    .P2 {
+      background: #ffedbf;
+      color: #784500;
+    }
+    .sheet td:nth-child(2) {
+      max-width: 290px;
+    }
+    #report .row {
+      margin-top: 18px;
+    }
+    @media screen {
+      .paper,
+      .filtered {
+        display: none;
+      }
+      tr.omit {
+        opacity: 0.5;
+      }
+    }
+    @page {
+      size: A4;
+      margin: 14mm;
+    }
+    @media print {
+      body {
+        max-width: none;
+      }
+      .sheet {
+        break-inside: auto;
+        padding: 0;
+        overflow: visible;
+        border: 0;
+        margin: 14pt 0;
+      }
+      .sheet h2 {
+        font-size: 14pt;
+        padding: 6pt 0;
+        border-bottom: 2px solid #087266;
+        color: #103347;
+        background: white;
+      }
+      .sheet > p {
+        margin: 5pt 0;
+        break-after: avoid;
+        font-size: 9pt;
+      }
+      .scroll {
+        overflow: visible;
+      }
+      table {
+        min-width: 0;
+        font-size: 8.5pt;
+        line-height: 1.35;
+      }
+      td,
+      th {
+        padding: 5pt 3pt;
+      }
+      th {
+        border-bottom: 1.5pt solid #11504e;
+      }
+      tr {
+        break-inside: avoid;
+      }
+      thead {
+        display: table-header-group;
+      }
+      .grid {
+        grid-template-columns: repeat(4, 1fr);
+        font-size: 9pt;
+      }
+      .grid div {
+        padding: 6pt;
+        border-bottom: 2px solid #087266;
+      }
+      .flag,
+      th {
+        print-color-adjust: exact;
       }
     }
   </style>
@@ -167,8 +322,9 @@
     </form>
     <p id="status" role="status"></p>
     <p>
-      De audit volgt interne links met voorrang voor acties, diensten en producten. Het aantal is een maximum. Gebruik een URL
-      zonder parameters. Controleer labels en bewijs vóór delen.
+      De audit volgt interne links met voorrang voor acties, diensten en
+      producten. Het aantal is een maximum. Gebruik een URL zonder parameters.
+      Controleer labels en bewijs vóór delen.
     </p>
     <div class="row">
       <select id="historyList" aria-label="Opgeslagen audits"></select
@@ -245,7 +401,7 @@
       metric('Pagina’s|Pages|Páginas', data.pages.length);
       metric(
         'Unieke actiedoelen|Unique action destinations|Destinos de acción únicos',
-        new Set(data.pages.flatMap(p => p.actions.map(a => a.href))).size,
+        new Set(data.pages.flatMap((p) => p.actions.map((a) => a.href))).size,
       );
       metric(
         'Formulieren|Forms|Formularios',
@@ -262,8 +418,21 @@
           'Steekproef van openbare HTML zonder JavaScript. Geen meting van gedrag, omzet, snelheid of wettelijke naleving.|Public HTML sample without JavaScript. Behaviour, revenue, speed and compliance were not measured.|Muestra de HTML público sin JavaScript. No se midieron comportamiento, ingresos, velocidad ni cumplimiento legal.',
         ),
       );
-      if (data.limit) add(summary,'p',tr('Onderzocht of geprobeerd|URLs attempted|URL intentadas')+' · '+data.attempts+' / '+data.limit+' · '+tr('Nog in wachtrij|Still queued|Pendientes')+' · '+data.remaining);
-      const shown = new Set();
+      if (data.limit)
+        add(
+          summary,
+          'p',
+          tr('Onderzocht of geprobeerd|URLs attempted|URL intentadas') +
+            ' · ' +
+            data.attempts +
+            ' / ' +
+            data.limit +
+            ' · ' +
+            tr('Nog in wachtrij|Still queued|Pendientes') +
+            ' · ' +
+            data.remaining,
+        );
+
       const previous = historyRows().find(
         (r) => r.start === data.start && r.at < data.at,
       );
@@ -286,151 +455,484 @@
           'tools',
         );
       }
-      function card(id, type, title, evidence, advice) {
-        const box = add(report, 'article', '', ['', 'warn', 'access'][type]);
-        const label = add(box, 'label', 'Opnemen ', 'tools');
-        const check = add(label, 'input', '');
-        check.type = 'checkbox';
-        check.checked = !data.omit.includes(id);
-        box.classList.toggle('omit', !check.checked);
-        check.onchange = () => {
-          box.classList.toggle('omit', !check.checked);
-          data.omit = check.checked
-            ? data.omit.filter((x) => x !== id)
-            : data.omit.concat(id);
-        };
-        add(
-          box,
-          'small',
-          tr(
-            [
-              'HTML vastgesteld|Verified HTML|HTML verificado',
-              'Mogelijk knelpunt|Potential friction|Posible obstáculo',
-              'Toegang nodig|Access required|Se requiere acceso',
-            ][type],
-          ),
-        );
-        add(box, 'h3', tr(title));
-        add(box, 'p', evidence);
-        if (advice) add(box, 'p', tr(advice));
-      }
-      data.failed.forEach((f, i) =>
-        card(
-          'f' + i,
-          1,
-          'Route controleren|Check destination|Revisar destino',
-          f.url + ' · ' + f.status,
-          'Test de link in een browser. Een mislukte controle bewijst geen defect.|Test in a browser. An unsuccessful check does not prove a broken link.|Prueba el enlace en un navegador. Una comprobación fallida no demuestra un enlace roto.',
-        ),
+      const pages = data.pages;
+      const scope = tr('Pagina’s|Pages|Páginas');
+      const priority = tr('Prioriteit|Priority|Prioridad');
+      const detail = tr('Bewijs|Evidence|Evidencia');
+      const advice = tr('Aanbeveling|Recommendation|Recomendación');
+      const state = tr('Status|Status|Estado');
+      const name = tr('Onderdeel|Area|Área');
+      const verified = tr('HTML-signaal|HTML signal|Señal HTML');
+      const access = tr('Toegang nodig|Access required|Requiere acceso');
+      const review = tr('Controleren|Review|Revisar');
+      const unknown = tr('Niet gezien|Unobserved|Sin detectar');
+      const outside = tr(
+        'Extern · niet gevolgd|External · not followed|Externo · sin visitar',
       );
-      data.pages.forEach((p, i) => {
-        add(report, 'h2', p.url);
+      const paths = pages.map((p) => p.url);
+      const ref = (i) => '#' + (i + 1);
+      const refs = (fn) =>
+        pages.flatMap((p, i) => (fn(p) ? [ref(i)] : [])).join(', ');
+      const actions = new Map();
+      const findings = [];
+      const issue = (id, level, area, evidence, how, effort, team) =>
+        findings.push({ id, level, area, evidence, how, effort, team });
+      const ux = 'UX',
+        analytics = 'Analytics';
+      const dev = tr('Techniek|Engineering|Desarrollo');
+      const low = tr('Laag|Low|Bajo'),
+        mid = tr('Gemiddeld|Medium|Medio');
+      const forms = tr('Formulieren|Forms|Formularios');
+      const journey = tr(
+        'Conversieroutes|Conversion paths|Rutas de conversión',
+      );
+      const mobile = tr('Mobiel|Mobile|Móvil');
+      const pagesTable = pages.map((p, i) => {
+        p.actions.forEach((a, j) => {
+          if (!actions.has(a.href))
+            actions.set(a.href, { ...a, id: i + 'l' + j, from: [] });
+          actions.get(a.href).from.push(ref(i));
+        });
+        const key = ref(i);
         if (p.partial)
-          add(
-            report,
-            'strong',
+          issue(
+            i + 'partial',
+            'P1',
+            key,
+            tr('Onvolledige HTML|Partial HTML|HTML parcial'),
             tr(
-              'Onvolledige HTML. Aantallen zijn ondergrenzen.|Partial HTML. Counts are lower bounds.|HTML parcial. Los recuentos son mínimos.',
+              'Controleer de volledige pagina in een browser.|Inspect the full page in a browser.|Revisa la página completa en un navegador.',
             ),
+            low,
+            dev,
           );
-        const evidence =
-          'H1 × ' +
-          p.h1 +
-          ' · nav × ' +
-          p.nav +
-          ' · ' +
-          tr('Knoppen|Buttons|Botones') +
-          ' × ' +
-          p.buttons +
-          ' · tel × ' +
-          p.tel +
-          ' · email × ' +
-          p.email +
-          ' · chat × ' +
-          p.chat;
-        card(
-          i + 'a',
-          0,
-          'Contact en navigatie|Contact and navigation|Contacto y navegación',
-          evidence,
-        );
-        for (const [j, l] of p.actions.entries()) {
-          if (shown.has(l.href)) continue;
-          shown.add(l.href);
-          card(
-            i + 'l' + j,
-            0,
-            l.internal ? 'Actielink|Action link|Enlace de acción' :
-              'Externe stap · apart controleren|External step · review separately|Paso externo · revisar por separado',
-            l.label + ' → ' + l.href,
-            l.internal ? '' : 'Controleer of de volgende stap en de bevestiging meetbaar zijn op het andere domein.|Verify that the next step and confirmation are tracked on the destination domain.|Verifica la medición del siguiente paso y la confirmación en el dominio de destino.',
+        if (!p.partial && !p.h1)
+          issue(
+            i + 'h',
+            'P2',
+            key,
+            tr('Geen H1 in de HTML|No H1 in HTML|Sin H1 en HTML'),
+            tr(
+              'Controleer of de hoofdkop het aanbod en de doelgroep benoemt.|Check whether the main heading explains the offer and audience.|Comprueba si el título explica la oferta y el público.',
+            ),
+            low,
+            'Content',
           );
-        }
         if (
+          !p.partial &&
           !p.actions.length &&
           !p.tel &&
           !p.email &&
           !p.forms.length &&
-          !p.chat &&
-          !p.partial
+          !p.chat
         )
-          card(
+          issue(
             i + 'c',
-            1,
-            'Eerst controleren · Conversieroute|Check first · Conversion path|Prioridad · Ruta de conversión',
+            'P1',
+            key,
             tr(
-              'Geen herkenbare actielink in de steekproef.|No recognised action link in the sample.|Sin enlace de acción reconocido en la muestra.',
+              'Geen herkenbare contactroute|No recognised contact path|Sin vía de contacto detectada',
             ),
-            'Controleer op mobiel en desktop of de volgende stap direct zichtbaar is.|Check that the next step is visible on mobile and desktop.|Comprueba si el siguiente paso es visible en móvil y escritorio.',
+            tr(
+              'Controleer de volgende stap op mobiel en desktop.|Check the next step on mobile and desktop.|Revisa el siguiente paso en móvil y escritorio.',
+            ),
+            low,
+            ux,
+          );
+        if (!p.viewport && !p.partial)
+          issue(
+            i + 'm',
+            'P2',
+            key,
+            tr(
+              'Geen viewport met device-width|No device-width viewport|Sin viewport device-width',
+            ),
+            tr(
+              'Test leesbaarheid en knoppen op een telefoon.|Test readability and buttons on a phone.|Prueba la legibilidad y los botones en un móvil.',
+            ),
+            low,
+            ux,
           );
         p.forms.forEach((n, j) =>
-          card(
+          issue(
             i + 'form' + j,
-            n > 5 ? 1 : 0,
-            'Formulier|Form|Formulario',
-            '#' +
-              (j + 1) +
+            n > 5 ? 'P2' : 'P3',
+            key + ' · ' + forms + ' ' + (j + 1),
+            tr('Verplichte velden|Required controls|Campos obligatorios') +
               ' · ' +
-              tr(
-                'Velden met required|Controls with required|Campos con required',
-              ) +
-              ': ' +
               n,
-            n > 5
-              ? 'Controleer eerst welke gegevens later kunnen worden gevraagd. Meet starts en verzendingen.|Check which details can wait. Measure starts and submissions.|Revisa qué datos pueden pedirse después. Mide inicios y envíos.'
-              : 'Controleer foutmeldingen en de bevestiging.|Check errors and confirmation.|Revisa errores y confirmación.',
+            tr(
+              'Controleer welke velden nodig zijn en test foutmeldingen en bevestiging.|Review field necessity, validation errors and confirmation.|Revisa qué campos son necesarios, los errores y la confirmación.',
+            ),
+            mid,
+            ux,
           ),
         );
-        const found = (b) =>
-          b ? '✓' : tr('niet gezien|unobserved|sin detectar');
-        card(
-          i + 'm',
-          !p.viewport && !p.partial ? 1 : 0,
-          'Mobiel en vertrouwen|Mobile and trust|Móvil y confianza',
-          'viewport device-width · ' +
-            found(p.viewport) +
-            ' / ' +
-            tr(
-              'Review- of garantietekst|Review or warranty wording|Texto de reseñas o garantías',
-            ) +
-            ' · ' +
-            found(p.trust),
-          'Controleer leesbaarheid, bewijs en de hoofdknop op een telefoon.|Check readability, trust evidence and the main button on a phone.|Verifica la legibilidad, las pruebas de confianza y el botón principal en un móvil.',
-        );
-        card(
-          i + 't',
-          2,
-          'Meetplan|Measurement plan|Plan de medición',
-          tr('Codesignalen|Code signals|Señales de código') +
-            ' · ' +
-            (p.tags.join(', ') || found(false)) +
-            ' / ' +
-            tr('Cookiesignaal|Cookie signal|Señal de cookies') +
-            ' · ' +
-            found(p.consent),
-          'Verifieer met toestemming of klikken en succesvolle aanvragen elk één keer worden gemeten. Controleer ook na weigeren.|With permission, check that clicks and successful enquiries are counted once each. Also test after declining cookies.|Con permiso, verifica que cada clic y solicitud completada se registre una vez. Prueba también tras rechazar las cookies.',
-        );
+        return {
+          id: i + 'a',
+          cells: [
+            key + ' · ' + p.url + (p.partial ? ' *' : ''),
+            p.h1,
+            p.buttons,
+            p.forms.length,
+            p.tel,
+            p.email,
+            p.chat,
+            p.tags.join(', ') || '—',
+          ],
+        };
       });
+      const routes = [...actions.values()];
+      const external = routes.filter((a) => !a.internal);
+      const handoff = tr(
+        'Overgang naar ander domein|External handoff|Cambio de dominio',
+      );
+      if (external.length)
+        issue(
+          'handoff',
+          'P1',
+          journey,
+          handoff + ' × ' + external.length,
+          tr(
+            'Bepaal welke link naar registratie leidt. Controleer of bron en bevestiging meetbaar blijven na de overstap.|Identify registration links. Verify source attribution and confirmation after the handoff.|Identifica los enlaces de registro. Verifica la atribución y la confirmación tras el cambio.',
+          ),
+          mid,
+          analytics,
+        );
+      data.failed.forEach((f, i) =>
+        issue(
+          'f' + i,
+          'P1',
+          f.url,
+          tr('Controle mislukt|Check failed|Error de comprobación') +
+            ' · ' +
+            f.status,
+          tr(
+            'Open de bestemming handmatig om de status te bevestigen.|Check the destination manually before reporting a broken link.|Comprueba el destino manualmente antes de informar de un enlace roto.',
+          ),
+          low,
+          dev,
+        ),
+      );
+      const tags =
+        [...new Set(pages.flatMap((p) => p.tags))].join(', ') || unknown;
+      issue(
+        'tags',
+        'P2',
+        analytics,
+        tags,
+        tr(
+          'Controleer toestemming en test of elke bevestigde conversie één keer wordt geregistreerd.|Check consent and verify each confirmed conversion is recorded once.|Comprueba el consentimiento y verifica que cada conversión confirmada se registre una vez.',
+        ),
+        mid,
+        analytics,
+      );
+      findings.sort((a, b) => a.level.localeCompare(b.level));
+      const summaries = [
+        [
+          journey,
+          routes.length
+            ? external.length + ' / ' + routes.length + ' · ' + outside
+            : unknown,
+          external.length || !routes.length ? review : verified,
+        ],
+        [
+          forms,
+          sum((p) => p.forms.length) +
+            ' · ' +
+            (refs((p) => p.forms.length) || '—'),
+          review,
+        ],
+        [
+          mobile,
+          'Viewport · ' + sum((p) => Number(p.viewport)) + ' / ' + pages.length,
+          review,
+        ],
+        [
+          tr('Vertrouwen|Trust|Confianza'),
+          tr(
+            'Review- of garantietekst|Review or warranty wording|Texto de reseñas o garantías',
+          ) +
+            ' · ' +
+            (refs((p) => p.trust) || unknown),
+          review,
+        ],
+        [analytics, tags, access],
+        [
+          tr('Toestemming|Consent|Consentimiento'),
+          tr('Cookiesignaal|Cookie signal|Señal de cookies') +
+            ' · ' +
+            (refs((p) => p.consent) || unknown),
+          review,
+        ],
+      ];
+      const tasks = new Map();
+      for (const f of findings) {
+        const item = tasks.get(f.how) || { ...f, related: [] };
+        item.related.push(f);
+        tasks.set(f.how, item);
+      }
+      const events = [
+        ['page_view', tr('Pagina geladen|Page loaded|Página cargada')],
+        ...(routes.length
+          ? [
+              [
+                'cta_click',
+                tr(
+                  'Actielink aangeklikt|Action link clicked|Clic en enlace de acción',
+                ),
+              ],
+            ]
+          : []),
+        ...(external.length ? [['outbound_click', handoff]] : []),
+        ...(pages.some((p) => p.forms.length)
+          ? [
+              ['form_start', tr('Eerste invoer|First input|Primer dato')],
+              [
+                'generate_lead',
+                tr(
+                  'Aanvraag bevestigd door server|Request confirmed by server|Solicitud confirmada por el servidor',
+                ),
+              ],
+            ]
+          : []),
+        ...(pages.some((p) => p.tel)
+          ? [
+              [
+                'phone_click',
+                tr(
+                  'Klik op telefoonnummer|Telephone link click|Clic en teléfono',
+                ),
+              ],
+            ]
+          : []),
+      ];
+      const controls = add(report, 'div', '', 'tools row');
+      const filter = add(controls, 'input', '');
+      filter.placeholder = 'Zoek in alle tabellen';
+      filter.type = 'search';
+      add(
+        controls,
+        'small',
+        'Filteren geldt alleen op het scherm. Vink regels uit voor de PDF. Totalen blijven gebaseerd op de hele scan.',
+      );
+      const entries = [];
+      const sync = [];
+      const notes = (data.rowNotes ||= {});
+      function table(n, title, headers, rows, description) {
+        const section = add(report, 'section', '', 'sheet');
+        add(section, 'h2', '0' + n + '   ' + tr(title));
+        if (description) add(section, 'p', tr(description));
+        const wrap = add(section, 'div', '', 'scroll');
+        const t = add(wrap, 'table', '');
+        const head = add(add(t, 'thead', ''), 'tr', '');
+        const body = add(t, 'tbody', '');
+        add(head, 'th', 'PDF', 'tools');
+        headers.forEach((h, i) => {
+          const th = add(head, 'th', '');
+          th.scope = 'col';
+          add(th, 'span', h, 'paper');
+          const sort = add(th, 'button', h + ' ↕', 'tools');
+          let direction = 1;
+          sort.onclick = () => {
+            const ordered = [...body.children].sort(
+              (a, b) =>
+                direction *
+                a.cells[i + 1].innerText.localeCompare(
+                  b.cells[i + 1].innerText,
+                  undefined,
+                  { numeric: true },
+                ),
+            );
+            body.append(...ordered);
+            direction *= -1;
+          };
+        });
+        if (!rows.length) {
+          const cell = add(
+            add(body, 'tr', ''),
+            'td',
+            tr(
+              'Geen routes herkend in deze steekproef.|No paths recognised in this sample.|No se detectaron rutas en esta muestra.',
+            ),
+          );
+          cell.colSpan = headers.length + 1;
+        }
+        rows.forEach(({ id, cells, editable, related }) => {
+          const row = add(body, 'tr', '');
+          const toggle = add(add(row, 'td', '', 'tools'), 'input', '');
+          toggle.type = 'checkbox';
+          toggle.title = 'Opnemen in PDF';
+          toggle.checked = !data.omit.includes(id);
+          function updateRow() {
+            row.classList.toggle('omit', !toggle.checked);
+            section.classList.toggle(
+              'omit',
+              rows.every((x) => data.omit.includes(x.id)),
+            );
+          }
+          toggle.onchange = () => {
+            data.omit = toggle.checked
+              ? data.omit.filter((x) => x !== id)
+              : data.omit.concat(id);
+            sync.forEach((fn) => fn());
+          };
+          sync.push(() => {
+            toggle.checked = !data.omit.includes(id);
+            updateRow();
+          });
+          updateRow();
+          const fields = cells.map((value) => {
+            const cell = add(row, 'td', '');
+            add(
+              cell,
+              'span',
+              String(value),
+              /^P[123]$/.test(value) ? 'flag ' + value : '',
+            );
+            return cell;
+          });
+          if (related) {
+            const refresh = () => {
+              const included = related.filter((f) => !data.omit.includes(f.id));
+              cells[1] = included
+                .map((f) => 'CRO-' + (findings.indexOf(f) + 1))
+                .join(', ');
+              fields[1].children[0].textContent = cells[1];
+              fields[0].children[0].textContent = included[0]?.level || '—';
+              fields[0].children[0].className =
+                'flag ' + (included[0]?.level || '');
+              row.classList.toggle('omit', !toggle.checked || !included.length);
+              toggle.disabled = !included.length;
+              section.classList.toggle(
+                'omit',
+                rows.every(
+                  (x) =>
+                    data.omit.includes(x.id) ||
+                    x.related.every((f) => data.omit.includes(f.id)),
+                ),
+              );
+            };
+            sync.push(refresh);
+            refresh();
+          }
+          if (n === 2) {
+            const p = pages[Number(id.slice(0, -1))];
+            const details = add(fields[0], 'details', '', 'tools');
+            add(details, 'summary', 'Details');
+            add(
+              details,
+              'p',
+              'Viewport · ' +
+                (p.viewport ? '✓' : unknown) +
+                ' / Cookies · ' +
+                (p.consent ? '✓' : unknown),
+            );
+            for (const a of p.actions) add(details, 'p', a.label || '—');
+          }
+          if (editable) {
+            const cell = fields[editable];
+            const note = add(cell, 'p', notes[id] || '', 'comment');
+            const edit = add(cell, 'button', '+ Advies', 'tools edit');
+            edit.onclick = () => {
+              const v = window.prompt(
+                'Mijn aanvulling voor de klant',
+                notes[id] || '',
+              );
+              if (v !== null) note.textContent = notes[id] = v.trim();
+            };
+          }
+          entries.push({ row, cells });
+        });
+      }
+      filter.oninput = () =>
+        entries.forEach(({ row, cells }) =>
+          row.classList.toggle(
+            'filtered',
+            !cells.join(' ').toLowerCase().includes(filter.value.toLowerCase()),
+          ),
+        );
+      table(
+        1,
+        'Managementsamenvatting|Executive summary|Resumen ejecutivo',
+        [name, detail, state],
+        summaries.map((cells, i) => ({ cells, id: 'summary' + i })),
+      );
+      table(
+        2,
+        'Analyse per pagina|Page-by-page analysis|Análisis por página',
+        [
+          tr('Pagina|Page|Página'),
+          'H1',
+          tr('Knoppen|Buttons|Botones'),
+          forms,
+          'Tel',
+          'Email',
+          'Chat',
+          tr('Codes|Tags|Etiquetas'),
+        ],
+        pagesTable,
+        '* Onvolledige HTML. Een streepje betekent dat geen code is herkend.|* Partial HTML. A dash means no tag was recognised.|* HTML parcial. Un guion indica que no se detectó una etiqueta.',
+      );
+      table(
+        3,
+        'Conversieroutes|Conversion paths|Rutas de conversión',
+        [
+          tr('Vanaf|From|Desde'),
+          tr('Actie|Action|Acción'),
+          tr('Bestemming|Destination|Destino'),
+          state,
+        ],
+        routes.map((a) => ({
+          id: a.id,
+          cells: [
+            a.from.join(', '),
+            a.label || '—',
+            a.href,
+            !a.internal
+              ? outside
+              : paths.includes(a.href)
+                ? verified
+                : tr('Niet bevestigd|Unconfirmed|Sin confirmar'),
+          ],
+        })),
+        'Links uit de HTML. De nummers verwijzen naar tabel 02.|Links found in HTML. Numbers refer to table 02.|Enlaces del HTML. Los números corresponden a la tabla 02.',
+      );
+      table(
+        4,
+        'Bevindingen en advies|Findings and recommendations|Hallazgos y recomendaciones',
+        ['ID', name, detail, advice, tr('Inspanning|Effort|Esfuerzo')],
+        findings.map((f, i) => ({
+          id: f.id,
+          editable: 3,
+          cells: ['CRO-' + (i + 1), f.area, f.evidence, f.how, f.effort],
+        })),
+        'Inspanning is een eerste inschatting.|Effort is a preliminary estimate.|El esfuerzo es una estimación inicial.',
+      );
+      table(
+        5,
+        'Meetplan|Measurement plan|Plan de medición',
+        [
+          tr('Voorgesteld event|Proposed event|Evento propuesto'),
+          tr('Wanneer meten|Trigger|Cuándo medir'),
+          state,
+        ],
+        events.map(([id, trigger]) => ({
+          id: 'event' + id,
+          cells: [id, trigger, access],
+        })),
+      );
+      table(
+        6,
+        'Actieplan|Action plan|Plan de acción',
+        [priority, 'ID', tr('Team|Team|Equipo'), tr('Actie|Action|Acción')],
+        [...tasks.values()].map((f) => ({
+          id: 'task-' + f.id,
+          related: f.related,
+          cells: [f.level, '', f.team, f.how],
+        })),
+        'P1 eerst controleren · P2 daarna · P3 opvolging. Prioriteit is een voorstel.|P1 check first · P2 next · P3 follow-up. Priorities are suggested.|P1 revisar primero · P2 después · P3 seguimiento. Prioridades sugeridas.',
+      );
     }
     const key = 'cs-cro-v1';
     function historyRows() {
@@ -513,7 +1015,10 @@
         const res = await fetch('/api/owner/cro', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: $('url').value, limit: Number($('limit').value) }),
+          body: JSON.stringify({
+            url: $('url').value,
+            limit: Number($('limit').value),
+          }),
         });
         if (!res.ok)
           throw Error(

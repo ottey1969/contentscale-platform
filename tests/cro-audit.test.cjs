@@ -69,33 +69,90 @@ test('reports unavailable links separately and caps the sample', async () => {
   assert.equal(r.failed.length, 3);
   assert.equal(r.failed[0].status, 'HTTP_404');
 });
-test('expanded sample follows nested service pages and separates external sign-up',async()=>{
- const r=await audit('example.org/en/', async url=>({
-  final_url:url,html:'<a href="https://facebook.com/example">Facebook</a><a href="https://join.example.org/">Sign up</a><a href="/en/logout">Logout</a>'+
-  (url.endsWith('/en/')?'<a href="/en/services">Services</a>':
-  url.endsWith('services')?Array.from({length:30},(_,i)=>'<a href="/en/product/'+i+'">Product</a>').join(''):'')
- }),10);
- assert.equal(r.pages.length,10);
- assert.equal(r.pages[0].actions.length,1);
- assert.equal(r.pages[0].actions[0].internal,false);
- assert.ok(r.pages.every(p=>p.url.startsWith('https://example.org/en/')&&!p.url.includes('logout')));
- assert.equal(r.remaining,22);
+test('expanded sample follows nested service pages and separates external sign-up', async () => {
+  const r = await audit(
+    'example.org/en/',
+    async (url) => ({
+      final_url: url,
+      html:
+        '<a href="https://facebook.com/example">Facebook</a><a href="https://join.example.org/">Sign up</a><a href="/en/logout">Logout</a>' +
+        (url.endsWith('/en/')
+          ? '<a href="/en/services">Services</a>'
+          : url.endsWith('services')
+            ? Array.from(
+                { length: 30 },
+                (_, i) => '<a href="/en/product/' + i + '">Product</a>',
+              ).join('')
+            : ''),
+    }),
+    10,
+  );
+  assert.equal(r.pages.length, 10);
+  assert.equal(r.pages[0].actions.length, 1);
+  assert.equal(r.pages[0].actions[0].internal, false);
+  assert.ok(
+    r.pages.every(
+      (p) =>
+        p.url.startsWith('https://example.org/en/') &&
+        !p.url.includes('logout'),
+    ),
+  );
+  assert.equal(r.remaining, 22);
 });
 
-test('report counts unique destinations including one external handoff across languages',async()=>{
- const result=await audit('example.org', async url=>({final_url:url,html:
- '<a href="/contact">Contact</a><a href="https://join.example.org/">Sign up</a>'}),20);
- const html=require('fs').readFileSync(require.resolve('../src/cro-audit.html'),'utf8');
- const script=html.split('<script>')[1].split('</script>')[0];
- for(const selectedIndex of [0,1,2]){
-  const nodes={};
-  const createElement=()=>({children:[],append(el){this.children.push(el)},replaceChildren(){this.children=[]},classList:{toggle(){}}});
-  const getElementById=id=>nodes[id]??=createElement();
-  nodes.lang={value:['NL','EN','ES'][selectedIndex],selectedIndex};
-  const document={createElement,getElementById,documentElement:{},querySelector:getElementById};
-  require('vm').runInNewContext(script+';data=result;render()', {document,URL,result:{...result,omit:[]}});
-  assert.deepEqual(nodes.summary.children[0].children.map(el=>el.children[0].textContent),[2,2,0,0]);
-  const evidence=nodes.report.children.flatMap(el=>el.children).filter(el=>el.textContent?.includes('join.example.org'));
-  assert.equal(evidence.length,1);
- }
+test('report counts unique destinations including one external handoff across languages', async () => {
+  const result = await audit(
+    'example.org',
+    async (url) => ({
+      final_url: url,
+      html: '<a href="/contact">Contact</a><a href="https://join.example.org/">Sign up</a>',
+    }),
+    20,
+  );
+  const html = require('fs').readFileSync(
+    require.resolve('../src/cro-audit.html'),
+    'utf8',
+  );
+  const script = html.split('<script>')[1].split('</script>')[0];
+  for (const selectedIndex of [0, 1, 2]) {
+    const nodes = {};
+    const createElement = (tag) => ({
+      tag,
+      children: [],
+      append(el) {
+        this.children.push(el);
+      },
+      replaceChildren() {
+        this.children = [];
+      },
+      classList: { toggle() {} },
+    });
+    const getElementById = (id) => (nodes[id] ??= createElement());
+    nodes.lang = { value: ['NL', 'EN', 'ES'][selectedIndex], selectedIndex };
+    const document = {
+      createElement,
+      getElementById,
+      documentElement: {},
+      querySelector: getElementById,
+    };
+    require('vm').runInNewContext(script + ';data=result;render()', {
+      document,
+      URL,
+      result: { ...result, omit: [] },
+    });
+    assert.deepEqual(
+      nodes.summary.children[0].children.map(
+        (el) => el.children[0].textContent,
+      ),
+      [2, 2, 0, 0],
+    );
+    const flatten = (el) => [el, ...el.children.flatMap(flatten)];
+    const all = flatten(nodes.report);
+    assert.equal(all.filter((el) => el.tag === 'table').length, 6);
+    assert.equal(all.filter((el) => el.tag === 'thead').length, 6);
+    const evidence = all.filter((el) =>
+      String(el.textContent).includes('join.example.org'),
+    );
+    assert.equal(evidence.length, 1);
+  }
 });
