@@ -2,7 +2,9 @@
 if (!defined('ABSPATH')) { exit; }
 
 function contentscale_conversion_pilot() {
-    return in_array(untrailingslashit(home_url('/')), array(
+    $site = untrailingslashit(home_url('/'));
+    if (defined('CS_CONVERSION_HOST') && $site === 'https://' . CS_CONVERSION_HOST) { return true; }
+    return in_array($site, array(
         'https://contentscale.site', 'https://nl.contentscale.site', 'https://es.contentscale.site',
     ), true);
 }

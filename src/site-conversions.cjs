@@ -1,16 +1,34 @@
 'use strict';
 const sites=['contentscale.site','nl.contentscale.site','es.contentscale.site'];
+function projects(env=process.env){
+  const entries=new Map(sites.map((host,i)=>[host,{key:['EN','NL','ES'][i]}]));
+  let extra;
+  try{extra=JSON.parse(env.CS_CI_SITES||'[]')}catch{return entries}
+  if(!Array.isArray(extra))return entries;
+  const used=new Set(['EN','NL','ES']);
+  for(const item of extra){
+    const {host,key,goal}=item||{};
+    if(typeof host!=='string'||host.length>253||! /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host))continue;
+    if(typeof key!=='string'||!/^[A-Z][A-Z0-9]{1,20}$/.test(key)||used.has(key)||entries.has(host))continue;
+    entries.set(host,{key,goal:typeof goal==='string'?goal.slice(0,160):''});
+    used.add(key);
+  }
+  return entries;
+}
 const pages=['home','article','service','contact','other'];
 const labels={view:'Weergaven',phone:'Telefoon',email:'E-mail',contact:'Contactlink',scan:'Quick Scan',growth:'Growth',prewrite:'Pre-Write',tracker:'Tracker',start:'Formulier gestart',submit:'Verzendpoging',sent:'Verzending bevestigd'};
 const enabled=()=>process.env.CS_SITE_CONVERSIONS==='true';
 const today="(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date";
-function register(app,pool,on=enabled()){
+function register(app,pool,on=enabled(),env=process.env){
   if(!on)return;
+  const allowed=[...projects(env).keys()];
   let ready;
   const limit=require('express-rate-limit').rateLimit({windowMs:60000,limit:120,standardHeaders:false,legacyHeaders:false});
-  app.post('/api/site-conversions',limit,require('express').json({limit:'512b'}),async(req,res)=>{
-    const site=sites.find(s=>req.get('origin')==='https://'+s);
-    if(!site || req.hostname!=='app.contentscale.site' || !req.is('application/json'))return res.sendStatus(403);
+  app.post('/api/site-conversions',limit,require('express').json({limit:'512b',type:['application/json','text/plain']}),async(req,res)=>{
+    const site=allowed.find(s=>req.get('origin')==='https://'+s);
+    if(!site || req.hostname!=='app.contentscale.site' || !req.is(['application/json','text/plain']))return res.sendStatus(403);
+    res.vary('Origin').set('Access-Control-Allow-Origin','https://'+site);
+    res.removeHeader('Access-Control-Allow-Credentials');
     const b=req.body;
     if(!b || b.analytics!==true || Object.keys(b).length!==3 || !pages.includes(b.page) ||
        typeof b.event!=='string' || !Object.hasOwn(labels,b.event))return res.sendStatus(400);
@@ -27,12 +45,12 @@ function register(app,pool,on=enabled()){
     }catch{return res.sendStatus(503)}
   });
 }
-async function report(pool,days,on=enabled(),selected){
+async function report(pool,days,on=enabled(),selected,env=process.env){
   if(!on)return '<p>WordPress-meting uitgeschakeld. Activeer de pilot in de app en in ContentScale Connect. Statistiektoestemming is vereist.</p>';
   try{
     const {rows}=await pool.query(`SELECT site,page,event,SUM(hits) AS hits FROM cs_site_counts
       WHERE day BETWEEN ${today}-($1::int-1) AND ${today} GROUP BY site,page,event`,[days]);
-    return sites.filter(s=>!selected||s===selected).map(site=>{
+    return [...projects(env).keys()].filter(s=>!selected||s===selected).map(site=>{
       const data=rows.filter(r=>r.site===site && pages.includes(r.page) && Object.hasOwn(labels,r.event));
       const heading='<h3>'+site+'</h3>';
       if(!data.length)return heading+'<p>Nog geen metingen voor deze periode.</p>';
@@ -57,4 +75,4 @@ async function report(pool,days,on=enabled(),selected){
     }).join('');
   }catch(e){return e.code==='42P01'?'<p>Nog geen metingen.</p>':'<p>WordPress-metingen niet beschikbaar.</p>'}
 }
-module.exports={sites,register,report};
+module.exports={sites,projects,register,report};

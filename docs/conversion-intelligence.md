@@ -28,3 +28,21 @@ Voeg per voorvoegsel de gewenste instelling toe, bijvoorbeeld `CS_CI_NL_TRACKER_
 6. Schakel de optie per site uit en leeg de cache om te stoppen. Zet de servervariabele uit om alle inzendingen te stoppen.
 
 De browser stuurt alleen toestemming, paginacategorie en actietype. De server bepaalt het domein uit de toegestane Origin. Er worden geen formulierwaarden, volledige pagina-URL’s of bezoekers-ID’s in de meettabel opgeslagen. De server verwerkt normale netwerkgegevens voor de aanvraag en de limiet. Controleer afzonderlijk het logbeleid van de hosting. De rapportage beslaat maximaal 90 UTC-kalenderdagen. Oudere rijen worden bij een volgende melding verwijderd. Publieke browsermeldingen kunnen ontbreken of worden nagebootst. Gebruik ze voor onderzoek, niet als bewijs van een individuele lead of omzet.
+
+## Extra websites
+
+Gebruik een eigen project per exact HTTPS-domein, met voorafgaande toestemming van de website-eigenaar. Voeg in de serveromgeving de variabele `CS_CI_SITES` toe. Voorbeeld met een fictieve website:
+
+```json
+[{"host":"example.org","key":"DEMO","goal":"Bevestigde offerteaanvragen"}]
+```
+
+De sleutel bevat 2–21 hoofdletters of cijfers en begint met een letter. Gebruik geen dubbele sleutels of domeinen. Gebruik voor dit voorbeeld `CS_CI_DEMO_TRACKER_ID`, `CS_CI_DEMO_GA4_PROPERTY` en `CS_CI_DEMO_CLARITY_TOKEN`. Ook de drie standaardprojecten ondersteunen een doel via het achtervoegsel `GOAL`. Alleen een serverbeheerder kan projecten instellen. Een klant krijgt geen toegang tot het overzicht.
+
+- Voor een externe WordPress-site stel je in wp-config.php de constante `CS_CONVERSION_HOST` in op de exacte host zonder protocol. Activeer daarna pas de optie in de plugin.
+- Voor een ander CMS host je het bestand `wordpress/contentscale-connect/conversions.js` op de eigen site. Laad het met `<script defer src="/conversions.js" data-cs-consent="explicit"></script>`. Verbind de toestemmingsmanager met de functie `window.csConversionConsent()`. Die moet uitsluitend bij actuele, expliciete toestemming voor statistieken de booleaanse waarde true teruggeven. Laat de toestemmingsmanager na wijzigingen `document.dispatchEvent(new Event('cs:conversion-consent'))` uitvoeren. Bij ontbrekende toestemming blijft het script stil. Generieke links en paginaweergaven werken zonder WordPress. Voor formulierbevestigingen is een integratie met het gebruikte formulier nodig.
+- Het openbare telpunt accepteert uitsluitend aangemelde origins. Dit wijzigt de algemene CORS-configuratie niet. Bezoekers kunnen geen project kiezen via het bericht.
+
+## CRO-werkblad
+
+Leg per website de primaire actie vast en kies een passende noemer. Noteer één waarneming, alternatieve verklaringen en één toetsbare hypothese. Controleer meetkwaliteit vóór een test. Download het werkblad voordat je een andere periode of website kiest. De notities worden niet automatisch in Proof & History opgeslagen.

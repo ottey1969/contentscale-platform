@@ -1,13 +1,15 @@
 (() => {
-  if(window.top!==window || !['https://contentscale.site','https://nl.contentscale.site','https://es.contentscale.site'].includes(location.origin))return;
+  if(window.top!==window || location.protocol!=='https:')return;
+  const external=document.currentScript?.dataset.csConsent==='explicit';
   const path=location.pathname.toLowerCase();
   const page=path==='/'?'home':/^\/(contact|contacto)(\/|$)/.test(path)?'contact':
     /^\/(diensten|services|servicios)(\/|$)/.test(path)?'service':
     document.body?.classList.contains('single-post')?'article':'other';
   const sent=new Set();
   function allowed(){
-    return !navigator.globalPrivacyControl && navigator.doNotTrack!=='1' &&
-      /(?:^|;\s*)wp_consent_statistics=allow(?:;|$)/.test(document.cookie) &&
+    if(navigator.globalPrivacyControl || navigator.doNotTrack==='1')return false;
+    if(external)return typeof window.csConversionConsent==='function' && window.csConversionConsent()===true;
+    return /(?:^|;\s*)wp_consent_statistics=allow(?:;|$)/.test(document.cookie) &&
       window.wp_has_consent?.('statistics')===true;
   }
   function record(event){
@@ -15,11 +17,12 @@
     sent.add(event);
     fetch('https://app.contentscale.site/api/site-conversions',{
       method:'POST',mode:'cors',credentials:'omit',referrerPolicy:'origin',keepalive:true,
-      headers:{'Content-Type':'application/json'},body:JSON.stringify({analytics:true,page,event})
+      headers:{'Content-Type':'text/plain'},body:JSON.stringify({analytics:true,page,event})
     }).catch(()=>{});
   }
   function view(){if(document.visibilityState==='visible')record('view')}
   document.addEventListener('visibilitychange',view);
+  if(external)document.addEventListener('cs:conversion-consent',view);
   document.addEventListener('wp_listen_for_consent_change',view);
   document.addEventListener('click',e=>{
     if(!e.isTrusted)return;
