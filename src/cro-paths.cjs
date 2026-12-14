@@ -14,14 +14,23 @@ function anchor(node, attrs) {
   return label.replace(/\s+/g,' ').trim().slice(0,80);
 }
 const vague = /^(?:click here|here|more|read more|learn more|klik hier|hier|meer|lees meer|meer informatie|aquí|haz clic aquí|más|leer más|ver más|más información)?[. …›→»]*$/i;
+function failureStatus(code) {
+  return /^(HTTP_\d{3}|NOT_HTML|REDIRECT_LIMIT|REDIRECT_LOOP|REDIRECT_WITHOUT_LOCATION|FETCH_TIMEOUT|PUBLIC_IPV4_UNAVAILABLE)$/.test(code) ? code : '?';
+}
+
 function attachPaths(result, inventory = []) {
   const {pages,failed,start} = result;
   const index = new Map(pages.map((p,i)=>[p.url,i]));
   for (const [url,final] of result.aliases || []) {
     if(index.has(final)) index.set(url,index.get(final));
   }
+  const firstUrl = new Map(result.aliases).get(start) || start;
   delete result.aliases;
   const failures = new Map(failed.map(f=>[f.url,f.status]));
+  const sources = new Map(inventory.map(x=>[x.url,x.sources]));
+  for (const item of [...pages,...failed]) {
+    item.sources = sources.get(item.url) || (inventory.length ? [] : [item.url===firstUrl ? 'Start' : 'Link']);
+  }
   const mapped = new Set(inventory.filter(x=>x.sources.includes('Sitemap')).map(x=>x.url));
   const root = index.get(start);
   const goals = [];
@@ -75,4 +84,4 @@ function attachPaths(result, inventory = []) {
   });
   return result;
 }
-module.exports={anchor,attachPaths};
+module.exports={failureStatus,anchor,attachPaths};

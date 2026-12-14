@@ -252,7 +252,7 @@ async function scan(job, inventory, indices, { read, inspect }) {
         const code = r.reason?.code || '';
         failed.push({
           url: batch[j],
-          status: /^HTTP_\d{3}$/.test(code) ? code : '?',
+          status: require('./cro-paths.cjs').failureStatus(code),
         });
         if (blocked(r.reason)) {
           job.stop = true;
