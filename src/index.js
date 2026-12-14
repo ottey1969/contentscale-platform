@@ -62725,8 +62725,8 @@ ${claimsBlock.slice(0,2400)}`;
     if(!brief || typeof brief!=='object') return res.status(502).json({success:false,stage:'gemini_parse',retryable:true,error:'Generated Prewrite Brief was not a valid object.'});
     // One language for the whole brief (owner 2026-12-12: "de brief zou niet gemengd moeten zijn"): readable fields still in
     // English are translated in one extra call, only when found. A failed call leaves the brief as it is.
-    try{const _pwbLangReview=await _pwbLanguage.repairLanguage(brief,language,async function(items,name){
-      const _lp='Translate each "text" into '+name+'. Keep the meaning, proper names (companies, products), acronyms and URLs. Text in quotation marks that is already in '+name+' stays as it is. Return ONLY a JSON object that maps each "id" to its translation.\n\n'+JSON.stringify(items);
+    try{const _pwbLangReview=await _pwbLanguage.repairLanguage(brief,language,async function(items,name,addressRule){
+      const _lp='Translate each "text" into '+name+' (text already in '+name+': rewrite it only where the form of address must change).'+(addressRule?' '+addressRule:'')+' Keep the meaning, proper names (companies, products), acronyms and URLs. Text in quotation marks that is already in '+name+' stays as it is. Return ONLY a JSON object that maps each "id" to its translation.\n\n'+JSON.stringify(items);
       const _lc=new AbortController(),_lt=setTimeout(function(){_lc.abort();},30000);
       try{const _lr=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${geminiKey}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:_lp}]}],generationConfig:{temperature:0,maxOutputTokens:8192,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}}),signal:_lc.signal});
         if(!_lr.ok)return null;const _lj=await _lr.json();_pwbRecordUsage('language_repair',GEMINI_MODEL,_lj,{prompt_chars:_lp.length,max_output_tokens:8192});
@@ -63448,7 +63448,7 @@ ${sourceText}`;
       brief.research_only=true;
       brief.content_decision={...brief.content_decision,recommended_treatment:'CREATE_NEW_PAGE',closest_existing_url:'none',cannibalization_risk:'insufficient_data',
         // In the language of the brief (owner 2026-12-14: an English reason in a Dutch brief).
-        reason:({nl:'Alleen onderzoek: er is geen website opgegeven, dus bestaande pagina’s, interne links en je eigen aanbod zijn niet gecontroleerd. Kijk eerst of je site al een pagina over dit onderwerp heeft voordat je een nieuwe maakt.',
+        reason:({nl:'Alleen onderzoek: er is geen website opgegeven, dus bestaande pagina’s, interne links en uw eigen aanbod zijn niet gecontroleerd. Kijk eerst of uw site al een pagina over dit onderwerp heeft voordat u een nieuwe maakt.',
           es:'Solo investigación: no se indicó ningún sitio web, así que no se revisaron las páginas existentes, los enlaces internos ni tu propia oferta. Comprueba si tu sitio ya tiene una página sobre este tema antes de crear una nueva.'})[String(brief.language||language||'').slice(0,2).toLowerCase()]
           ||'Research only: no website was given, so existing pages, internal links and your own offer were not checked. Check your site for a page on this topic before creating a new one.'};
       brief.preserve_sections=[];brief.surgical_changes=[];
@@ -63587,10 +63587,12 @@ ${sourceText}`;
        const _t=((String(sc&&sc.fullHtml||'').match(/<title[^>]*>([^<]{1,200})<\/title>/i)||[])[1]||((_pwbExternalCandidates||[]).find(x=>x&&x.exact_url===u)||{}).title||'').trim();
        return text.length<220?null:{url:u,title:_t,text:text};}))).filter(Boolean);
       const _res=_nc.verifyOnPages(_un0,_pages,{onTopic:p=>_rel({keyword:keyword,title:p.title||'',text:p.text||'',excerpt:''}).relevant});
-      brief.price_facts=_res.verified.map(x=>({number:x.number,amount:x.text,evidence_text:x.excerpt,source_url:x.source_url,source_title:x.source_title,verification:'source_verified_on_page',note:'Found as written on this page. A published price of one provider or one market review, not a market standard: attribute it to the source.'}));
+      brief.price_facts=_res.verified.filter(x=>x.kind!=='measurement').map(x=>({number:x.number,amount:x.text,evidence_text:x.excerpt,source_url:x.source_url,source_title:x.source_title,verification:'source_verified_on_page',note:'Found as written on this page. A published price of one provider or one market review, not a market standard: attribute it to the source.'}));
       const _removed=_nc.removeUnverified(brief,_res.left);
-      brief.numeric_claims_check={checked_at:new Date().toISOString(),pages_checked:_pages.map(x=>x.url),verified:brief.price_facts.length,removed:_removed,
-       rule:'Money amounts and percentages in the opening, AI answer and quick facts need a verified source. Found on a source page: kept as a price fact with its excerpt. Not found: removed from the copy.'};
+      // Sizes, weights and volumes (owner 2026-12-14): the same check, kept apart from prices.
+      brief.measurement_facts=_res.verified.filter(x=>x.kind==='measurement').map(x=>({number:x.number,measurement:x.text,evidence_text:x.excerpt,source_url:x.source_url,source_title:x.source_title,verification:'source_verified_on_page',note:'Found as written on this page: a specification of one product or provider. Attribute it to the source; it is not a general standard.'}));
+      brief.numeric_claims_check={checked_at:new Date().toISOString(),pages_checked:_pages.map(x=>x.url),verified:brief.price_facts.length+brief.measurement_facts.length,removed:_removed,
+       rule:'Money amounts, percentages and measurements in the opening, AI answer, quick facts, citation hooks and FAQ answers need a verified source. Found on a source page: kept as a price or measurement fact with its excerpt. Not found: removed from the copy.'};
      }
      _nc.alignActionPlan(brief,language);
     }catch(_numErr){console.warn('[prewrite-brief] number verification failed:',String(_numErr&&_numErr.message||_numErr).slice(0,160));}
