@@ -51,7 +51,9 @@ function claimsOf(brief) {
     // The blueprint's citation hooks are lifted by AI systems too (owner 2026-11-12: "500 € … 15.000 €" stayed in a hook).
     ['citation_hook', [].concat(b.definitive_outline || [], b.page_blueprint || []).map(x => x && x.citation_hook).filter(Boolean).join(' ')],
     // The frequently asked questions are pasted as they are (owner 2026-12-14).
-    ['paa_questions', (Array.isArray(b.paa_questions) ? b.paa_questions : []).map(x => x && x.a).filter(Boolean).join(' ')]];
+    ['paa_questions', (Array.isArray(b.paa_questions) ? b.paa_questions : []).map(x => x && x.a).filter(Boolean).join(' ')],
+    // The points a section must cover: the writer turns them into copy (owner 2026-12-14: "0.3mm … 1mm+", "625 gr/m²").
+    ['outline_cover', [].concat(b.definitive_outline || [], b.page_blueprint || []).flatMap(x => x && Array.isArray(x.cover) ? x.cover : []).filter(x => typeof x === 'string').join(' · ')]];
   const out = [];
   for (const [field, text] of fields) {
     const t = String(text || ''), seen = new Set();
@@ -77,9 +79,20 @@ function moneyKeys(text) {
   for (const r of t.matchAll(RANGE)) if (/[€$£]|eur/i.test(r[0])) { const c = currencyOf(r[0]); add(r[1], c); add(r[2], c); }
   return { keys, any };
 }
+// A measurement is supported by the same number with the same unit in verified evidence (owner 2026-12-14: "vanaf 0.5mm"
+// passed because "0.5mm" was one competitor's product spec, and "1mm" because "1" stood anywhere in the research). A
+// competitor's spec is not a general standard, so the captured competitor rows do not count here.
+function measureKeys(brief) {
+  const b = brief || {}, fs = b.fact_safety || {}, keys = new Set();
+  const t = [b.evidence, b.measurement_facts, b.evidence_research && b.evidence_research.approved, fs.verified_business_facts_used, b.brand_facts]
+    .map(x => x == null ? '' : typeof x === 'string' ? x : JSON.stringify(x)).join(' ');
+  for (const [f, u] of measuresIn(t)) for (const n of numbersIn(f)) keys.add(n + '|' + u);
+  return keys;
+}
 function unverifiedNumbers(brief) {
-  const corpus = supportCorpus(brief), ok = numbersIn(corpus), money = moneyKeys(corpus);
-  const supported = c => !c.currency ? ok.has(c.number) : (money.keys.has(c.number + '|' + c.currency) || (ok.has(c.number) && !money.any.has(c.number)));
+  const corpus = supportCorpus(brief), ok = numbersIn(corpus), money = moneyKeys(corpus), measures = measureKeys(brief);
+  const supported = c => c.unit ? measures.has(c.number + '|' + c.unit)
+    : !c.currency ? ok.has(c.number) : (money.keys.has(c.number + '|' + c.currency) || (ok.has(c.number) && !money.any.has(c.number)));
   const bad = claimsOf(brief).filter(c => !supported(c));
   // One entry per number, with every field it appears in.
   const by = new Map();
@@ -144,6 +157,21 @@ function removeUnverified(brief, left) {
   for (const list of [brief.definitive_outline, brief.page_blueprint]) if (Array.isArray(list)) for (const sec of list)
     if (sec && typeof sec.citation_hook === 'string' && hasBad(sec.citation_hook)) sec.citation_hook = clean(sec.citation_hook, 'citation_hook');
   if (Array.isArray(brief.quick_facts)) brief.quick_facts = brief.quick_facts.filter(f => { const t = f && (f.label + ': ' + f.value); if (f && hasBad(t)) { removed.push({ field: 'quick_facts', text: t }); return false; } return true; });
+  // A point to cover keeps its topic without the unverified numbers: "Dikte (in mm): 0.3mm, 0.5mm en hun toepassingen" →
+  // "Dikte (in mm) en hun toepassingen". A point left without words is dropped.
+  const strip = (t, field) => {
+    const bad = f => [...numbersIn(f)].some(n => nums.has(n));
+    let out = String(t).replace(MEASURE_RANGE, m => bad(m) ? ' ' : m).replace(MEASURE, m => bad(m) ? ' ' : m)
+      .replace(MONEY, m => bad(m) ? ' ' : m).replace(PERCENT, m => bad(m) ? ' ' : m);
+    if (out === String(t)) return t;
+    out = out.replace(/\s*\+(?=[\s,;]|$)/g, ' ').replace(/(?:\s*[,;/]\s*)+(?=\s*(?:[,;]|$|\b(?:en|and|y|und|et|of|or|o)\b))/gi, ' ')
+      .replace(/([:(])\s*[,;]\s*/g, '$1 ').replace(/\s*:\s*(?=(?:en|and|y|und|et|of|or|o)\b)/gi, ' ').replace(/\s*[:,;]\s*$/, '')
+      .replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').replace(/\s+([,.;:)])/g, '$1').trim();
+    removed.push({ field, text: String(t) });
+    return /\p{L}{3}/u.test(out) ? out : null;
+  };
+  for (const list of [brief.definitive_outline, brief.page_blueprint]) if (Array.isArray(list)) for (const sec of list)
+    if (sec && Array.isArray(sec.cover)) sec.cover = sec.cover.map(c => typeof c === 'string' && hasBad(c) ? strip(c, 'outline_cover') : c).filter(c => c != null);
   // A frequently asked question keeps its answer without the unverified sentences; an answer left empty takes its question.
   if (Array.isArray(brief.paa_questions)) brief.paa_questions = brief.paa_questions.filter(x => {
     if (!x || typeof x.a !== 'string' || !hasBad(x.a)) return true;
