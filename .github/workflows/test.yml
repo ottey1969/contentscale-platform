@@ -36,6 +36,8 @@ jobs:
       - name: CRO report and Chromium print regression
         run: |
           node --test tests/cro-audit.test.cjs
+          node --test tests/site-conversions.test.cjs tests/owner-metrics.test.cjs tests/home-traffic.test.cjs
+          php -l wordpress/contentscale-connect/conversions.php
           CHROME_BIN="$(command -v google-chrome)" node --test tests/cro-print.browser.cjs
       - name: WP Connect audit and PHP syntax
         run: |
@@ -63,3 +65,26 @@ jobs:
           if-no-files-found: error
       - name: Done
         run: echo "OK — CEO domain boundary and startup syntax verified"
+  conversion-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: node --test tests/site-conversions.postgres.cjs
+        env:
+          CI_CONVERSION_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres

@@ -64,6 +64,7 @@ function contentscale_connect_settings_page() {
         'free_disconnected' => array('success', __('The free connection was removed.', 'contentscale-connect')),
     );
     echo '<div class="wrap"><h1>ContentScale Connect</h1>';
+    contentscale_conversion_settings();
     if (isset($messages[$notice])) {
         printf('<div class="notice notice-%s"><p>%s</p></div>', esc_attr($messages[$notice][0]), esc_html($messages[$notice][1]));
     }

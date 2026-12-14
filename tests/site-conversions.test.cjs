@@ -1,0 +1,111 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const express=require('express');
+const request=require('supertest');
+const {register,report}=require('../src/site-conversions.cjs');
+const origin='https://nl.contentscale.site';
+test('pilot is opt-in and stores only a validated origin and fixed categories',async()=>{
+  const app=express(), off=express(), calls=[];
+  const pool={query:async(sql,args)=>{calls.push(args);return {rows:[]}}};
+  register(off,pool,false);
+  register(app,pool,true);
+  const send=(payload,site=origin,target=app)=>request(target).post('/api/site-conversions').set('Host','app.contentscale.site').set('Origin',site).send(payload);
+  const data={analytics:true,event:'view',page:'home'};
+  await send(data,origin,off).expect(404);
+  await send(data,origin+'.example').expect(403);
+  await send({...data,analytics:false}).expect(400);
+  await send({...data,page:'/account?name=x'}).expect(400);
+  await send({...data,event:'lead'}).expect(400);
+  await send({...data,site:'contentscale.site'}).expect(400);
+  await send(data).set('User-Agent','ExampleBot').expect(204);
+  assert.equal(calls.length,0);
+  await send(data).expect(204);
+  await send(data,'https://es.contentscale.site').expect(204);
+  assert.deepEqual(calls.slice(-2),[['nl.contentscale.site','home','view'],['es.contentscale.site','home','view']]);
+});
+test('owner report isolates hosts and distinguishes unavailable data',async()=>{
+  const pool={query:async(sql,args)=>{
+    assert.deepEqual(args,[30]);
+    return {rows:[{site:'nl.contentscale.site',page:'home',event:'view',hits:'17'},{site:'<script>',page:'home',event:'view',hits:'999'}]};
+  }};
+  const html=await report(pool,30,true);
+  assert.match(html,/nl\.contentscale\.site[\s\S]*>17</);
+  assert.doesNotMatch(html,/999|<script>/);
+  assert.match(html,/Nog geen/);
+  assert.match(await report(pool,7,false),/uitgeschakeld/);
+  assert.match(await report({query:async()=>{throw Error('secret')}},7,true),/niet beschikbaar/);
+});
+test('WordPress script requires explicit statistics consent, respects withdrawal and deduplicates',()=>{
+  const raw=require('fs').readFileSync(require.resolve('../wordpress/contentscale-connect/conversions.js'),'utf8');
+  const calls=[],listeners={};
+  const document={visibilityState:'visible',cookie:'',addEventListener:(k,v)=>{listeners[k]=v}};
+  const window={wp_has_consent:()=>true};window.top=window;
+  const location=new URL(origin+'/diensten/?private=123');
+  require('vm').runInNewContext(raw,{document,window,location,navigator:{},URL,fetch:async(url,opts)=>{calls.push(opts)}});
+  assert.equal(calls.length,0);
+  document.cookie='wp_consent_statistics=allow';
+  listeners.visibilitychange();
+  listeners.visibilitychange();
+  const click=href=>listeners.click({isTrusted:true,target:{closest:()=>new URL(href,origin)}});
+  click('tel:12345');click('tel:12345');
+  click('https://app.contentscale.site/ceo?secret=1');
+  const form={};
+  listeners.input({isTrusted:true,target:{closest:()=>form}});
+  listeners.submit({isTrusted:true,target:form});
+  listeners.wpcf7mailsent({target:{contains:f=>f===form}});
+  document.cookie='wp_consent_statistics=deny';
+  click('mailto:private@example.org');
+  assert.deepEqual(calls.map(c=>JSON.parse(c.body).event),['view','phone','scan','start','submit','sent']);
+  assert.ok(calls.every(c=>c.credentials==='omit' && c.referrerPolicy==='origin'));
+  assert.doesNotMatch(JSON.stringify(calls),/12345|secret|private/);
+});
+test('site tabs require owner access and keep the period scoped to the site',async()=>{
+  const app=express(), key='x'.repeat(32),exp=String(Date.now()+60000);
+  const cookie='gf_admin='+exp+'.'+require('../src/owner-session.cjs').sign(key,exp);
+  require('../src/owner-metrics.cjs').register(app,{query:async()=>{throw Error('private')}},key);
+  const path='/owner/metrics?site=nl.contentscale.site';
+  await request(app).get(path).expect(404);
+  await request(app).get(path+'.example').set('Cookie',cookie).expect(400);
+  const r=await request(app).get(path).set('Cookie',cookie).expect(200);
+  assert.match(r.text,/days=30&amp;site=nl.contentscale.site/);
+  for(const section of ['Visibility','Acquisition','Engagement','Behaviour','Conversion','Drop-off','Content Quality','Search Intent','Improvement'])assert.ok(r.text.includes(section));
+  assert.doesNotMatch(r.text,/private|<h2>Free Growth/);
+});
+test('isolated project, verified query, scoped GA4 request and escaped provider data',async t=>{
+  const env={CS_CI_NL_TRACKER_ID:'7',CS_CI_NL_GA4_PROPERTY:'123',CS_CI_NL_CLARITY_TOKEN:'secret',
+    CS_GA4_CLIENT_ID:'id',CS_GA4_CLIENT_SECRET:'secret',CS_GA4_REFRESH_TOKEN:'secret'};
+  const original=global.fetch;
+  t.after(()=>{global.fetch=original});
+  const requests=[];
+  global.fetch=async(url,options)=>{
+    requests.push({url,options});
+    const data=url.includes('oauth2')?{access_token:'secret'}:url.includes('clarity.ms')?
+      [{metricName:'DeadClickS',information:[{sessionsWithMetricCount:'4',sessionsCount:'12'}]}]:
+      {rows:[{dimensionValues:[{value:'Organic Search'}],metricValues:[{value:'9'},{value:'4'},{value:'90'}]}]};
+    return {ok:true,json:async()=>data};
+  };
+  const queries=[];
+  const pool={query:async(sql,args)=>{
+    queries.push({sql,args});
+    return {rows:[{url:origin+'/page?secret',query:'<script>',keyword:'example',intent:'commercial',last_graaf_score:89}]};
+  }};
+  const {report:dashboard}=require('../src/conversion-intelligence.cjs');
+  const html=await dashboard(pool,'nl.contentscale.site',30,env);
+  assert.deepEqual(queries[0].args,[7,'nl.contentscale.site']);
+  assert.match(queries[0].sql,/page_verified/);
+  assert.match(html,/Organic Search/);
+  assert.match(html,/DeadClickS/);
+  assert.match(html,/commercial/);
+  assert.doesNotMatch(html,/secret|<script>/);
+  const body=JSON.parse(requests.find(r=>r.url.includes('runReport')).options.body);
+  assert.equal(body.dimensionFilter.filter.stringFilter.value,'nl.contentscale.site');
+  assert.equal(body.dateRanges[0].startDate,'29daysAgo');
+  const other=await dashboard(pool,'es.contentscale.site',30,env);
+  assert.doesNotMatch(other,/Organic Search|DeadClickS|commercial/);
+  assert.equal(requests.length,3);
+});
+test('downloadable plugin includes the optional pilot',()=>{
+  const zip=require('../src/wp-connect-plugin-zip.cjs').buildPluginZip().toString('latin1');
+  for(const file of ['conversions.php','conversions.js'])assert.ok(zip.includes('contentscale-connect/'+file));
+});
