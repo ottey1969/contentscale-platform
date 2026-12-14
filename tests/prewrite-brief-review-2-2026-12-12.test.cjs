@@ -102,7 +102,7 @@ test('5. a commercial intent gets a section that helps choose, once, in the brie
   const info = JSON.parse(JSON.stringify(CORPUS_BRIEF)); info.search_intent.primary = 'informational';
   polish.polishBrief(info); assert.equal(info.page_blueprint.length, 2, 'informational: unchanged');
   const nl = JSON.parse(JSON.stringify(CORPUS_BRIEF)); nl.language = 'nl'; polish.polishBrief(nl);
-  assert.equal(nl.page_blueprint[1].h2, 'Zo kies je: criteria om de opties te vergelijken');
+  assert.equal(nl.page_blueprint[1].h2, 'Zo kiest u: criteria om de opties te vergelijken');
 });
 
 test('the polish runs in the final publication pass', () => {

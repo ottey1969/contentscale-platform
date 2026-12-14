@@ -55,7 +55,7 @@ function sentenceCase(title, body) {
 // The text of the brief without its titles, headings and action plan: where a name shows how it is written.
 function bodyText(b) {
   const copy = JSON.parse(JSON.stringify(b || {}));
-  delete copy.meta_package; delete copy.action_plan;
+  delete copy.meta_package; delete copy.action_plan; delete copy.recommended_structure; delete copy.structure_contract;
   for (const k of ['page_blueprint', 'definitive_outline']) if (Array.isArray(copy[k])) copy[k].forEach(x => { if (x) delete x.h2; });
   const out = [];
   (function walk(v) { if (typeof v === 'string') out.push(v); else if (v && typeof v === 'object') Object.values(v).forEach(walk); })(copy);
@@ -68,7 +68,7 @@ const CHOICE_SECTION = {
     cover: ['Criteria that matter when choosing', 'Comparison of the main options', 'Which option fits which need'] },
   es: { h2: 'Cómo elegir: criterios para comparar las opciones', purpose: 'Ayudar al lector a comparar las opciones y decidir cuál le conviene.',
     cover: ['Criterios importantes al elegir', 'Comparación de las opciones principales', 'Qué opción conviene según cada necesidad'] },
-  nl: { h2: 'Zo kies je: criteria om de opties te vergelijken', purpose: 'Help de lezer de opties te vergelijken en te kiezen wat past.',
+  nl: { h2: 'Zo kiest u: criteria om de opties te vergelijken', purpose: 'Help de lezer de opties te vergelijken en te kiezen wat past.',
     cover: ['Criteria die tellen bij het kiezen', 'Vergelijking van de belangrijkste opties', 'Welke optie past bij welke behoefte'] }
 };
 function ensureChoiceSection(b) {
@@ -112,6 +112,8 @@ function readableActionPlan(b) {
       if (SECTION_NAMES[k] && has(k)) t = t.replace(new RegExp(q + '(?:\\s+(?:secties|sectie|sections?|secciones|sección))?', 'g'), SECTION_NAMES[k][li]);
       else t = t.replace(new RegExp('\\s*(?:,|\\ben\\b|\\band\\b|\\by\\b)\\s*' + q + '|' + q + '\\s*(?:,|\\ben\\b|\\band\\b|\\by\\b)\\s*', 'g'), ' ').replace(new RegExp(q, 'g'), '');
     }
+    // An English name of a section that is no part of the brief: "een duidelijke 'balance' sectie" → "een duidelijke sectie".
+    if (li) t = t.replace(/['‘’"“”`]([a-z]+(?:[ -][a-z]+)?)['‘’"“”`]\s+(?=(?:sectie|secties|sección|secciones)\b)/g, (m, k) => SECTION_NAMES[k] ? m : '');
     // "de het paginaplan" → "het paginaplan"; doubled spaces; "secties"/"sections" after a readable name stays readable.
     t = t.replace(/\b(?:de|het|the|la|el|los|las)\s+(?=(?:de|het|the|la|el|los|las)\s)/gi, '').replace(/\s{2,}/g, ' ').replace(/\s+([,.;:])/g, '$1').trim();
     // The page title in a step is the H1.
@@ -119,6 +121,36 @@ function readableActionPlan(b) {
     out.push(Object.assign({}, a, { action: t }));
   }
   b.action_plan = out.map((a, i) => a && typeof a === 'object' && 'step' in a ? Object.assign({}, a, { step: i + 1 }) : a);
+}
+
+// One question, one section (owner 2026-12-14: "Hoe kies je het juiste transparante zeil?" without content and with the
+// English filler "Explain … clearly", next to "Hoe Kiest u het juiste transparante zeil?" with three points). Headings
+// that differ only in the form of address or a verb ending are the same section: the one with content is kept, at the
+// place of the first. An English filler purpose in a Dutch or Spanish brief is written in the brief's language.
+const PRONOUN = /^(?:je|jij|jou|jouw|u|uw|you|your|tu|tú|tus|usted|su|sus)$/;
+const headingKey = h => String(h || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^\p{L}\p{N}]+/u)
+  .filter(w => w && !PRONOUN.test(w)).map(w => w.length > 4 ? w.replace(/t$/, '') : w).join(' ');
+const FILLER = /^Explain\s.+?\sclearly(?:\s+and\s+cover\s+(.+?))?(?:\s+and give the reader the practical context needed for this section)?\.?$/;
+const FILLER_TEXT = {
+  nl: c => c ? 'Leg dit onderwerp helder uit en behandel: ' + c + '.' : 'Leg dit onderwerp helder uit en geef de lezer de praktische context die nodig is.',
+  es: c => c ? 'Explique este tema con claridad y trate: ' + c + '.' : 'Explique este tema con claridad y dé al lector el contexto práctico necesario.'
+};
+const weight = x => (Array.isArray(x.cover) ? x.cover.length : 0) * 2 + (String(x.citation_hook || '').trim() ? 1 : 0) + (FILLER.test(String(x.purpose || '').trim()) ? 0 : 1);
+function mergeOutline(b) {
+  const fill = FILLER_TEXT[langOf(b)];
+  for (const k of ['page_blueprint', 'definitive_outline']) {
+    if (!Array.isArray(b[k])) continue;
+    const out = [], at = new Map();
+    for (const x of b[k]) {
+      if (!x || typeof x !== 'object') { out.push(x); continue; }
+      const key = headingKey(x.h2);
+      if (!key || !at.has(key)) { if (key) at.set(key, out.length); out.push(x); continue; }
+      const i = at.get(key), prev = out[i];
+      if (weight(x) > weight(prev)) out[i] = x;
+    }
+    if (fill) for (const x of out) { const m = x && String(x.purpose || '').trim().match(FILLER); if (m) x.purpose = fill(m[1] || ''); }
+    b[k] = out;
+  }
 }
 
 function polishBrief(b) {
@@ -137,6 +169,11 @@ function polishBrief(b) {
     for (const k of ['page_blueprint', 'definitive_outline']) if (Array.isArray(b[k])) b[k].forEach(x => { if (x && typeof x.h2 === 'string') x.h2 = sentenceCase(x.h2, all); });
   }
   readableActionPlan(b);
+  mergeOutline(b);
+  // The heading list mirrors the outline.
+  if (Array.isArray(b.definitive_outline) && b.recommended_structure && typeof b.recommended_structure === 'object') {
+    for (const k of ['must_have_h2s', 'h2s']) if (Array.isArray(b.recommended_structure[k])) b.recommended_structure[k] = b.definitive_outline.map(x => x && x.h2).filter(Boolean);
+  }
   ensureChoiceSection(b);
   return b;
 }
