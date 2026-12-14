@@ -7,6 +7,7 @@ const {ownerSessionValid,adminKeyOf}=require('./owner-session.cjs');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Each area: where to go, what it is for, and the counts to show. A missing table counts as "no data", never as an error.
 const AREAS=[
+ {id:'metrics',name:'Conversion Intelligence',url:'/owner/metrics',what:'Product activity, scan completion and hire requests across ContentScale.',counts:[]},
  {id:'cro',name:'CRO Quick Audit',url:'/owner/cro',what:'Check public conversion paths, review evidence and print a client report.',counts:[]},
  {id:'admin',name:'Admin dashboard',url:'/admin',what:'Users, scan log, engine codes, Tracker clients, leaderboard, messages.',
   counts:[['Tracker clients (active)',`SELECT COUNT(*)::int AS n FROM tracker_clients WHERE status IS NULL OR status NOT IN ('deleted','disabled','paused')`]]},
@@ -26,7 +27,7 @@ const AREAS=[
   counts:[['Reports today',`SELECT COUNT(*)::int AS n FROM gsc_reports WHERE created_at>=date_trunc('day',NOW())`],
    ['Reports this week',`SELECT COUNT(*)::int AS n FROM gsc_reports WHERE created_at>NOW()-INTERVAL '7 days'`]]},
  {id:'quick_scan',name:'Quick Scan',url:'/quick-scan/admin',what:'Prospect Quick Scans, campaign links and reminders. Cockpit: /quick-scan/cockpit.',
-  counts:[['Started today',`SELECT COUNT(*)::int AS n FROM prospect_quick_scans WHERE created_at>=date_trunc('day',NOW())`],
+  counts:[['Records created today',`SELECT COUNT(*)::int AS n FROM prospect_quick_scans WHERE created_at>=date_trunc('day',NOW())`],
    ['Failed today',`SELECT COUNT(*)::int AS n FROM prospect_quick_scans WHERE status='failed' AND created_at>=date_trunc('day',NOW())`]]},
  {id:'ceo',name:'CEO reports',url:'/ceo',what:'Create a CEO report; existing reports and their Quick Scans are in Quick Scan admin.',
   counts:[['Reports today',`SELECT COUNT(*)::int AS n FROM opportunity_reports WHERE created_at>=date_trunc('day',NOW())`],
@@ -100,6 +101,7 @@ var s=document.createElement('span');s.textContent=c.label;n.appendChild(b);n.ap
 w.textContent='Numbers as of '+new Date(d.generated_at).toLocaleString()+'. “—” means no data for that table yet.'}catch(e){w.textContent='Numbers unavailable; the links still work.'}})();</script></main></body></html>`;
 }
 function registerOwnerOverview(app,pool,{adminKey=adminKeyOf(process.env),firecrawl}={}){
+ require("./owner-metrics.cjs").register(app,pool,adminKey);
  require("./cro-audit.cjs").register(app,adminKey);
  const headers=res=>res.set('Cache-Control','private, no-store').set('X-Robots-Tag','noindex').set('Referrer-Policy','no-referrer').set('Content-Security-Policy',"frame-ancestors 'none'");
  app.get('/owner',(req,res)=>{headers(res);res.type('html').send(page(ownerSessionValid(req,adminKey)))});
