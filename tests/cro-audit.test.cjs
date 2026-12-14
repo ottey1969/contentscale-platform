@@ -183,6 +183,7 @@ test('discovery combines nested maps with internal links and enforces owner sele
             .join('') +
           '<url><loc>https://other.example/sign-up</loc></url></urlset>',
         '/': '<a href="/contact">Contact</a>',
+        '/contact': '<a href="/prices"><span>Bekijk prijzen</span></a>',
       }[path] || '<h1>Price</h1>';
     return { final_url: url, html };
   };
@@ -211,6 +212,19 @@ test('discovery combines nested maps with internal links and enforces owner sele
   assert.equal(inventory.items.length, 4);
   const index = inventory.items.findIndex((x) => x.type === 'Prijzen');
   assert.ok(index >= 0);
+  const price = inventory.items[index];
+  assert.equal(price.mapUrl,'https://example.org/sub.xml');
+  assert.equal(price.parent,'https://example.org/contact');
+  assert.equal(price.anchor,'Bekijk prijzen');
+  assert.equal(price.depth,2);
+  assert.equal(inventory.items.find(x=>x.type==='Blog').depth,null);
+  assert.equal(inventory.totals.both,1);
+  assert.equal(inventory.totals.maps,2);
+  assert.equal(inventory.totals.links,2);
+  assert.equal(inventory.totals.duplicates,2);
+  assert.equal(inventory.totals.excluded,4);
+  assert.ok(inventory.checks.some(c=>c.kind==='Sitemap'&&c.added===2));
+  assert.doesNotMatch(JSON.stringify(inventory),/token=a/);
   await post({ inventory: id, selection: [9999] }).expect(400);
   const run = await post({ inventory: id, selection: [index] }).expect(202);
   const result = await poll(run.body.id);
@@ -266,6 +280,9 @@ test('missing sitemap falls back to internal paths and a refusal stops later bat
   };
   const inventory = await run({ url: 'example.org' });
   assert.equal(inventory.validMaps, 0);
+  assert.equal(inventory.checks.filter(c=>c.kind==='Sitemap'&&c.status==='HTTP_404').length,3);
+  assert.equal(inventory.totals.links,2);
+  assert.equal(inventory.totals.maps,0);
   assert.equal(inventory.items.length, 3);
   refuse = true;
   const scan = await run({ inventory: inventory.id, selection: [0, 1, 2] });
