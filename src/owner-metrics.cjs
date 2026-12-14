@@ -95,6 +95,9 @@ async function card(pool, days, at, [name, table, label, where, metrics]) {
 function register(app, pool, key) {
   const traffic = require("./home-traffic.cjs");
   traffic.register(app,pool,key);
+  const sites=require('./site-conversions.cjs');
+  const intelligence=require('./conversion-intelligence.cjs');
+  sites.register(app,pool);
   app.get('/owner/metrics', async (req, res) => {
     const nonce = require('node:crypto').randomBytes(18).toString('base64');
     res.set({
@@ -106,13 +109,16 @@ function register(app, pool, key) {
     if (!ownerSessionValid(req, key)) return res.sendStatus(404);
     const days = req.query.days ?? '7';
     if (!['7', '30', '90'].includes(days)) return res.sendStatus(400);
+    const site=req.query.site??'';
+    if(site!=='' && !sites.sites.includes(site))return res.sendStatus(400);
     const at = new Date().toISOString();
-    const cards = await Promise.all(
+    const cards = site?[]:await Promise.all(
       sources.map((s) => card(pool, Number(days), at, s)),
     );
     res.send(`<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <title>Conversion Intelligence · ContentScale</title>
  <style>body{max-width:980px;margin:4vh auto;padding:16px;background:#f1f6f8;color:#173349;font:16px/1.55 system-ui}h1{font-size:clamp(25px,5vw,38px)}a{color:#00685f;margin-right:15px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:16px;margin:24px 0}section{background:white;border-radius:14px;padding:20px}h2{font-size:19px;margin-top:0}div{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #dde7ef;padding:9px 0}b{color:#00685f}
+ article{overflow:auto;background:white;border-radius:12px}table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:12px;text-align:left;border-bottom:1px solid #dde7ef;vertical-align:top;overflow-wrap:anywhere;min-width:90px}th{background:#e1f2ee;color:#11504e}td:first-child{min-width:160px}h2{margin-top:30px}nav{margin-bottom:12px}
  .periods{display:flex;gap:8px;flex-wrap:wrap}
  .periods a{display:inline-flex;align-items:center;gap:7px;margin:0;background:white;border:1px solid #b6ccd3;border-radius:10px;padding:10px 14px;text-decoration:none;font-weight:650;transition:transform .16s,background .16s,box-shadow .16s}
  .periods a:hover{transform:translateY(-2px);box-shadow:0 4px 10px #1234;background:#d9f3ef}
@@ -126,13 +132,14 @@ function register(app, pool, key) {
  #periodStatus{display:block;color:#00685f;min-height:1.55em}
  </style>
  <a href="/owner">← Owner overview</a><h1>Conversion Intelligence</h1>
+ ${intelligence.navigation(days,site)}
  <p>ContentScale · afgelopen ${days} dagen tot ${at.slice(0, 16).replace('T', ' ')} UTC</p>
  <nav class="periods" aria-label="Rapportperiode">
- ${[7, 30, 90].map((n) => '<a href="?days=' + n + '"' + (n===Number(days)?' aria-current="page"':'') + '>' + n + ' dagen</a>').join('')}
+ ${[7, 30, 90].map((n) => '<a href="?days=' + n + (site?'&amp;site='+site:'') + '"' + (n===Number(days)?' aria-current="page"':'') + '>' + n + ' dagen</a>').join('')}
  </nav>
  <span id="periodStatus" role="status"></span>
  <script nonce="${nonce}">
- const periods=document.querySelector('.periods');
+ const periods=document.querySelectorAll('.periods');
  const note=document.getElementById('periodStatus');
  let loading,timer;
  function resetPeriod(){
@@ -141,7 +148,7 @@ function register(app, pool, key) {
    loading=null;
    note.textContent='';
  }
- periods.addEventListener('click',event=>{
+ periods.forEach(nav=>nav.addEventListener('click',event=>{
    const link=event.target.closest('a');
    if(!link || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)return;
    if(loading){event.preventDefault();return}
@@ -149,13 +156,13 @@ function register(app, pool, key) {
    link.setAttribute('aria-busy','true');
    note.textContent='Cijfers voor '+link.textContent+' laden…';
    timer=setTimeout(()=>{resetPeriod();note.textContent='Het laden duurt langer. Kies de periode opnieuw als de pagina niet opent.'},20000);
- });
+ }));
  window.addEventListener('pageshow',resetPeriod);
  </script>
- <main>${cards.join('')}</main>
+ ${site?await intelligence.report(pool,site,Number(days)):`<main>${cards.join('')}</main>
  ${await traffic.report(pool,days)}
  <p>De cijfers tonen de huidige status van records die binnen de periode zijn aangemaakt. Een scanresultaat kan gereed zijn terwijl de AI-controle nog loopt. Bij nul starts blijft het percentage leeg.</p>
- <p>Ook eigen tests kunnen meetellen. Dit overzicht telt geen unieke bezoekers. Aanvragen zijn afzonderlijk geteld en kunnen niet aan een specifieke verkeersbron worden toegeschreven.</p></html>`);
+ <p>Ook eigen tests kunnen meetellen. Dit overzicht telt geen unieke bezoekers. Aanvragen zijn afzonderlijk geteld en kunnen niet aan een specifieke verkeersbron worden toegeschreven.</p>`}</html>`);
   });
 }
 module.exports = { register };

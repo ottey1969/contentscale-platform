@@ -1,0 +1,41 @@
+'use strict';
+// CI only. Run in a rollback-only transaction with temporary tables.
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const request=require('supertest');
+const {Client}=require('pg');
+const {register}=require('../src/site-conversions.cjs');
+const {report}=require('../src/conversion-intelligence.cjs');
+test('isolated PostgreSQL pilot keeps verified evidence and site counts separate',async t=>{
+  const db=new Client({connectionString:process.env.CI_CONVERSION_DATABASE_URL});
+  assert.ok(process.env.CI_CONVERSION_DATABASE_URL);
+  await db.connect();
+  t.after(async()=>{await db.query('ROLLBACK');await db.end()});
+  await db.query(`BEGIN;
+    SET LOCAL search_path TO pg_temp;
+    CREATE TEMP TABLE tracker_clients(id int,domain text,status text);
+    CREATE TEMP TABLE tracker_pages(id int,tracker_client_id int,url text, keyword text,
+      last_graaf_score int,implementation_before_graaf int,implementation_verified_at timestamptz,
+      serp_spy jsonb,serp_spy_at timestamptz);
+    CREATE TEMP TABLE tracker_gsc_queries(id int,tracker_client_id int,page_id int,source_page_url text,
+      evidence_scope text,query text,impressions int,clicks int,imported_at timestamptz);
+    INSERT INTO tracker_clients VALUES(7,'nl.contentscale.site',NULL);
+    INSERT INTO tracker_pages VALUES(1,7,'https://nl.contentscale.site/a','tester',80,75,now(),'{"search_intent":"commercial"}',now());
+    INSERT INTO tracker_gsc_queries VALUES
+      (1,7,1,'https://nl.contentscale.site/a','page_verified','verified sample',42,0,now()),
+      (2,7,1,'https://nl.contentscale.site/a','legacy_unverified','excluded sample',100,0,now()),
+      (3,8,1,'https://nl.contentscale.site/a','page_verified','different customer',200,0,now());`);
+  const app=require('express')();
+  register(app,db,true);
+  for(const site of ['nl.contentscale.site','nl.contentscale.site','es.contentscale.site']){
+    await request(app).post('/api/site-conversions').set('Host','app.contentscale.site').set('Origin','https://'+site)
+      .send({analytics:true,page:'home',event:'view'}).expect(204);
+  }
+  const result=await report(db,'nl.contentscale.site',7,{CS_CI_NL_TRACKER_ID:'7'});
+  assert.match(result,/verified sample/);
+  assert.match(result,/Eerst controleren/);
+  assert.doesNotMatch(result,/different customer|excluded sample/);
+  const counts=await require('../src/site-conversions.cjs').report(db,7,true,'nl.contentscale.site');
+  assert.match(counts,/Homepage<\/th><td>2<\/td>/);
+  assert.doesNotMatch(counts,/es\.contentscale/);
+});
