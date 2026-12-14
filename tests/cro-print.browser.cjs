@@ -71,8 +71,10 @@ test('CRO and Conversion Intelligence respect reduced motion and prevent duplica
   require('../src/owner-overview.cjs').registerOwnerOverview(app,{query:async()=>({rows:[]})},{adminKey:key});
   const response=await require('supertest')(app).get('/owner/metrics?days=7')
     .set('Cookie','gf_admin='+exp+'.'+require('../src/owner-session.cjs').sign(key,exp)).expect(200);
-  await page.goto('about:blank');
-  await page.setContent(response.text);
+  await page.setRequestInterception(true);
+  page.on('request',req=>req.respond({status:200,contentType:'text/html; charset=utf-8',
+    headers:{'content-security-policy':response.headers['content-security-policy']},body:response.text}));
+  await page.goto('https://example.org/owner/metrics');
   const clicks=await page.evaluate(()=>{
     const link=document.querySelector('a[href="?days=30"]');
     const blocked=[];

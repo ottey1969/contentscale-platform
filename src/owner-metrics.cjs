@@ -96,11 +96,12 @@ function register(app, pool, key) {
   const traffic = require("./home-traffic.cjs");
   traffic.register(app,pool,key);
   app.get('/owner/metrics', async (req, res) => {
+    const nonce = require('node:crypto').randomBytes(18).toString('base64');
     res.set({
       'Cache-Control': 'private, no-store',
       'X-Robots-Tag': 'noindex',
       'Content-Security-Policy':
-        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+        `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; frame-ancestors 'none'`,
     });
     if (!ownerSessionValid(req, key)) return res.sendStatus(404);
     const days = req.query.days ?? '7';
@@ -130,7 +131,7 @@ function register(app, pool, key) {
  ${[7, 30, 90].map((n) => '<a href="?days=' + n + '"' + (n===Number(days)?' aria-current="page"':'') + '>' + n + ' dagen</a>').join('')}
  </nav>
  <span id="periodStatus" role="status"></span>
- <script>
+ <script nonce="${nonce}">
  const periods=document.querySelector('.periods');
  const note=document.getElementById('periodStatus');
  let loading,timer;
