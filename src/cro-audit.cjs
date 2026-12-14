@@ -6,7 +6,7 @@ const {
 } = require('./growth-public-html-reader.cjs');
 const { ownerSessionValid } = require('./owner-session.cjs');
 const action =
-  /contact|offerte|quote|estimate|afspraak|book|reserv|buy|koop|comprar|presupuesto|aanvrag|request|sign up|registr|scan starten|start scan|demo|checkout|cita|consult|pricing|prijzen|precios/i;
+  /contact|offerte|quote|estimate|afspraak|\bbook(?:ing)?\b|reserv|buy|koop|comprar|presupuesto|aanvrag|request|sign[ -]?up|open an account|registr|scan starten|start scan|demo|checkout|cita|consult|pricing|prijzen|precios/i;
 
 function target(raw) {
   if (
@@ -37,6 +37,7 @@ function inspect({ html, final_url, truncated }) {
     email: 0,
     chat: 0,
     actions: [],
+    discovery: new Map(),
     tags: [],
     trust: false,
     consent: false,
@@ -104,7 +105,7 @@ function inspect({ html, final_url, truncated }) {
       if (/^tel:/i.test(a.href)) p.tel++;
       else if (/^mailto:/i.test(a.href)) p.email++;
       else if (/wa\.me\/|whatsapp\.com\//i.test(a.href)) p.chat++;
-      else if (p.actions.length < 12) {
+      else if (p.discovery.size < 250) {
         const label = (
           a['aria-label'] || node.childNodes.map((c) => c.value || '').join(' ')
         )
@@ -118,10 +119,18 @@ function inspect({ html, final_url, truncated }) {
             !link.username &&
             !link.password &&
             !link.search &&
-            action.test(label + ' ' + link.pathname)
+            !link.port && link.href.length <= 600 &&
+            !/\.(pdf|png|jpe?g|webp|svg|zip|xlsx?|docx?|mp4|css|js)$/i.test(link.pathname) &&
+            !/(logout|delete|remove|unsubscribe|signout|log-out|wp-admin|wp-login|login|cart|reset|confirm|activate|token|\/api\/)/i.test(decodeURIComponent(link.pathname))
           ) {
             link.hash = '';
-            if (!p.actions.some((x) => x.href === link.href))
+            const text = label + ' ' + link.pathname;
+            const active = action.test(text) && !/(^|\.)(facebook|instagram|linkedin|twitter|youtube|x)\.com$/i.test(link.hostname);
+            if (link.origin === url.origin && link.href !== url.href) {
+              const priority = active ? 3 : /service|product|dienst|producto|invest|fund|account|plan|tarief|fees/i.test(text) ? 2 : 1;
+              p.discovery.set(link.href, priority);
+            }
+            if (active && p.actions.length < 40 && !p.actions.some((x) => x.href === link.href))
               p.actions.push({
                 label,
                 href: link.href,
@@ -137,36 +146,39 @@ function inspect({ html, final_url, truncated }) {
   p.tags = [...signals];
   return p;
 }
-async function audit(raw, read = fetchPublicGrowthHtml) {
+async function audit(raw, read = fetchPublicGrowthHtml, limit = 4) {
+  if (![4, 10, 20, 30].includes(limit)) throw Error('URL_LIMIT');
   const start = target(raw);
-  const get = async (url) =>
-    inspect(await read(url, { limit: 1500000, timeout: 5500, redirects: 3 }));
+  const deadline = Date.now() + 40000;
+  const get = async url => inspect(await read(url, {limit:1500000, timeout:4500, redirects:3}));
   const first = await get(start);
-  const links = first.actions
-    .filter(
-      (x) =>
-        x.internal &&
-        x.href !== first.url &&
-        !/logout|delete|remove|unsubscribe|cart\/add|signout/i.test(x.href),
-    )
-    .slice(0, 3);
-  const pages = [first],
-    failed = [];
-  const results = await Promise.allSettled(
-    links.map(async (x) => get(target(x.href))),
-  );
-  results.forEach((r, i) => {
-    if (
-      r.status === 'rejected' ||
-      new URL(r.value.url).origin !== new URL(first.url).origin
-    )
-      failed.push({
-        url: links[i].href,
-        status: /^HTTP_\d{3}$/.test(r.reason?.code) ? r.reason.code : '?',
-      });
-    else if (!pages.some((p) => p.url === r.value.url)) pages.push(r.value);
-  });
-  return { start, at: new Date().toISOString(), pages, failed };
+  const origin = new URL(first.url).origin;
+  const pages = [], failed = [], queue = new Map(), seen = new Set([start, first.url]);
+  function include(page) {
+    const links = page.discovery;
+    delete page.discovery;
+    pages.push(page);
+    seen.add(page.url);
+    queue.delete(page.url);
+    for (const [href, priority] of links) {
+      if (seen.has(href) || queue.size >= 1000) continue;
+      queue.set(href, Math.max(priority, queue.get(href) || 0));
+    }
+  }
+  include(first);
+  let attempts = 1;
+  while (queue.size && attempts < limit && Date.now() < deadline) {
+    const batch = [...queue].sort((a,b)=>b[1]-a[1]).slice(0,Math.min(3,limit-attempts));
+    for (const [url] of batch) { queue.delete(url); seen.add(url); }
+    attempts += batch.length;
+    const results = await Promise.allSettled(batch.map(async ([url])=>get(target(url))));
+    results.forEach((r,i)=>{
+      if (r.status==='rejected' || new URL(r.value.url).origin!==origin) {
+        failed.push({url:batch[i][0],status:/^HTTP_\d{3}$/.test(r.reason?.code)?r.reason.code:'?'});
+      } else if (!pages.some(p=>p.url===r.value.url)) include(r.value);
+    });
+  }
+  return {start,at:new Date().toISOString(),pages,failed,limit,attempts,remaining:queue.size};
 }
 function register(app, key, read) {
   const guard = (req, res, next) => {
@@ -197,7 +209,7 @@ function register(app, key, read) {
       if (busy) return res.sendStatus(429);
       busy = true;
       try {
-        res.json(await audit(req.body?.url, read));
+        res.json(await audit(req.body?.url, read, req.body?.limit));
       } catch (e) {
         res
           .status(422)
