@@ -326,3 +326,21 @@ test('search forms are not contact goals and an omitted start has no depth', asy
  assert.equal(pages[0].network.noInbound,false);
  assert.equal(pages[1].network.depth,null);
 });
+
+test('CRO report keeps field types and CTA region without form values', async()=>{
+ const r=await audit('example.org',async url=>({final_url:url,html:'<main><a href="https://join.example.org/">Sign up</a><form><input required type="email" value="secret"><input required disabled><input required type="hidden"><textarea required></textarea></form></main>'}));
+ assert.deepEqual(r.pages[0].requiredTypes,[['email','textarea']]);
+ assert.equal(r.pages[0].actions[0].region,'main');
+ assert.doesNotMatch(JSON.stringify(r),/secret/);
+});
+test('inventory language scope limits presets even when search filters change',()=>{
+ const html=require('fs').readFileSync(require.resolve('../src/cro-audit.html'),'utf8');
+ const script=html.split('<script>')[1].split('</script>')[0];
+ const nodes={mode:{value:'quick'},localeScope:{value:'en'}};
+ const getElementById=id=>nodes[id]??={replaceChildren(){},append(){}};
+ const result=require('vm').runInNewContext(script+`
+ choices=()=>{};
+ catalog={items:['/ar/','/en-gb/','/en/contact','/pricing'].map(path=>({url:'https://example.org'+path}))};
+ preset(); [...chosen].join(',')`,{URL,document:{createElement:()=>({}),getElementById,querySelector:getElementById,documentElement:{}}});
+ assert.equal(result,'1,2');
+});

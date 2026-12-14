@@ -33,6 +33,10 @@ jobs:
         run: node --test tests/tracker-domain-guard.test.cjs
       - name: Install dependencies for API regressions
         run: npm ci --ignore-scripts
+      - name: CRO report and Chromium print regression
+        run: |
+          node --test tests/cro-audit.test.cjs
+          CHROME_BIN="$(command -v google-chrome)" node --test tests/cro-print.browser.cjs
       - name: WP Connect audit and PHP syntax
         run: |
           node --test tests/wp-connect-audit.test.cjs tests/wp-connect-client-links.test.cjs tests/wp-connect-gsc.test.cjs tests/wp-connect-elementor.test.cjs
