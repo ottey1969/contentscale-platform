@@ -284,6 +284,9 @@
     const create = String(b.content_decision?.recommended_treatment || '').toUpperCase() !== 'EXPAND_EXISTING_PAGE';
     section(t.decision);
     pairs([[create ? t.create : t.expand, result.target?.url || '']]);
+    // What a reader would stumble over, right after the decision (owner 2026-12-14, "Kwaliteit + presentatie").
+    const flags = arr(b.brief_review?.flags).map(f => f && f.message).filter(Boolean);
+    if (flags.length && t.review) { section(t.review); list(flags); }
     const m = b.meta_package || {};
     section(t.page);
     pairs([[t.h1, m.h1 || b.recommended_title_h1 || ''], [t.title, m.seo_title || ''], [t.description, m.meta_description || ''], [t.slug, m.url_slug || ''],
@@ -454,6 +457,17 @@
     }
     const uses = arr(b.use_cases).filter(u => u && (u.audience || u.scenario));
     if (uses.length) { section(t.useCases); list(uses.map(u => [u.audience, u.scenario].filter(Boolean).join(': ') + (u.benefit ? ' → ' + u.benefit : ''))); }
+    // Which AI cites which site; without a website: is one of these yours?
+    const overlap = arr(b.citation_overlap).filter(e => e && e.domain && arr(e.system_names).length);
+    if (overlap.length && t.overlap) {
+      section(t.overlap);
+      list(overlap.map(e => e.domain + ' · ' + e.system_names.join(', ')));
+      addText(box, 'p', t.overlapNote).className = 'note';
+      if (str(b.brief_review?.own_page_question)) addText(box, 'p', b.brief_review.own_page_question).className = 'note';
+    }
+    // Numbers that were found on a source page, with that page.
+    const checked = [...arr(b.measurement_facts).map(x => x && [x.measurement, x.source_url]), ...arr(b.price_facts).map(x => x && [x.amount, x.source_url])].filter(x => x && x[0] && x[1]);
+    if (checked.length && t.checkedNumbers) { section(t.checkedNumbers); list(checked.map(([v, u]) => v + ' — ' + t.foundOn + ' ' + u)); }
     const c = b.conclusion || {};
     if (str(c.recap) || str(c.outlook) || str(c.recommendation)) { section(t.conclusion); pairs([[t.recap, str(c.recap)], [t.outlook, str(c.outlook)], [t.recommendation, str(c.recommendation)]]); }
     // A named quality warning (owner 2026-11-28): fewer than 2 official sources no longer fails the brief, but is said here.

@@ -61020,6 +61020,9 @@ function _pwbFinalPublicationPass(b){
   const usable=ct.filter(function(c){const s=[c&&c.what_they_have,c&&c.the_gap,c&&c.what_to_add].map(_txt).join(' ');return c&&_good(c.domain)&&!/(analysis unavailable|could not be verified|insufficient_data)/i.test(s);}).length;
   b.competitor_coverage={requested_window:10,results_returned:ct.length,usable_results:usable,serp_positions:ct.map(c=>Number(c&&c.rank||0)).filter(Boolean),sufficient_for_comparison:usable>=3,rule:'Do not force ten results. Three or more usable competitors are enough for a grounded comparison; always show the actual returned positions.'};
 
+  // Owner 2026-12-14 ("Kwaliteit + presentatie"): what a reader would stumble over is flagged, repeated competitor gaps are
+  // left out, and the domains each AI cites are listed. No model call here.
+  try{require('./prewrite-brief-review.cjs').reviewBrief(b);}catch(_re){}
   b.publication_quality_check=_pwbPublicationQa(b);
   b.final_qa_version='v504-meta-policy';
   return b;
@@ -62299,7 +62302,7 @@ STEP 0 — TREATMENT / CANNIBALIZATION GATE: choose exactly OPTIMIZE_EXISTING_PA
 STEP 1 — Analyse the SERP: what pattern do the top results share (format, depth, schema, freshness)?
 STEP 2 — INTENT DECOMPOSITION: list the 5-7 real sub-questions a searcher typing "${keyword}" actually wants answered.
 STEP 3 — GAP ACROSS THE WHOLE TOP 10: what does NONE of the current top 10 cover well — the opening this new page can own?
-STEP 4 — For EACH of the top 10 competitors supplied above, state ONE concrete thing they do well and ONE concrete gap — grounded only in that competitor's scraped content. If a scrape failed, say insufficient_data for its content analysis but still preserve its exact SERP URL.
+STEP 4 — For EACH of the top 10 competitors supplied above, state ONE concrete thing they do well and ONE concrete gap — grounded only in that competitor's scraped content. Each gap must be specific to THAT page (what it lacks that other ranking pages or the AI answers do have) and must not repeat a gap you gave for another competitor; when a page has no distinct gap, write "insufficient_data" for the_gap. If a scrape failed, say insufficient_data for its content analysis but still preserve its exact SERP URL.
 STEP 5 — Specify the exact structure, entities, and schema the new page needs to beat rank 1 on day one.
 STEP 6 — BUILD THE IMPLEMENTATION: for OPTIMIZE, return preserve_sections plus surgical_changes, each with exact current location, change, why and complete_when; do not propose a full rewrite or unnecessary new H2s. For EXPAND, return preserve_sections plus only the justified new sections. For CREATE, build the complete new page. In every mode produce meta_package, opening_passage, page_blueprint, exactly 5 PAA answers where relevant, real sitemap-only internal links, evidence requirements, schema and CTA. For a cleared spoke specify both hub-to-spoke and spoke-to-hub links with anchors and placement. Never invent a URL, fact or section merely to make the brief look complete.
 
@@ -63612,6 +63615,20 @@ ${sourceText}`;
 
     // v499 — free deterministic final publication pass. No extra Gemini call.
     _pwbFinalPublicationPass(brief);
+    // Owner 2026-12-14: one small check that only flags statements in the brief that contradict each other ("PE is
+    // scheurvast" and "PE is minder duurzaam"). It adds no facts; a flag is kept only when both quotes are in the brief.
+    try{
+      if(geminiKey&&!_pwbSkipForBudget('brief_review')){
+        await require('./prewrite-brief-review.cjs').addAiReview(brief,async function(_p){
+          const _body={contents:[{parts:[{text:_p}]}],generationConfig:{temperature:0,maxOutputTokens:1200,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}};
+          const _t0=Date.now(),_rr=await callGeminiWithFallback(geminiKey,_body,'gemini-2.5-flash-lite','gemini-2.5-flash-lite',1,false);
+          if(!_rr||!_rr.ok)return null;
+          _pwbRecordUsage('brief_review',_rr.modelUsed||'gemini-2.5-flash-lite',_rr.data,{prompt_chars:_p.length,max_output_tokens:1200,elapsed_ms:Date.now()-_t0});
+          const _raw=((_rr.data.candidates||[])[0]&&((_rr.data.candidates[0].content||{}).parts||[]).map(x=>x&&x.text||'').join(''))||'';
+          return extractJsonFromText(_raw);
+        });
+      }
+    }catch(_bre){console.warn('[prewrite-brief] brief review skipped:',String(_bre&&_bre.message||_bre).slice(0,120));}
 
     // ── AI readiness: computed from what the brief ACTUALLY contains ────────────
     // Deliberately not asked of the model: a self-scored checklist just echoes the
