@@ -116,7 +116,18 @@
     #status {
       color: #923e17;
     }
+    .sheet .focus {background:#e8f5f1;padding:12px;border-left:4px solid #087266;line-height:1.5}
+    .path {display:block;color:#075c53;margin-top:3px}
     @media print {
+      .sheet th, .sheet td {overflow-wrap:anywhere;word-break:normal}
+      .sheet th {overflow-wrap:normal}
+      .sheet th:last-child {min-width:17mm}
+      .sheet td:first-of-type + td {min-width:12mm}
+      .sheet th, .sheet td {hyphens:auto}
+      .sheet th {word-break:normal}
+      .sheet td .path {font-size:8pt}
+      .sheet h2, .sheet thead {break-after:avoid}
+      .sheet td .flag {white-space:nowrap}
       section:has(#notes:empty):has(#images:empty) {
         display: none;
       }
@@ -240,7 +251,7 @@
     }
     @page {
       size: A4;
-      margin: 14mm;
+      margin: 14mm 11mm;
     }
     @media print {
       body {
@@ -353,6 +364,7 @@
       <h2>Pagina’s selecteren</h2>
       <p id="coverage"></p>
       <div class="row">
+        <label>Taal in URL <select id="localeScope"></select></label>
         <select id="mode" aria-label="Auditkeuze">
           <option value="quick">Quick Audit · maximaal 10</option>
           <option value="commercial" selected>Commerciële audit</option>
@@ -370,7 +382,7 @@
       <p>
         <small
           >De indeling is een voorstel op basis van de URL. Controleer je
-          selectie. Filters veranderen alleen de zichtbare regels.</small
+          selectie. Een taalkeuze maakt de selectie opnieuw op basis van de eerste URL-map. Zoeken en paginatype beperken alleen de zichtbare regels.</small
         >
       </p>
       <div class="row">
@@ -545,6 +557,8 @@
         );
       }
       const pages = data.pages;
+      const sourceText = p => (p.sources || []).map(x=>x==='Link'?tr('Interne link|Internal link|Enlace interno'):x==='Start'?tr('Start|Start|Inicio'):x).join(' + ');
+      const short = value => value.length > 62 ? value.slice(0,46)+'…'+value.slice(-12) : value;
       const scope = tr('Pagina’s|Pages|Páginas');
       const priority = tr('Prioriteit|Priority|Prioridad');
       const detail = tr('Bewijs|Evidence|Evidencia');
@@ -609,10 +623,19 @@
           }
         };
       }
+      function fieldAdvice(types) {
+        const tips=[];
+        if(types?.includes('tel')) tips.push(tr('Telefoon: test internationale nummers en maak het veld optioneel als terugbellen niet nodig is.|Phone: test international numbers and consider making it optional unless a callback is needed.|Teléfono: prueba números internacionales y valora si hace falta para devolver la llamada.'));
+        if(types?.includes('email')) tips.push(tr('E-mail: test een typefout en herstel zonder gegevensverlies.|Email: test correction of a typo without losing other input.|Correo: prueba la corrección de errores sin perder otros datos.'));
+        if(types?.includes('textarea')) tips.push(tr('Tekstvak: leg uit hoeveel detail nodig is.|Text area: explain how much detail is needed.|Texto libre: indica cuánto detalle se necesita.'));
+        if(types?.some(t=>['select','radio','checkbox'].includes(t))) tips.push(tr('Keuzevelden: controleer of alle relevante opties beschikbaar zijn.|Check whether the choices cover all relevant cases.|Comprueba si las opciones cubren todos los casos relevantes.'));
+        return tips.join(' ');
+      }
       const pagesTable = pages.map((p, i) => {
         p.actions.forEach((a, j) => {
           if (!actions.has(a.href))
-            actions.set(a.href, { ...a, id: i + 'l' + j, from: [] });
+            actions.set(a.href, { ...a, id: i + 'l' + j, from: [], regions:new Set() });
+          if(a.region) actions.get(a.href).regions.add(a.region);
           actions.get(a.href).from.push(ref(i));
         });
         const key = ref(i);
@@ -687,10 +710,10 @@
             key + ' · ' + forms + ' ' + (j + 1),
             tr('Verplichte velden|Required controls|Campos obligatorios') +
               ' · ' +
-              n,
+              n + (p.requiredTypes?.[j]?.length ? ' · '+p.requiredTypes[j].join(' → ')+(n>20?' …':'') : ''),
             tr(
-              'Controleer welke velden nodig zijn en test foutmeldingen en bevestiging.|Review field necessity, validation errors and confirmation.|Revisa qué campos son necesarios, los errores y la confirmación.',
-            ),
+              'Test per verplicht veld of het nodig is. Controleer mobiel toetsenbord, foutmelding en behoud van invoer.|Test whether each required field is necessary. Check mobile keyboard, errors and retained input.|Comprueba si cada campo es necesario. Prueba el teclado móvil, los errores y la conservación de datos.',
+            ) + ' ' + fieldAdvice(p.requiredTypes?.[j]),
             mid,
             ux,
           ),
@@ -698,7 +721,7 @@
         return {
           id: i + 'a',
           cells: [
-            key + ' · ' + p.url + (p.partial ? ' *' : ''),
+            key + ' · ' + p.url + (p.partial ? ' *' : '') + (sourceText(p) ? ' · '+sourceText(p) : ''),
             p.h1,
             p.buttons,
             p.forms.length,
@@ -729,7 +752,7 @@
         );
       function failedEvidence(f){
         const source=refs(p=>p.network?.links.some(l=>l.url===f.url));
-        return (['HTTP_404','HTTP_410'].includes(f.status)?tr('Bestemming niet gevonden|Destination not found|Destino no encontrado'):tr('Controle mislukt|Check failed|Error de comprobación'))+' · '+f.status+(source?' ← '+source:'');
+        return (['HTTP_404','HTTP_410'].includes(f.status)?tr('Bestemming niet gevonden|Destination not found|Destino no encontrado'):tr('Controle mislukt|Check failed|Error de comprobación'))+' · '+(f.status==='?'?tr('Oorzaak onbekend|Unknown cause|Causa desconocida'):f.status)+' · '+sourceText(f)+(source?' ← '+source:'');
       }
       data.failed.forEach((f, i) =>
         issue(
@@ -757,6 +780,13 @@
         mid,
         analytics,
       );
+      const registration = external.filter(a=>/sign[ -]?up|open an account|registr|aanmelden|abrir cuenta/i.test(a.label));
+      const ambiguous = refs(p=>p.actions.some(a=>!a.label || /^(https?:|click here|klik hier|lees meer|learn more|ver más|más información)/i.test(a.label)));
+      if (ambiguous) issue('cta-label','P2','CTA',ambiguous,
+        tr('Test of de knoptekst het resultaat benoemt en bij de bestemming past. Controleer de plaats naast het aanbod op mobiel.|Check that the label describes the outcome and matches the destination. Test placement beside the offer on mobile.|Comprueba que el texto indique el resultado y coincida con el destino. Revisa su posición junto a la oferta en móvil.'),low,ux);
+      const proof = refs(p=>p.trust);
+      if (proof) issue('trust-context','P3',tr('Vertrouwen|Trust|Confianza'),proof,
+        tr('Controleer bij de actie wie de review gaf of welke voorwaarden voor de garantie gelden.|Check the review source or warranty terms near the action.|Verifica la fuente de la reseña o las condiciones de la garantía junto a la acción.'),low,'Content');
       findings.sort((a, b) => a.level.localeCompare(b.level));
       const startIndex=pages.findIndex(p=>p.network?.depth===0);
       const summaries = [
@@ -798,6 +828,20 @@
           review,
         ],
       ];
+      const focus = registration.length
+        ? tr('Volg elke registratie tot de bevestiging. Bij de domeinwissel kan de herkomst verloren gaan. Vergelijk klikken en bevestigingen per bestemming.|Follow each registration to confirmation. A domain change can obscure attribution. Compare clicks and confirmations by destination.|Sigue cada registro hasta la confirmación. El cambio de dominio puede ocultar el origen. Compara clics y confirmaciones por destino.')
+        : external.length ? tr('Controleer waar bezoekers na de externe klik terechtkomen en of het resultaat meetbaar is.|Check where external clicks lead and whether completion can be measured.|Verifica el destino de los clics externos y si se puede medir el resultado.')
+        : pages.some(p=>p.network?.deadEnd) ? tr('Test eerst de pagina’s zonder gevonden contactroute. Controleer of de volgende stap zichtbaar is.|Test pages without an observed contact path first. Check whether the next step is visible.|Revisa primero las páginas sin ruta de contacto. Comprueba si el siguiente paso es visible.')
+        : tr('Test de belangrijkste actie op mobiel tot aan de bevestiging. Meet waar bezoekers stoppen.|Test the main action on mobile through confirmation. Measure where visitors stop.|Prueba la acción principal en móvil hasta la confirmación. Mide dónde se detienen los visitantes.');
+      summaries.push([tr('Mogelijke impact|Potential impact|Impacto potencial'),tr('Uitval en omzetverlies zijn niet vastgesteld.|Drop-off and lost revenue are unverified.|No se han confirmado abandonos ni pérdidas de ingresos.'),access]);
+      function impact(f) {
+        if (f.id==='tags' || f.id==='handoff') return tr('Betrouwbare meting|Reliable attribution|Medición fiable');
+        if (f.id.includes('form')) return tr('Formulier afronden|Form completion|Envío del formulario');
+        if (f.id==='trust-context') return tr('Vertrouwen bij de keuze|Confidence in the offer|Confianza en la oferta');
+        if (f.id.endsWith('m')) return tr('Mobiel gebruik|Mobile usability|Uso móvil');
+        if (/^f\d+|partial$/.test(f.id)) return tr('Bereikbaarheid verifiëren|Verify availability|Verificar acceso');
+        return tr('Volgende stap vinden|Finding the next step|Encontrar el siguiente paso');
+      }
       const tasks = new Map();
       for (const f of findings) {
         const item = tasks.get(f.how) || { ...f, related: [] };
@@ -817,6 +861,7 @@
             ]
           : []),
         ...(external.length ? [['outbound_click', handoff]] : []),
+        ...(registration.length ? [['sign_up',tr('Registratie bevestigd op de bestemming|Registration confirmed at destination|Registro confirmado en el destino')]] : []),
         ...(pages.some((p) => p.forms.length)
           ? [
               ['form_start', tr('Eerste invoer|First input|Primer dato')],
@@ -854,6 +899,7 @@
       function table(n, title, headers, rows, description) {
         const section = add(report, 'section', '', 'sheet');
         add(section, 'h2', '0' + n + '   ' + tr(title));
+        if (n===1) add(section,'p',focus,'focus');
         if (description) add(section, 'p', tr(description));
         const wrap = add(section, 'div', '', 'scroll');
         const t = add(wrap, 'table', '');
@@ -914,13 +960,16 @@
             updateRow();
           });
           updateRow();
-          const fields = cells.map((value) => {
+          const fields = cells.map((value, col) => {
             const cell = add(row, 'td', '');
+            const compact = (n===3 && (col===1 || col===2)) || (n===4 && col===1);
+            const txt=String(value);
+            if (compact && txt.length>62) add(cell,'span',txt,'tools');
             add(
               cell,
               'span',
-              String(value),
-              /^P[123]$/.test(value) ? 'flag ' + value : '',
+              compact ? short(txt) : txt,
+              /^P[123]$/.test(value) ? 'flag ' + value : compact && txt.length>62 ? 'paper' : '',
             );
             return cell;
           });
@@ -948,7 +997,14 @@
             sync.push(refresh);
             refresh();
           }
+          if (n===3) {
+            const action=actions.get(cells[2]);
+            const regions=action.regions;
+            if(regions.size) add(fields[1],'small','HTML · '+[...regions].join(', '),'path');
+          }
           if (n === 2) {
+            const idx=Number(id.slice(0,-1));
+            if(network && pages[idx].network.distance>0) add(fields[0],'small',route(idx),'path');
             const p = pages[Number(id.slice(0, -1))];
             const details = add(fields[0], 'details', '', 'tools');
             add(details, 'summary', 'Details');
@@ -961,7 +1017,7 @@
                 (p.consent ? '✓' : unknown),
             );
             if (network) linkDetails(details,Number(id.slice(0,-1)));
-            for (const a of p.actions) add(details, 'p', a.label || '—');
+            for (const a of p.actions) add(details, 'p', (a.label || '—') + (a.region?' · <'+a.region+'>':''));
           }
           if (editable) {
             const cell = fields[editable];
@@ -1022,7 +1078,7 @@
           id: a.id,
           cells: [
             a.from.join(', '),
-            a.label || '—',
+            (a.label || '—') + ' →',
             a.href,
             !a.internal
               ? outside
@@ -1031,7 +1087,7 @@
                 : tr('Niet bevestigd|Unconfirmed|Sin confirmar'),
           ],
         })),
-        'Links uit de HTML. De nummers verwijzen naar tabel 02.|Links found in HTML. Numbers refer to table 02.|Enlaces del HTML. Los números corresponden a la tabla 02.',
+        'Volg het paginanummer uit tabel 02 via de actie naar de bestemming. HTML geeft de structuur aan. Controleer zichtbaarheid op mobiel.|Follow the page number in table 02 through the action to its destination. HTML regions describe structure. Verify mobile visibility.|Sigue el número de la tabla 02 por la acción hasta su destino. HTML indica la estructura. Verifica la visibilidad en móvil.',
       );
       table(
         4,
@@ -1060,11 +1116,11 @@
       table(
         6,
         'Actieplan|Action plan|Plan de acción',
-        [priority, 'ID', tr('Team|Team|Equipo'), tr('Actie|Action|Acción')],
+        [priority, 'ID', tr('Team|Team|Equipo'), tr('Beoogd effect|Intended outcome|Objetivo'), tr('Actie|Action|Acción')],
         [...tasks.values()].map((f) => ({
           id: 'task-' + f.id,
           related: f.related,
-          cells: [f.level, '', f.team, f.how],
+          cells: [f.level, '', f.team, impact(f), f.how],
         })),
         'P1 eerst controleren · P2 daarna · P3 opvolging. Prioriteit is een voorstel.|P1 check first · P2 next · P3 follow-up. Priorities are suggested.|P1 revisar primero · P2 después · P3 seguimiento. Prioridades sugeridas.',
       );
@@ -1159,6 +1215,13 @@
         ' gevonden';
       $('selectedRun').disabled = !chosen.size || !!active;
     }
+    function languageFolder(item) {
+      const dir = new URL(item.url).pathname.split('/')[1].toLowerCase();
+      return /^([a-z]{2})(?:-[a-z]{2})?$/.exec(dir)?.[1] || '-';
+    }
+    function inScope(item) {
+      return !$('localeScope').value || languageFolder(item) === $('localeScope').value;
+    }
     function choices() {
       const filter = $('findPage').value.toLowerCase(),
         type = $('category').value;
@@ -1167,7 +1230,7 @@
       visible = [];
       catalog.items.forEach((item, index) => {
         if (
-          (type && type !== item.type) ||
+          !inScope(item) || (type && type !== item.type) ||
           !item.url.toLowerCase().includes(filter)
         )
           return;
@@ -1203,10 +1266,10 @@
       chosen = new Set();
       catalog.items.forEach((item, i) => {
         if (
-          mode === 'full' ||
-          (mode === 'quick' && i < 10) ||
+          inScope(item) && (mode === 'full' ||
+          (mode === 'quick' && chosen.size < 10) ||
           (mode === 'commercial' &&
-            (item.commercial || item.url === catalog.start))
+            (item.commercial || item.url === catalog.start)))
         )
           chosen.add(i);
       });
@@ -1247,6 +1310,11 @@
           ? 'De interne navigatie is steekproefsgewijs onderzocht. '
           : '') +
         'Klik op de bron voor de herkomst. Klikdiepte is de kortste waargenomen route vanaf de startpagina. Een streepje betekent onbekend. Externe hosts, redirects en URL’s met parameters worden niet gevolgd.';
+      const scope = $('localeScope');
+      scope.replaceChildren();
+      add(scope,'option','Alle mappen').value = '';
+      for (const lang of new Set(job.items.map(languageFolder)))
+        add(scope,'option',lang==='-'?'Zonder taalcode':lang.toUpperCase()).value = lang;
       const categories = $('category');
       categories.replaceChildren();
       add(categories, 'option', 'Alle typen').value = '';
@@ -1257,6 +1325,14 @@
       $('mode').value = 'commercial';
       preset();
     }
+    $('localeScope').onchange = () => {
+      $('findPage').value = $('category').value = '';
+      if ($('mode').value === 'custom') {
+        chosen = new Set([...chosen].filter(i=>inScope(catalog.items[i])));
+        return choices();
+      }
+      preset();
+    };
     $('category').onchange = choices;
     $('findPage').oninput = choices;
     $('mode').onchange = preset;

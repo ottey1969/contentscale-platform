@@ -33,6 +33,7 @@ function inspect({ html, final_url, truncated }) {
     h1: 0,
     viewport: false,
     forms: [],
+    requiredTypes: [],
     buttons: 0,
     tel: 0,
     email: 0,
@@ -49,13 +50,14 @@ function inspect({ html, final_url, truncated }) {
   const signals = new Set();
   let base = url,
     seenBase = false;
-  const stack = [[parse(html), -1]];
+  const stack = [[parse(html), -1, '']];
   while (stack.length) {
-    const [node, parentForm] = stack.pop();
+    const [node, parentForm, parentRegion] = stack.pop();
     const a = Object.fromEntries(
       (node.attrs || []).map((x) => [x.name, x.value]),
     );
     const t = node.tagName;
+    const region = ['header','nav','main','footer','aside'].includes(t) ? t : parentRegion;
     let form = parentForm;
     if (t === 'base' && !seenBase && a.href) {
       seenBase = true;
@@ -87,6 +89,7 @@ function inspect({ html, final_url, truncated }) {
     if (t === 'h1') p.h1++;
     if (t === 'nav') p.nav++;
     if (t === 'form') {
+      p.requiredTypes.push([]);
       form = p.forms.push(0) - 1;
       if (/search|zoek|buscar|login|newsletter/i.test([a.role,a.id,a.action,a.name].join(' '))) p.excludedForms.add(form);
     }
@@ -98,7 +101,12 @@ function inspect({ html, final_url, truncated }) {
       a.disabled === undefined &&
       !/^(hidden|button|submit|reset|image)$/i.test(a.type)
     )
+    {
       p.forms[form]++;
+      const kind = t === 'input' ? (a.type || 'text').toLowerCase() : t;
+      if (p.requiredTypes[form].length < 20)
+        p.requiredTypes[form].push(/^(text|email|tel|number|date|select|textarea|checkbox|radio|file|password|url|search)$/.test(kind) ? kind : 'input');
+    }
     if (t === 'button' || (t === 'input' && /^(submit|button)$/i.test(a.type)))
       p.buttons++;
     if (
@@ -135,7 +143,7 @@ function inspect({ html, final_url, truncated }) {
             }
             if (active && p.actions.length < 40 && !p.actions.some((x) => x.href === link.href))
               p.actions.push({
-                label,
+                label, region,
                 href: link.href,
                 internal: link.origin === url.origin,
               });
@@ -144,7 +152,7 @@ function inspect({ html, final_url, truncated }) {
       }
     }
     for (let i = (node.childNodes?.length || 0) - 1; i >= 0; i--)
-      stack.push([node.childNodes[i], form]);
+      stack.push([node.childNodes[i], form, region]);
   }
   p.linksLimited=p.discovery.size>=250;
   p.tags = [...signals];
@@ -179,7 +187,7 @@ async function audit(raw, read = fetchPublicGrowthHtml, limit = 4) {
     const results = await Promise.allSettled(batch.map(async ([url])=>get(target(url))));
     results.forEach((r,i)=>{
       if (r.status==='rejected' || new URL(r.value.url).origin!==origin) {
-        failed.push({url:batch[i][0],status:/^HTTP_\d{3}$/.test(r.reason?.code)?r.reason.code:'?'});
+        failed.push({url:batch[i][0],status:require('./cro-paths.cjs').failureStatus(r.reason?.code)});
       } else {
         aliases.push([batch[i][0],r.value.url]);
         if(!pages.some(p=>p.url===r.value.url)) include(r.value);
