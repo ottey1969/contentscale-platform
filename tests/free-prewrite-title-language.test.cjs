@@ -15,8 +15,21 @@ const trimSrc = SRC.match(/  const _metaTrim=function\(v,max,prefer\)\{[\s\S]*?\
 const ctx = {}; vm.runInNewContext('const _txt=v=>String(v==null?"":v).trim();' + trimSrc + ';this.trim=_metaTrim;', ctx);
 
 test('a shortened SEO title never ends on a connector or punctuation', () => {
-  const t = ctx.trim('Doorzichtig & transparant zeil kopen: PVC, dikte & UV-bestendigheid vergelijken', 60, 60);
-  assert.equal(t, 'Doorzichtig & transparant zeil kopen: PVC, dikte');
+  // Owner 2026-12-14 ("niet opgelost: …kopen: gids, soorten"): a title that would lose part of its list ends at the
+  // last whole part instead.
+  assert.equal(ctx.trim('Doorzichtig & transparant zeil kopen: gids, soorten & prijzen vergelijken', 60, 60), 'Doorzichtig & transparant zeil kopen');
+  assert.equal(ctx.trim('Doorzichtig & transparant zeil kopen: PVC, dikte & UV-bestendigheid vergelijken', 60, 60), 'Doorzichtig & transparant zeil kopen');
+  assert.equal(ctx.trim('Transparent tarp buying guide | Types, thickness and UV resistance for outdoor use', 60, 60), 'Transparent tarp buying guide');
+  // A meta description may hold a list; only its last words are tidied.
+  const d = ctx.trim('Vergelijk doorzichtig zeil: PVC, gewapend en raamzeil. Lees welke dikte past bij je veranda, boot of tent en waarom UV-bestendigheid belangrijk is voor buiten en', 159, 159);
+  assert.match(d, /: PVC, gewapend en raamzeil\./); assert.doesNotMatch(d, /\s(en|of)$/);
+  // A description over the limit ends at its last full sentence when enough is left, not with a half sentence and a period.
+  const full = 'Doorzichtig zeil laat licht door en houdt regen en wind tegen. Vergelijk PVC-raamzeil en gewapend zeil op dikte, helderheid en UV-bestendigheid voor je veranda of boot.';
+  const cutFull = ctx.trim(full, 159, 159);
+  assert.ok(cutFull.length >= 140 && cutFull.length <= 159, cutFull.length + ': too little left for a full sentence, so it stays long');
+  assert.match(cutFull, /UV-bestendigheid…$/, 'ends on a whole word with an ellipsis, not with a fake period');
+  const long = 'Vergelijk doorzichtig zeil van PVC, gewapend zeil en raamzeil op dikte, helderheid, UV-bestendigheid en prijs per vierkante meter. Lees welke dikte past bij jouw situatie.';
+  assert.equal(ctx.trim(long, 159, 159), 'Vergelijk doorzichtig zeil van PVC, gewapend zeil en raamzeil op dikte, helderheid, UV-bestendigheid en prijs per vierkante meter.');
   for (const [title, end] of [['Transparent tarpaulin buying guide: PVC, thickness and UV resistance explained', 'thickness'],
     ['Lona transparente para terraza: grosor, PVC y resistencia a los rayos UV del sol', 'PVC'],
     ['Dakreparatie kosten per m² in 2026 voor platte daken en hellende daken met', 'en']]) {
