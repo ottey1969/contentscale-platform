@@ -220,6 +220,9 @@
       background: #ffedbf;
       color: #784500;
     }
+    .link-list {display:block;max-height:280px;overflow:auto;font-size:13px}
+    .link-list p {border-top:1px solid #ddd;padding:6px 0}
+    details summary {cursor:pointer;color:#00685f}
     .sheet td:nth-child(2) {
       max-width: 290px;
     }
@@ -557,6 +560,39 @@
         'Conversieroutes|Conversion paths|Rutas de conversión',
       );
       const mobile = tr('Mobiel|Mobile|Móvil');
+      const network = pages.every(p=>p.network);
+      const clickLabel=tr('Klikken tot contact|Clicks to contact|Clics al contacto');
+      const goalNames={form:tr('Formulier|Form|Formulario'),tel:tr('Telefoon|Phone|Teléfono'),email:'Email'};
+      function route(i){
+        if(pages[i].network.distance===null)return tr('Geen route gezien|No path observed|Sin ruta observada');
+        const steps=[ref(i)];
+        while(pages[i].network.next!==null && steps.length<=pages.length){
+          i=pages[i].network.next;
+          steps.push(ref(i));
+        }
+        return steps.join(' → ')+' · '+goalNames[pages[i].network.goal];
+      }
+      function linkDetails(details,i){
+        const n=pages[i].network;
+        add(details,'p',tr('Diepte vanaf start|Depth from start|Profundidad desde el inicio')+' · '+(n.depth??'—'));
+        add(details,'p',route(i));
+        add(details,'p','In · '+n.incoming.length+' / '+tr('Uit|Out|Salientes')+' · '+n.out+(pages[i].linksLimited?' *':''));
+        add(details,'p',tr('Te beoordelen linkteksten|Anchor texts to review|Textos de enlace para revisar')+' · '+n.weak+' / HTTP 404, 410 · '+n.broken);
+        details.ontoggle=()=>{
+          if(!details.open||details.dataset.loaded)return;
+          details.dataset.loaded='1';
+          const box=add(details,'div','','link-list');
+          for(const j of n.incoming){
+            const from=pages[j];
+            const link=from.network.links.find(x=>x.to===i);
+            add(box,'p','← '+ref(j)+' · '+(link?.label||'—')+' · '+from.url);
+          }
+          for(const link of n.links){
+            const status=link.status==='ok'?'✓':link.status==='unchecked'?tr('Niet getest|Unchecked|Sin comprobar'):link.status;
+            add(box,'p','→ '+(link.to===undefined?link.url:ref(link.to)+' · '+pages[link.to].url)+' · '+(link.label||'—')+(link.weak?' · '+review:'')+' · '+status);
+          }
+        };
+      }
       const pagesTable = pages.map((p, i) => {
         p.actions.forEach((a, j) => {
           if (!actions.has(a.href))
@@ -590,6 +626,7 @@
           );
         if (
           !p.partial &&
+          !network &&
           !p.actions.length &&
           !p.tel &&
           !p.email &&
@@ -609,6 +646,10 @@
             low,
             ux,
           );
+        if (p.network?.deadEnd)
+          issue(i+'dead','P2',key,tr('Mogelijk doodlopend pad|Possible dead end|Posible callejón sin salida'),tr('Controleer de pagina op een zichtbare vervolgstap naar contact of registratie.|Check for a visible next step to contact or sign-up.|Comprueba si hay un paso visible hacia el contacto o registro.'),low,ux);
+        if (p.network?.noInbound)
+          issue(i+'in','P3',key,tr('Sitemap · geen inkomende link in de steekproef|Sitemap · no incoming link in sample|Sitemap · sin enlaces entrantes en la muestra'),tr('Controleer of relevante dienstpagina’s hiernaar verwijzen.|Check for links from relevant service pages.|Comprueba los enlaces desde páginas de servicios relevantes.'),low,'Content');
         if (!p.viewport && !p.partial)
           issue(
             i + 'm',
@@ -649,6 +690,7 @@
             p.email,
             p.chat,
             p.tags.join(', ') || '—',
+            ...(network ? [p.network.distance??'—'] : []),
           ],
         };
       });
@@ -669,14 +711,16 @@
           mid,
           analytics,
         );
+      function failedEvidence(f){
+        const source=refs(p=>p.network?.links.some(l=>l.url===f.url));
+        return (['HTTP_404','HTTP_410'].includes(f.status)?tr('Bestemming niet gevonden|Destination not found|Destino no encontrado'):tr('Controle mislukt|Check failed|Error de comprobación'))+' · '+f.status+(source?' ← '+source:'');
+      }
       data.failed.forEach((f, i) =>
         issue(
           'f' + i,
           'P1',
           f.url,
-          tr('Controle mislukt|Check failed|Error de comprobación') +
-            ' · ' +
-            f.status,
+          failedEvidence(f),
           tr(
             'Open de bestemming handmatig om de status te bevestigen.|Check the destination manually before reporting a broken link.|Comprueba el destino manualmente antes de informar de un enlace roto.',
           ),
@@ -698,7 +742,9 @@
         analytics,
       );
       findings.sort((a, b) => a.level.localeCompare(b.level));
+      const startIndex=pages.findIndex(p=>p.network?.depth===0);
       const summaries = [
+        ...(network?[[clickLabel,startIndex<0?tr('Startpagina buiten selectie|Start page outside sample|Página inicial fuera de la muestra'):route(startIndex),review]]:[]),
         [
           journey,
           routes.length
@@ -898,6 +944,7 @@
                 ' / Cookies · ' +
                 (p.consent ? '✓' : unknown),
             );
+            if (network) linkDetails(details,Number(id.slice(0,-1)));
             for (const a of p.actions) add(details, 'p', a.label || '—');
           }
           if (editable) {
@@ -940,8 +987,10 @@
           'Email',
           'Chat',
           tr('Codes|Tags|Etiquetas'),
+          ...(network?[clickLabel]:[]),
         ],
         pagesTable,
+        network ? '* Onvolledige HTML. Kortste gevonden route naar een formulier, telefoon- of e-maillink. 0 betekent op deze pagina, — betekent onbekend. Het doel van een formulier vereist controle.|* Partial HTML. Shortest observed path to a form, phone or email link. 0 means on this page, — means unknown. Verify the purpose of each form.|* HTML parcial. Ruta más corta observada a un formulario, teléfono o correo. 0 indica esta página, — indica desconocido. Verifica el propósito del formulario.' :
         '* Onvolledige HTML. Een streepje betekent dat geen code is herkend.|* Partial HTML. A dash means no tag was recognised.|* HTML parcial. Un guion indica que no se detectó una etiqueta.',
       );
       table(

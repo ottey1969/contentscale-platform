@@ -228,7 +228,7 @@ async function scan(job, inventory, indices, { read, inspect }) {
   }
   if (!pages.length && !job.stop) throw Error('empty');
   if (pages.length)
-    job.result = {
+    job.result = require('./cro-paths.cjs').attachPaths({
       start: inventory.start,
       at: new Date().toISOString(),
       pages,
@@ -238,7 +238,7 @@ async function scan(job, inventory, indices, { read, inspect }) {
       remaining: urls.length - job.done,
       inventorySize: inventory.items.length,
       partialInventory: inventory.partial,
-    };
+    },inventory.items);
 }
 function registerJobs(
   app,
