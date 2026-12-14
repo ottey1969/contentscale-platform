@@ -313,19 +313,72 @@
         <option value="20" selected>20 pagina’s</option>
         <option value="30">30 pagina’s</option>
       </select>
-      <button id="run">Start audit</button
+      <button id="run">Directe audit</button
       ><select id="lang" aria-label="Rapporttaal">
         <option>NL</option>
         <option>EN</option>
         <option>ES</option>
       </select>
     </form>
+    <div class="row">
+      <button id="discover" type="button">Vind pagina’s via sitemap</button>
+      <button id="stopJob" hidden type="button">Stoppen</button>
+      <progress hidden id="work" aria-label="Voortgang"></progress>
+    </div>
     <p id="status" role="status"></p>
-    <p>
-      De audit volgt interne links met voorrang voor acties, diensten en
-      producten. Het aantal is een maximum. Gebruik een URL zonder parameters.
-      Controleer labels en bewijs vóór delen.
-    </p>
+    <small
+      >Directe audit · maximaal 30 pagina’s via interne links. Sitemap · tot 500
+      geschikte URL’s op dezelfde HTTPS-host, aangevuld met interne links.
+      Gebruik de definitieve URL zonder parameters.</small
+    >
+    <section hidden id="inventory">
+      <h2>Pagina’s selecteren</h2>
+      <p id="coverage"></p>
+      <div class="row">
+        <select id="mode" aria-label="Auditkeuze">
+          <option value="quick">Quick Audit · maximaal 10</option>
+          <option value="commercial" selected>Commerciële audit</option>
+          <option value="custom">Eigen selectie</option>
+          <option value="full">Volledige inventaris</option>
+        </select>
+        <input
+          id="findPage"
+          type="search"
+          placeholder="Zoek in URL’s"
+          aria-label="Zoek in URL’s"
+        />
+        <select id="category" aria-label="Paginatype"></select>
+      </div>
+      <p>
+        <small
+          >De indeling is een voorstel op basis van de URL. Controleer je
+          selectie. Filters veranderen alleen de zichtbare regels.</small
+        >
+      </p>
+      <div class="row">
+        <button id="selectShown">Selecteer zichtbaar</button>
+        <button id="clearShown">Deselecteer zichtbaar</button>
+        <button id="selectedRun">Start selectie</button>
+      </div>
+      <p id="selectionCount" aria-live="polite"></p>
+      <div class="scroll" style="max-height: 420px">
+        <table>
+          <thead style="position: sticky; top: 0">
+            <tr>
+              <th>Scan</th>
+              <th>Type</th>
+              <th>URL</th>
+              <th>Bron</th>
+            </tr>
+          </thead>
+          <tbody id="choices"></tbody>
+        </table>
+      </div>
+      <small
+        >De selectie blijft maximaal één uur op de server beschikbaar. Bij een
+        herstart vervalt de taak. Bewaar het rapport na afloop.</small
+      >
+    </section>
     <div class="row">
       <select id="historyList" aria-label="Opgeslagen audits"></select
       ><button id="open">Open</button><button id="remove">Verwijder</button>
@@ -418,6 +471,23 @@
           'Steekproef van openbare HTML zonder JavaScript. Geen meting van gedrag, omzet, snelheid of wettelijke naleving.|Public HTML sample without JavaScript. Behaviour, revenue, speed and compliance were not measured.|Muestra de HTML público sin JavaScript. No se midieron comportamiento, ingresos, velocidad ni cumplimiento legal.',
         ),
       );
+      if (data.inventorySize)
+        add(
+          summary,
+          'p',
+          tr(
+            'Geselecteerd uit inventaris|Selected from inventory|Selección del inventario',
+          ) +
+            ' · ' +
+            data.limit +
+            ' / ' +
+            data.inventorySize +
+            (data.partialInventory
+              ? tr(
+                  ' · gedeeltelijke inventaris| · partial inventory| · inventario parcial',
+                )
+              : ''),
+        );
       if (data.limit)
         add(
           summary,
@@ -436,7 +506,7 @@
       const previous = historyRows().find(
         (r) => r.start === data.start && r.at < data.at,
       );
-      if (previous) {
+      if (previous && previous.pages[0].url === data.pages[0].url) {
         const old = previous.pages[0],
           now = data.pages[0];
         add(
@@ -944,7 +1014,12 @@
     }
     function list() {
       $('historyList').replaceChildren();
-      for (const r of historyRows())
+      const stored = historyRows();
+      $('open').disabled = $('remove').disabled = !stored.length;
+      if (!stored.length)
+        add($('historyList'), 'option', 'Nog geen opgeslagen audits').value =
+          '';
+      for (const r of stored)
         add(
           $('historyList'),
           'option',
@@ -971,6 +1046,7 @@
     }
     function show(r) {
       if (!r) return;
+      if (catalog && catalog.start !== r.start) resetInventory();
       data = r;
       $('images').replaceChildren();
       $('files').value = '';
@@ -1003,9 +1079,240 @@
         reader.readAsDataURL(file);
       }
     };
+    const jobs = '/api/owner/cro/jobs';
+    let catalog = null,
+      active = null,
+      chosen = new Set(),
+      visible = [];
+    function count() {
+      $('selectionCount').textContent =
+        chosen.size +
+        ' geselecteerd · ' +
+        visible.length +
+        ' zichtbaar · ' +
+        catalog.items.length +
+        ' gevonden';
+      $('selectedRun').disabled = !chosen.size || !!active;
+    }
+    function choices() {
+      const filter = $('findPage').value.toLowerCase(),
+        type = $('category').value;
+      const body = $('choices');
+      body.replaceChildren();
+      visible = [];
+      catalog.items.forEach((item, index) => {
+        if (
+          (type && type !== item.type) ||
+          !item.url.toLowerCase().includes(filter)
+        )
+          return;
+        visible.push(index);
+        const row = add(body, 'tr', '');
+        const box = add(add(row, 'td', ''), 'input', '');
+        box.type = 'checkbox';
+        box.checked = chosen.has(index);
+        box.setAttribute('aria-label', item.url);
+        box.onchange = () => {
+          $('mode').value = 'custom';
+          if (box.checked) chosen.add(index);
+          else chosen.delete(index);
+          count();
+        };
+        add(row, 'td', item.type);
+        add(row, 'td', item.url);
+        add(row, 'td', item.sources.join(' + '));
+      });
+      count();
+    }
+    function preset() {
+      const mode = $('mode').value;
+      chosen = new Set();
+      catalog.items.forEach((item, i) => {
+        if (
+          mode === 'full' ||
+          (mode === 'quick' && i < 10) ||
+          (mode === 'commercial' &&
+            (item.commercial || item.url === catalog.start))
+        )
+          chosen.add(i);
+      });
+      choices();
+    }
+    function displayInventory(job) {
+      catalog = job;
+      $('url').value = job.start;
+      $('inventory').hidden = false;
+      $('findPage').value = '';
+      $('coverage').textContent =
+        job.start +
+        ' · ' +
+        job.items.length +
+        ' URL’s · ' +
+        job.validMaps +
+        ' leesbare sitemapbestanden. ' +
+        (!job.validMaps ? 'Alleen interne navigatie gevonden. ' : '') +
+        (job.partial
+          ? 'Onvolledige inventaris door een limiet of leesfout. '
+          : '') +
+        (job.navigationSample
+          ? 'De interne navigatie is steekproefsgewijs onderzocht. '
+          : '') +
+        'Externe hosts, redirects, URL’s met parameters en uitgesloten paden worden niet gevolgd.';
+      const categories = $('category');
+      categories.replaceChildren();
+      add(categories, 'option', 'Alle typen').value = '';
+      for (const type of new Set(job.items.map((x) => x.type))) {
+        const total = job.items.filter((x) => x.type === type).length;
+        add(categories, 'option', type + ' · ' + total).value = type;
+      }
+      $('mode').value = 'commercial';
+      preset();
+    }
+    $('category').onchange = choices;
+    $('findPage').oninput = choices;
+    $('mode').onchange = preset;
+    function selectVisible(on) {
+      $('mode').value = 'custom';
+      visible.forEach((i) => (on ? chosen.add(i) : chosen.delete(i)));
+      choices();
+    }
+    $('selectShown').onclick = () => selectVisible(true);
+    $('clearShown').onclick = () => selectVisible(false);
+    function resetInventory() {
+      catalog = null;
+      $('inventory').hidden = true;
+    }
+    $('url').oninput = resetInventory;
+    async function requestJob(path, body) {
+      const res = await fetch(
+        path,
+        body
+          ? {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body),
+            }
+          : {},
+      );
+      if (res.status === 404) pending(null);
+      if (!res.ok)
+        throw Error(
+          {
+            404: 'Taak of sessie verlopen. Open Owner overview en probeer opnieuw.',
+            409: 'Inventaris verlopen. Zoek de pagina’s opnieuw.',
+            429: 'Er loopt al een controle. Probeer het straks opnieuw.',
+          }[res.status] || 'Controle mislukt. Controleer de URL en selectie.',
+        );
+      return res.json();
+    }
+    function lock(busy) {
+      for (const id of ['run', 'discover', 'url', 'open', 'remove'])
+        $(id).disabled = busy;
+      if (!busy && !historyRows().length)
+        $('open').disabled = $('remove').disabled = true;
+      $('inventory').inert = busy;
+      $('work').hidden = !busy;
+      $('stopJob').hidden = !busy;
+      $('stopJob').disabled = false;
+    }
+    const pendingKey = 'cs-cro-job-v1';
+    function pending(id) {
+      try {
+        if (id === null) sessionStorage.removeItem(pendingKey);
+        else if (id) sessionStorage.setItem(pendingKey, id);
+        return sessionStorage.getItem(pendingKey);
+      } catch {
+        return null;
+      }
+    }
+    async function runJob(body, resumeId) {
+      lock(true);
+      document.querySelector('main').hidden = true;
+      $('title').textContent = 'CRO Quick Audit';
+      $('date').textContent = '';
+      data = null;
+      $('work').removeAttribute('value');
+      $('status').textContent = 'Controle starten…';
+      try {
+        const id = resumeId || (await requestJob(jobs, body)).id;
+        pending(id);
+        active = id;
+        while (true) {
+          const job = await requestJob(jobs + '/' + id);
+          if (job.state !== 'running') pending(null);
+          if (job.state === 'error') throw Error(job.error);
+          if (job.state !== 'running') {
+            if (job.result) show({ ...job.result, omit: [] });
+            else if (job.state === 'ready') displayInventory(job);
+            $('status').textContent = job.refused
+              ? 'Gestopt wegens toegangsbeperking.'
+              : job.state === 'stopped'
+                ? 'Gestopt · ' + job.done + ' verwerkt.'
+                : job.result
+                  ? 'Audit gereed · ' +
+                    job.result.pages.length +
+                    (job.result.pages.length === 1
+                      ? ' pagina gelezen.'
+                      : ' pagina’s gelezen.')
+                  : 'Inventaris gereed. Kies je pagina’s.';
+            break;
+          }
+          if (job.total) {
+            $('work').max = job.total;
+            $('work').value = job.done;
+            $('status').textContent =
+              job.done +
+              ' van ' +
+              job.total +
+              ' verwerkt · ' +
+              (job.failed || 0) +
+              ' mislukt';
+          } else
+            $('status').textContent =
+              'Sitemaps en links onderzoeken · ' +
+              job.found +
+              ' URL’s gevonden';
+          await new Promise((resolve) => setTimeout(resolve, 900));
+        }
+      } catch (err) {
+        $('status').textContent =
+          err.message +
+          (pending() ? ' Herlaad om de taak weer te openen.' : '');
+      } finally {
+        active = null;
+        lock(false);
+        if (catalog) count();
+      }
+    }
+    $('stopJob').onclick = async () => {
+      if (!active) return;
+      $('stopJob').disabled = true;
+      try {
+        const res = await fetch(jobs + '/' + active + '/stop', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+        });
+        if (!res.ok) throw Error();
+      } catch {
+        $('stopJob').disabled = false;
+        $('status').textContent = 'Stoppen niet bevestigd.';
+      }
+    };
+    $('discover').onclick = () => {
+      if (!$('url').reportValidity()) return;
+      resetInventory();
+      runJob({ url: $('url').value });
+    };
+    $('selectedRun').onclick = () =>
+      runJob({
+        inventory: catalog.id,
+        selection: [...chosen].sort((a, b) => a - b),
+      });
     $('scan').onsubmit = async (e) => {
       e.preventDefault();
-      $('run').disabled = true;
+      resetInventory();
+      $('discover').disabled = $('run').disabled = true;
       $('status').textContent = 'Bezig met controleren…';
       document.querySelector('main').hidden = true;
       data = null;
@@ -1033,9 +1340,11 @@
       } catch (err) {
         $('status').textContent = err.message;
       } finally {
-        $('run').disabled = false;
+        $('discover').disabled = $('run').disabled = false;
       }
     };
     list();
+    const resumeId = pending();
+    if (resumeId && /^[0-9a-f-]{36}$/.test(resumeId)) runJob(null, resumeId);
   </script>
 </html>
