@@ -34,13 +34,13 @@
   function record(event) {
     try {
       if (
-        sent.has(event) ||
         document.visibilityState !== 'visible' ||
         window.csConsent?.get()?.analytics !== true ||
         JSON.parse(localStorage.getItem('cs_cookie_consent_v1'))?.analytics !==
           true
       )
         return;
+      if (sent.has(event)) return true;
       sent.add(event);
       fetch('/api/home-traffic', {
         method: 'POST',
@@ -50,8 +50,17 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ analytics: true, event, source: source() }),
       }).catch(() => {});
+      return true;
     } catch {}
   }
+  // The top button synchronously forwards validated input to the full scanner.
+  // Expire the handoff after this task, even when validation stopped submission.
+  let forwarding = false;
+  window.csHomeScanRequest = () => {
+    if (!forwarding) return;
+    forwarding = false;
+    if (record('requested')) return () => record('rendered');
+  };
   function view() {
     record('view');
   }
@@ -64,7 +73,11 @@
       if (!e.isTrusted) return;
       const el = e.target.closest?.('a,button');
       if (!el) return;
-      if (/^quick-single(Scan|Paste)Btn$/.test(el.id)) return record('scan');
+      if (/^quick-single(Scan|Paste)Btn$/.test(el.id)) {
+        forwarding = !!record('scan');
+        setTimeout(() => { forwarding = false; }, 0);
+        return;
+      }
       if (el.origin !== location.origin) return;
       const event = {
         '/free-growth': 'growth',

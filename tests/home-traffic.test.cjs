@@ -43,6 +43,7 @@ test('consent changes gate every event, including revocation and duplicate click
     events = [];
   let prefs = null;
   const context = {
+    setTimeout,
     document: {
       referrer: 'https://chatgpt.com/private',
       visibilityState: 'visible',
@@ -89,4 +90,55 @@ test('consent changes gate every event, including revocation and duplicate click
     { analytics: true, event: 'view', source: 'ai' },
     { analytics: true, event: 'scan', source: 'ai' },
   ]);
+});
+
+test('scan request and rendered result are distinct, bounded and consent gated', () => {
+  const handlers={}, events=[];
+  let allowed=true;
+  const w={addEventListener(){}};
+  w.top=w;
+  const context={window:w, location:{pathname:'/'},navigator:{},setTimeout,
+    document:{visibilityState:'visible',addEventListener:(name,fn)=>handlers[name]=fn},
+    localStorage:{getItem:()=>JSON.stringify({analytics:allowed})},
+    fetch:async (_,init)=>events.push(JSON.parse(init.body).event)};
+  w.csConsent={get:()=>({analytics:allowed})};
+  require('node:vm').runInNewContext(require('node:fs').readFileSync(require.resolve('../src/home-traffic.js'),'utf8'),context);
+  assert.equal(w.csHomeScanRequest(),undefined);
+  const click=()=>handlers.click({isTrusted:true,target:{closest:()=>({id:'quick-singleScanBtn'})}});
+  click();
+  assert.deepEqual(events,['view','scan']);
+  const first=w.csHomeScanRequest();
+  allowed=false;
+  first();
+  assert.deepEqual(events,['view','scan','requested']);
+  allowed=true;
+  click();
+  const second=w.csHomeScanRequest();
+  second();second();
+  assert.deepEqual(events,['view','scan','requested','rendered']);
+});
+
+test('both scan methods on all app homes signal only after validation and rendering', () => {
+  for (const locale of ['', 'nl/', 'es/']) {
+    const source = require('node:fs').readFileSync(
+      require('node:path').join(__dirname, '../public', locale, 'index.html'), 'utf8');
+    const {instrument} = require('../scripts/home-scan-events.cjs');
+    const html = instrument(source);
+    assert.equal(instrument(html),html);
+    const hooks = html.split('const onHomeResult = window.csHomeScanRequest?.();');
+    assert.equal(hooks.length, 3);
+    for (const [i, path] of ['/api/scan/paste', '/api/scan'].entries()) {
+      const body = hooks[i + 1].split('onHomeResult?.();')[0];
+      assert.ok(body.trim().split('\n')[0].includes("await fetch('" + path + "'"));
+      assert.match(body, /!data\.success\) throw [\s\S]*displayScanResult\(data\);\s*$/);
+    }
+  }
+});
+test('owner sees separate counts per scan stage', async () => {
+  const rows = ['view','scan','requested','rendered'].map((event,i) =>
+    ({lang:'nl',source:'search',event,hits:10-i}));
+  const html = await report({query:async()=>({rows})}, 7, true);
+  assert.match(html,/Scanknop bovenaan<b>9<\/b>/);
+  assert.match(html,/Scanverzoek gestart<b>8<\/b>/);
+  assert.match(html,/Resultaat getoond<b>7<\/b>/);
 });
