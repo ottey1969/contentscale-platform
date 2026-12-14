@@ -153,6 +153,8 @@
     return true;
   }
   // The five AI systems (owner 2026-11-28), sent with a new brief and with a correction afterwards.
+  // The business's own practice knowledge (owner 2026-12-14, "Informatiewinst"), optional.
+  const expert = form => ({ practice: String(form.get('expert-practice') || '').trim(), mistakes: String(form.get('expert-mistakes') || '').trim() });
   const evidence = form => ({
     ai_question: form.get('ai-question') || '', google_source: form.get('google-source') || '',
     google_aio: form.get('ai-google_aio') || '', chatgpt: form.get('ai-chatgpt') || '', perplexity: form.get('ai-perplexity') || '',
@@ -227,7 +229,7 @@
       const reportLang = /^(en|nl|es)$/.test(form.get('report-language') || '') ? form.get('report-language') : '';
       const resultPath = root + '/r?lang=' + (reportLang || lang) + (reportLang ? '&rl=1' : '') + '#' + key;
       try {
-        await call('', { website: form.get('website'), keyword: form.get('keyword'), slug: form.get('slug') || '', email: form.get('email'), region: form.get('country'), language: lang, searchLanguage: form.get('search-language') || '', pricingSource: form.get('pricing-source'), manualAiEvidence: evidence(form) });
+        await call('', { website: form.get('website'), keyword: form.get('keyword'), slug: form.get('slug') || '', email: form.get('email'), region: form.get('country'), language: lang, searchLanguage: form.get('search-language') || '', pricingSource: form.get('pricing-source'), manualAiEvidence: evidence(form), expertInput: expert(form) });
         draft.clear();
         location.assign(resultPath);
       } catch (error) {
@@ -457,6 +459,17 @@
     }
     const uses = arr(b.use_cases).filter(u => u && (u.audience || u.scenario));
     if (uses.length) { section(t.useCases); list(uses.map(u => [u.audience, u.scenario].filter(Boolean).join(': ') + (u.benefit ? ' → ' + u.benefit : ''))); }
+    // What the page adds that the AI answers do not say, and where each point comes from.
+    const aiNames = { google_aio: 'Google AI Overview / Gemini', chatgpt: 'ChatGPT', perplexity: 'Perplexity', claude: 'Claude', copilot: 'Copilot' };
+    const gain = arr(b.information_gain).filter(x => x && str(x.point));
+    if (gain.length && t.gain) {
+      section(t.gain);
+      list(gain.map(x => {
+        const basis = String(x.basis || ''), single = basis.startsWith('single_ai:') ? aiNames[basis.slice(10)] || basis.slice(10) : '';
+        const from = basis === 'owner_practice' ? t.gainOwner : single ? t.gainSingle.replace('§', single) : t.gainNone;
+        return x.point + ' (' + from + (str(x.use_in) ? ' · ' + t.gainUnder + ': ' + x.use_in : '') + ')';
+      }));
+    }
     // Which AI cites which site; without a website: is one of these yours?
     const overlap = arr(b.citation_overlap).filter(e => e && e.domain && arr(e.system_names).length);
     if (overlap.length && t.overlap) {
@@ -648,6 +661,8 @@
     const fill = (name, value) => { const el = adjust.elements[name]; if (el && !el.value && typeof value === 'string' && value.trim()) el.value = value; };
     for (const engine of ['google_aio', 'chatgpt', 'perplexity', 'claude', 'copilot']) if (saved[engine]?.checked) fill('ai-' + engine, saved[engine].text);
     fill('google-source', saved.google_aio?.google_source);
+    fill('expert-practice', result.brief.expert_input?.practice);
+    fill('expert-mistakes', result.brief.expert_input?.mistakes);
     fill('ai-question', result.brief.customer_question?.text || result.brief.prewrite_ai_answer_research?.ai_question?.text);
     // The intent the brief uses now, whether it follows Google or the owner, and the evidence for it.
     const current = element('intent-current'), it = window.prewriteIntentTexts, si = result.brief.search_intent;
@@ -687,7 +702,7 @@
       busy(adjust.querySelector('button[type=submit]'), true);
       try {
         await call('', { website: result.website, keyword: seedField.value.trim(), region: result.region, language: result.language, searchLanguage: result.language,
-          intentOverride: adjust.elements.intent.value, pricingSource: adjust.elements['pricing-source'].value, manualAiEvidence: evidence(new FormData(adjust)),
+          intentOverride: adjust.elements.intent.value, pricingSource: adjust.elements['pricing-source'].value, manualAiEvidence: evidence(new FormData(adjust)), expertInput: expert(new FormData(adjust)),
           // A correction keeps the page address of the brief it corrects.
           slug: result.target && result.target.mode === 'RESEARCH' ? result.target.url
             : result.target && result.target.mode === 'CREATE' ? (() => { try { return new URL(result.target.url).pathname; } catch { return ''; } })() : '',
