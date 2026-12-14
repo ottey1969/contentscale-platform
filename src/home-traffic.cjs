@@ -69,14 +69,47 @@ function register(app, pool, key, on = enabled()) {
     },
   );
 }
+function scanSummary(groups, lastDay) {
+  if (!groups.size) return '';
+  const counts = ['view', 'scan', 'requested', 'rendered'].map(event =>
+    [...groups.values()].reduce((sum, values) => sum + (values.get(event) || 0), 0)
+  );
+  const labels = ['Klik per weergave', 'Verzoek per klik', 'Resultaat per verzoek'];
+  const checks = [
+    'Controleer op mobiel of de scanknop zichtbaar is en het voordeel duidelijk is.',
+    'Test het invoerveld met een lege en een ongeldige URL. Controleer of de foutmelding helpt.',
+    'Controleer de responstijd, scanfouten en de weergave van het resultaat.'
+  ];
+  const inconsistent = counts.some((n, i) => i > 0 && n > counts[i - 1]);
+  const ratios = labels.map((_, i) =>
+    counts[i] && !inconsistent ? counts[i + 1] / counts[i] : null
+  );
+  const lowest = Math.min(...ratios.filter(n => n !== null));
+  const format = new Intl.NumberFormat('nl-NL', {style:'percent', maximumFractionDigits:1});
+  const rows = labels.map((label,i) => {
+    const ratio = ratios[i];
+    const value = ratio === null ? '—' : format.format(ratio);
+    return '<div>' + label + '<b>' + value + '</b></div>' +
+      (ratio === null ? '' : '<small>' + counts[i+1] + ' van ' + counts[i] + '</small>');
+  }).join('');
+  const advice = inconsistent
+    ? '<p>Controleer de meting. Een vervolgstap telt meer gebeurtenissen dan de voorafgaande stap. Percentages zijn daarom verborgen.</p>'
+    : ratios.map((ratio,i) => ratio === lowest && ratio < 1 ? '<p>' + checks[i] + '</p>' : '').join('');
+  return '<section><h2>Quick Scan · alle app-homepages</h2>' +
+    (lastDay ? '<p>Laatste meetdag in deze periode · ' + lastDay + ' UTC</p>' : '') +
+    rows + '<p>Dit zijn verhoudingen tussen tellingen. Je kunt hiermee geen individuele bezoekers volgen of vaststellen waarom iemand stopt.</p>' +
+    (advice ? '<h3>Eerst controleren</h3>' + advice : '') + '</section>';
+}
+
 async function report(pool, days, on = enabled()) {
-  if (!on) return '<p>Verkeersmeting op app-homepages is uitgeschakeld.</p>';
+  if (!on) return '<p>Verkeersmeting op app-homepages is uitgeschakeld. Voor activering stel je CS_HOME_TRAFFIC=true in op de app-service en herstart je deze na controle van de cookiemelding.</p>';
   try {
     const { rows } = await pool.query(
-      `SELECT lang,source,event,SUM(hits) AS hits FROM cs_home_counts WHERE day BETWEEN ${today}-($1::int-1) AND ${today} GROUP BY lang,source,event ORDER BY lang,source`,
+      `SELECT lang,source,event,SUM(hits) AS hits,to_char(MAX(day), 'YYYY-MM-DD') AS last_day FROM cs_home_counts WHERE day BETWEEN ${today}-($1::int-1) AND ${today} GROUP BY lang,source,event ORDER BY lang,source`,
       [days],
     );
     const groups = new Map();
+    let lastDay = '';
     for (const row of rows) {
       if (
         !['en', 'es', 'nl'].includes(row.lang) ||
@@ -84,6 +117,7 @@ async function report(pool, days, on = enabled()) {
         !events.includes(row.event)
       )
         continue;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(row.last_day) && row.last_day > lastDay) lastDay = row.last_day;
       const id = row.lang + ' · ' + row.source;
       if (!groups.has(id)) groups.set(id, new Map());
       groups.get(id).set(row.event, Number(row.hits));
@@ -91,7 +125,8 @@ async function report(pool, days, on = enabled()) {
     return (
       '<h2>App-homepages · ' +
       days +
-      ' kalenderdagen (UTC)</h2><p>Alleen met toestemming. Per paginalading telt elke knopgroep maximaal één keer. Direct omvat ook onbekende herkomst. Bij de bovenste scanner telt elke stap één keer per paginalading. Een verzoek betekent dat de browser de scan aanroept. Alleen een succesvol weergegeven resultaat telt als getoond. Verschillen kunnen ook ontstaan door herladen, ingetrokken toestemming of gemiste metingen.</p><main>' +
+      ' kalenderdagen (UTC)</h2><p>Alleen met toestemming. Per paginalading telt elke knopgroep maximaal één keer. Direct omvat ook onbekende herkomst. Bij de bovenste scanner telt elke stap één keer per paginalading. Een verzoek betekent dat de browser de scan aanroept. Alleen een succesvol weergegeven resultaat telt als getoond. Verschillen kunnen ook ontstaan door herladen, ingetrokken toestemming of gemiste metingen.</p>' +
+      scanSummary(groups, lastDay) + '<main>' +
       ([...groups]
         .map(
           ([id, values]) =>
