@@ -21,23 +21,46 @@ const pricing = /\b(?:kost|kosten|prijs|prijzen|tarief|tarieven|price|pricing|co
 const quote = /\b(?:op aanvraag|op offertebasis|on request|by quote|upon request|bajo consulta|previa consulta|a consultar)\b/i;
 const explicitAmount = /(?:[€$£]\s*\d|\d[\d.,]*\s*(?:€|eur\b|usd\b|gbp\b))/i;
 
+// Shop, category and product pages (owner 2026-12-14: Google showed shops for "doorzichtig zeil", the check knew only tools,
+// guides and services, so the page type stayed empty and the brief planned a long stand-alone guide).
+const MARKETPLACE = /(?:^|\.)(?:bol\.com|amazon\.[a-z.]+|beslist\.nl|ebay\.[a-z.]+|marktplaats\.nl|aliexpress\.com|kieskeurig\.nl|idealo\.[a-z.]+|coolblue\.[a-z.]+|temu\.com|wish\.com|zalando\.[a-z.]+|mediamarkt\.[a-z.]+|leroymerlin\.[a-z.]+|manomano\.[a-z.]+)$/i;
+const PRODUCT_PATH = /\/(?:p|dp|gp\/product|product|products|producto|productos|produkt|artikel|item)\/[^/?#]+/i;
+const CATEGORY_PATH = /\/(?:c|l|shop|webshop|winkel|tienda|store|collections?|categor(?:y|ie|ia|ies|ieen|ias)|assortiment|producten|productcategorie|catalog(?:us|o)?|afdeling)(?:\/|$|\?)/i;
+const SHOP_WORDS = /\b(?:kopen|koop|bestel(?:len)?|online bestellen|op voorraad|gratis (?:verzending|bezorging)|morgen in huis|achteraf betalen|in winkelwagen|webshop|buy|shop now|order online|in stock|free (?:shipping|delivery)|add to cart|comprar|compra online|env[ií]o gratis|en stock|a[nñ]adir al carrito|tienda online)\b/i;
+const PRICE = /(?:[€$£]\s*\d|\d[\d.,]*\s*(?:€|eur\b))/i;
+function shopKind(url, title, snippet) {
+  let host = '', path = '';
+  try { const u = new URL(url); host = u.hostname.replace(/^www\./, ''); path = u.pathname; } catch { return null; }
+  if (PRODUCT_PATH.test(path)) return 'product_page';
+  if (MARKETPLACE.test(host) || CATEGORY_PATH.test(path + '/') || /shop\b|shop\./i.test(host) || SHOP_WORDS.test(title + ' ' + snippet) || (PRICE.test(title + ' ' + snippet) && !service.test(title + ' ' + snippet))) return 'category_page';
+  return null;
+}
 function serpFormats(rows) {
   const evidence = [];
   const counts = new Map();
+  let seen = 0;
   for (const row of (rows || []).slice(0, 10)) {
     const title = String(row?.title || '');
     const snippet = String(row?.snippet || '');
     const url = row?.url || row?.link;
     if (!url || evidence.some(item => item.url === url)) continue;
+    seen++;
     const format = tool.test(title) && !toolRoundup.test(title) && toolAction.test(snippet) ? 'interactive_tool'
       : /\b(?:guide|tutorial|explained|gids|uitleg|gu[ií]a|wat is|what is)\b/i.test(title) ? 'editorial_help'
-      : service.test(title + ' ' + snippet) ? 'service' : null;
+      : shopKind(url, title, snippet) || (service.test(title + ' ' + snippet) ? 'service' : null);
     if (!format) continue;
     evidence.push({ url, format });
     counts.set(format, (counts.get(format) || 0) + 1);
   }
-  const ranked = [...counts].sort((a, b) => b[1] - a[1]);
-  return { primary: ranked[0]?.[0] || null, secondary: ranked[1]?.[0] || null, evidence };
+  const shop = (counts.get('category_page') || 0) + (counts.get('product_page') || 0);
+  // Shops count together: with at least three and half of the results, the larger of the two shop kinds leads.
+  if (shop >= 3 && shop * 2 >= seen) {
+    const kind = (counts.get('product_page') || 0) > (counts.get('category_page') || 0) ? 'product_page' : 'category_page';
+    const rest = [...counts].filter(([k]) => k !== 'category_page' && k !== 'product_page').sort((a, b) => b[1] - a[1]);
+    return { primary: kind, secondary: rest[0]?.[0] || null, evidence, shop_count: shop, rows_seen: seen };
+  }
+  const ranked = [...counts].filter(([k]) => k !== 'category_page' && k !== 'product_page').sort((a, b) => b[1] - a[1]);
+  return { primary: ranked[0]?.[0] || null, secondary: ranked[1]?.[0] || null, evidence, shop_count: shop, rows_seen: seen };
 }
 
 function websitePage(url, html) {
@@ -172,7 +195,11 @@ function intentPlan(intent, formats, offers, treatment) {
     (tool || (intent === 'informational' && offer));
   return {
     dominant: intent,
-    page_type: tool ? 'interactive_tool' : formats.primary === 'editorial_help' && intent === 'informational' ? 'editorial_help' : null,
+    // Google shows shops: the content belongs on a category page, whatever the intent label (owner 2026-12-14).
+    page_type: tool ? 'interactive_tool' : (formats.primary === 'category_page' || formats.primary === 'product_page') ? 'category_page'
+      : formats.primary === 'editorial_help' && intent === 'informational' ? 'editorial_help' : null,
+    serp_shop_pages: Number(formats.shop_count) || 0,
+    serp_pages_seen: Number(formats.rows_seen) || 0,
     evidence_status: observed ? 'serp_formats_observed' : 'insufficient_data',
     preserve_existing: !newPage,
     complementary: hasComplementaryValue ? { approximate_max_share: 0.25, purpose: tool ? 'tool_instructions' : 'optional_tool' } : null,
