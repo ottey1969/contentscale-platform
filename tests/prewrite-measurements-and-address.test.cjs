@@ -79,3 +79,20 @@ test('the Dutch Free Pre-Write screen uses the formal form too (u/uw)', () => {
   assert.match(src, /Uw site wordt geciteerd, met een andere pagina/);
   assert.match(src, /Hebt u voor een nieuwe pagina/);
 });
+
+test('one formal form on the Spanish screen and on the Pre-Write and audit pages (owner: "Spaans en NL en Eng doen")', () => {
+  const informalEs = /(?<![\p{L}])(?:tú|tu|tus|ti|TI|RECIBES|recibes|contigo|puedes|quieres|tienes|hiciste|elegiste|podrás|Pega|Escribe|Haz|Usa|Elige|Comprueba|Guarda|Recarga|Inténtalo|Pégalo|Empieza|Reserva|Solicita|Hablas)(?![\p{L}])/u;
+  const informalNl = /(?<![\p{L}])(?:je|jij|jou|jouw|jezelf)(?![\p{L}])/iu; // also in capitals ("WAT JE ONTVANGT")
+  const src = fs.readFileSync(path.join(__dirname, '../src/free-prewrite.cjs'), 'utf8');
+  const esTexts = [...src.matchAll(/'((?:[^'\\]|\\.)*)'/g)].map(m => m[1]).filter(t => /\b(?:el|la|los|las|del|para|una|que|página|búsqueda)\b/.test(t));
+  assert.deepEqual(esTexts.filter(t => informalEs.test(t)), []);
+  for (const f of ['prewrite-process-page.cjs', 'audit-process-page.cjs']) {
+    const COPY = require('../src/' + f).COPY;
+    const nl = JSON.stringify(COPY.nl), es = JSON.stringify(COPY.es);
+    assert.doesNotMatch(nl, informalNl, f + ' NL');
+    assert.doesNotMatch(es, informalEs, f + ' ES');
+  }
+  assert.match(JSON.stringify(require('../src/prewrite-process-page.cjs').COPY['en-gb']), /price, percentage or measurement/);
+  const idx = fs.readFileSync(path.join(__dirname, '../src/index.js'), 'utf8');
+  assert.match(idx, /ni su propia oferta\. Compruebe si su sitio/);
+});
