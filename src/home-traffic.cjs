@@ -2,7 +2,7 @@
 const { homeLanguage } = require('./home-language.cjs');
 const { ownerSessionValid } = require('./owner-session.cjs');
 const sources = ['direct', 'internal', 'search', 'social', 'ai', 'other'];
-const events = ['view', 'scan', 'growth', 'prewrite', 'tracker', 'ceo'];
+const events = ['view', 'scan', 'requested', 'rendered', 'growth', 'prewrite', 'tracker', 'ceo'];
 const enabled = () => process.env.CS_HOME_TRAFFIC === 'true';
 const schema = `CREATE TABLE IF NOT EXISTS cs_home_counts(
  day date NOT NULL, lang text NOT NULL, source text NOT NULL, event text NOT NULL,
@@ -91,7 +91,7 @@ async function report(pool, days, on = enabled()) {
     return (
       '<h2>App-homepages · ' +
       days +
-      ' kalenderdagen (UTC)</h2><p>Alleen met toestemming. Per paginalading telt elke knopgroep maximaal één keer. Direct omvat ook onbekende herkomst. Klikken bewijzen geen voltooide scan of aanvraag.</p><main>' +
+      ' kalenderdagen (UTC)</h2><p>Alleen met toestemming. Per paginalading telt elke knopgroep maximaal één keer. Direct omvat ook onbekende herkomst. Bij de bovenste scanner telt elke stap één keer per paginalading. Een verzoek betekent dat de browser de scan aanroept. Alleen een succesvol weergegeven resultaat telt als getoond. Verschillen kunnen ook ontstaan door herladen, ingetrokken toestemming of gemiste metingen.</p><main>' +
       ([...groups]
         .map(
           ([id, values]) =>
@@ -104,7 +104,9 @@ async function report(pool, days, on = enabled()) {
                   '<div>' +
                   [
                     'Paginaweergaven',
-                    'Scanknop',
+                    'Scanknop bovenaan',
+                    'Scanverzoek gestart',
+                    'Resultaat getoond',
                     'Free Growth',
                     'Pre-Write',
                     'Rank Tracker',
