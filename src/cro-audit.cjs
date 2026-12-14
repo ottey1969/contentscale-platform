@@ -196,6 +196,7 @@ function register(app, key, read) {
     res.sendFile(__dirname + '/cro-audit.html', { cacheControl: false }),
   );
   let busy = false;
+  const running=require('./cro-discovery.cjs').registerJobs(app,{guard,read,inspect,target,busy:()=>busy});
   app.post(
     '/api/owner/cro',
     guard,
@@ -206,7 +207,7 @@ function register(app, key, read) {
         req.get('sec-fetch-site') === 'cross-site'
       )
         return res.sendStatus(403);
-      if (busy) return res.sendStatus(429);
+      if (busy || running()) return res.sendStatus(429);
       busy = true;
       try {
         res.json(await audit(req.body?.url, read, req.body?.limit));

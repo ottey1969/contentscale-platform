@@ -156,3 +156,120 @@ test('report counts unique destinations including one external handoff across la
     assert.equal(evidence.length, 1);
   }
 });
+
+test('discovery combines nested maps with internal links and enforces owner selection', async () => {
+  const app = express(),
+    key = 'c'.repeat(32),
+    exp = String(Date.now() + 60000);
+  const cookie =
+    'gf_admin=' +
+    exp +
+    '.' +
+    require('../src/owner-session.cjs').sign(key, exp);
+  const seen = [];
+  const read = async (url) => {
+    seen.push(url);
+    const path = new URL(url).pathname;
+    const html =
+      {
+        '/robots.txt':
+          'User-agent: *\nDisallow: /private\nSitemap: https://example.org/index.xml',
+        '/index.xml':
+          '<sitemapindex><sitemap><loc>https://example.org/sub.xml</loc></sitemap></sitemapindex>',
+        '/sub.xml':
+          '<urlset>' +
+          ['prices', 'prices', 'private', 'blog/news', 'login', 'x?token=a']
+            .map((x) => '<url><loc>https://example.org/' + x + '</loc></url>')
+            .join('') +
+          '<url><loc>https://other.example/sign-up</loc></url></urlset>',
+        '/': '<a href="/contact">Contact</a>',
+      }[path] || '<h1>Price</h1>';
+    return { final_url: url, html };
+  };
+  register(app, key, read);
+  const path = '/api/owner/cro/jobs';
+  const post = (body) =>
+    request(app).post(path).set('Cookie', cookie).send(body);
+  await request(app).post(path).send({ url: 'example.org' }).expect(404);
+  const poll = async (id) => {
+    for (let i = 0; i < 30; i++) {
+      const { body } = await request(app)
+        .get(path + '/' + id)
+        .set('Cookie', cookie)
+        .expect(200);
+      if (body.state !== 'running') return body;
+    }
+    throw Error('unfinished');
+  };
+  const {
+    body: { id },
+  } = await post({ url: 'example.org' }).expect(202);
+  await request(app)
+    .get(path + '/' + id)
+    .expect(404);
+  const inventory = await poll(id);
+  assert.equal(inventory.items.length, 4);
+  const index = inventory.items.findIndex((x) => x.type === 'Prijzen');
+  assert.ok(index >= 0);
+  await post({ inventory: id, selection: [9999] }).expect(400);
+  const run = await post({ inventory: id, selection: [index] }).expect(202);
+  const result = await poll(run.body.id);
+  assert.deepEqual(
+    result.result.pages.map((p) => p.url),
+    ['https://example.org/prices'],
+  );
+  assert.equal(result.done, 1);
+  assert.ok(
+    !seen.some((x) => /private|other.example|login|token|blog/.test(x)),
+  );
+});
+
+test('missing sitemap falls back to internal paths and a refusal stops later batches', async () => {
+  const app = express(),
+    key = 'e'.repeat(32),
+    exp = String(Date.now() + 60000);
+  const cookie =
+    'gf_admin=' +
+    exp +
+    '.' +
+    require('../src/owner-session.cjs').sign(key, exp);
+  const path = '/api/owner/cro/jobs';
+  let refuse = false;
+  const calls = [];
+  register(app, key, async (url) => {
+    if (refuse) calls.push(url);
+    if (refuse || url.endsWith('.xml') || url.endsWith('.txt'))
+      throw Object.assign(Error(), { code: refuse ? 'HTTP_429' : 'HTTP_404' });
+    return {
+      final_url: url,
+      html: url.endsWith('/')
+        ? '<a href="/diensten">Services</a>'
+        : '<a href="/contact">Contact</a>',
+    };
+  });
+  const run = async (payload) => {
+    const {
+      body: { id },
+    } = await request(app)
+      .post(path)
+      .set('Cookie', cookie)
+      .send(payload)
+      .expect(202);
+    for (let i = 0; i < 25; i++) {
+      const { body } = await request(app)
+        .get(path + '/' + id)
+        .set('Cookie', cookie)
+        .expect(200);
+      if (body.state !== 'running') return body;
+    }
+    throw Error('unfinished');
+  };
+  const inventory = await run({ url: 'example.org' });
+  assert.equal(inventory.validMaps, 0);
+  assert.equal(inventory.items.length, 3);
+  refuse = true;
+  const scan = await run({ inventory: inventory.id, selection: [0, 1, 2] });
+  assert.equal(scan.state, 'stopped');
+  assert.equal(scan.refused, true);
+  assert.equal(calls.length, 2);
+});
