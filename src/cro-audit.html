@@ -117,6 +117,7 @@
       color: #923e17;
     }
     @media print {
+      section:has(#notes:empty):has(#images:empty) {display:none}
       .tools,
       .omit {
         display: none !important;
@@ -151,6 +152,12 @@
         required
         maxlength="1500"
       />
+      <select id="limit" aria-label="Maximaal aantal pagina’s">
+        <option value="4">4 pagina’s</option>
+        <option value="10">10 pagina’s</option>
+        <option value="20" selected>20 pagina’s</option>
+        <option value="30">30 pagina’s</option>
+      </select>
       <button id="run">Start audit</button
       ><select id="lang" aria-label="Rapporttaal">
         <option>NL</option>
@@ -160,7 +167,7 @@
     </form>
     <p id="status" role="status"></p>
     <p>
-      Openbare HTTPS-pagina en maximaal drie interne actielinks. Gebruik een URL
+      De audit volgt interne links met voorrang voor acties, diensten en producten. Het aantal is een maximum. Gebruik een URL
       zonder parameters. Controleer labels en bewijs vóór delen.
     </p>
     <div class="row">
@@ -237,15 +244,15 @@
       const sum = (fn) => data.pages.reduce((s, p) => s + fn(p), 0);
       metric('Pagina’s|Pages|Páginas', data.pages.length);
       metric(
-        'Mogelijke actielinks|Candidate action links|Enlaces de acción posibles',
-        sum((p) => p.actions.length),
+        'Unieke actiedoelen|Unique action destinations|Destinos de acción únicos',
+        new Set(data.pages.flatMap(p => p.actions.map(a => a.href))).size,
       );
       metric(
         'Formulieren|Forms|Formularios',
         sum((p) => p.forms.length),
       );
       metric(
-        'Niet gecontroleerd|Unchecked links|Enlaces sin verificar',
+        'Mislukte controles|Failed checks|Comprobaciones fallidas',
         data.failed.length,
       );
       add(
@@ -255,6 +262,8 @@
           'Steekproef van openbare HTML zonder JavaScript. Geen meting van gedrag, omzet, snelheid of wettelijke naleving.|Public HTML sample without JavaScript. Behaviour, revenue, speed and compliance were not measured.|Muestra de HTML público sin JavaScript. No se midieron comportamiento, ingresos, velocidad ni cumplimiento legal.',
         ),
       );
+      if (data.limit) add(summary,'p',tr('Onderzocht of geprobeerd|URLs attempted|URL intentadas')+' · '+data.attempts+' / '+data.limit+' · '+tr('Nog in wachtrij|Still queued|Pendientes')+' · '+data.remaining);
+      const shown = new Set();
       const previous = historyRows().find(
         (r) => r.start === data.start && r.at < data.at,
       );
@@ -345,13 +354,18 @@
           'Contact en navigatie|Contact and navigation|Contacto y navegación',
           evidence,
         );
-        for (const [j, l] of p.actions.entries())
+        for (const [j, l] of p.actions.entries()) {
+          if (shown.has(l.href)) continue;
+          shown.add(l.href);
           card(
             i + 'l' + j,
             0,
-            'Actielink|Action link|Enlace de acción',
+            l.internal ? 'Actielink|Action link|Enlace de acción' :
+              'Externe stap · apart controleren|External step · review separately|Paso externo · revisar por separado',
             l.label + ' → ' + l.href,
+            l.internal ? '' : 'Controleer of de volgende stap en de bevestiging meetbaar zijn op het andere domein.|Verify that the next step and confirmation are tracked on the destination domain.|Verifica la medición del siguiente paso y la confirmación en el dominio de destino.',
           );
+        }
         if (
           !p.actions.length &&
           !p.tel &&
@@ -499,7 +513,7 @@
         const res = await fetch('/api/owner/cro', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: $('url').value }),
+          body: JSON.stringify({ url: $('url').value, limit: Number($('limit').value) }),
         });
         if (!res.ok)
           throw Error(
