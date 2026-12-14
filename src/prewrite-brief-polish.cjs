@@ -93,6 +93,11 @@ const SECTION_NAMES = {
   schema_advice: ['the schema advice', 'het schema-advies', 'el consejo de schema'], meta_package: ['the meta data', 'de metadata', 'los metadatos']
 };
 const filled = v => Array.isArray(v) ? v.length > 0 : v && typeof v === 'object' ? Object.values(v).some(x => x != null && x !== '' && !(Array.isArray(x) && !x.length)) : typeof v === 'string' ? v.trim() !== '' : v != null;
+const EXTERNAL_LINKS = /\b(?:externe\s+links?|external\s+links?|enlaces\s+externos?|autoriteitsbronnen|authority\s+sources?|fuentes\s+de\s+autoridad|bronnen\s+van\s+autoriteit)\b/i;
+const GIVEN_SOURCES = /\b(?:opgegeven|gespecificeerde?|genoemde|aanbevolen|given|specified|provided|listed|recommended|indicad[ao]s|recomendad[ao]s|propuest[ao]s)\b/i;
+const SECTION_WORD = "(?:\\s+(?:secties|sectie|sections?|secciones|sección))?";
+// "vul de sectie in", "fill in the section", "complete la sección": a section without a name.
+const BARE_SECTION = /\b(?:de|the|la)\s+(?:sectie|section|sección)\b(?=\s*(?:in\b|aan\b|with\b|con\b|met\b|[,.;]|$))/i;
 function readableActionPlan(b) {
   if (!Array.isArray(b.action_plan)) return;
   const li = { en: 0, nl: 1, es: 2 }[langOf(b)] ?? 0;
@@ -102,18 +107,48 @@ function readableActionPlan(b) {
   for (const a of b.action_plan) {
     if (!a || typeof a !== 'object' || typeof a.action !== 'string') { out.push(a); continue; }
     let t = a.action;
+    // A section name written with spaces is the same section: "'quick facts'" → quick_facts.
+    for (const k of Object.keys(SECTION_NAMES)) t = t.replace(new RegExp("(['‘’\"“”`])" + k.replace(/_/g, ' ') + "(['‘’\"“”`])", 'gi'), '$1' + k + '$2');
+    // A count of questions goes stale when a question without a source leaves the FAQ: "de 5 PAA-vragen" → "de veelgestelde vragen".
+    t = t.replace(/\bde\s+\d+\s+(?:PAA[- ]?vragen|veelgestelde\s+vragen)\b/gi, 'de veelgestelde vragen')
+      .replace(/\bthe\s+\d+\s+(?:PAA\s+questions|frequently\s+asked\s+questions|FAQs?)\b/gi, 'the frequently asked questions')
+      .replace(/\blas\s+\d+\s+(?:preguntas\s+(?:PAA|frecuentes))\b/gi, 'las preguntas frecuentes');
     // Field names: any snake_case word, and a quoted single word that is a section of the brief ('conclusion').
     const keys = [...t.matchAll(/\b([a-z]+(?:_[a-z]+)+)\b/g), ...t.matchAll(/['‘’"“”`]([a-z]+)['‘’"“”`]/g)].map(m => m[1]);
     const mentioned = [...new Set(keys.filter(k => SECTION_NAMES[k] || /_/.test(k)))];
     // A step only about sections that are empty or do not exist is left out.
     if (mentioned.length && mentioned.every(k => !SECTION_NAMES[k] || !has(k))) continue;
-    for (const k of mentioned) {
+    // A step about the brief's external links when it has none (owner 2026-12-14: "link naar de opgegeven
+    // autoriteitsbronnen"). A step that names its own source ("official sources (AEPD)") stays.
+    if (!filled(b.external_link_targets) && EXTERNAL_LINKS.test(t) && (GIVEN_SOURCES.test(t) || !/\b[A-Z]{2,}\b/.test(t.replace(/\b(?:PAA|FAQ|SEO|AI|URL|H[1-6])\b/g, '')))) continue;
+    // A clause only about sections that do not exist goes; the rest of the step stays: "Schrijf de 'conclusion' en
+    // 'first_hand' secties, en vul de 'trust_signals' sectie in …" → "Schrijf de 'conclusion' en 'first_hand' secties".
+    const missing = k => !SECTION_NAMES[k] || !has(k);
+    if (mentioned.some(missing)) {
+      const parts = t.split(/(,\s*(?:en|and|y)\s+|;\s*)/);
+      const kept = [];
+      for (let i = 0; i < parts.length; i += 2) {
+        const ks = mentioned.filter(k => new RegExp("['‘’\"“”`]?\\b" + k + "\\b['‘’\"“”`]?").test(parts[i]));
+        if (ks.length && ks.every(missing)) continue;
+        kept.push(kept.length ? parts[i - 1] + parts[i] : parts[i]);
+      }
+      if (!kept.length) continue;
+      t = kept.join('');
+    }
+    // Missing names first, with the word "section(s)" after them; then the readable names.
+    for (const k of mentioned.filter(missing).concat(mentioned.filter(k => !missing(k)))) {
       const q = "['‘’\"“”`]?" + k + "['‘’\"“”`]?";
       if (SECTION_NAMES[k] && has(k)) t = t.replace(new RegExp(q + '(?:\\s+(?:secties|sectie|sections?|secciones|sección))?', 'g'), SECTION_NAMES[k][li]);
-      else t = t.replace(new RegExp('\\s*(?:,|\\ben\\b|\\band\\b|\\by\\b)\\s*' + q + '|' + q + '\\s*(?:,|\\ben\\b|\\band\\b|\\by\\b)\\s*', 'g'), ' ').replace(new RegExp(q, 'g'), '');
+      else t = t.replace(new RegExp('\\s*(?:,|\\ben\\b|\\band\\b|\\by\\b)\\s*' + q + SECTION_WORD + '|' + q + SECTION_WORD + '\\s*(?:,|\\ben\\b|\\band\\b|\\by\\b)\\s*', 'g'), ' ').replace(new RegExp(q + SECTION_WORD, 'g'), '');
     }
     // An English name of a section that is no part of the brief: "een duidelijke 'balance' sectie" → "een duidelijke sectie".
     if (li) t = t.replace(/['‘’"“”`]([a-z]+(?:[ -][a-z]+)?)['‘’"“”`]\s+(?=(?:sectie|secties|sección|secciones)\b)/g, (m, k) => SECTION_NAMES[k] ? m : '');
+    // A section word left without its name, as in steps already stored that way: "de conclusie en secties, en vul de sectie
+    // in met …" → "de conclusie".
+    t = t.replace(/\s+(?:en|and|y)\s+(?:secties|sections|secciones)\b/gi, '');
+    t = t.split(/(,\s*(?:en|and|y)\s+|;\s*)/).filter((c, i, all) => !(i % 2 === 0 && i > 0 && BARE_SECTION.test(c)) && !(i % 2 === 1 && BARE_SECTION.test(all[i + 1] || ''))).join('');
+    if (!/\p{L}{3}/u.test(t.replace(/\b(?:de|het|the|la|el)\b/gi, ''))) continue;
+    if (!/[.!?]$/.test(t.trim())) t = t.trim() + '.';
     // "de het paginaplan" → "het paginaplan"; doubled spaces; "secties"/"sections" after a readable name stays readable.
     t = t.replace(/\b(?:de|het|the|la|el|los|las)\s+(?=(?:de|het|the|la|el|los|las)\s)/gi, '').replace(/\s{2,}/g, ' ').replace(/\s+([,.;:])/g, '$1').trim();
     // The page title in a step is the H1.
