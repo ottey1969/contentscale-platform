@@ -84,7 +84,7 @@
       button[data-state=error] {background:#a32b23}
       button[data-state=success]::before {content:'✓ ';animation:appear .2s ease-out}
       button[data-state=error]::before {content:'! ';animation:appear .2s ease-out}
-      @keyframes turn {to{transform:rotate(360deg)}}
+      @keyframes turn {from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
       @keyframes appear {from{opacity:0}}
     }
     @media (prefers-reduced-motion:reduce) {
