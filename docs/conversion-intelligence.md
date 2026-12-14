@@ -1,0 +1,48 @@
+# Conversion Intelligence voor de eigenaar
+
+Open `/owner/metrics` met de bestaande eigenaarsessie. Het app-overzicht blijft gescheiden van de drie WordPress-sites. De rapporten zijn alleen voor de eigenaar. Het openbare telpunt geeft geen cijfers terug.
+
+## Aansluiten
+
+Begin met één website. Gebruik uitsluitend de serverconfiguratie voor sleutels en tokens. Neem deze gegevens nooit op in een WordPress-pagina, een browser of een commit.
+
+| Domein | Voorvoegsel voor serverinstellingen |
+|---|---|
+| contentscale.site | CS_CI_EN_ |
+| nl.contentscale.site | CS_CI_NL_ |
+| es.contentscale.site | CS_CI_ES_ |
+
+Voeg per voorvoegsel de gewenste instelling toe, bijvoorbeeld `CS_CI_NL_TRACKER_ID`.
+
+- `TRACKER_ID` verwijst naar het eigen tracker_clients.id. Projectdomein en pagina moeten bij de gekozen website horen. GSC gebruikt alleen geverifieerde zoekopdrachten bij de exacte URL. Het overzicht toont per pagina één zoekopdracht uit de laatste import. De GRAAF-vergelijking gebruikt de opgeslagen score vóór de wijziging en de actuele score bij een geregistreerde verificatie.
+- `GA4_PROPERTY` is het numerieke property-ID. Stel ook `CS_GA4_CLIENT_ID`, `CS_GA4_CLIENT_SECRET` en `CS_GA4_REFRESH_TOKEN` in voor een Google-account met leestoegang en de scope analytics.readonly. Activeer de Analytics Data API in het Google-project. Controleer de exacte hostnaam en tijdzone. Sessieduur bewijst niet dat iemand de tekst las.
+- `CLARITY_TOKEN` is een Data Export API-token voor een exclusief project van dat domein. Controleer de koppeling handmatig. De projecttotalen worden niet per host gefilterd. De laatste drie dagen worden per serverproces maximaal één keer per zes uur opgehaald. Inspecteer de precieze kliklocaties in Clarity zelf.
+
+## Eigen meting
+
+1. Controleer de privacytekst, toestemming en het cachebeleid. Gebruik een toestemmingsoplossing die expliciet statistiektoestemming vastlegt via WP Consent API. De plug-in vereist zowel wp_has_consent('statistics') als de cookie wp_consent_statistics=allow. Zonder beide signalen blijft de teller stil.
+2. Zet `CS_SITE_CONVERSIONS=true` in de app. De bestaande app-meting heeft een eigen schakelaar. De server maakt bij de eerste geldige melding de tabel cs_site_counts aan.
+3. Maak een back-up. Installeer na uitrol de nieuwe versie van ContentScale Connect via `/wp-connect/contentscale-connect.zip`. Activeer de meting per site onder Instellingen → ContentScale Connect. Leeg de paginacache. Controleer dat de browser verbinding met https://app.contentscale.site mag maken.
+4. Test uitgelogd zonder toestemming, met toestemming en na intrekking. Controleer in het netwerkpaneel dat alleen toegestane acties een POST naar /api/site-conversions geven. Controleer afzonderlijk de drie domeinen. Eigen uitgelogde tests tellen mee.
+5. Test Contact Form 7 met een afgesproken testaanvraag. Per paginalading volgt de teller het eerste bewerkte formulier en telt elke stap hoogstens één keer. Alleen wpcf7mailsent na een gemeten verzendpoging telt als bevestiging. Andere formulieren en CRM-kwalificatie vallen buiten deze meting.
+6. Schakel de optie per site uit en leeg de cache om te stoppen. Zet de servervariabele uit om alle inzendingen te stoppen.
+
+De browser stuurt alleen toestemming, paginacategorie en actietype. De server bepaalt het domein uit de toegestane Origin. Er worden geen formulierwaarden, volledige pagina-URL’s of bezoekers-ID’s in de meettabel opgeslagen. De server verwerkt normale netwerkgegevens voor de aanvraag en de limiet. Controleer afzonderlijk het logbeleid van de hosting. De rapportage beslaat maximaal 90 UTC-kalenderdagen. Oudere rijen worden bij een volgende melding verwijderd. Publieke browsermeldingen kunnen ontbreken of worden nagebootst. Gebruik ze voor onderzoek, niet als bewijs van een individuele lead of omzet.
+
+## Extra websites
+
+Gebruik een eigen project per exact HTTPS-domein, met voorafgaande toestemming van de website-eigenaar. Voeg in de serveromgeving de variabele `CS_CI_SITES` toe. Voorbeeld met een fictieve website:
+
+```json
+[{"host":"example.org","key":"DEMO","goal":"Bevestigde offerteaanvragen"}]
+```
+
+De sleutel bevat 2–21 hoofdletters of cijfers en begint met een letter. Gebruik geen dubbele sleutels of domeinen. Gebruik voor dit voorbeeld `CS_CI_DEMO_TRACKER_ID`, `CS_CI_DEMO_GA4_PROPERTY` en `CS_CI_DEMO_CLARITY_TOKEN`. Ook de drie standaardprojecten ondersteunen een doel via het achtervoegsel `GOAL`. Alleen een serverbeheerder kan projecten instellen. Een klant krijgt geen toegang tot het overzicht.
+
+- Voor een externe WordPress-site stel je in wp-config.php de constante `CS_CONVERSION_HOST` in op de exacte host zonder protocol. Activeer daarna pas de optie in de plugin.
+- Voor een ander CMS host je het bestand `wordpress/contentscale-connect/conversions.js` op de eigen site. Laad het met `<script defer src="/conversions.js" data-cs-consent="explicit"></script>`. Verbind de toestemmingsmanager met de functie `window.csConversionConsent()`. Die moet uitsluitend bij actuele, expliciete toestemming voor statistieken de booleaanse waarde true teruggeven. Laat de toestemmingsmanager na wijzigingen `document.dispatchEvent(new Event('cs:conversion-consent'))` uitvoeren. Bij ontbrekende toestemming blijft het script stil. Generieke links en paginaweergaven werken zonder WordPress. Voor formulierbevestigingen is een integratie met het gebruikte formulier nodig.
+- Het openbare telpunt accepteert uitsluitend aangemelde origins. Dit wijzigt de algemene CORS-configuratie niet. Bezoekers kunnen geen project kiezen via het bericht.
+
+## CRO-werkblad
+
+Leg per website de primaire actie vast en kies een passende noemer. Noteer één waarneming, alternatieve verklaringen en één toetsbare hypothese. Controleer meetkwaliteit vóór een test. Download het werkblad voordat je een andere periode of website kiest. De notities worden niet automatisch in Proof & History opgeslagen.
