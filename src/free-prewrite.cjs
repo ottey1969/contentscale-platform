@@ -517,6 +517,8 @@ function researchPath(brief, keyword) {
 }
 function view(row, strip) {
   const { failure: storedFailure, ...brief } = strip(row.brief_json) || {};
+  // Rules, reasons and intent labels in the brief's language (owner 2026-12-14: English warnings in a Dutch report).
+  require('./prewrite-research-only.cjs').localizeReport(brief);
   let target, instructions, growth_url;
   let quality = row.status === 'failed' ? notPassed(row.brief_json) : null;
   if (!row.public_site) {
@@ -525,7 +527,7 @@ function view(row, strip) {
     if (made) {
       const lang = Object.hasOwn(researchTexts, row.language) ? row.language : 'en';
       target = { mode: 'RESEARCH', url: researchPath(brief, row.keyword) };
-      instructions = researchTexts[lang].instructions;
+      instructions = require('./prewrite-research-only.cjs').researchInstructions(brief, researchTexts[lang].instructions);
     }
     return { status: row.status, language: row.language, research_only: true, target, instructions, brief, website: null, keyword: row.keyword, region: row.region,
       ...(made ? { editor_brief: require('./prewrite-quality.cjs').writerBrief(brief), research_note: researchTexts[Object.hasOwn(researchTexts, row.language) ? row.language : 'en'].note } : {}),
@@ -1027,4 +1029,4 @@ async function recordWordPressApproval(pool,{id,key,snapshot,report}) {
   return result.rows[0] || null;
 }
 
-module.exports = { __test: { reportTexts: readableTexts, aiFieldsHtml: lang => aiFields(lang) }, aiChecked, briefLanguageOf, withPerplexityAnswer, cleanTopic, prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug, generatorResponse };
+module.exports = { __test: { view, reportTexts: readableTexts, aiFieldsHtml: lang => aiFields(lang) }, aiChecked, briefLanguageOf, withPerplexityAnswer, cleanTopic, prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug, generatorResponse };

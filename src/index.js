@@ -60548,8 +60548,17 @@ async function scrapeBodyText(url, maxChars, publicReader) {
   try {
     let html, status;
     if (publicReader) {
-      const page = await publicReader(url, { redirects: 0, limit: 600000, timeout: 8000 });
-      if (page.status !== 200 || page.truncated || page.final_url !== url) return { text: '', status: page.status };
+      // A shop page is often one or more redirects away (http → https → www → /nl/ → trailing slash): the free brief read
+      // none of them (owner 2026-12-14: REDIRECT_LIMIT ×3). A redirect on the same site is followed; one to another site or
+      // from a deeper page to the home page (the page is gone) is not this page.
+      const page = await publicReader(url, { redirects: 4, limit: 600000, timeout: 8000 });
+      const site = h => String(h || '').toLowerCase().replace(/^www\./, '');
+      let samePage = page.final_url === url;
+      if (!samePage) try {
+        const a = new URL(/^https?:/i.test(url) ? url : 'https://' + url), b = new URL(page.final_url);
+        samePage = site(a.hostname) === site(b.hostname) && !(b.pathname.replace(/\/+$/, '') === '' && a.pathname.replace(/\/+$/, '') !== '');
+      } catch { samePage = false; }
+      if (page.status !== 200 || page.truncated || !samePage) return { text: '', status: page.status };
       html = page.html;
       status = page.status;
     } else {
@@ -63454,6 +63463,8 @@ ${sourceText}`;
           es:'Solo investigación: no se indicó ningún sitio web, así que no se revisaron las páginas existentes, los enlaces internos ni su propia oferta. Compruebe si su sitio ya tiene una página sobre este tema antes de crear una nueva.'})[String(brief.language||language||'').slice(0,2).toLowerCase()]
           ||'Research only: no website was given, so existing pages, internal links and your own offer were not checked. Check your site for a page on this topic before creating a new one.'};
       brief.preserve_sections=[];brief.surgical_changes=[];
+      // Buying intent: the buying guide goes on the category page first (owner 2026-12-14, "Koopgids-advies").
+      require('./prewrite-research-only.cjs').researchOnlyAdvice(brief);
     }
     _prewriteExistingPage.applyExistingPageDecision(brief,_pwbSameIntent);
     const _finalTreatment=String(brief.content_decision.recommended_treatment||'').toUpperCase();
