@@ -90,8 +90,9 @@ test('report: a new page cannot be cited yet, and a rejected Google answer says 
   assert.match(text, /Google AI Overview \/ Gemini · Antwoord ontvangen maar niet gebruikt/);
   assert.match(text, /Antwoord ontvangen maar niet gebruikt: Kies waar dit Google-antwoord vandaan komt: Google AI Overview of Gemini\./);
   assert.match(text, /ChatGPT Search[\s\S]*Nieuwe pagina: nog niet gepubliceerd, dus nog niet te citeren\./);
-  assert.match(text, /Perplexity[\s\S]*Je site wordt geciteerd, met een andere pagina/);
-  assert.doesNotMatch(text, /Jouw site geciteerd/);
+  // One formal form of address (owner 2026-12-14): "Uw site", not "Je/Jouw site".
+  assert.match(text, /Perplexity[\s\S]*Uw site wordt geciteerd, met een andere pagina/);
+  assert.doesNotMatch(text, /(?:Jouw|Uw) site geciteerd/);
   assert.match(text, /Claude · niet onderzocht/, 'a system without an answer stays "not researched"');
 });
 

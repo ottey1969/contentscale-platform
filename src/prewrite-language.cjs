@@ -88,6 +88,33 @@ function englishLeftovers(brief, language) {
   return out;
 }
 
+// One formal form of address (owner 2026-12-14: "één vorm, professioneel": the Dutch brief mixed u/uw with je/jouw).
+const FORMAL = { nl: 'u/uw (never je, jij, jou, jouw)', es: 'usted (never tú, tu, tus)', de: 'Sie/Ihr (never du, dich, dir, dein)', fr: 'vous/votre (never tu, toi, ton, ta, tes)' };
+const INFORMAL = { nl: /(?<![\p{L}])(?:je|jij|jou|jouw|jullie)(?![\p{L}])/iu, es: /(?<![\p{L}])(?:tú|tu|tus|contigo)(?![\p{L}])/iu,
+  de: /(?<![\p{L}])(?:du|dich|dir|dein|deine|deinen|deinem|deiner|deines)(?![\p{L}])/iu, fr: /(?<![\p{L}])(?:tu|toi|ton|tes)(?![\p{L}])/iu };
+function addressRule(language) {
+  const f = FORMAL[codeOf(language)];
+  return f ? 'FORM OF ADDRESS: address the reader formally and the same way everywhere: ' + f + '.' : '';
+}
+// Readable text the brief writes itself that still uses the informal form. The AI answers are quotes and stay as they are.
+function informalLeftovers(brief, language) {
+  const re = INFORMAL[codeOf(language)], out = [];
+  if (!re || !brief || typeof brief !== 'object') return out;
+  const walk = (node, path, key) => {
+    if (typeof node === 'string') {
+      const root = path[0];
+      if (SKIP_ROOTS.has(root) || root === 'ai_systems_analysis' || root === 'ai_system_evidence' || (root === 'fact_safety' && path[1] !== 'verify_first')) return;
+      const ok = TEXT_KEYS.has(key) || (root === 'paa_questions' && (key === 'q' || key === 'a')) || (root === 'quick_facts' && (key === 'label' || key === 'value'));
+      if (ok && re.test(node)) out.push({ path: path.join('.'), text: node });
+      return;
+    }
+    if (Array.isArray(node)) return node.forEach((item, i) => walk(item, path.concat(String(i)), key));
+    if (node && typeof node === 'object') for (const [k, v] of Object.entries(node)) walk(v, path.concat(k), k);
+  };
+  walk(brief, [], '');
+  return out;
+}
+
 function setAt(brief, dotted, value) {
   const keys = dotted.split('.');
   let node = brief;
@@ -98,14 +125,17 @@ function setAt(brief, dotted, value) {
   return true;
 }
 
-// translate(items, languageName) → { id: translatedText }. One call for all leftovers (at most 150, the rest stays).
+// translate(items, languageName, addressRule) → { id: translatedText }. One call for all leftovers (at most 150, the rest
+// stays): English text, and text in the brief language with the informal form of address.
 async function repairLanguage(brief, language, translate) {
-  const leftovers = englishLeftovers(brief, language);
-  const result = { language: codeOf(language), found: leftovers.length, translated: 0 };
+  const english = englishLeftovers(brief, language), seen = new Set(english.map(x => x.path));
+  const informal = informalLeftovers(brief, language).filter(x => !seen.has(x.path));
+  const leftovers = english.concat(informal);
+  const result = { language: codeOf(language), found: leftovers.length, translated: 0, informal: informal.length };
   if (!leftovers.length) return result;
   const items = leftovers.slice(0, 150).map((x, i) => ({ id: String(i), path: x.path, text: x.text.slice(0, 1500) }));
   let answer = null;
-  try { answer = await translate(items.map(({ id, text }) => ({ id, text })), languageName(language)); } catch { return result; }
+  try { answer = await translate(items.map(({ id, text }) => ({ id, text })), languageName(language), addressRule(language)); } catch { return result; }
   if (!answer || typeof answer !== 'object') return result;
   for (const item of items) {
     const value = answer[item.id];
@@ -122,7 +152,8 @@ function contract(language) {
     + 'page_blueprint and definitive_outline (h2, purpose, cover, citation_hook), competitor_table (what_they_have, the_gap, what_to_add), '
     + 'ai_systems_analysis (answer_summary, citation_needs), evidence (trust_signals, experience_to_include), balance (limitations, who_should_not_use_it, comparisons), '
     + 'use_cases, action_plan, quick_facts, paa_questions, conclusion and fact_safety.verify_first. Do not mix languages: no English sentences or list items in a '
-    + name + ' brief. Only JSON keys, enum values, URLs and proper names (companies, products) stay as they are.\n\n';
+    + name + ' brief. Only JSON keys, enum values, URLs and proper names (companies, products) stay as they are.'
+    + (addressRule(language) ? ' ' + addressRule(language) : '') + '\n\n';
 }
 
 // The words added to the topic for the official-source search, in the language of the brief (owner 2026-12-12: a Spanish
@@ -131,4 +162,4 @@ const OFFICIAL_WORDS = { en: 'official source research guide statistics', es: 'f
   de: 'offizielle Quelle Leitfaden Statistik', fr: 'source officielle guide statistiques', pt: 'fonte oficial guia estatísticas', it: 'fonte ufficiale guida statistiche' };
 function officialSearchWords(language) { return OFFICIAL_WORDS[codeOf(language)] || OFFICIAL_WORDS.en; }
 
-module.exports = { officialSearchWords, languageName, codeOf, looksEnglish, englishLeftovers, repairLanguage, contract };
+module.exports = { officialSearchWords, languageName, codeOf, looksEnglish, englishLeftovers, informalLeftovers, addressRule, repairLanguage, contract };
