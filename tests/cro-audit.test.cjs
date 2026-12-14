@@ -365,3 +365,17 @@ test('direct audit locks duplicate submissions and restores controls after failu
  assert.equal(nodes.run['data-state'],'error');
  assert.notEqual(nodes.run['aria-busy'],'true');
 });
+
+test('direct audit respects the chosen language folder and excludes redirected translations',async()=>{
+ const seen=[];
+ const read=async url=>{
+   seen.push(url);
+   return {final_url:url.endsWith('redirect')?'https://example.org/ar/':url,
+     html:'<a href="/ar/">Arabic</a><a href="/en-gb/contact">Contact</a><a href="/en/redirect">More</a>'};
+ };
+ const result=await audit('example.org/en/',read,4,'en');
+ assert.deepEqual(result.pages.map(p=>p.url),['https://example.org/en/','https://example.org/en-gb/contact']);
+ assert.ok(!seen.includes('https://example.org/ar/'));
+ assert.equal(result.failed[0].status,'LANGUAGE_SCOPE');
+ await assert.rejects(audit('example.org/ar/',read,4,'en'),/LANGUAGE_SCOPE/);
+});
