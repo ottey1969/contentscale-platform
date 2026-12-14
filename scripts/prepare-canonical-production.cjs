@@ -21,6 +21,14 @@ function prepare(source){
  return built;
 }
 if(require.main===module){
+ const {instrument}=require('./home-scan-events.cjs');
+ for(const lang of ['', 'nl', 'es']){
+  const file=path.join(__dirname,'..','public',lang,'index.html');
+  const original=fs.readFileSync(file,'utf8');
+  const result=instrument(original);
+  if(instrument(result)!==result)throw Error('HOME_SCAN_BUILD_NOT_IDEMPOTENT');
+  if(!process.argv.includes('--verify-only') && original!==result)fs.writeFileSync(file,result);
+ }
  const sourceFile=path.join(__dirname,'..','src','index.js');
  const source=fs.readFileSync(sourceFile,'utf8');
  const built=prepare(source);
