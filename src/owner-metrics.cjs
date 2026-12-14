@@ -96,11 +96,12 @@ function register(app, pool, key) {
   const traffic = require("./home-traffic.cjs");
   traffic.register(app,pool,key);
   app.get('/owner/metrics', async (req, res) => {
+    const nonce = require('node:crypto').randomBytes(18).toString('base64');
     res.set({
       'Cache-Control': 'private, no-store',
       'X-Robots-Tag': 'noindex',
       'Content-Security-Policy':
-        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+        `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; frame-ancestors 'none'`,
     });
     if (!ownerSessionValid(req, key)) return res.sendStatus(404);
     const days = req.query.days ?? '7';
@@ -111,10 +112,46 @@ function register(app, pool, key) {
     );
     res.send(`<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <title>Conversion Intelligence · ContentScale</title>
- <style>body{max-width:980px;margin:4vh auto;padding:16px;background:#f1f6f8;color:#173349;font:16px/1.55 system-ui}h1{font-size:clamp(25px,5vw,38px)}a{color:#00685f;margin-right:15px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:16px;margin:24px 0}section{background:white;border-radius:14px;padding:20px}h2{font-size:19px;margin-top:0}div{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #dde7ef;padding:9px 0}b{color:#00685f}</style>
+ <style>body{max-width:980px;margin:4vh auto;padding:16px;background:#f1f6f8;color:#173349;font:16px/1.55 system-ui}h1{font-size:clamp(25px,5vw,38px)}a{color:#00685f;margin-right:15px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:16px;margin:24px 0}section{background:white;border-radius:14px;padding:20px}h2{font-size:19px;margin-top:0}div{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #dde7ef;padding:9px 0}b{color:#00685f}
+ .periods{display:flex;gap:8px;flex-wrap:wrap}
+ .periods a{display:inline-flex;align-items:center;gap:7px;margin:0;background:white;border:1px solid #b6ccd3;border-radius:10px;padding:10px 14px;text-decoration:none;font-weight:650;transition:transform .16s,background .16s,box-shadow .16s}
+ .periods a:hover{transform:translateY(-2px);box-shadow:0 4px 10px #1234;background:#d9f3ef}
+ .periods a:active{transform:scale(.97)}
+ .periods a:focus-visible{outline:3px solid #13679e;outline-offset:3px}
+ .periods [aria-current],.periods [aria-busy],.periods a[aria-current]:hover,.periods a[aria-busy]:hover{background:#00685f;color:white}
+ .periods [aria-current]::before{content:'✓'}
+ .periods [aria-busy]::before{content:'';width:.85em;height:.85em;border:2px solid;border-right-color:transparent;border-radius:50%;animation:rotate .75s linear infinite}
+ @keyframes rotate{to{transform:rotate(360deg)}}
+ @media(prefers-reduced-motion:reduce){.periods a,.periods a:hover,.periods a:active{transition:none;transform:none}.periods [aria-busy]::before{animation:none}}
+ #periodStatus{display:block;color:#00685f;min-height:1.55em}
+ </style>
  <a href="/owner">← Owner overview</a><h1>Conversion Intelligence</h1>
  <p>ContentScale · afgelopen ${days} dagen tot ${at.slice(0, 16).replace('T', ' ')} UTC</p>
- ${[7, 30, 90].map((n) => '<a href="?days=' + n + '">' + n + ' dagen</a>').join('')}
+ <nav class="periods" aria-label="Rapportperiode">
+ ${[7, 30, 90].map((n) => '<a href="?days=' + n + '"' + (n===Number(days)?' aria-current="page"':'') + '>' + n + ' dagen</a>').join('')}
+ </nav>
+ <span id="periodStatus" role="status"></span>
+ <script nonce="${nonce}">
+ const periods=document.querySelector('.periods');
+ const note=document.getElementById('periodStatus');
+ let loading,timer;
+ function resetPeriod(){
+   clearTimeout(timer);
+   if(loading) loading.removeAttribute('aria-busy');
+   loading=null;
+   note.textContent='';
+ }
+ periods.addEventListener('click',event=>{
+   const link=event.target.closest('a');
+   if(!link || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)return;
+   if(loading){event.preventDefault();return}
+   loading=link;
+   link.setAttribute('aria-busy','true');
+   note.textContent='Cijfers voor '+link.textContent+' laden…';
+   timer=setTimeout(()=>{resetPeriod();note.textContent='Het laden duurt langer. Kies de periode opnieuw als de pagina niet opent.'},20000);
+ });
+ window.addEventListener('pageshow',resetPeriod);
+ </script>
  <main>${cards.join('')}</main>
  ${await traffic.report(pool,days)}
  <p>De cijfers tonen de huidige status van records die binnen de periode zijn aangemaakt. Een scanresultaat kan gereed zijn terwijl de AI-controle nog loopt. Bij nul starts blijft het percentage leeg.</p>

@@ -344,3 +344,24 @@ test('inventory language scope limits presets even when search filters change',(
  preset(); [...chosen].join(',')`,{URL,document:{createElement:()=>({}),getElementById,querySelector:getElementById,documentElement:{}}});
  assert.equal(result,'1,2');
 });
+
+test('direct audit locks duplicate submissions and restores controls after failure',async()=>{
+ const html=require('fs').readFileSync(require.resolve('../src/cro-audit.html'),'utf8');
+ const nodes={};
+ const el=()=>({append(){},replaceChildren(){},setAttribute(k,v){this[k]=v},removeAttribute(k){delete this[k]}});
+ const getElementById=id=>nodes[id]??=el();
+ let calls=0;
+ require('vm').runInNewContext(html.split('<script>')[1].split('</script>')[0],{
+  document:{getElementById,querySelector:getElementById,createElement:el},
+  fetch:async()=>{calls++;return {ok:false,status:429}},setTimeout(){},clearTimeout(){}
+ });
+ const submit=()=>nodes.scan.onsubmit({preventDefault(){}});
+ const pending=submit();
+ submit();
+ assert.equal(calls,1);
+ assert.equal(nodes.run['aria-busy'],'true');
+ await pending;
+ assert.equal(nodes.run.disabled,false);
+ assert.equal(nodes.run['data-state'],'error');
+ assert.notEqual(nodes.run['aria-busy'],'true');
+});
