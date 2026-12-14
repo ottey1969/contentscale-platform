@@ -664,7 +664,7 @@ function linkResearch({ sitemapUrls = 0, pagesRead = 0, internal = [], external 
 const writerFields = new Set(['keyword','language','search_intent','content_decision','meta_package','gap_review','ai_answer','opening_passage',
   'definitive_outline','page_blueprint','fact_safety','internal_link_targets','external_link_targets','source_review','surgical_changes',
   'preserve_sections','action_plan','quick_facts','paa_questions','conclusion','first_party_offers','offer_research','seed_research','intent_plan','image_brief','schema_advice','missing_information','metadata_review','cannibalization_review',
-  'entity_strategy','ai_systems_analysis','aio_citation_gap','ai_overview_citation_strategy','link_research']);
+  'entity_strategy','ai_systems_analysis','aio_citation_gap','ai_overview_citation_strategy','link_research','brief_review']);
 // The placeholder for a competitor's name follows the brief language (owner 2026-12-12: "Describes a ranking page AI" in a
 // Spanish brief).
 const COMPETITOR_PLACEHOLDER = { es: 'una página del ranking', nl: 'een pagina uit de ranking', de: 'eine rankende Seite', fr: 'une page du classement', pt: 'uma página do ranking', it: 'una pagina in classifica' };
