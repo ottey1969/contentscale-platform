@@ -273,3 +273,39 @@ test('missing sitemap falls back to internal paths and a refusal stops later bat
   assert.equal(scan.refused, true);
   assert.equal(calls.length, 2);
 });
+
+test('CRO paths use unique internal edges, shortest routes and confirmed failures',async()=>{
+ const pages={
+  '/':'<a href="/info"><span>Meer informatie</span></a><a href="/info#top">Info</a><a href="/gone">Contact</a><a href="/denied">Help</a>',
+  '/info':'<a href="/">Home</a><a href="/request"><img alt="Offerte"></a>',
+  '/request':'<form><input required></form>'
+ };
+ const r=await audit('example.org',async url=>{
+   const path=new URL(url).pathname;
+   if(!pages[path])throw Object.assign(Error(),{code:path==='/gone'?'HTTP_410':'HTTP_403'});
+   return {final_url:url,html:pages[path]};
+ },10);
+ const [home,info,goal]=r.pages;
+ assert.equal(home.network.out,3);
+ assert.equal(home.network.broken,1);
+ assert.equal(home.network.distance,2);
+ assert.equal(home.network.next,1);
+ assert.equal(info.network.incoming.length,1);
+ assert.equal(info.network.weak,0);
+ assert.equal(goal.network.depth,2);
+ assert.equal(goal.network.distance,0);
+ assert.equal(goal.network.deadEnd,false);
+ assert.match(JSON.stringify(home.network),/Meer informatie/);
+ assert.match(JSON.stringify(info.network),/Offerte/);
+});
+
+test('search forms are not contact goals and an omitted start has no depth', async()=>{
+ const r=await audit('example.org',async url=>({final_url:url,html:'<form role="search"><input type="search"></form>'}));
+ assert.equal(r.pages[0].network.goal,null);
+ const {attachPaths}=require('../src/cro-paths.cjs');
+ const pages=['info','contact'].map(path=>({url:'https://example.org/'+path,forms:[],actions:[],linkLabels:new Map()}));
+ attachPaths({pages,start:'https://example.org/',failed:[]},[{url:pages[1].url,sources:['Sitemap']}]);
+ assert.equal(pages[1].network.noInbound,true);
+ assert.equal(pages[0].network.noInbound,false);
+ assert.equal(pages[1].network.depth,null);
+});

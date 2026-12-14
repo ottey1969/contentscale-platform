@@ -1,4 +1,5 @@
 'use strict';
+const {anchor,attachPaths}=require('./cro-paths.cjs');
 const { parse } = require('parse5');
 const {
   fetchPublicGrowthHtml,
@@ -38,6 +39,8 @@ function inspect({ html, final_url, truncated }) {
     chat: 0,
     actions: [],
     discovery: new Map(),
+    linkLabels: new Map(),
+    excludedForms:new Set(),
     tags: [],
     trust: false,
     consent: false,
@@ -83,7 +86,11 @@ function inspect({ html, final_url, truncated }) {
       p.viewport = true;
     if (t === 'h1') p.h1++;
     if (t === 'nav') p.nav++;
-    if (t === 'form') form = p.forms.push(0) - 1;
+    if (t === 'form') {
+      form = p.forms.push(0) - 1;
+      if (/search|zoek|buscar|login|newsletter/i.test([a.role,a.id,a.action,a.name].join(' '))) p.excludedForms.add(form);
+    }
+    if(form>=0 && t==='input' && /^(search|password)$/i.test(a.type))p.excludedForms.add(form);
     if (
       form >= 0 &&
       ['input', 'select', 'textarea'].includes(t) &&
@@ -106,12 +113,7 @@ function inspect({ html, final_url, truncated }) {
       else if (/^mailto:/i.test(a.href)) p.email++;
       else if (/wa\.me\/|whatsapp\.com\//i.test(a.href)) p.chat++;
       else if (p.discovery.size < 250) {
-        const label = (
-          a['aria-label'] || node.childNodes.map((c) => c.value || '').join(' ')
-        )
-          .trim()
-          .replace(/\s+/g, ' ')
-          .slice(0, 80);
+        const label = anchor(node,a);
         try {
           const link = new URL(a.href, base);
           if (
@@ -128,7 +130,8 @@ function inspect({ html, final_url, truncated }) {
             const active = action.test(text) && !/(^|\.)(facebook|instagram|linkedin|twitter|youtube|x)\.com$/i.test(link.hostname);
             if (link.origin === url.origin && link.href !== url.href) {
               const priority = active ? 3 : /service|product|dienst|producto|invest|fund|account|plan|tarief|fees/i.test(text) ? 2 : 1;
-              p.discovery.set(link.href, priority);
+              p.discovery.set(link.href, Math.max(priority,p.discovery.get(link.href)||0));
+              if(!p.linkLabels.get(link.href))p.linkLabels.set(link.href,label);
             }
             if (active && p.actions.length < 40 && !p.actions.some((x) => x.href === link.href))
               p.actions.push({
@@ -143,6 +146,7 @@ function inspect({ html, final_url, truncated }) {
     for (let i = (node.childNodes?.length || 0) - 1; i >= 0; i--)
       stack.push([node.childNodes[i], form]);
   }
+  p.linksLimited=p.discovery.size>=250;
   p.tags = [...signals];
   return p;
 }
@@ -153,6 +157,7 @@ async function audit(raw, read = fetchPublicGrowthHtml, limit = 4) {
   const get = async url => inspect(await read(url, {limit:1500000, timeout:4500, redirects:3}));
   const first = await get(start);
   const origin = new URL(first.url).origin;
+  const aliases=[[start,first.url]];
   const pages = [], failed = [], queue = new Map(), seen = new Set([start, first.url]);
   function include(page) {
     const links = page.discovery;
@@ -175,10 +180,13 @@ async function audit(raw, read = fetchPublicGrowthHtml, limit = 4) {
     results.forEach((r,i)=>{
       if (r.status==='rejected' || new URL(r.value.url).origin!==origin) {
         failed.push({url:batch[i][0],status:/^HTTP_\d{3}$/.test(r.reason?.code)?r.reason.code:'?'});
-      } else if (!pages.some(p=>p.url===r.value.url)) include(r.value);
+      } else {
+        aliases.push([batch[i][0],r.value.url]);
+        if(!pages.some(p=>p.url===r.value.url)) include(r.value);
+      }
     });
   }
-  return {start,at:new Date().toISOString(),pages,failed,limit,attempts,remaining:queue.size};
+  return attachPaths({start,at:new Date().toISOString(),pages,failed,limit,attempts,remaining:queue.size,aliases});
 }
 function register(app, key, read) {
   const guard = (req, res, next) => {
