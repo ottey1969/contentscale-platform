@@ -6,7 +6,7 @@ const date=x=>x && Number.isFinite(Date.parse(x))?new Date(x).toISOString().slic
 const table=(headers,rows)=>'<article><table><thead><tr>'+headers.map(h=>'<th>'+escape(h)+'</th>').join('')+
   '</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+escape(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></article>';
 function navigation(days,selected){
-  return '<nav class="periods" aria-label="Website">'+['',...conversions.sites].map(site=>
+  return '<nav class="periods" aria-label="Website">'+['',...conversions.projects().keys()].map(site=>
     '<a href="?days='+days+(site?'&amp;site='+site:'')+'"'+(selected===site?' aria-current="page"':'')+'>'+(site||'App-overzicht')+'</a>').join('')+'</nav>';
 }
 async function tracker(pool,site,id){
@@ -90,13 +90,33 @@ async function clarity(site,token){
   return value;
 }
 async function report(pool,site,days,env=process.env){
-  const index=conversions.sites.indexOf(site);
-  if(index<0)throw Error('site');
-  const prefix='CS_CI_'+['EN','NL','ES'][index]+'_';
+  const project=conversions.projects(env).get(site);
+  if(!project)throw Error('site');
+  const prefix='CS_CI_'+project.key+'_';
+  const goal=project.goal||env[prefix+'GOAL']||'Bepaal de belangrijkste actie en hoe je die bevestigt.';
   const [evidence,acquisition,behaviour,events]=await Promise.all([
     tracker(pool,site,env[prefix+'TRACKER_ID']),ga4(site,days,env[prefix+'GA4_PROPERTY'],env),
-    clarity(site,env[prefix+'CLARITY_TOKEN']),conversions.report(pool,days,undefined,site)]);
-  return '<h2>'+site+'</h2><p>Begin bij de zoekopdracht. Vergelijk daarna de betrokkenheid per kanaal met contactacties. De bronnen gebruiken verschillende telmethoden en zijn niet per persoon gekoppeld.</p>'+
-    evidence+acquisition+behaviour+'<h2>Conversion &amp; Drop-off · eigen meting</h2><p>'+days+' kalenderdagen (UTC). Alleen met toestemming. Klikken zijn geen bevestigde aanvragen.</p>'+events;
+    clarity(site,env[prefix+'CLARITY_TOKEN']),conversions.report(pool,days,undefined,site,env)]);
+  return '<h2>'+site+'</h2><p><b>Conversiedoel</b> · '+escape(goal)+'</p><p>Begin bij de zoekopdracht. Vergelijk daarna de betrokkenheid per kanaal met contactacties. De bronnen gebruiken verschillende telmethoden en zijn niet per persoon gekoppeld.</p>'+
+    evidence+acquisition+behaviour+'<h2>Conversion &amp; Drop-off · eigen meting</h2><p>'+days+' kalenderdagen (UTC). Alleen met toestemming. Klikken zijn geen bevestigde aanvragen.</p>'+events+worksheet(site,goal,days);
+}
+function worksheet(site,goal,days){
+  const questions=[
+    ['1. Observatie','Welke pagina en stap vallen op? Noteer de bron, periode, aantallen en de noemer van je percentage.'],
+    ['2. Alternatieve verklaring','Controleer eerst toestemming, meetfouten, verkeersmix en mobiel gebruik. Wat kan het verschil nog meer verklaren?'],
+    ['3. Hypothese','Als ik … verander voor …, verwacht ik … omdat … . Welk resultaat spreekt dit tegen?'],
+    ['4. Test','Kies één verandering en een vergelijkingsgroep. Noteer startdatum, looptijd en vooraf gekozen succescriterium.'],
+    ['5. Evaluatie','Vergelijk bevestigde aanvragen per geschikte sessie met de uitgangssituatie. Controleer ook leadkwaliteit. Wat blijft onzeker?'],
+    ['6. Besluit','Behouden, verder onderzoeken of terugdraaien? Leg het bewijs en de volgende controledatum vast.'],
+  ];
+  return '<section class="case" data-site="'+site+'"><h2>CRO-werkblad · '+site+'</h2><p>'+escape(goal)+' · '+days+' dagen</p>'+
+    '<details><summary>Hoe interpreteer ik de signalen?</summary><ul>'+
+    '<li>Veel vertoningen en weinig klikken? Controleer positie, zoekintentie en titel voordat je de landingspagina wijzigt.</li>'+
+    '<li>Wel betrokkenheid, weinig contactacties? Bekijk de volgende stap op mobiel en vergelijk de route met de CRO-audit.</li>'+
+    '<li>Veel pogingen, weinig bevestigingen? Test validatie en verzending. Controleer ook de meetcode.</li>'+
+    '<li>Vergelijk alleen cijfers met dezelfde definitie en periode. Een verschil vóór en na een wijziging kan ook door seizoen of kanaalmix komen.</li></ul></details>'+
+    questions.map(([label,hint])=>'<label>'+label+'<textarea autocomplete="off" rows="3" placeholder="'+hint+'"></textarea></label>').join('')+
+    '<p>Gebruik geen persoonsgegevens. Download het werkblad vóór je van website of periode wisselt. Invoer wordt niet op de server opgeslagen.</p>'+
+    '<button type="button">Werkblad downloaden</button> <span role="status"></span></section>';
 }
 module.exports={navigation,report};

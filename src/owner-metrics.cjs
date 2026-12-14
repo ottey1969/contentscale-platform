@@ -110,7 +110,7 @@ function register(app, pool, key) {
     const days = req.query.days ?? '7';
     if (!['7', '30', '90'].includes(days)) return res.sendStatus(400);
     const site=req.query.site??'';
-    if(site!=='' && !sites.sites.includes(site))return res.sendStatus(400);
+    if(site!=='' && !sites.projects().has(site))return res.sendStatus(400);
     const at = new Date().toISOString();
     const cards = site?[]:await Promise.all(
       sources.map((s) => card(pool, Number(days), at, s)),
@@ -118,6 +118,9 @@ function register(app, pool, key) {
     res.send(`<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <title>Conversion Intelligence · ContentScale</title>
  <style>body{max-width:980px;margin:4vh auto;padding:16px;background:#f1f6f8;color:#173349;font:16px/1.55 system-ui}h1{font-size:clamp(25px,5vw,38px)}a{color:#00685f;margin-right:15px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:16px;margin:24px 0}section{background:white;border-radius:14px;padding:20px}h2{font-size:19px;margin-top:0}div{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #dde7ef;padding:9px 0}b{color:#00685f}
+ .case{border-top:4px solid #00685f;margin:16px 0}.case label{display:block;font-weight:650;margin-top:12px}.case textarea{display:block;box-sizing:border-box;width:100%;font:inherit;border:1px solid #9db6c7;border-radius:8px;padding:10px}
+ .case button{background:#00685f;color:white;padding:12px;font:inherit;border:0;border-radius:8px;cursor:pointer}
+ @media(prefers-reduced-motion:no-preference){.case button{transition:transform .15s}.case button:hover{transform:translateY(-2px)}.case button:active{transform:scale(.97)}}
  article{overflow:auto;background:white;border-radius:12px}table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:12px;text-align:left;border-bottom:1px solid #dde7ef;vertical-align:top;overflow-wrap:anywhere;min-width:90px}th{background:#e1f2ee;color:#11504e}td:first-child{min-width:160px}h2{margin-top:30px}nav{margin-bottom:12px}
  .periods{display:flex;gap:8px;flex-wrap:wrap}
  .periods a{display:inline-flex;align-items:center;gap:7px;margin:0;background:white;border:1px solid #b6ccd3;border-radius:10px;padding:10px 14px;text-decoration:none;font-weight:650;transition:transform .16s,background .16s,box-shadow .16s}
@@ -158,6 +161,23 @@ function register(app, pool, key) {
    timer=setTimeout(()=>{resetPeriod();note.textContent='Het laden duurt langer. Kies de periode opnieuw als de pagina niet opent.'},20000);
  }));
  window.addEventListener('pageshow',resetPeriod);
+ window.addEventListener('DOMContentLoaded',()=>{
+   const box=document.querySelector('.case');
+   if(!box)return;
+   const status=box.querySelector('[role=status]');
+   box.querySelector('button').onclick=()=>{
+     try{
+       const body=[box.querySelector('h2').textContent,box.querySelector('p').textContent,new Date().toISOString(),
+         ...Array.from(box.querySelectorAll('textarea'),el=>el.labels[0].innerText+' — '+el.value)];
+       const a=document.createElement('a');
+       a.href=URL.createObjectURL(new Blob([body.join('\\n\\n')],{type:'text/plain;charset=utf-8'}));
+       a.download='CRO-'+box.dataset.site+'.txt';
+       a.click();
+       setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+       status.textContent='✓ Download aangevraagd';
+     }catch{status.textContent='Kopieer je notities voordat je de pagina verlaat.'}
+   };
+ });
  </script>
  ${site?await intelligence.report(pool,site,Number(days)):`<main>${cards.join('')}</main>
  ${await traffic.report(pool,days)}

@@ -109,3 +109,38 @@ test('downloadable plugin includes the optional pilot',()=>{
   const zip=require('../src/wp-connect-plugin-zip.cjs').buildPluginZip().toString('latin1');
   for(const file of ['conversions.php','conversions.js'])assert.ok(zip.includes('contentscale-connect/'+file));
 });
+test('custom websites use separate goals and permit only configured origins on the count endpoint',async()=>{
+  const env={CS_CI_SITES:JSON.stringify([{host:'example.org',key:'STORE',goal:'Offerte <test>'},
+    {host:'*.example.org',key:'WILD'},{host:'second.org',key:'STORE'},{host:'bad/path',key:'BAD'}])};
+  const {projects}=require('../src/site-conversions.cjs');
+  assert.deepEqual([...projects(env).keys()].slice(3),['example.org']);
+  const app=express(),writes=[];
+  register(app,{query:async(sql,args)=>writes.push(args)},true,env);
+  const post=host=>request(app).post('/api/site-conversions').set('Host','app.contentscale.site')
+    .set('Origin','https://'+host).type('text/plain').send(JSON.stringify({analytics:true,page:'home',event:'view'}));
+  await post('other.example.org').expect(403);
+  await post('example.org').expect('Access-Control-Allow-Origin','https://example.org').expect(204);
+  assert.deepEqual(writes.at(-1),['example.org','home','view']);
+  const html=await require('../src/conversion-intelligence.cjs').report({},'example.org',7,env);
+  assert.match(html,/Offerte &#60;test&#62;/);
+  assert.match(html,/Hypothese/);
+  assert.doesNotMatch(html,/<test>/);
+});
+test('other CMS integration waits for explicit consent and honours privacy preferences',()=>{
+  const raw=require('fs').readFileSync(require.resolve('../wordpress/contentscale-connect/conversions.js'),'utf8');
+  const calls=[],listeners={};
+  const document={currentScript:{dataset:{csConsent:'explicit'}},visibilityState:'visible',addEventListener:(k,v)=>{listeners[k]=v}};
+  const window={};window.top=window;
+  const navigator={globalPrivacyControl:true};
+  require('vm').runInNewContext(raw,{document,window,location:new URL('https://example.org'),navigator,URL,fetch:async(url,opts)=>calls.push(opts)});
+  window.csConversionConsent=()=>true;
+  listeners['cs:conversion-consent']();
+  assert.equal(calls.length,0);
+  navigator.globalPrivacyControl=false;
+  listeners['cs:conversion-consent']();
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].headers['Content-Type'],'text/plain');
+  window.csConversionConsent=()=>false;
+  listeners.click({isTrusted:true,target:{closest:()=>new URL('tel:123')}});
+  assert.equal(calls.length,1);
+});
