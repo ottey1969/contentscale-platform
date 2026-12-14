@@ -8,6 +8,18 @@
 const MONEY = /(?:[€$£]\s?\d[\d.,]*(?:\s?(?:k|mil|million|millones))?|\d[\d.,]*\s?(?:k\s?)?(?:€|eur\b|euros?\b|usd\b|dólares\b|\$|£))/gi;
 const PERCENT = /\d[\d.,]*\s?%/g;
 const RANGE = /(\d[\d.,]*)\s?(?:€|eur|euros?|%)?\s?(?:-|–|—|a|to|tot|y)\s?([€$£]?\s?\d[\d.,]*)(?:\s?(?:€|eur\b|euros?\b|%))?/gi;
+// Measurements (owner 2026-12-14, "doorzichtig zeil": "0,5 mm tot 1 mm aanbevolen" came only from AI answers): a size,
+// weight or volume in the writer-facing copy needs a source page too. "0,5 mm", "630 gr/m²", "0,5 tot 1 mm", "0,3 mm - 1 mm+".
+const UNIT = '(?:mm|cm|µm|micron|m²|m2|m³|m3|g\\/m²|g\\/m2|gr\\/m²|gr\\/m2|gram|kg|g|m|l|liter|ltr)';
+const MEASURE = new RegExp('(\\d[\\d.,]*)\\s?(' + UNIT + ')(?![\\p{L}\\d])', 'giu');
+const MEASURE_RANGE = new RegExp('(\\d[\\d.,]*)\\s?(?:' + UNIT + ')?\\s?(?:-|–|—|tot|to|a|hasta|bis)\\s?(\\d[\\d.,]*)\\s?(' + UNIT + ')(?![\\p{L}\\d])', 'giu');
+const unitOf = u => String(u || '').toLowerCase().replace('gr/', 'g/').replace('m2', 'm²').replace('m3', 'm³').replace(/^(?:liter|ltr)$/, 'l');
+function measuresIn(text) {
+  const out = [], t = String(text || '');
+  for (const r of t.matchAll(MEASURE_RANGE)) { const u = unitOf(r[3]); out.push([r[1], u], [r[2], u]); }
+  for (const m of t.matchAll(MEASURE)) out.push([m[1], unitOf(m[2])]);
+  return out;
+}
 
 // Currency of an amount (owner 2026-11-13: a Dutch-language Brief wrote "€175" and counted "$175" on an American page as
 // its source). The number alone is not enough: an amount is supported only in the same currency.
@@ -37,20 +49,23 @@ function claimsOf(brief) {
     ['quick_facts', (Array.isArray(b.quick_facts) ? b.quick_facts : []).map(f => f && (f.label + ': ' + f.value)).join(' · ')],
     ['meta_description', (b.meta_package || {}).meta_description || ''],
     // The blueprint's citation hooks are lifted by AI systems too (owner 2026-11-12: "500 € … 15.000 €" stayed in a hook).
-    ['citation_hook', [].concat(b.definitive_outline || [], b.page_blueprint || []).map(x => x && x.citation_hook).filter(Boolean).join(' ')]];
+    ['citation_hook', [].concat(b.definitive_outline || [], b.page_blueprint || []).map(x => x && x.citation_hook).filter(Boolean).join(' ')],
+    // The frequently asked questions are pasted as they are (owner 2026-12-14).
+    ['paa_questions', (Array.isArray(b.paa_questions) ? b.paa_questions : []).map(x => x && x.a).filter(Boolean).join(' ')]];
   const out = [];
   for (const [field, text] of fields) {
     const t = String(text || ''), seen = new Set();
     const found = [...(t.match(MONEY) || []).map(x => [x, currencyOf(x)]), ...(t.match(PERCENT) || []).map(x => [x, null])];
     for (const r of t.matchAll(RANGE)) if (/[€$£%]|eur/i.test(r[0])) { const c = /%/.test(r[0]) ? null : currencyOf(r[0]); found.push([r[1], c], [r[2], c]); }
     for (const [f, currency] of found) for (const n of numbersIn(f)) { const k = field + ':' + n; if (!seen.has(k) && Number(n) > 0) { seen.add(k); out.push({ field, number: n, text: String(f).trim(), currency }); } }
+    for (const [f, unit] of measuresIn(t)) for (const n of numbersIn(f)) { const k = field + ':' + n; if (!seen.has(k) && Number(n) > 0) { seen.add(k); out.push({ field, number: n, text: String(f).trim() + ' ' + unit, currency: null, unit }); } }
   }
   return out;
 }
 // Where a number may come from: verified evidence, verified business facts, the captured competitor rows.
 function supportCorpus(brief) {
   const b = brief || {}, fs = b.fact_safety || {};
-  return [b.evidence, b.price_facts, b.evidence_research && b.evidence_research.approved, fs.verified_business_facts_used, b.competitor_table, b.brand_facts]
+  return [b.evidence, b.price_facts, b.measurement_facts, b.evidence_research && b.evidence_research.approved, fs.verified_business_facts_used, b.competitor_table, b.brand_facts]
     .map(x => x == null ? '' : typeof x === 'string' ? x : JSON.stringify(x)).join(' ');
 }
 // Amounts in the support corpus with their currency: "number|EUR". A claim in euros is not supported by the same number in
@@ -68,7 +83,7 @@ function unverifiedNumbers(brief) {
   const bad = claimsOf(brief).filter(c => !supported(c));
   // One entry per number, with every field it appears in.
   const by = new Map();
-  for (const c of bad) { const e = by.get(c.number) || { number: c.number, text: c.text, fields: [], currency: c.currency || null }; if (!e.fields.includes(c.field)) e.fields.push(c.field); by.set(c.number, e); }
+  for (const c of bad) { const e = by.get(c.number) || Object.assign({ number: c.number, text: c.text, fields: [], currency: c.currency || null }, c.unit ? { unit: c.unit } : {}); if (!e.fields.includes(c.field)) e.fields.push(c.field); by.set(c.number, e); }
   return [...by.values()];
 }
 // A "statistic" that is a marketing self-description (years of experience, "helps you", client counts of an agency list) is
@@ -85,14 +100,16 @@ const variants = n => { const v = Number(n); if (!Number.isFinite(v)) return [];
   if (!Number.isInteger(v)) out.add(String(n).replace('.', ','));
   return [...out]; };
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-function findOnPage(text, number, currency) {
+function findOnPage(text, number, currency, unit) {
   const t = String(text || '').replace(/\s+/g, ' ');
   for (const form of variants(number)) {
     const re = new RegExp('(?<![\\d.,])' + esc(form) + '(?![\\d]|[.,]\\d)', 'g'); let m;
     while ((m = re.exec(t))) {
       const around = t.slice(Math.max(0, m.index - 14), m.index + form.length + 14);
-      if (!/[€$£]|\beur(?:os?)?\b|\busd\b/i.test(around)) continue;
-      if (currency && currencyOf(around) !== currency) continue; // $175 on the page is no source for €175
+      // A measurement needs its unit right after the number ("0,5 mm", "0,5mm"); a price needs its currency.
+      if (unit) { if (!measuresIn(t.slice(m.index, m.index + form.length + 10)).some(([, u]) => u === unit)) continue; }
+      else if (!/[€$£]|\beur(?:os?)?\b|\busd\b/i.test(around)) continue;
+      if (!unit && currency && currencyOf(around) !== currency) continue; // $175 on the page is no source for €175
       let a = Math.max(0, m.index - 170), b = Math.min(t.length, m.index + form.length + 170);
       while (a > 0 && t[a - 1] !== ' ') a--; while (b < t.length && t[b] !== ' ') b++;
       return t.slice(a, b).trim();
@@ -104,7 +121,7 @@ function verifyOnPages(unverified, pages, { onTopic = () => true } = {}) {
   const verified = [], left = [];
   for (const u of unverified || []) {
     let hit = null;
-    for (const p of pages || []) { if (!p || !onTopic(p)) continue; const ex = findOnPage(p.text, u.number, u.currency); if (ex) { hit = { number: u.number, text: u.text, excerpt: ex, source_url: p.url, source_title: p.title || '' }; break; } }
+    for (const p of pages || []) { if (!p || !onTopic(p)) continue; const ex = findOnPage(p.text, u.number, u.currency, u.unit); if (ex) { hit = { number: u.number, text: u.text, excerpt: ex, source_url: p.url, source_title: p.title || '', kind: u.unit ? 'measurement' : 'price' }; break; } }
     if (hit) verified.push(hit); else left.push(u);
   }
   return { verified, left };
@@ -113,8 +130,8 @@ function verifyOnPages(unverified, pages, { onTopic = () => true } = {}) {
 function removeUnverified(brief, left) {
   const nums = new Set((left || []).map(x => x.number)), removed = [];
   if (!nums.size || !brief) return removed;
-  const hasBad = t => [...(String(t || '').match(MONEY) || []), ...(String(t || '').match(PERCENT) || []), ...[...String(t || '').matchAll(RANGE)].filter(r => /[€$£%]|eur/i.test(r[0])).flatMap(r => [r[1], r[2]])]
-    .some(f => [...numbersIn(f)].some(n => nums.has(n)));
+  const hasBad = t => [...(String(t || '').match(MONEY) || []), ...(String(t || '').match(PERCENT) || []), ...[...String(t || '').matchAll(RANGE)].filter(r => /[€$£%]|eur/i.test(r[0])).flatMap(r => [r[1], r[2]]),
+    ...measuresIn(t).map(([f]) => f)].some(f => [...numbersIn(f)].some(n => nums.has(n)));
   const sentences = t => String(t || '').split(/(?<=[.!?])\s+(?=[A-ZÁÉÍÓÚÑ¿¡"“])/);
   const clean = (t, field) => { const keep = []; for (const x of sentences(t)) { if (hasBad(x)) removed.push({ field, text: x }); else keep.push(x); } return keep.join(' ').trim(); };
   const op = brief.opening_passage;
@@ -127,6 +144,10 @@ function removeUnverified(brief, left) {
   for (const list of [brief.definitive_outline, brief.page_blueprint]) if (Array.isArray(list)) for (const sec of list)
     if (sec && typeof sec.citation_hook === 'string' && hasBad(sec.citation_hook)) sec.citation_hook = clean(sec.citation_hook, 'citation_hook');
   if (Array.isArray(brief.quick_facts)) brief.quick_facts = brief.quick_facts.filter(f => { const t = f && (f.label + ': ' + f.value); if (f && hasBad(t)) { removed.push({ field: 'quick_facts', text: t }); return false; } return true; });
+  // A frequently asked question keeps its answer without the unverified sentences; an answer left empty takes its question.
+  if (Array.isArray(brief.paa_questions)) brief.paa_questions = brief.paa_questions.filter(x => {
+    if (!x || typeof x.a !== 'string' || !hasBad(x.a)) return true;
+    x.a = clean(x.a, 'paa_questions'); return !!x.a; });
   return removed;
 }
 
