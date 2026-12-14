@@ -7,35 +7,7 @@ const {
 } = require('./gsc-report/site-audit.cjs');
 const { fetchPublicGrowthHtml } = require('./growth-public-html-reader.cjs');
 const MAX = 500;
-const categories = [
-  [
-    'Registratie',
-    /register|registr|sign[-_]?up|aanmeld|open[-_]?(an[-_]?)?account|abrir[-_]cuenta/,
-  ],
-  [
-    'Contact',
-    /contact|call-us|offerte|quote|afspraak|booking|presupuesto|consulta/,
-  ],
-  ['Prijzen', /pricing|prices?|fees|tarie|prijzen|precio|tarifa/],
-  [
-    'Juridisch',
-    /privacy|legal|cookie|disclaimer|terms|voorwaarden|condiciones/,
-  ],
-  ['Blog', /blog|news|nieuws|noticias|artic|insight|kennisbank/],
-  ['Producten', /product|shop|winkel|tienda|funds?|fondsen|fondos/],
-  [
-    'Diensten',
-    /service|dienst|servicio|invest|beleggen|inversi|trading|solutions/,
-  ],
-  [
-    'Landingspagina’s',
-    /landing|campaign|campagne|oferta|aanbieding|demo|trial/,
-  ],
-];
-function classify(path) {
-  if (/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/?)?$/.test(path)) return 'Homepage';
-  return categories.find(([, pattern]) => pattern.test(path))?.[0] || 'Overig';
-}
+const { classify } = require('./cro-paths.cjs');
 function safe(raw, origin, robots) {
   try {
     const url = new URL(raw);

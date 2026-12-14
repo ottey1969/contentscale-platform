@@ -411,7 +411,7 @@
 
         <select id="mode" aria-label="Auditkeuze">
           <option value="quick">Quick Audit · maximaal 10</option>
-          <option value="commercial" selected>Commerciële audit</option>
+          <option value="commercial" selected>Conversiegerichte audit (CRO)</option>
           <option value="custom">Eigen selectie</option>
           <option value="full">Volledige inventaris</option>
         </select>
@@ -425,7 +425,7 @@
       </div>
       <p>
         <small
-          >De indeling is een voorstel op basis van de URL. Controleer je
+          >De conversiegerichte audit kiest de startpagina, commerciële pagina’s en maximaal 10 informatieve pagina’s binnen de taalkeuze. De indeling is een voorstel op basis van de URL. Controleer je
           selectie. Een taalkeuze maakt de selectie opnieuw op basis van de eerste URL-map. Zoeken en paginatype beperken alleen de zichtbare regels.</small
         >
       </p>
@@ -846,9 +846,36 @@
       const proof = refs(p=>p.trust);
       if (proof) issue('trust-context','P3',tr('Vertrouwen|Trust|Confianza'),proof,
         tr('Controleer bij de actie wie de review gaf of welke voorwaarden voor de garantie gelden.|Check the review source or warranty terms near the action.|Verifica la fuente de la reseña o las condiciones de la garantía junto a la acción.'),low,'Content');
+      const contentTitle=tr('Informatie → aanbod → contact|Information → offer → contact|Información → oferta → contacto');
+      const contentRows=[];
+      let complete=0;
+      const gaps=[],missing=[],navigation=[];
+      pages.forEach((p,i)=>{
+        const r=p.contentRoute;
+        if(!r)return;
+        const path=r.steps.map(ref).join(' → ');
+        if(r.goal) complete++;
+        if(!path) missing.push(ref(i));
+        else if(!r.goal) gaps.push(ref(i));
+        if(['nav','footer','header'].includes(r.region)) navigation.push(ref(i));
+        const label=path ? (r.label || '—')+(r.region?' · HTML '+r.region:'') : '—';
+        contentRows.push({
+          id:'article-'+i,
+          cells:[ref(i)+' · '+tr('Informatie|Information|Información'),label,
+            path || tr('Geen directe link naar aanbod gezien|No direct offer link observed|Sin enlace directo a la oferta en la muestra'),
+            r.goal ? goalNames[r.goal] : path ? tr('Contact niet gezien|Contact not observed|Contacto no observado') : review],
+        });
+      });
+      if(missing.length) issue('article-offer','P2',contentTitle,missing.join(', '),
+        tr('Controleer of een relevante dienst of een product aansluit bij de lezersvraag. Test een beschrijvende link in de tekst.|Check which offer fits the reader’s question. Test a descriptive link in the article.|Comprueba qué oferta responde a la pregunta del lector. Prueba un enlace descriptivo en el texto.'),low,'Content');
+      if(gaps.length) issue('article-contact','P2',contentTitle,gaps.join(', '),
+        tr('Volg de aanbodlink en controleer de vervolgstap naar contact of registratie buiten de steekproef.|Follow the offer link and check for a contact or registration step beyond the sample.|Sigue el enlace a la oferta y revisa el acceso al contacto o registro fuera de la muestra.'),low,ux);
+      if(navigation.length) issue('article-nav','P3',contentTitle,navigation.join(', '),
+        tr('Controleer of de gevonden navigatielink ook in de tekst past. Test hem bij de relevante passage.|Check whether the navigation link also fits the article. Test it next to the relevant passage.|Comprueba si el enlace de navegación encaja en el artículo. Pruébalo junto al párrafo relevante.'),low,'Content');
       findings.sort((a, b) => a.level.localeCompare(b.level));
       const startIndex=pages.findIndex(p=>p.network?.depth===0);
       const summaries = [
+        ...(contentRows.length?[[contentTitle,complete+' / '+contentRows.length+' · '+tr('HTML-route gevonden, zie 03|HTML path observed, see 03|Ruta HTML observada, ver 03'),review]]:[]),
         ...(network?[[clickLabel,startIndex<0?tr('Startpagina buiten selectie|Start page outside sample|Página inicial fuera de la muestra'):route(startIndex),review]]:[]),
         [
           journey,
@@ -1057,7 +1084,7 @@
             sync.push(refresh);
             refresh();
           }
-          if (n===3) {
+          if (n===3 && !id.startsWith('article-')) {
             const action=actions.get(cells[2]);
             const regions=action.regions;
             if(regions.size) add(fields[1],'small','HTML · '+[...regions].join(', '),'path');
@@ -1134,7 +1161,7 @@
           tr('Bestemming|Destination|Destino'),
           state,
         ],
-        routes.map((a) => ({
+        [...contentRows, ...routes.map((a) => ({
           id: a.id,
           cells: [
             a.from.join(', '),
@@ -1146,7 +1173,8 @@
                 ? verified
                 : tr('Niet bevestigd|Unconfirmed|Sin confirmar'),
           ],
-        })),
+        }))],
+        contentRows.length ? 'Per informatieve URL staat hier een voorbeeld via een directe link naar een aanbodpagina en zo mogelijk verder naar een contactoptie. Nummers verwijzen naar 02. De indeling volgt de URL. Bezoekersgedrag is niet gemeten.|Each informational URL shows one observed direct offer link where available, followed by a contact option if found. Numbers refer to 02. Types are inferred from URLs. Visitor behaviour was not measured.|Cada URL informativa muestra un enlace directo a una oferta y una opción de contacto cuando se encuentran. Los números remiten a 02. El tipo se deduce de la URL. No se midió el comportamiento.' :
         'Volg het paginanummer uit tabel 02 via de actie naar de bestemming. HTML geeft de structuur aan. Controleer zichtbaarheid op mobiel.|Follow the page number in table 02 through the action to its destination. HTML regions describe structure. Verify mobile visibility.|Sigue el número de la tabla 02 por la acción hasta su destino. HTML indica la estructura. Verifica la visibilidad en móvil.',
       );
       table(
@@ -1287,7 +1315,7 @@
     function count() {
       $('selectionCount').textContent =
         chosen.size +
-        ' geselecteerd · ' +
+        ' geselecteerd · ' + [...chosen].filter(i=>catalog.items[i].type==='Blog').length + ' informatief · ' +
         visible.length +
         ' zichtbaar · ' +
         catalog.items.length +
@@ -1325,7 +1353,7 @@
           else chosen.delete(index);
           count();
         };
-        add(row, 'td', item.type);
+        add(row, 'td', item.type==='Blog'?'Informatief':item.type);
         add(row, 'td', item.url);
         const cell=add(row,'td','');
         const info=add(cell,'details','');
@@ -1343,7 +1371,15 @@
     function preset() {
       const mode = $('mode').value;
       chosen = new Set();
+      let articles=0;
       catalog.items.forEach((item, i) => {
+        if(mode==='commercial' && inScope(item) && item.type==='Blog'){
+          if(articles<10 || item.url===catalog.start) {
+            chosen.add(i);
+            articles++;
+          }
+          return;
+        }
         if (
           inScope(item) && (mode === 'full' ||
           (mode === 'quick' && chosen.size < 10) ||
@@ -1407,7 +1443,7 @@
       add(categories, 'option', 'Alle typen').value = '';
       for (const type of new Set(job.items.map((x) => x.type))) {
         const total = job.items.filter((x) => x.type === type).length;
-        add(categories, 'option', type + ' · ' + total).value = type;
+        add(categories, 'option', (type==='Blog'?'Informatief':type) + ' · ' + total).value = type;
       }
       $('mode').value = 'commercial';
       preset();
