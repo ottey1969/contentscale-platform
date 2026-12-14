@@ -46,3 +46,46 @@ test('inventory scope, registration advice and A4 output in all report languages
   assert.equal(await page.$eval('#report tbody tr',e=>getComputedStyle(e).display),'none');
   assert.deepEqual(errors,[]);
 });
+
+test('CRO and Conversion Intelligence respect reduced motion and prevent duplicate actions', async t=>{
+  const browser=await require('puppeteer').launch({
+    executablePath:process.env.CHROME_BIN || '/usr/bin/google-chrome',
+    args:['--no-sandbox'],
+  });
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  await page.goto(pathToFileURL(require.resolve('../src/cro-audit.html')).href);
+  await page.evaluate(()=>{
+    window.fetch=()=>new Promise(resolve=>{window.complete=()=>resolve({ok:false,status:429})});
+    document.querySelector('#url').value='https://example.org/';
+    document.querySelector('#run').click();
+  });
+  const animation=selector=>page.$eval(selector,el=>getComputedStyle(el,'::before').animationName);
+  assert.equal(await animation('#run'),'turn');
+  await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+  assert.equal(await animation('#run'),'none');
+  await page.evaluate(()=>window.complete());
+  await page.waitForSelector('#run[data-state=error]:enabled');
+  const key='b'.repeat(32), exp=String(Date.now()+60000);
+  const app=require('express')();
+  require('../src/owner-overview.cjs').registerOwnerOverview(app,{query:async()=>({rows:[]})},{adminKey:key});
+  const response=await require('supertest')(app).get('/owner/metrics?days=7')
+    .set('Cookie','gf_admin='+exp+'.'+require('../src/owner-session.cjs').sign(key,exp)).expect(200);
+  await page.setRequestInterception(true);
+  page.on('request',req=>req.respond({status:200,contentType:'text/html; charset=utf-8',
+    headers:{'content-security-policy':response.headers['content-security-policy']},body:response.text}));
+  await page.goto('https://example.org/owner/metrics');
+  const clicks=await page.evaluate(()=>{
+    const link=document.querySelector('a[href="?days=30"]');
+    const blocked=[];
+    document.addEventListener('click',e=>{blocked.push(e.defaultPrevented);e.preventDefault()});
+    link.click();link.click();
+    return blocked;
+  });
+  assert.deepEqual(clicks,[false,true]);
+  assert.equal(await animation('.periods [aria-busy]'),'none');
+  await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'no-preference'}]);
+  assert.equal(await animation('.periods [aria-busy]'),'rotate');
+  await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+  assert.equal(await page.$('.periods [aria-busy]'),null);
+});
