@@ -324,16 +324,31 @@
       </select>
     </form>
     <div class="row">
-      <button id="discover" type="button">Vind pagina’s via sitemap</button>
+      <button id="discover" type="button">Website inventariseren</button>
       <button id="stopJob" hidden type="button">Stoppen</button>
       <progress hidden id="work" aria-label="Voortgang"></progress>
     </div>
     <p id="status" role="status"></p>
     <small
-      >Directe audit · maximaal 30 pagina’s via interne links. Sitemap · tot 500
+      >Directe audit · maximaal 30 pagina’s via interne links. Inventaris · tot 500
       geschikte URL’s op dezelfde HTTPS-host, aangevuld met interne links.
       Gebruik de definitieve URL zonder parameters.</small
     >
+    <section hidden id="originPanel">
+      <h2>Hoe zijn de URL’s gevonden?</h2>
+      <div id="originTotals" class="grid"></div>
+      <p id="originNote"></p>
+      <details>
+        <summary>Bekijk controles en nieuwe URL’s per stap</summary>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Controle</th><th>Adres</th><th>Resultaat</th><th>Nieuwe URL’s</th></tr></thead>
+            <tbody id="originChecks"></tbody>
+          </table>
+        </div>
+        <small>De start-URL telt apart. Herhalingen zijn al bekende URL’s. De lezer voegt dezelfde link op één pagina vooraf samen. Uitgesloten telt afgewezen kandidaten na die eerste selectie.</small>
+      </details>
+    </section>
     <section hidden id="inventory">
       <h2>Pagina’s selecteren</h2>
       <p id="coverage"></p>
@@ -371,7 +386,8 @@
               <th>Scan</th>
               <th>Type</th>
               <th>URL</th>
-              <th>Bron</th>
+              <th>Bron en herkomst</th>
+              <th>Klikdiepte</th>
             </tr>
           </thead>
           <tbody id="choices"></tbody>
@@ -1169,7 +1185,16 @@
         };
         add(row, 'td', item.type);
         add(row, 'td', item.url);
-        add(row, 'td', item.sources.join(' + '));
+        const cell=add(row,'td','');
+        const info=add(cell,'details','');
+        add(info,'summary',item.sources.join(' + '));
+        if(item.sources.includes('Start'))add(info,'p','Ingevoerde startpagina');
+        if(item.mapUrl)add(info,'p','Sitemap · '+item.mapUrl);
+        if(item.parent){
+          add(info,'p','Vanaf · '+item.parent);
+          add(info,'p','Linktekst · '+(item.anchor||'Niet gevonden'));
+        }
+        add(row,'td',String(item.depth??'—'));
       });
       count();
     }
@@ -1187,6 +1212,21 @@
       });
       choices();
     }
+    function provenance(job){
+      if(!job.checks)return;
+      $('originPanel').hidden=false;
+      const grid=$('originTotals'),body=$('originChecks');
+      grid.replaceChildren();body.replaceChildren();
+      const t=job.totals;
+      for(const [label,value] of [['Unieke URL’s',job.found],['Via sitemap',t.maps],['Via interne links',t.links],['Via beide',t.both]]){
+        add(add(grid,'div',label),'strong',String(value));
+      }
+      $('originNote').textContent='De bronkolommen overlappen. Elke URL telt één keer in het totaal. Herhalingen · '+t.duplicates+' · Uitgesloten kandidaten · '+t.excluded;
+      for(const check of job.checks){
+        const row=add(body,'tr','');
+        for(const value of [check.kind,check.url,check.status,check.added])add(row,'td',String(value));
+      }
+    }
     function displayInventory(job) {
       catalog = job;
       $('url').value = job.start;
@@ -1199,14 +1239,14 @@
         ' URL’s · ' +
         job.validMaps +
         ' leesbare sitemapbestanden. ' +
-        (!job.validMaps ? 'Alleen interne navigatie gevonden. ' : '') +
+        (!job.validMaps ? 'Geen bruikbare sitemap aangetroffen bij deze controles. ' : '') +
         (job.partial
           ? 'Onvolledige inventaris door een limiet of leesfout. '
           : '') +
         (job.navigationSample
           ? 'De interne navigatie is steekproefsgewijs onderzocht. '
           : '') +
-        'Externe hosts, redirects, URL’s met parameters en uitgesloten paden worden niet gevolgd.';
+        'Klik op de bron voor de herkomst. Klikdiepte is de kortste waargenomen route vanaf de startpagina. Een streepje betekent onbekend. Externe hosts, redirects en URL’s met parameters worden niet gevolgd.';
       const categories = $('category');
       categories.replaceChildren();
       add(categories, 'option', 'Alle typen').value = '';
@@ -1230,6 +1270,7 @@
     function resetInventory() {
       catalog = null;
       $('inventory').hidden = true;
+      $('originPanel').hidden=true;
     }
     $('url').oninput = resetInventory;
     async function requestJob(path, body) {
@@ -1288,7 +1329,7 @@
         active = id;
         while (true) {
           const job = await requestJob(jobs + '/' + id);
-          if (job.state !== 'running') pending(null);
+          if (job.state !== 'running') {pending(null);provenance(job)}
           if (job.state === 'error') throw Error(job.error);
           if (job.state !== 'running') {
             if (job.result) show({ ...job.result, omit: [] });
@@ -1318,9 +1359,7 @@
               ' mislukt';
           } else
             $('status').textContent =
-              'Sitemaps en links onderzoeken · ' +
-              job.found +
-              ' URL’s gevonden';
+              (job.phase||'Inventariseren')+' · '+job.found+' unieke URL’s · via sitemap '+(job.totals?.maps||0)+' · via links '+(job.totals?.links||0)+' · via beide '+(job.totals?.both||0);
           await new Promise((resolve) => setTimeout(resolve, 900));
         }
       } catch (err) {
