@@ -158,12 +158,20 @@ function inspect({ html, final_url, truncated }) {
   p.tags = [...signals];
   return p;
 }
-async function audit(raw, read = fetchPublicGrowthHtml, limit = 4) {
+async function audit(raw, read = fetchPublicGrowthHtml, limit = 4, scope = '') {
+  if (typeof scope !== 'string' || !/^(?:[a-z]{2}|-)?$/.test(scope)) throw Error('LANGUAGE_SCOPE');
+  function matches(url) {
+    if (!scope) return true;
+    const dir = new URL(url).pathname.split('/')[1].toLowerCase();
+    return (/^([a-z]{2})(?:-[a-z]{2})?$/.exec(dir)?.[1] || '-') === scope;
+  }
   if (![4, 10, 20, 30].includes(limit)) throw Error('URL_LIMIT');
   const start = target(raw);
   const deadline = Date.now() + 40000;
   const get = async url => inspect(await read(url, {limit:1500000, timeout:4500, redirects:3}));
+  if (!matches(start)) throw Error('LANGUAGE_SCOPE');
   const first = await get(start);
+  if (!matches(first.url)) throw Error('LANGUAGE_SCOPE');
   const origin = new URL(first.url).origin;
   const aliases=[[start,first.url]];
   const pages = [], failed = [], queue = new Map(), seen = new Set([start, first.url]);
@@ -174,7 +182,7 @@ async function audit(raw, read = fetchPublicGrowthHtml, limit = 4) {
     seen.add(page.url);
     queue.delete(page.url);
     for (const [href, priority] of links) {
-      if (seen.has(href) || queue.size >= 1000) continue;
+      if (!matches(href) || seen.has(href) || queue.size >= 1000) continue;
       queue.set(href, Math.max(priority, queue.get(href) || 0));
     }
   }
@@ -189,6 +197,10 @@ async function audit(raw, read = fetchPublicGrowthHtml, limit = 4) {
       if (r.status==='rejected' || new URL(r.value.url).origin!==origin) {
         failed.push({url:batch[i][0],status:require('./cro-paths.cjs').failureStatus(r.reason?.code)});
       } else {
+        if (!matches(r.value.url)) {
+          failed.push({url:batch[i][0],status:'LANGUAGE_SCOPE'});
+          return;
+        }
         aliases.push([batch[i][0],r.value.url]);
         if(!pages.some(p=>p.url===r.value.url)) include(r.value);
       }
@@ -226,12 +238,14 @@ function register(app, key, read) {
       if (busy || running()) return res.sendStatus(429);
       busy = true;
       try {
-        res.json(await audit(req.body?.url, read, req.body?.limit));
+        res.json(await audit(req.body?.url, read, req.body?.limit,req.body?.scope));
       } catch (e) {
         res
           .status(422)
           .json({
-            error: /^HTTP_\d{3}$/.test(e.code)
+            error: e.message==='LANGUAGE_SCOPE'
+              ? 'De startpagina past niet bij de taalmap. Kies een bijpassende URL of gebruik Website inventariseren.'
+              : /^HTTP_\d{3}$/.test(e.code)
               ? e.code
               : 'Check public HTTPS URL without query parameters or site availability.',
           });

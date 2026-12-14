@@ -84,13 +84,18 @@
       button[data-state=error] {background:#a32b23}
       button[data-state=success]::before {content:'✓ ';animation:appear .2s ease-out}
       button[data-state=error]::before {content:'! ';animation:appear .2s ease-out}
-      @keyframes turn {to{transform:rotate(360deg)}}
+      @keyframes turn {from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
       @keyframes appear {from{opacity:0}}
     }
     @media (prefers-reduced-motion:reduce) {
       button,button:enabled:hover,button:enabled:active {transition:none;transform:none;animation:none}
       button[aria-busy=true]::before,button[data-state]::before {animation:none}
+      button[aria-busy=true]::before {content:none}
+      #work:indeterminate {display:none}
     }
+    #selectionProgress {width:min(100%,16rem);height:12px;accent-color:#00685f}
+    #elapsed {font-variant-numeric:tabular-nums;color:#315465}
+    #selectedRun[aria-busy=true] {font-variant-numeric:tabular-nums}
     .row {
       display: flex;
       gap: 10px;
@@ -149,6 +154,12 @@
       .sheet th, .sheet td {hyphens:auto}
       .sheet th {word-break:normal}
       .sheet td .path {font-size:8pt}
+      .sheet:is(.plan,.findings) td:is(:nth-child(2),:nth-child(3)),
+      .sheet.plan td:nth-child(4) {overflow-wrap:normal;hyphens:none}
+      .sheet.plan td:nth-child(3), .sheet.findings td:nth-child(2) {min-width:16mm}
+      .sheet.plan td:nth-child(4), .sheet.findings td:nth-child(3) {min-width:24mm}
+      .sheet.plan td:nth-child(5) {min-width:29mm}
+      .sheet.findings td:nth-child(3).address {overflow-wrap:anywhere}
       .sheet h2, .sheet thead {break-after:avoid}
       .sheet td .flag {white-space:nowrap}
       section:has(#notes:empty):has(#images:empty) {
@@ -350,21 +361,31 @@
         <option value="20" selected>20 pagina’s</option>
         <option value="30">30 pagina’s</option>
       </select>
-      <button id="run">Directe audit</button
-      ><select id="lang" aria-label="Rapporttaal">
+    </form>
+    <div class="row">
+      <label>Paginataal via URL
+        <select id="localeScope">
+          <option value="">Alle mappen</option>
+          <option value="nl">NL</option><option value="en">EN</option>
+          <option value="es">ES</option><option value="ar">AR</option>
+          <option value="de">DE</option><option value="fr">FR</option>
+          <option value="-">Zonder taalcode</option>
+        </select>
+      </label>
+      <label>Rapporttaal <select id="lang" aria-label="Rapporttaal">
         <option>NL</option>
         <option>EN</option>
         <option>ES</option>
-      </select>
-    </form>
-    <div class="row">
+      </select></label>
+      <button id="run" form="scan">Directe audit</button>
       <button id="discover" type="button">Website inventariseren</button>
       <button id="stopJob" hidden type="button">Stoppen</button>
       <progress hidden id="work" aria-label="Voortgang"></progress>
     </div>
     <p id="status" role="status"></p>
     <small
-      >Directe audit · maximaal 30 pagina’s via interne links. Inventaris · tot 500
+      >Kies bijvoorbeeld EN voor /en/ en /en-gb/. De paginataal geldt voor de volgende audit. De rapporttaal kun je ook achteraf wijzigen.
+      Directe audit · maximaal 30 pagina’s via interne links. Inventaris · tot 500
       geschikte URL’s op dezelfde HTTPS-host, aangevuld met interne links.
       Gebruik de definitieve URL zonder parameters.</small
     >
@@ -387,7 +408,7 @@
       <h2>Pagina’s selecteren</h2>
       <p id="coverage"></p>
       <div class="row">
-        <label>Taal in URL <select id="localeScope"></select></label>
+
         <select id="mode" aria-label="Auditkeuze">
           <option value="quick">Quick Audit · maximaal 10</option>
           <option value="commercial" selected>Commerciële audit</option>
@@ -412,6 +433,8 @@
         <button id="selectShown">Selecteer zichtbaar</button>
         <button id="clearShown">Deselecteer zichtbaar</button>
         <button id="selectedRun">Start selectie</button>
+        <progress id="selectionProgress" value="0" hidden aria-label="Verwerkte pagina’s"></progress>
+        <small id="elapsed" hidden></small>
       </div>
       <p id="selectionCount" aria-live="polite"></p>
       <div class="scroll" style="max-height: 420px">
@@ -933,7 +956,7 @@
       const sync = [];
       const notes = (data.rowNotes ||= {});
       function table(n, title, headers, rows, description) {
-        const section = add(report, 'section', '', 'sheet');
+        const section = add(report, 'section', '', n===6?'sheet plan':n===4?'sheet findings':'sheet');
         add(section, 'h2', '0' + n + '   ' + tr(title));
         if (n===1) add(section,'p',focus,'focus');
         if (description) add(section, 'p', tr(description));
@@ -998,6 +1021,7 @@
           updateRow();
           const fields = cells.map((value, col) => {
             const cell = add(row, 'td', '');
+            if(n===4 && col===1 && /^https:/.test(value)) cell.className='address';
             const compact = (n===3 && (col===1 || col===2)) || (n===4 && col===1);
             const txt=String(value);
             if (compact && txt.length>62) add(cell,'span',txt,'tools');
@@ -1013,7 +1037,7 @@
             const refresh = () => {
               const included = related.filter((f) => !data.omit.includes(f.id));
               cells[1] = included
-                .map((f) => 'CRO-' + (findings.indexOf(f) + 1))
+                .map((f) => 'CRO‑' + (findings.indexOf(f) + 1))
                 .join(', ');
               fields[1].children[0].textContent = cells[1];
               fields[0].children[0].textContent = included[0]?.level || '—';
@@ -1132,7 +1156,7 @@
         findings.map((f, i) => ({
           id: f.id,
           editable: 3,
-          cells: ['CRO-' + (i + 1), f.area, f.evidence, f.how, f.effort],
+          cells: ['CRO‑' + (i + 1), f.area, f.evidence, f.how, f.effort],
         })),
         'Inspanning is een eerste inschatting.|Effort is a preliminary estimate.|El esfuerzo es una estimación inicial.',
       );
@@ -1267,7 +1291,7 @@
         visible.length +
         ' zichtbaar · ' +
         catalog.items.length +
-        ' gevonden';
+        ' gevonden' + (!visible.length?' · Geen overeenkomst. Pas de taal of filters aan.':'');
       $('selectedRun').disabled = !chosen.size || !!active;
     }
     function languageFolder(item) {
@@ -1366,10 +1390,18 @@
           : '') +
         'Klik op de bron voor de herkomst. Klikdiepte is de kortste waargenomen route vanaf de startpagina. Een streepje betekent onbekend. Externe hosts, redirects en URL’s met parameters worden niet gevolgd.';
       const scope = $('localeScope');
+      const preferred=scope.value;
+      const counts=new Map();
+      for(const item of job.items){
+        const lang=languageFolder(item);
+        counts.set(lang,(counts.get(lang)||0)+1);
+      }
       scope.replaceChildren();
-      add(scope,'option','Alle mappen').value = '';
-      for (const lang of new Set(job.items.map(languageFolder)))
-        add(scope,'option',lang==='-'?'Zonder taalcode':lang.toUpperCase()).value = lang;
+      add(scope,'option','Alle mappen · '+job.items.length).value = '';
+      for (const lang of new Set(['nl','en','es','ar','de','fr','-',preferred,...counts.keys()])) {
+        if(lang) add(scope,'option',(lang==='-'?'Zonder taalcode':lang.toUpperCase())+' · '+(counts.get(lang)||0)).value=lang;
+      }
+      scope.value=preferred;
       const categories = $('category');
       categories.replaceChildren();
       add(categories, 'option', 'Alle typen').value = '';
@@ -1381,6 +1413,7 @@
       preset();
     }
     $('localeScope').onchange = () => {
+      if (!catalog) return;
       $('findPage').value = $('category').value = '';
       if ($('mode').value === 'custom') {
         chosen = new Set([...chosen].filter(i=>inScope(catalog.items[i])));
@@ -1400,6 +1433,7 @@
     $('clearShown').onclick = () => selectVisible(false);
     function resetInventory() {
       catalog = null;
+      for(const option of $('localeScope').options || []) option.textContent=option.textContent.split(' · ')[0];
       $('inventory').hidden = true;
       $('originPanel').hidden=true;
     }
@@ -1427,7 +1461,7 @@
       return res.json();
     }
     function lock(busy) {
-      for (const id of ['run', 'discover', 'url', 'open', 'remove'])
+      for (const id of ['run', 'discover', 'url', 'localeScope', 'limit', 'open', 'remove'])
         $(id).disabled = busy;
       if (!busy && !historyRows().length)
         $('open').disabled = $('remove').disabled = true;
@@ -1447,9 +1481,33 @@
         return null;
       }
     }
+    function selectionFeedback(total) {
+      const button=$('selectedRun'), bar=$('selectionProgress'), clock=$('elapsed');
+      const start=Date.now();
+      const tick=()=>{clock.textContent=Math.floor((Date.now()-start)/1000)+' s verstreken';};
+      tick();
+      const timer=setInterval(tick,1000);
+      bar.hidden=clock.hidden=false;
+      function update(done, count) {
+        bar.max=count;
+        bar.value=done;
+        const label='Analyseren · '+done+' van '+count;
+        if(button.textContent!==label) button.textContent=label;
+      }
+      update(0,total);
+      return {
+        update,
+        finish(){
+          clearInterval(timer);
+          bar.hidden=clock.hidden=true;
+          button.textContent='Start selectie';
+        },
+      };
+    }
     async function runJob(body, resumeId) {
       if ($('run').disabled) return;
       const trigger=body?.inventory?'selectedRun':'discover';
+      const selection=body?.selection?.length ? selectionFeedback(body.selection.length) : null;
       feedback(trigger,'busy');
       lock(true);
       $('selectedRun').disabled=true;
@@ -1486,6 +1544,7 @@
             break;
           }
           if (job.total) {
+            selection?.update(job.done,job.total);
             $('work').max = job.total;
             $('work').value = job.done;
             $('status').textContent =
@@ -1506,6 +1565,7 @@
           err.message +
           (pending() ? ' Herlaad om de taak weer te openen.' : '');
       } finally {
+        selection?.finish();
         active = null;
         $('stopJob').textContent='Stoppen';
         feedback('stopJob');
@@ -1563,6 +1623,7 @@
           body: JSON.stringify({
             url: $('url').value,
             limit: Number($('limit').value),
+            scope: $('localeScope').value,
           }),
         });
         if (!res.ok)

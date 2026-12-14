@@ -21,13 +21,31 @@ test('inventory scope, registration advice and A4 output in all report languages
   const errors = [];
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto(pathToFileURL(require.resolve('../src/cro-audit.html')).href);
+  await page.select('#localeScope','en');
   await page.evaluate(()=>window.displayInventory({
-    start:'https://example.org/en/',validMaps:0,
+    id:'inventory',start:'https://example.org/en/',validMaps:0,
     items:['en','ar','en/contact'].map(s=>({url:'https://example.org/'+s+'/',sources:['Link'],type:'Page',commercial:true})),
   }));
-  await page.select('#localeScope','en');
+  assert.equal(await page.$eval('#localeScope',el=>el.value),'en');
   assert.deepEqual(await page.$$eval('#choices input:checked',els=>els.map(e=>e.getAttribute('aria-label'))),
     ['https://example.org/en/','https://example.org/en/contact/']);
+  await page.evaluate(()=>{
+    let step=0;
+    window.fetch=async()=>({ok:true,json:async()=>++step===1?{id:'sample'}:
+      window.finished?{state:'stopped',done:1}:{state:'running',total:2,done:1,failed:0}});
+  });
+  await page.click('#selectedRun');
+  await page.waitForFunction(()=>document.querySelector('#selectedRun').textContent.includes('1 van 2'));
+  const rotation=()=>page.$eval('#selectedRun',el=>getComputedStyle(el,'::before').transform);
+  const before=await rotation();
+  await page.waitForFunction(old=>getComputedStyle(document.querySelector('#selectedRun'),'::before').transform!==old,{timeout:4000},before);
+  assert.equal(await page.$eval('#selectionProgress',p=>p.position),0.5);
+  await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+  assert.equal(await rotation(),'none');
+  await page.waitForFunction(()=>parseInt(document.querySelector('#elapsed').textContent,10)>=1,{timeout:4000});
+  await page.evaluate(()=>{window.finished=true});
+  await page.waitForFunction(()=>document.querySelector('#selectedRun').textContent==='Start selectie');
+  assert.equal(await page.$eval('#selectionProgress',p=>p.hidden),true);
   await page.evaluate(r=>window.show({...r,omit:[]}),result);
   await page.setViewport({width:710,height:1000});
   await page.emulateMediaType('print');
@@ -37,6 +55,7 @@ test('inventory scope, registration advice and A4 output in all report languages
     assert.ok(text.includes(word) && text.includes('sign_up'));
     assert.ok(!text.includes('a'.repeat(100)));
     assert.deepEqual(await page.$$eval('.sheet table',els=>els.map(el=>el.scrollWidth<=el.parentElement.clientWidth+1)),Array(6).fill(true));
+    assert.ok(await page.$$eval('.plan tbody td:nth-child(4)',cells=>cells.length>0 && cells.every(c=>getComputedStyle(c).overflowWrap==='normal')));
     const pdf = await page.pdf({preferCSSPageSize:true});
     assert.equal(Buffer.from(pdf).subarray(0,5).toString(),'%PDF-');
   }
