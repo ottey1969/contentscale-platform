@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="nl">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>ContentScale | CRO Quick Audit</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: auto;
+      max-width: 1000px;
+      padding: 24px;
+      background: #f2f6f8;
+      color: #152e42;
+      font: 16px/1.5 system-ui;
+      overflow-wrap: anywhere;
+    }
+    header,
+    section,
+    article {
+      padding: 22px;
+      border-radius: 16px;
+      background: white;
+      margin: 14px 0;
+      border: 1px solid #dbe6eb;
+    }
+    header {
+      background: #103347;
+      color: white;
+    }
+    header b {
+      color: #88e7c8;
+      letter-spacing: 2px;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 6px 0;
+    }
+    h1 {
+      font-size: clamp(22px, 4vw, 36px);
+    }
+    small,
+    a {
+      color: #456273;
+    }
+    input,
+    select,
+    button,
+    textarea {
+      font: inherit;
+      padding: 10px;
+      border: 1px solid #b6ccd3;
+      border-radius: 8px;
+      max-width: 100%;
+    }
+    button {
+      background: #00685f;
+      color: white;
+      cursor: pointer;
+      border: 0;
+      font-weight: bold;
+    }
+    button:disabled {
+      opacity: 0.55;
+    }
+    .row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    #url {
+      flex: 1;
+      min-width: 180px;
+    }
+    textarea {
+      width: 100%;
+      min-height: 100px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 10px;
+      margin: 14px 0;
+    }
+    .grid div {
+      background: #e7f5f1;
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .grid strong {
+      display: block;
+      font-size: 26px;
+    }
+    article {
+      border-left: 5px solid #00796b;
+    }
+    article.warn {
+      border-color: #d78c28;
+    }
+    article.access {
+      border-color: #6273af;
+    }
+    img {
+      max-width: 100%;
+      max-height: 420px;
+    }
+    #notes {
+      white-space: pre-wrap;
+    }
+    #status {
+      color: #923e17;
+    }
+    @media print {
+      .tools,
+      .omit {
+        display: none !important;
+      }
+      body {
+        padding: 0;
+        background: white;
+        font-size: 10pt;
+      }
+      header,
+      header b {
+        background: white;
+        color: #103347;
+      }
+      article,
+      section {
+        break-inside: avoid;
+        padding: 12px;
+      }
+      h2 {
+        break-after: avoid;
+      }
+    }
+  </style>
+  <div class="tools">
+    <a href="/owner">← Owner overview</a>
+    <form id="scan" class="row">
+      <input
+        id="url"
+        aria-label="Website"
+        placeholder="voorbeeld.nl/contact"
+        required
+        maxlength="1500"
+      />
+      <button id="run">Start audit</button
+      ><select id="lang" aria-label="Rapporttaal">
+        <option>NL</option>
+        <option>EN</option>
+        <option>ES</option>
+      </select>
+    </form>
+    <p id="status" role="status"></p>
+    <p>
+      Openbare HTTPS-pagina en maximaal drie interne actielinks. Gebruik een URL
+      zonder parameters. Controleer labels en bewijs vóór delen.
+    </p>
+    <div class="row">
+      <select id="historyList" aria-label="Opgeslagen audits"></select
+      ><button id="open">Open</button><button id="remove">Verwijder</button>
+    </div>
+    <small
+      >Opslaan is optioneel, alleen in deze browser op dit apparaat. Gebruik een
+      privéprofiel. Screenshots worden niet opgeslagen.</small
+    >
+  </div>
+  <header>
+    <b>CONTENTSCALE / CRO QUICK AUDIT</b>
+    <h1 id="title">Conversieroutes onderzoeken</h1>
+    <div id="date"></div>
+  </header>
+  <main hidden>
+    <div class="tools row">
+      <button id="save">Bewaar audit</button
+      ><button id="pdf">Afdrukken / PDF</button
+      ><small
+        >Vink uit wat je wilt weglaten. Schakel browserkop- en voetteksten
+        uit.</small
+      >
+    </div>
+    <div id="summary"></div>
+    <section>
+      <h2 id="advice"></h2>
+      <textarea
+        class="tools"
+        id="editor"
+        placeholder="Mijn advies voor deze klant, in de gekozen rapporttaal"
+      ></textarea>
+      <p id="notes"></p>
+      <label class="tools"
+        >Voeg handmatig desktop- of mobiele screenshots toe
+        <input type="file" multiple accept="image/png,image/jpeg" id="files"
+      /></label>
+      <div id="images"></div>
+    </section>
+    <div id="report"></div>
+    <footer>ContentScale · Ottmar J.G. Francisca · SEO & GEO</footer>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const tr = (s) => s.split('|')[$('lang').selectedIndex];
+    function add(parent, tag, text, cls = '') {
+      const el = document.createElement(tag);
+      el.textContent = text;
+      el.className = cls;
+      parent.append(el);
+      return el;
+    }
+    let data;
+    function render() {
+      if (!data) return;
+      document.documentElement.lang = $('lang').value.toLowerCase();
+      document.querySelector('main').hidden = false;
+      $('title').textContent = new URL(data.start).hostname;
+      $('date').textContent = data.at.slice(0, 16).replace('T', ' ') + ' UTC';
+      $('advice').textContent = tr(
+        'Mijn advies|My recommendations|Mis recomendaciones',
+      );
+      $('notes').textContent = $('editor').value = data.notes || '';
+      const summary = $('summary'),
+        report = $('report');
+      summary.replaceChildren();
+      report.replaceChildren();
+      const grid = add(summary, 'div', '', 'grid');
+      function metric(label, n) {
+        const d = add(grid, 'div', tr(label));
+        add(d, 'strong', n);
+      }
+      const sum = (fn) => data.pages.reduce((s, p) => s + fn(p), 0);
+      metric('Pagina’s|Pages|Páginas', data.pages.length);
+      metric(
+        'Mogelijke actielinks|Candidate action links|Enlaces de acción posibles',
+        sum((p) => p.actions.length),
+      );
+      metric(
+        'Formulieren|Forms|Formularios',
+        sum((p) => p.forms.length),
+      );
+      metric(
+        'Niet gecontroleerd|Unchecked links|Enlaces sin verificar',
+        data.failed.length,
+      );
+      add(
+        summary,
+        'p',
+        tr(
+          'Steekproef van openbare HTML zonder JavaScript. Geen meting van gedrag, omzet, snelheid of wettelijke naleving.|Public HTML sample without JavaScript. Behaviour, revenue, speed and compliance were not measured.|Muestra de HTML público sin JavaScript. No se midieron comportamiento, ingresos, velocidad ni cumplimiento legal.',
+        ),
+      );
+      const previous = historyRows().find(
+        (r) => r.start === data.start && r.at < data.at,
+      );
+      if (previous) {
+        const old = previous.pages[0],
+          now = data.pages[0];
+        add(
+          summary,
+          'p',
+          'Vergelijking startpagina sinds ' +
+            previous.at.slice(0, 10) +
+            ' • actielinks ' +
+            old.actions.length +
+            ' → ' +
+            now.actions.length +
+            ' • formulieren ' +
+            old.forms.length +
+            ' → ' +
+            now.forms.length,
+          'tools',
+        );
+      }
+      function card(id, type, title, evidence, advice) {
+        const box = add(report, 'article', '', ['', 'warn', 'access'][type]);
+        const label = add(box, 'label', 'Opnemen ', 'tools');
+        const check = add(label, 'input', '');
+        check.type = 'checkbox';
+        check.checked = !data.omit.includes(id);
+        box.classList.toggle('omit', !check.checked);
+        check.onchange = () => {
+          box.classList.toggle('omit', !check.checked);
+          data.omit = check.checked
+            ? data.omit.filter((x) => x !== id)
+            : data.omit.concat(id);
+        };
+        add(
+          box,
+          'small',
+          tr(
+            [
+              'HTML vastgesteld|Verified HTML|HTML verificado',
+              'Mogelijk knelpunt|Potential friction|Posible obstáculo',
+              'Toegang nodig|Access required|Se requiere acceso',
+            ][type],
+          ),
+        );
+        add(box, 'h3', tr(title));
+        add(box, 'p', evidence);
+        if (advice) add(box, 'p', tr(advice));
+      }
+      data.failed.forEach((f, i) =>
+        card(
+          'f' + i,
+          1,
+          'Route controleren|Check destination|Revisar destino',
+          f.url + ' · ' + f.status,
+          'Test de link in een browser. Een mislukte controle bewijst geen defect.|Test in a browser. An unsuccessful check does not prove a broken link.|Prueba el enlace en un navegador. Una comprobación fallida no demuestra un enlace roto.',
+        ),
+      );
+      data.pages.forEach((p, i) => {
+        add(report, 'h2', p.url);
+        if (p.partial)
+          add(
+            report,
+            'strong',
+            tr(
+              'Onvolledige HTML. Aantallen zijn ondergrenzen.|Partial HTML. Counts are lower bounds.|HTML parcial. Los recuentos son mínimos.',
+            ),
+          );
+        const evidence =
+          'H1 × ' +
+          p.h1 +
+          ' · nav × ' +
+          p.nav +
+          ' · ' +
+          tr('Knoppen|Buttons|Botones') +
+          ' × ' +
+          p.buttons +
+          ' · tel × ' +
+          p.tel +
+          ' · email × ' +
+          p.email +
+          ' · chat × ' +
+          p.chat;
+        card(
+          i + 'a',
+          0,
+          'Contact en navigatie|Contact and navigation|Contacto y navegación',
+          evidence,
+        );
+        for (const [j, l] of p.actions.entries())
+          card(
+            i + 'l' + j,
+            0,
+            'Actielink|Action link|Enlace de acción',
+            l.label + ' → ' + l.href,
+          );
+        if (
+          !p.actions.length &&
+          !p.tel &&
+          !p.email &&
+          !p.forms.length &&
+          !p.chat &&
+          !p.partial
+        )
+          card(
+            i + 'c',
+            1,
+            'Eerst controleren · Conversieroute|Check first · Conversion path|Prioridad · Ruta de conversión',
+            tr(
+              'Geen herkenbare actielink in de steekproef.|No recognised action link in the sample.|Sin enlace de acción reconocido en la muestra.',
+            ),
+            'Controleer op mobiel en desktop of de volgende stap direct zichtbaar is.|Check that the next step is visible on mobile and desktop.|Comprueba si el siguiente paso es visible en móvil y escritorio.',
+          );
+        p.forms.forEach((n, j) =>
+          card(
+            i + 'form' + j,
+            n > 5 ? 1 : 0,
+            'Formulier|Form|Formulario',
+            '#' +
+              (j + 1) +
+              ' · ' +
+              tr(
+                'Velden met required|Controls with required|Campos con required',
+              ) +
+              ': ' +
+              n,
+            n > 5
+              ? 'Controleer eerst welke gegevens later kunnen worden gevraagd. Meet starts en verzendingen.|Check which details can wait. Measure starts and submissions.|Revisa qué datos pueden pedirse después. Mide inicios y envíos.'
+              : 'Controleer foutmeldingen en de bevestiging.|Check errors and confirmation.|Revisa errores y confirmación.',
+          ),
+        );
+        const found = (b) =>
+          b ? '✓' : tr('niet gezien|unobserved|sin detectar');
+        card(
+          i + 'm',
+          !p.viewport && !p.partial ? 1 : 0,
+          'Mobiel en vertrouwen|Mobile and trust|Móvil y confianza',
+          'viewport device-width · ' +
+            found(p.viewport) +
+            ' / ' +
+            tr(
+              'Review- of garantietekst|Review or warranty wording|Texto de reseñas o garantías',
+            ) +
+            ' · ' +
+            found(p.trust),
+          'Controleer leesbaarheid, bewijs en de hoofdknop op een telefoon.|Check readability, trust evidence and the main button on a phone.|Verifica la legibilidad, las pruebas de confianza y el botón principal en un móvil.',
+        );
+        card(
+          i + 't',
+          2,
+          'Meetplan|Measurement plan|Plan de medición',
+          tr('Codesignalen|Code signals|Señales de código') +
+            ' · ' +
+            (p.tags.join(', ') || found(false)) +
+            ' / ' +
+            tr('Cookiesignaal|Cookie signal|Señal de cookies') +
+            ' · ' +
+            found(p.consent),
+          'Verifieer met toestemming of klikken en succesvolle aanvragen elk één keer worden gemeten. Controleer ook na weigeren.|With permission, check that clicks and successful enquiries are counted once each. Also test after declining cookies.|Con permiso, verifica que cada clic y solicitud completada se registre una vez. Prueba también tras rechazar las cookies.',
+        );
+      });
+    }
+    const key = 'cs-cro-v1';
+    function historyRows() {
+      try {
+        return JSON.parse(localStorage.getItem(key) || '[]');
+      } catch {
+        return [];
+      }
+    }
+    function list() {
+      $('historyList').replaceChildren();
+      for (const r of historyRows())
+        add(
+          $('historyList'),
+          'option',
+          r.start + ' · ' + r.at.slice(0, 16),
+        ).value = r.at;
+    }
+    function update(save) {
+      try {
+        const rows = historyRows().filter(
+          (r) => r.at !== (save ? data.at : $('historyList').value),
+        );
+        if (save) rows.unshift(data);
+        localStorage.setItem(
+          key,
+          JSON.stringify(rows.sort((a, b) => b.at.localeCompare(a.at))),
+        );
+        list();
+        $('status').textContent = save
+          ? 'Bewaard in deze browser.'
+          : 'Verwijderd uit deze browser.';
+      } catch {
+        $('status').textContent = 'Opslag niet beschikbaar of vol.';
+      }
+    }
+    function show(r) {
+      if (!r) return;
+      data = r;
+      $('images').replaceChildren();
+      $('files').value = '';
+      $('url').value = r.start;
+      render();
+    }
+    $('open').onclick = () =>
+      show(historyRows().find((r) => r.at === $('historyList').value));
+    $('remove').onclick = () => update(false);
+    $('save').onclick = () => update(true);
+    $('editor').oninput = (e) => {
+      data.notes = $('notes').textContent = e.target.value;
+    };
+    $('lang').onchange = render;
+    $('pdf').onclick = () => window.print();
+    $('files').onchange = (e) => {
+      const box = $('images');
+      box.replaceChildren();
+      for (const file of [...e.target.files].slice(0, 4)) {
+        if (
+          !['image/png', 'image/jpeg'].includes(file.type) ||
+          file.size > 5000000
+        ) {
+          $('status').textContent = 'Gebruik PNG/JPEG tot 5 MB.';
+          continue;
+        }
+        const img = add(box, 'img', ''),
+          reader = new FileReader();
+        reader.onload = () => (img.src = reader.result);
+        reader.readAsDataURL(file);
+      }
+    };
+    $('scan').onsubmit = async (e) => {
+      e.preventDefault();
+      $('run').disabled = true;
+      $('status').textContent = 'Bezig met controleren…';
+      document.querySelector('main').hidden = true;
+      data = null;
+      $('title').textContent = 'CRO Quick Audit';
+      $('date').textContent = '';
+      try {
+        const res = await fetch('/api/owner/cro', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: $('url').value }),
+        });
+        if (!res.ok)
+          throw Error(
+            res.status === 404
+              ? 'Log opnieuw in via Owner overview.'
+              : res.status === 429
+                ? 'Er loopt al een audit.'
+                : (await res.json()).error,
+          );
+        show({ ...(await res.json()), omit: [] });
+        $('status').textContent = '';
+      } catch (err) {
+        $('status').textContent = err.message;
+      } finally {
+        $('run').disabled = false;
+      }
+    };
+    list();
+  </script>
+</html>

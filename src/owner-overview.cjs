@@ -7,6 +7,7 @@ const {ownerSessionValid,adminKeyOf}=require('./owner-session.cjs');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Each area: where to go, what it is for, and the counts to show. A missing table counts as "no data", never as an error.
 const AREAS=[
+ {id:'cro',name:'CRO Quick Audit',url:'/owner/cro',what:'Check public conversion paths, review evidence and print a client report.',counts:[]},
  {id:'admin',name:'Admin dashboard',url:'/admin',what:'Users, scan log, engine codes, Tracker clients, leaderboard, messages.',
   counts:[['Tracker clients (active)',`SELECT COUNT(*)::int AS n FROM tracker_clients WHERE status IS NULL OR status NOT IN ('deleted','disabled','paused')`]]},
  {id:'free_growth',name:'Free Growth admin',url:'/free-growth/admin',what:'Checks, invitations, hire requests, contacts, reminders, Firecrawl usage.',
@@ -99,6 +100,7 @@ var s=document.createElement('span');s.textContent=c.label;n.appendChild(b);n.ap
 w.textContent='Numbers as of '+new Date(d.generated_at).toLocaleString()+'. “—” means no data for that table yet.'}catch(e){w.textContent='Numbers unavailable; the links still work.'}})();</script></main></body></html>`;
 }
 function registerOwnerOverview(app,pool,{adminKey=adminKeyOf(process.env),firecrawl}={}){
+ require("./cro-audit.cjs").register(app,adminKey);
  const headers=res=>res.set('Cache-Control','private, no-store').set('X-Robots-Tag','noindex').set('Referrer-Policy','no-referrer').set('Content-Security-Policy',"frame-ancestors 'none'");
  app.get('/owner',(req,res)=>{headers(res);res.type('html').send(page(ownerSessionValid(req,adminKey)))});
  app.get('/api/owner/overview',async(req,res)=>{
