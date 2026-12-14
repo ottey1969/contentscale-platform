@@ -23,7 +23,7 @@ test('inventory scope, registration advice and A4 output in all report languages
   await page.goto(pathToFileURL(require.resolve('../src/cro-audit.html')).href);
   await page.select('#localeScope','en');
   await page.evaluate(()=>window.displayInventory({
-    start:'https://example.org/en/',validMaps:0,
+    id:'inventory',start:'https://example.org/en/',validMaps:0,
     items:['en','ar','en/contact'].map(s=>({url:'https://example.org/'+s+'/',sources:['Link'],type:'Page',commercial:true})),
   }));
   assert.equal(await page.$eval('#localeScope',el=>el.value),'en');
