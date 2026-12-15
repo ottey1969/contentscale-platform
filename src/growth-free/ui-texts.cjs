@@ -171,6 +171,7 @@ const ROWS = [
   ['On your service page', 'Op je dienstpagina', 'En tu página de servicio'],
   ['This is about hiring you, so it belongs on your service page: {u}', 'Dit gaat over jou inhuren, dus het hoort op je dienstpagina: {u}', 'Esto trata de contratarte, así que va en tu página de servicio: {u}'],
   ['Add {q} there, not on this page (check that page with this search term).', 'Zet {q} daar, niet op deze pagina (controleer die pagina met deze zoekterm).', 'Añade {q} allí, no en esta página (comprueba esa página con este término de búsqueda).'],
+  ['About becoming a specialist (studies, career, salary): a different searcher than someone who wants to hire one.', 'Gaat over specialist worden (opleiding, loopbaan, salaris): een andere zoeker dan iemand die er een wil inhuren.', 'Trata de llegar a ser especialista (estudios, carrera, salario): otra persona que quien quiere contratar a uno.'],
   ['Only one competitor page has this, and it was not compared with your page.', 'Maar één concurrentpagina heeft dit, en het is niet met je pagina vergeleken.', 'Solo una página de la competencia lo tiene, y no se comparó con tu página.'],
   ['Already on your page — check', 'Staat al op je pagina — controleren', 'Ya está en tu página — comprobar'],
   ['Your page now states a price: {q}.', 'Je pagina noemt nu een prijs: {q}.', 'Tu página ya indica un precio: {q}.'],
