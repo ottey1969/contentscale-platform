@@ -169,3 +169,19 @@ body.csPage{margin:0;background:linear-gradient(#e7f2fc,#f7fbff 40%,#e9f3fa);min
 #fcBox #fcReset{background:#e5edf2;color:#163247}
 #fcWork{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 @media(prefers-reduced-motion:no-preference){#fcBox button{transition:transform .18s}#fcBox button:hover{transform:translateY(-2px)}#fcBox button:active{transform:scale(.97)}}
+#fcBox #fcSteps,#fcBox #fcAdvice{display:block;overflow-wrap:anywhere}
+#fcBox select{font:inherit;max-width:100%;padding:9px;border:1px solid #829aa9;border-radius:7px;background:white;color:#102b40}
+#fcBox .fcToggle{margin:14px 0}
+#fcBox input[type=checkbox]{display:inline;width:auto;accent-color:#00685f}
+#fcBox .fcStage{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;align-items:end;gap:10px;padding:6px 0}
+#fcBox .withPrevious .fcStage{grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr)) auto}
+#fcBox [hidden]{display:none}
+#fcBox .fcStage button{background:#e8eff3;color:#25425c;margin:0;font-size:14px}
+#fcBox button:disabled{opacity:.5;cursor:default}
+#fcGrid strong{overflow-wrap:anywhere}
+#fcGrid small{display:block;color:#31496a}
+@media(max-width:650px){
+ #fcBox #fcSteps .fcStage{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ #fcBox .fcStage label:first-child{grid-column:1/-1}
+ #fcBox .withPrevious button{grid-column:2}
+}
