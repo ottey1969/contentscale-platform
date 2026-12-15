@@ -46,3 +46,9 @@ De sleutel bevat 2–21 hoofdletters of cijfers en begint met een letter. Gebrui
 ## CRO-werkblad
 
 Leg per website de primaire actie vast en kies een passende noemer. Noteer één waarneming, alternatieve verklaringen en één toetsbare hypothese. Controleer meetkwaliteit vóór een test. Download het werkblad voordat je een andere periode of website kiest. De notities worden niet automatisch in Proof & History opgeslagen.
+
+## Bedrijfsprofiel en conversiedoelen
+
+Kies de website in het eigenaarsdashboard en open stap 01. Leg per markt het aanbod, de doelgroep, de belangrijkste conversie en de bevestiging vast. Beschrijf de route met één stap per regel. Vermeld bij cijfers de meetperiode, bron en gebruikte noemer. Lege velden blijven onbekend. Gebruik geen persoonsgegevens of inloggegevens.
+
+Het profiel wordt in PostgreSQL opgeslagen per domein en projectsleutel. De eerste opslag maakt cs_conversion_profiles aan. De laatst opgeslagen intake is beschikbaar bij de volgende sessie. Bij gelijktijdige bewerking voorkomt een versiecontrole overschrijven. Het primaire doel vervangt de geconfigureerde standaard in het werkblad. Een lege doelwaarde herstelt de standaard. De opgegeven route dient voor analyse en activeert geen tracking. De losse werkbladnotities blijven lokaal en moeten apart worden gedownload.
