@@ -62135,6 +62135,7 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
     // ── Search intent: detect from the real SERP, allow an owner override (CLAUDE-FIX-2608-intentEngine) ──
     const _aioForIntent = aioManualText ? { answer: aioManualText } : null;
     const _observedFormats=_pwbQuality.serpFormats(serpUrls);
+    const _pwbPlacement=require('./prewrite-research-only.cjs');
     const _autoIntent = detectSearchIntent(keyword, serpUrls, peopleAlsoAsk, _aioForIntent, top10);
     if(_observedFormats.primary==='interactive_tool'&&_observedFormats.evidence.filter(row=>row.format==='interactive_tool').length>=2){
       _autoIntent.primary='transactional';
@@ -62144,6 +62145,7 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
       _autoIntent.evidence.push('Interactive tool pages observed in the live SERP');
       _autoIntent.conflict=null;
     }
+    if(_observedFormats.shop_count>=3&&_observedFormats.shop_count*2>=_observedFormats.rows_seen)_autoIntent.evidence.push(_observedFormats.shop_count+' shop, category or product page(s) in the top '+_observedFormats.rows_seen);
     const _intentSelection=_pwbQuality.selectIntent(_autoIntent.primary,intentOverride);
     const _chosenIntent = _intentSelection.primary;
     const _intentWasOverridden = _intentSelection.overridden;
@@ -62323,6 +62325,7 @@ Return ONLY valid JSON, no markdown, no preamble.
     const finalPrompt = prompt + '\n\nPRE-PUBLICATION AI WRITING RESEARCH:\n' + _pwbAiWritingPrompt + '\n\nFINAL TREATMENT CONTRACT (supersedes the narrower enum in the JSON example): content_decision.recommended_treatment MUST be one of OPTIMIZE_EXISTING_PAGE, EXPAND_EXISTING_PAGE or CREATE_NEW_PAGE. For OPTIMIZE_EXISTING_PAGE also return preserve_sections and surgical_changes [{"where":"exact current location","change":"focused change","why":"evidence","complete_when":"observable result"}]. For EXPAND_EXISTING_PAGE return preserve_sections and use page_blueprint only for justified additions. Never turn either existing-page mode into a full rewrite.' + '\n\nACTUAL GOOGLE SERP REQUEST SCOPE: '+JSON.stringify({country:_pwbSerpMarket.gl,language:_pwbSerpMarket.hl,requested_location:_pwbSerpLocation||null,location_applied:!!_pwbSerpLocation})+'; observed SERP URLs are from this request, not verified rankings for every city. Do not claim a different locale was searched.'
       + '\n\nWEBSITE AND DECISION EVIDENCE: ' + JSON.stringify(_pwbDecisionEvidence)
       + _pwbExpert.promptBlock(_pwbExpertInput)
+      + _pwbPlacement.serpFormatPrompt(_observedFormats)
       + (()=>{try{_pwbBrands=_pwbQuality.competitorBrands({serpUrls,aiLeads:_pwbAiSourceLeads,competitorTable:[],ownUrl:_pwbOwnOrigin});}catch(e){_pwbBrands=[];}
           return '\n\nNEVER NAME THESE COMPANIES OR TOOLS in opening_passage, ai_answer, page_blueprint, definitive_outline, quick_facts, use_cases, paa_questions answers, faq, titles or meta: '
             +(_pwbBrands.map(b=>b.name).join(', ')||'none listed')+'. They are research only. Do not write "best tools" lists or comparison tables of named competitors; compare criteria instead.'
@@ -63471,12 +63474,13 @@ ${sourceText}`;
           es:'Solo investigación: no se indicó ningún sitio web, así que no se revisaron las páginas existentes, los enlaces internos ni su propia oferta. Compruebe si su sitio ya tiene una página sobre este tema antes de crear una nueva.'})[String(brief.language||language||'').slice(0,2).toLowerCase()]
           ||'Research only: no website was given, so existing pages, internal links and your own offer were not checked. Check your site for a page on this topic before creating a new one.'};
       brief.preserve_sections=[];brief.surgical_changes=[];
-      // Buying intent: the buying guide goes on the category page first (owner 2026-12-14, "Koopgids-advies").
-      require('./prewrite-research-only.cjs').researchOnlyAdvice(brief);
     }
     _prewriteExistingPage.applyExistingPageDecision(brief,_pwbSameIntent);
     const _finalTreatment=String(brief.content_decision.recommended_treatment||'').toUpperCase();
     brief.intent_plan=_pwbQuality.intentPlan(_chosenIntent,_observedFormats,_pwbOwnOffers,_finalTreatment);
+    // Buying intent or shops in Google: the buying guide goes on the category page first (owner 2026-12-14, "Koopgids-advies",
+    // "Paginatype uit Google"). Research only and with a website; an existing page to expand stays as it is.
+    _pwbPlacement.serpPlacement(brief);
     brief.image_brief=_pwbQuality.imageBrief(brief.intent_plan,_pwbSerpMarket.hl);
     brief.seed_research=_pwbQuality.seedResearch(keyword,_pwbRelatedSearches,publicBrief?.seedRevision);
     const _schemaTarget=_finalTreatment==='CREATE_NEW_PAGE'?null:_pwbOwnPages.find(page=>page.url===brief.content_decision.closest_existing_url);
