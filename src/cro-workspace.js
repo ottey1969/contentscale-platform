@@ -1,4 +1,4 @@
-/* global funnelCalculator */
+/* global funnelCalculator, attachScenarios */
 window.addEventListener('DOMContentLoaded',()=>{
   const $=id=>document.getElementById(id);
   const nav=document.querySelector('.csNav'),mode=nav.dataset.mode;
@@ -169,7 +169,12 @@ window.addEventListener('DOMContentLoaded',()=>{
     feedback.splice(correct,0,explanation);
     const panel=$('practice');
     $('fcBox')?.remove();
-    if(i===4)panel.after(funnelCalculator(true));
+    $('caseStudy')?.remove();
+    if(i===4){
+      const calculator=funnelCalculator(true);
+      panel.after(calculator);
+      attachScenarios(calculator);
+    }
     panel.innerHTML='<p>PRACTICE PROJECT · FICTIONAL SCENARIOS</p><h1></h1><section><h2></h2><form><div></div><p><button>Check answer</button></p></form><p role="status"></p><a hidden>Next step →</a></section>';
     const count=document.createElement('p');
     count.className='lessonCount';
@@ -207,7 +212,8 @@ window.addEventListener('DOMContentLoaded',()=>{
         if(i===7)next.textContent='Back to dashboard →';
       }
     };
-    window.scrollTo(0,0);
+    if(i===4&&params.get('cases')==='1')$('caseStudy').scrollIntoView();
+    else window.scrollTo(0,0);
   }
   window.addEventListener('hashchange',display);
   display();

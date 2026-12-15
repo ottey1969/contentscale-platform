@@ -185,3 +185,13 @@ body.csPage{margin:0;background:linear-gradient(#e7f2fc,#f7fbff 40%,#e9f3fa);min
  #fcBox .fcStage label:first-child{grid-column:1/-1}
  #fcBox .withPrevious button{grid-column:2}
 }
+#caseStudy{max-width:1000px;box-sizing:border-box;margin:24px auto;padding:clamp(16px,3vw,32px);background:white;border:1px solid #cbdde1;border-radius:16px;color:#102b40;line-height:1.55;scroll-margin-top:90px;overflow-wrap:anywhere}
+#caseStudy select,#caseStudy button{font:inherit;color:inherit;background:#f3f7fa;border:1px solid #abc2cd;border-radius:9px;padding:11px;cursor:pointer;max-width:100%}
+#caseOptions button{display:block;width:100%;margin:9px 0;text-align:left}
+#caseStudy button:hover,#caseStudy button:focus-visible{border-color:#00685f;background:#e6f7f2}
+#caseStudy #caseNext{background:#00685f;color:white;font-weight:bold}
+#caseFeedback:not(:empty){background:#edf7f6;padding:16px;border-radius:10px;margin:18px 0}
+#caseFeedback li{margin:9px 0}
+#caseFeedback summary{cursor:pointer;color:#00685f;font-weight:bold}
+#casePrompt{scroll-margin-top:100px}
+@media(prefers-reduced-motion:no-preference){#caseStudy button{transition:transform .18s}#caseStudy button:hover{transform:translateY(-2px)}#caseStudy button:active{transform:scale(.98)}}
