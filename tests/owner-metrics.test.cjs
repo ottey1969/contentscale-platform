@@ -40,7 +40,7 @@ test('owner metrics gate, bounded window and unavailable sources', async () => {
   assert.match(r.text, /prefers-reduced-motion/);
   const nonce = r.text.match(/<script nonce="([^"]+)">/)[1];
   assert.ok(r.headers['content-security-policy'].includes("script-src 'nonce-"+nonce+"'"));
-  assert.match(r.text, /Niet beschikbaar/);
+  assert.match(r.text, /Unavailable/);
   assert.doesNotMatch(r.text, /private/);
   assert.match(r.headers['cache-control'], /no-store/);
 });

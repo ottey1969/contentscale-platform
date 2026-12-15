@@ -32,9 +32,9 @@ test('owner report isolates hosts and distinguishes unavailable data',async()=>{
   const html=await report(pool,30,true);
   assert.match(html,/nl\.contentscale\.site[\s\S]*>17</);
   assert.doesNotMatch(html,/999|<script>/);
-  assert.match(html,/Nog geen/);
-  assert.match(await report(pool,7,false),/uitgeschakeld/);
-  assert.match(await report({query:async()=>{throw Error('secret')}},7,true),/niet beschikbaar/);
+  assert.match(html,/No data/);
+  assert.match(await report(pool,7,false),/disabled/);
+  assert.match(await report({query:async()=>{throw Error('secret')}},7,true),/unavailable/);
 });
 test('WordPress script requires explicit statistics consent, respects withdrawal and deduplicates',()=>{
   const raw=require('fs').readFileSync(require.resolve('../wordpress/contentscale-connect/conversions.js'),'utf8');
@@ -123,7 +123,7 @@ test('custom websites use separate goals and permit only configured origins on t
   assert.deepEqual(writes.at(-1),['example.org','home','view']);
   const html=await require('../src/conversion-intelligence.cjs').report({},'example.org',7,env);
   assert.match(html,/Offerte &#60;test&#62;/);
-  assert.match(html,/Hypothese/);
+  assert.match(html,/Hypothesis/);
   assert.doesNotMatch(html,/<test>/);
 });
 test('other CMS integration waits for explicit consent and honours privacy preferences',()=>{

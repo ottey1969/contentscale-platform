@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="nl">
+<html lang="en">
   <meta charset="utf-8" /><meta
     name="viewport"
     content="width=device-width,initial-scale=1"
@@ -346,98 +346,94 @@
     }
   </style>
   <div class="tools">
-    <div class="auditHead"><h1>Quick Audit</h1><button id="printTop" disabled>⇩　Rapport als PDF</button></div>
+    <div class="auditHead"><h1>Quick Audit</h1><button id="printTop" disabled>⇩　Report as PDF</button></div>
     <div class="auditBox">
-    <form id="scan" class="auditFields"><label>Website-URL
+    <form id="scan" class="auditFields"><label>Website URL
       <input
         id="url"
         aria-label="Website"
-        placeholder="voorbeeld.nl/contact"
+        placeholder="example.com/contact"
         required
         maxlength="1500"
       />
       </label>
-      <label>Paginataal
+      <label>Page language
         <select id="localeScope">
-          <option value="">Alle mappen</option>
+          <option value="">All folders</option>
           <option value="nl">NL</option><option value="en">EN</option>
           <option value="es">ES</option><option value="ar">AR</option>
           <option value="de">DE</option><option value="fr">FR</option>
-          <option value="-">Zonder taalcode</option>
+          <option value="-">No language code</option>
         </select>
       </label>
-      <label>Rapporttaal <select id="lang" aria-label="Rapporttaal">
+      <label>Report language <select id="lang" aria-label="Report language">
         <option>NL</option>
-        <option>EN</option>
+        <option selected>EN</option>
         <option>ES</option>
       </select></label>
     </form>
     <div class="row auditModes">
-      <div class="segments"><button id="fastMode" aria-pressed="true">Snelle audit</button><button id="mapMode" aria-pressed="false">Sitemap &amp; interne links</button></div>
-      <select id="limit" aria-label="Maximaal aantal pagina’s">
-        <option value="4">4 pagina’s</option>
-        <option value="10">10 pagina’s</option>
-        <option value="20" selected>20 pagina’s</option>
-        <option value="30">30 pagina’s</option>
+      <div class="segments"><button id="fastMode" aria-pressed="true">Quick scan</button><button id="mapMode" aria-pressed="false">Sitemap &amp; internal links</button></div>
+      <select id="limit" aria-label="Page limit">
+        <option value="4">4 pages</option>
+        <option value="10">10 pages</option>
+        <option value="20" selected>20 pages</option>
+        <option value="30">30 pages</option>
       </select>
       <button id="run" form="scan">Start audit　→</button>
-      <button id="discover" type="button" hidden>Inventariseren　→</button>
-      <button id="stopJob" hidden type="button">Stoppen</button>
-      <progress hidden id="work" aria-label="Voortgang"></progress>
+      <button id="discover" type="button" hidden>Find pages　→</button>
+      <button id="stopJob" hidden type="button">Stop</button>
+      <progress hidden id="work" aria-label="Progress"></progress>
     </div>
     <p id="status" role="status"></p>
     </div>
-    <details class="auditHelp"><summary>Hoe werkt de audit?</summary><small
-      >Kies bijvoorbeeld EN voor /en/ en /en-gb/. De paginataal geldt voor de volgende audit. De rapporttaal kun je ook achteraf wijzigen.
-      Directe audit · maximaal 30 pagina’s via interne links. Inventaris · tot 500
-      geschikte URL’s op dezelfde HTTPS-host, aangevuld met interne links.
-      Gebruik de definitieve URL zonder parameters.</small
+    <details class="auditHelp"><summary>How does the audit work?</summary><small
+      >Choose EN for /en/ and /en-gb/. Page language applies to your next audit. You can change report language afterwards. Quick scan follows internal links on up to 30 pages. Inventory finds up to 500 URLs on the same HTTPS host. Use the final URL without parameters.</small
     >
     </details><section hidden id="originPanel">
-      <h2>Hoe zijn de URL’s gevonden?</h2>
+      <h2>How were the URLs discovered?</h2>
       <div id="originTotals" class="grid"></div>
       <p id="originNote"></p>
       <details>
-        <summary>Bekijk controles en nieuwe URL’s per stap</summary>
+        <summary>Review checks and new URLs by step</summary>
         <div class="scroll">
           <table>
-            <thead><tr><th>Controle</th><th>Adres</th><th>Resultaat</th><th>Nieuwe URL’s</th></tr></thead>
+            <thead><tr><th>Check</th><th>Address</th><th>Result</th><th>New URLs</th></tr></thead>
             <tbody id="originChecks"></tbody>
           </table>
         </div>
-        <small>De start-URL telt apart. Herhalingen zijn al bekende URL’s. De lezer voegt dezelfde link op één pagina vooraf samen. Uitgesloten telt afgewezen kandidaten na die eerste selectie.</small>
+        <small>The starting URL counts separately. Each link is counted once per page. Duplicates are already known URLs. Exclusions are rejected candidates.</small>
       </details>
     </section>
     <section hidden id="inventory">
-      <h2>Pagina’s selecteren</h2>
+      <h2>Select pages</h2>
       <p id="coverage"></p>
       <div class="row">
 
-        <select id="mode" aria-label="Auditkeuze">
-          <option value="quick">Quick Audit · maximaal 10</option>
-          <option value="commercial" selected>Conversiegerichte audit (CRO)</option>
-          <option value="custom">Eigen selectie</option>
-          <option value="full">Volledige inventaris</option>
+        <select id="mode" aria-label="Audit type">
+          <option value="quick">Quick Audit · up to 10</option>
+          <option value="commercial" selected>Conversion-focused audit (CRO)</option>
+          <option value="custom">Custom selection</option>
+          <option value="full">Full inventory</option>
         </select>
         <input
           id="findPage"
           type="search"
-          placeholder="Zoek in URL’s"
-          aria-label="Zoek in URL’s"
+          placeholder="Search URLs"
+          aria-label="Search URLs"
         />
-        <select id="category" aria-label="Paginatype"></select>
+        <select id="category" aria-label="Page type"></select>
       </div>
       <p>
         <small
-          >De conversiegerichte audit kiest de startpagina, commerciële pagina’s en maximaal 10 informatieve pagina’s binnen de taalkeuze. De indeling is een voorstel op basis van de URL. Controleer je
-          selectie. Een taalkeuze maakt de selectie opnieuw op basis van de eerste URL-map. Zoeken en paginatype beperken alleen de zichtbare regels.</small
+          >The CRO audit selects the starting page, commercial pages and up to ten informational pages in the chosen language. Review the URL-based classification. Changing language resets the preset. Search and page type only filter visible rows.</small
         >
       </p>
       <div class="row">
-        <button id="selectShown">Selecteer zichtbaar</button>
-        <button id="clearShown">Deselecteer zichtbaar</button>
-        <button id="selectedRun">Start selectie</button>
-        <progress id="selectionProgress" value="0" hidden aria-label="Verwerkte pagina’s"></progress>
+        <button id="selectShown">Select visible</button>
+        <button id="clearShown">Deselect visible</button>
+        <button id="selectedRun">Audit selection</button>
+        <progress id="selectionProgress" value="0" hidden aria-label="Processed pages"></progress>
         <small id="elapsed" hidden></small>
       </div>
       <p id="selectionCount" aria-live="polite"></p>
@@ -448,57 +444,54 @@
               <th>Scan</th>
               <th>Type</th>
               <th>URL</th>
-              <th>Bron en herkomst</th>
-              <th>Klikdiepte</th>
+              <th>Discovery source</th>
+              <th>Click depth</th>
             </tr>
           </thead>
           <tbody id="choices"></tbody>
         </table>
       </div>
       <small
-        >De selectie blijft maximaal één uur op de server beschikbaar. Bij een
-        herstart vervalt de taak. Bewaar het rapport na afloop.</small
+        >The selection expires after one hour or a server restart. Save your report after the audit.</small
       >
     </section>
-    <details id="saved"><summary>Opgeslagen rapporten</summary><div class="row">
-      <select id="historyList" aria-label="Opgeslagen audits"></select
-      ><button id="open">Open</button><button id="remove">Verwijder</button>
+    <details id="saved"><summary>Saved reports</summary><div class="row">
+      <select id="historyList" aria-label="Saved audits"></select
+      ><button id="open">Open</button><button id="remove">Delete</button>
     </div>
     <small
-      >Opslaan is optioneel, alleen in deze browser op dit apparaat. Gebruik een
-      privéprofiel. Screenshots worden niet opgeslagen.</small
+      >Reports are saved in this browser only. Use a private profile. Screenshots are not saved.</small
     >
     </details>
   </div>
   <header>
     <b>CONTENTSCALE / CRO QUICK AUDIT</b>
-    <h1 id="title">Conversieroutes onderzoeken</h1>
+    <h1 id="title">Explore conversion paths</h1>
     <div id="date"></div>
   </header>
   <main hidden>
     <div class="tools row">
-      <button id="save">Bewaar audit</button
-      ><button id="pdf">Afdrukken / PDF</button
+      <button id="save">Save audit</button
+      ><button id="pdf">Print / PDF</button
       ><small
-        >Vink uit wat je wilt weglaten. Schakel browserkop- en voetteksten
-        uit.</small
+        >Uncheck rows to omit them. Turn off browser headers and footers.</small
       >
     </div>
-    <div class="tools auditHead"><h2>Auditresultaten</h2><span id="previewSite"></span><span id="previewDate"></span></div>
+    <div class="tools auditHead"><h2>Audit results</h2><span id="previewSite"></span><span id="previewDate"></span></div>
     <div id="summary"></div>
-    <div class="tools previewAdvice"><b>◎　Eerste advies</b><span id="shortAdvice"></span></div>
-    <div class="tools auditPreview"><div class="auditHead"><h2>Conversieroutes</h2><button id="allRoutes">Alle routes bekijken →</button></div>
-    <div class="scroll"><table><thead><tr><th>Vanaf</th><th>Actie</th><th>Bestemming</th><th>Status</th></tr></thead><tbody id="routeRows"></tbody></table></div></div>
+    <div class="tools previewAdvice"><b>◎　First recommendation</b><span id="shortAdvice"></span></div>
+    <div class="tools auditPreview"><div class="auditHead"><h2>Conversion paths</h2><button id="allRoutes">View all paths →</button></div>
+    <div class="scroll"><table><thead><tr><th>From</th><th>Action</th><th>Destination</th><th>Status</th></tr></thead><tbody id="routeRows"></tbody></table></div></div>
     <section>
       <h2 id="advice"></h2>
       <textarea
         class="tools"
         id="editor"
-        placeholder="Mijn advies voor deze klant, in de gekozen rapporttaal"
+        placeholder="My recommendations in the selected report language"
       ></textarea>
       <p id="notes"></p>
       <label class="tools"
-        >Voeg handmatig desktop- of mobiele screenshots toe
+        >Add desktop or mobile screenshots
         <input type="file" multiple accept="image/png,image/jpeg" id="files"
       /></label>
       <div id="images"></div>
@@ -532,7 +525,7 @@
     let data;
     function render() {
       if (!data) return;
-      document.documentElement.lang = $('lang').value.toLowerCase();
+      document.querySelector("main").lang = $('lang').value.toLowerCase();
       document.querySelector('main').hidden = false;
       $('title').textContent = new URL(data.start).hostname;
       $('date').textContent = data.at.slice(0, 16).replace('T', ' ') + ' UTC';
@@ -981,12 +974,12 @@
       ];
       const controls = add(report, 'div', '', 'tools row');
       const filter = add(controls, 'input', '');
-      filter.placeholder = 'Zoek in alle tabellen';
+      filter.placeholder = 'Search all tables';
       filter.type = 'search';
       add(
         controls,
         'small',
-        'Filteren geldt alleen op het scherm. Vink regels uit voor de PDF. Totalen blijven gebaseerd op de hele scan.',
+        'Search filters the screen only. Uncheck rows to omit them from the PDF. Totals cover the full audit.',
       );
       const entries = [];
       const sync = [];
@@ -1035,7 +1028,7 @@
           const row = add(body, 'tr', '');
           const toggle = add(add(row, 'td', '', 'tools'), 'input', '');
           toggle.type = 'checkbox';
-          toggle.title = 'Opnemen in PDF';
+          toggle.title = 'Include in PDF';
           toggle.checked = !data.omit.includes(id);
           function updateRow() {
             row.classList.toggle('omit', !toggle.checked);
@@ -1118,10 +1111,10 @@
           if (editable) {
             const cell = fields[editable];
             const note = add(cell, 'p', notes[id] || '', 'comment');
-            const edit = add(cell, 'button', '+ Advies', 'tools edit');
+            const edit = add(cell, 'button', '+ Recommendation', 'tools edit');
             edit.onclick = () => {
               const v = window.prompt(
-                'Mijn aanvulling voor de klant',
+                'My note for the client',
                 notes[id] || '',
               );
               if (v !== null) note.textContent = notes[id] = v.trim();
@@ -1235,7 +1228,7 @@
       const stored = historyRows();
       $('open').disabled = $('remove').disabled = !stored.length;
       if (!stored.length)
-        add($('historyList'), 'option', 'Nog geen opgeslagen audits').value =
+        add($('historyList'), 'option', 'No saved audits yet').value =
           '';
       for (const r of stored)
         add(
@@ -1257,11 +1250,11 @@
         list();
         feedback(save?'save':'remove','success');
         $('status').textContent = save
-          ? 'Bewaard in deze browser.'
-          : 'Verwijderd uit deze browser.';
+          ? 'Saved in this browser.'
+          : 'Deleted from this browser.';
       } catch {
         feedback(save?'save':'remove','error');
-        $('status').textContent = 'Opslag niet beschikbaar of vol.';
+        $('status').textContent = 'Browser storage unavailable or full.';
       }
     }
     function show(r) {
@@ -1277,7 +1270,7 @@
       const saved=historyRows().find(r=>r.at===$('historyList').value);
       if(saved) show(saved);
       feedback('open',saved?'success':'error');
-      $('status').textContent=saved?'Audit geopend.':'Audit niet meer beschikbaar. Herlaad de pagina.';
+      $('status').textContent=saved?'Audit opened.':'Audit unavailable. Reload the page.';
     };
     $('remove').onclick = () => update(false);
     $('save').onclick = () => update(true);
@@ -1288,7 +1281,7 @@
     $('pdf').onclick = async () => {
       if ($('pdf').disabled) return;
       $('pdf').disabled=true;
-      $('pdf').textContent='Afdrukken voorbereiden…';
+      $('pdf').textContent='Preparing to print…';
       feedback('pdf','busy');
       try {
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -1296,8 +1289,8 @@
         feedback('pdf');
       } catch {
         feedback('pdf','error');
-        $('status').textContent='Afdrukken mislukt. Probeer het afdrukmenu van de browser.';
-      } finally { $('pdf').disabled=false; $('pdf').textContent='Afdrukken / PDF'; }
+        $('status').textContent='Printing failed. Try the browser print menu.';
+      } finally { $('pdf').disabled=false; $('pdf').textContent='Print / PDF'; }
     };
     $('files').onchange = (e) => {
       const box = $('images');
@@ -1307,7 +1300,7 @@
           !['image/png', 'image/jpeg'].includes(file.type) ||
           file.size > 5000000
         ) {
-          $('status').textContent = 'Gebruik PNG/JPEG tot 5 MB.';
+          $('status').textContent = 'Use PNG or JPEG files up to 5 MB.';
           continue;
         }
         const img = add(box, 'img', ''),
@@ -1324,11 +1317,11 @@
     function count() {
       $('selectionCount').textContent =
         chosen.size +
-        ' geselecteerd · ' + [...chosen].filter(i=>catalog.items[i].type==='Blog').length + ' informatief · ' +
+        ' selected · ' + [...chosen].filter(i=>catalog.items[i].type==='Blog').length + ' informational · ' +
         visible.length +
-        ' zichtbaar · ' +
+        ' visible · ' +
         catalog.items.length +
-        ' gevonden' + (!visible.length?' · Geen overeenkomst. Pas de taal of filters aan.':'');
+        ' found' + (!visible.length?' · No matches. Change the language or filters.':'');
       $('selectedRun').disabled = !chosen.size || !!active;
     }
     function languageFolder(item) {
@@ -1337,6 +1330,9 @@
     }
     function inScope(item) {
       return !$('localeScope').value || languageFolder(item) === $('localeScope').value;
+    }
+    function typeLabel(type){
+      return {Blog:'Informational',Registratie:'Registration',Prijzen:'Pricing',Juridisch:'Legal',Overig:'Other',Producten:'Products',Diensten:'Services','Landingspagina’s':'Landing pages'}[type]||type;
     }
     function choices() {
       const filter = $('findPage').value.toLowerCase(),
@@ -1362,16 +1358,16 @@
           else chosen.delete(index);
           count();
         };
-        add(row, 'td', item.type==='Blog'?'Informatief':item.type);
+        add(row, 'td', typeLabel(item.type));
         add(row, 'td', item.url);
         const cell=add(row,'td','');
         const info=add(cell,'details','');
         add(info,'summary',item.sources.join(' + '));
-        if(item.sources.includes('Start'))add(info,'p','Ingevoerde startpagina');
+        if(item.sources.includes('Start'))add(info,'p','Starting page');
         if(item.mapUrl)add(info,'p','Sitemap · '+item.mapUrl);
         if(item.parent){
-          add(info,'p','Vanaf · '+item.parent);
-          add(info,'p','Linktekst · '+(item.anchor||'Niet gevonden'));
+          add(info,'p','From · '+item.parent);
+          add(info,'p','Anchor text · '+(item.anchor||'Not found'));
         }
         add(row,'td',String(item.depth??'—'));
       });
@@ -1405,10 +1401,10 @@
       const grid=$('originTotals'),body=$('originChecks');
       grid.replaceChildren();body.replaceChildren();
       const t=job.totals;
-      for(const [label,value] of [['Unieke URL’s',job.found],['Via sitemap',t.maps],['Via interne links',t.links],['Via beide',t.both]]){
+      for(const [label,value] of [['Unique URLs',job.found],['Via sitemap',t.maps],['Via internal links',t.links],['Via both',t.both]]){
         add(add(grid,'div',label),'strong',String(value));
       }
-      $('originNote').textContent='De bronkolommen overlappen. Elke URL telt één keer in het totaal. Herhalingen · '+t.duplicates+' · Uitgesloten kandidaten · '+t.excluded;
+      $('originNote').textContent='Sources overlap. Each URL counts once. Duplicates · '+t.duplicates+' · Excluded candidates · '+t.excluded;
       for(const check of job.checks){
         const row=add(body,'tr','');
         for(const value of [check.kind,check.url,check.status,check.added])add(row,'td',String(value));
@@ -1425,15 +1421,15 @@
         job.items.length +
         ' URL’s · ' +
         job.validMaps +
-        ' leesbare sitemapbestanden. ' +
-        (!job.validMaps ? 'Geen bruikbare sitemap aangetroffen bij deze controles. ' : '') +
+        ' readable sitemaps. ' +
+        (!job.validMaps ? 'No usable sitemap found. ' : '') +
         (job.partial
-          ? 'Onvolledige inventaris door een limiet of leesfout. '
+          ? 'Partial inventory due to a limit or read error. '
           : '') +
         (job.navigationSample
-          ? 'De interne navigatie is steekproefsgewijs onderzocht. '
+          ? 'Internal navigation was sampled. '
           : '') +
-        'Klik op de bron voor de herkomst. Klikdiepte is de kortste waargenomen route vanaf de startpagina. Een streepje betekent onbekend. Externe hosts, redirects en URL’s met parameters worden niet gevolgd.';
+        'Open the source for details. Click depth is the shortest observed path from the starting page. A dash means unknown. External hosts, redirects and URLs with parameters are excluded.';
       const scope = $('localeScope');
       const preferred=scope.value;
       const counts=new Map();
@@ -1442,17 +1438,17 @@
         counts.set(lang,(counts.get(lang)||0)+1);
       }
       scope.replaceChildren();
-      add(scope,'option','Alle mappen · '+job.items.length).value = '';
+      add(scope,'option','All folders · '+job.items.length).value = '';
       for (const lang of new Set(['nl','en','es','ar','de','fr','-',preferred,...counts.keys()])) {
-        if(lang) add(scope,'option',(lang==='-'?'Zonder taalcode':lang.toUpperCase())+' · '+(counts.get(lang)||0)).value=lang;
+        if(lang) add(scope,'option',(lang==='-'?'No language code':lang.toUpperCase())+' · '+(counts.get(lang)||0)).value=lang;
       }
       scope.value=preferred;
       const categories = $('category');
       categories.replaceChildren();
-      add(categories, 'option', 'Alle typen').value = '';
+      add(categories, 'option', 'All types').value = '';
       for (const type of new Set(job.items.map((x) => x.type))) {
         const total = job.items.filter((x) => x.type === type).length;
-        add(categories, 'option', (type==='Blog'?'Informatief':type) + ' · ' + total).value = type;
+        add(categories, 'option', (typeLabel(type)) + ' · ' + total).value = type;
       }
       $('mode').value = 'commercial';
       preset();
@@ -1498,10 +1494,10 @@
       if (!res.ok)
         throw Error(
           {
-            404: 'Taak of sessie verlopen. Open Owner overview en probeer opnieuw.',
-            409: 'Inventaris verlopen. Zoek de pagina’s opnieuw.',
-            429: 'Er loopt al een controle. Probeer het straks opnieuw.',
-          }[res.status] || 'Controle mislukt. Controleer de URL en selectie.',
+            404: 'Job or session expired. Open Owner overview and retry.',
+            409: 'Inventory expired. Find pages again.',
+            429: 'A check is already running. Try again later.',
+          }[res.status] || 'Check failed. Review the URL and selection.',
         );
       return res.json();
     }
@@ -1529,14 +1525,14 @@
     function selectionFeedback(total) {
       const button=$('selectedRun'), bar=$('selectionProgress'), clock=$('elapsed');
       const start=Date.now();
-      const tick=()=>{clock.textContent=Math.floor((Date.now()-start)/1000)+' s verstreken';};
+      const tick=()=>{clock.textContent=Math.floor((Date.now()-start)/1000)+' s elapsed';};
       tick();
       const timer=setInterval(tick,1000);
       bar.hidden=clock.hidden=false;
       function update(done, count) {
         bar.max=count;
         bar.value=done;
-        const label='Analyseren · '+done+' van '+count;
+        const label='Analysing · '+done+' of '+count;
         if(button.textContent!==label) button.textContent=label;
       }
       update(0,total);
@@ -1545,7 +1541,7 @@
         finish(){
           clearInterval(timer);
           bar.hidden=clock.hidden=true;
-          button.textContent='Start selectie';
+          button.textContent='Audit selection';
         },
       };
     }
@@ -1561,7 +1557,7 @@
       $('title').textContent = 'CRO Quick Audit';
       $('date').textContent = '';
       data = null;
-      $('status').textContent = 'Controle starten…';
+      $('status').textContent = 'Starting check…';
       try {
         const id = resumeId || (await requestJob(jobs, body)).id;
         pending(id);
@@ -1576,16 +1572,16 @@
             else if (job.state === 'ready') displayInventory(job);
             feedback(trigger,job.refused?'error':job.state==='stopped'?null:'success');
             $('status').textContent = job.refused
-              ? 'Gestopt wegens toegangsbeperking.'
+              ? 'Stopped due to access restrictions.'
               : job.state === 'stopped'
-                ? 'Gestopt · ' + job.done + ' verwerkt.'
+                ? 'Stopped · ' + job.done + ' processed.'
                 : job.result
-                  ? 'Audit gereed · ' +
+                  ? 'Audit complete · ' +
                     job.result.pages.length +
                     (job.result.pages.length === 1
-                      ? ' pagina gelezen.'
-                      : ' pagina’s gelezen.')
-                  : 'Inventaris gereed. Kies je pagina’s.';
+                      ? ' page read.'
+                      : ' pages read.')
+                  : 'Inventory ready. Select pages.';
             break;
           }
           if (job.total) {
@@ -1594,25 +1590,25 @@
             $('work').value = job.done;
             $('status').textContent =
               job.done +
-              ' van ' +
+              ' of ' +
               job.total +
-              ' verwerkt · ' +
+              ' processed · ' +
               (job.failed || 0) +
-              ' mislukt';
+              ' failed';
           } else
             $('status').textContent =
-              (job.phase||'Inventariseren')+' · '+job.found+' unieke URL’s · via sitemap '+(job.totals?.maps||0)+' · via links '+(job.totals?.links||0)+' · via beide '+(job.totals?.both||0);
+              (job.phase||'Discovering pages')+' · '+job.found+' unique URLs · via sitemap '+(job.totals?.maps||0)+' · via links '+(job.totals?.links||0)+' · via both '+(job.totals?.both||0);
           await new Promise((resolve) => setTimeout(resolve, 900));
         }
       } catch (err) {
         feedback(trigger,'error');
         $('status').textContent =
           err.message +
-          (pending() ? ' Herlaad om de taak weer te openen.' : '');
+          (pending() ? ' Reload to reopen the job.' : '');
       } finally {
         selection?.finish();
         active = null;
-        $('stopJob').textContent='Stoppen';
+        $('stopJob').textContent='Stop';
         feedback('stopJob');
         lock(false);
         if (catalog) count();
@@ -1623,7 +1619,7 @@
       const stopping=active;
       feedback('stopJob','busy');
       $('stopJob').disabled = true;
-      $('stopJob').textContent = 'Stoppen…';
+      $('stopJob').textContent = 'Stop…';
       try {
         const res = await fetch(jobs + '/' + active + '/stop', {
           method: 'POST',
@@ -1633,10 +1629,10 @@
         if (!res.ok) throw Error();
       } catch {
         if(active!==stopping)return;
-        $('stopJob').textContent='Stoppen';
+        $('stopJob').textContent='Stop';
         feedback('stopJob','error');
         $('stopJob').disabled = false;
-        $('status').textContent = 'Stoppen niet bevestigd.';
+        $('status').textContent = 'Stop request not confirmed.';
       }
     };
     $('discover').onclick = () => {
@@ -1656,7 +1652,7 @@
       feedback('run','busy');
       lock(true);
       $('stopJob').hidden=true;
-      $('status').textContent = 'Bezig met controleren…';
+      $('status').textContent = 'Checking pages…';
       document.querySelector('main').hidden = true;
       data = null;
       $('title').textContent = 'CRO Quick Audit';
@@ -1674,17 +1670,17 @@
         if (!res.ok)
           throw Error(
             res.status === 404
-              ? 'Log opnieuw in via Owner overview.'
+              ? 'Sign in again via Owner overview.'
               : res.status === 429
-                ? 'Er loopt al een audit.'
+                ? 'An audit is already running.'
                 : (await res.json()).error,
           );
         show({ ...(await res.json()), omit: [] });
         feedback('run','success');
-        $('status').textContent = 'Audit gereed · '+data.pages.length+' gelezen.';
+        $('status').textContent = 'Audit complete · '+data.pages.length+' pages read.';
       } catch (err) {
         feedback('run','error');
-        $('status').textContent = err.message || 'Controle mislukt. Probeer opnieuw.';
+        $('status').textContent = err.message || 'Check failed. Try again.';
       } finally {
         lock(false);
       }

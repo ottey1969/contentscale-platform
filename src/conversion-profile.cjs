@@ -2,22 +2,22 @@
 const {ownerSessionValid}=require('./owner-session.cjs');
 const {projects}=require('./site-conversions.cjs');
 const groups=[
-  ['Bedrijf en markt',[
-    ['company','Bedrijfsnaam'],['model','Bedrijfsmodel en aanbod'],['audience','Doelgroep'],
-    ['market','Land of markt'],['language','Taal van de website']]],
-  ['Doel en klantreis',[
-    ['primary','Primaire conversie'],['secondary','Secundaire conversies'],
-    ['confirm','Wanneer is de conversie bevestigd?'],
-    ['funnel','Conversieroute · één stap per regel, minimaal twee',800]]],
-  ['Uitgangsmeting',[
-    ['period','Meetperiode en bron'],['volume','Maandelijks bezoekersvolume'],
-    ['rate','Conversieratio (%)'],['definition','Berekening · bijvoorbeeld aanvragen per sessie'],
-    ['value','Gemiddelde klantwaarde'],['currency','Valuta · drielettercode zoals EUR'],
-    ['sources','Beschikbare databronnen en toegangsstatus',500]]],
-  ['Onderzoeksvraag',[
-    ['problem','Waar loopt het bedrijf tegenaan?',1200],
-    ['history','Wat is al geprobeerd en met welk resultaat?',1200],
-    ['target','Gewenst resultaat, meetpunt en termijn',800]]],
+  ['Business and market',[
+    ['company','Company name'],['model','Business model and offer'],['audience','Target audience'],
+    ['market','Country or market'],['language','Website language']]],
+  ['Conversion goals and customer journey',[
+    ['primary','Primary conversion'],['secondary','Secondary conversions'],
+    ['confirm','What confirms a conversion?'],
+    ['funnel','Conversion funnel · one step per line, at least two',800]]],
+  ['Performance baseline',[
+    ['period','Measurement period and source'],['volume','Monthly traffic'],
+    ['rate','Conversion rate (%)'],['definition','Metric definition · e.g. enquiries per session'],
+    ['value','Average customer value'],['currency','Currency · three-letter code such as EUR'],
+    ['sources','Available data sources and access status',500]]],
+  ['Research question',[
+    ['problem','What challenges is the business facing?',1200],
+    ['history','What has been tried and what happened?',1200],
+    ['target','Target outcome, KPI and time frame',800]]],
 ];
 const fields=new Map(groups.flatMap(([,items])=>items.map(([name,,max])=>[name,max||200])));
 function validate(input){
@@ -75,10 +75,10 @@ function register(app,pool,key){
   });
 }
 function render(record,site,fallback,escape){
-  if(!record)return '<p role="alert">Bedrijfsprofiel niet beschikbaar. Herlaad om opnieuw te proberen.</p>';
+  if(!record)return '<p role="alert">Business profile unavailable. Reload to try again.</p>';
   const {profile,version}=record;
-  return '<details id="intake" '+(version?'':'open')+'><summary>01 · Bedrijfsprofiel en conversiedoelen</summary>'+
-    '<p>Alleen voor de eigenaar. Vul in wat je weet. Laat onbekende cijfers leeg. Gebruik geen persoonsgegevens of toegangscodes. Deze intake start geen metingen.</p>'+
+  return '<details id="intake" '+(version?'':'open')+'><summary>01 · Business Profile and Conversion Goals</summary>'+
+    '<p>Owner only. Leave unknown figures blank. Do not enter personal data or credentials. Saving this profile does not enable tracking.</p>'+
     '<form id="profile" method="post" autocomplete="off" data-site="'+site+'" data-version="'+version+'" data-fallback="'+escape(fallback)+'">'+
     groups.map(([title,items])=>'<fieldset><legend>'+title+'</legend>'+items.map(([name,label,max])=>{
       const value=escape(profile[name]??'');
@@ -86,34 +86,34 @@ function render(record,site,fallback,escape){
       return '<label>'+label+(max?'<textarea name="'+name+'" rows="'+(name==='funnel'?5:3)+'" maxlength="'+max+'">'+value+'</textarea>':
         '<input name="'+name+'" maxlength="200" '+(pattern?'pattern="'+pattern+'" ':'')+'value="'+value+'">')+'</label>';
     }).join('')+'</fieldset>').join('')+
-    '<p>De route is een onderzoeksplan. Controleer per stap of je die daadwerkelijk meet.</p>'+
-    '<button>Profiel opslaan</button> <span role="status">'+(version?'Opgeslagen · versie '+version:'Nog niet opgeslagen')+'</span></form></details>';
+    '<p>This funnel describes the intended journey. Verify tracking at each step.</p>'+
+    '<button>Save profile</button> <span role="status">'+(version?'Saved · version '+version:'Not saved yet')+'</span></form></details>';
 }
 function bindProfile(){
   const form=document.querySelector('#profile');
   if(!form)return;
   const note=form.querySelector('[role=status]'), button=form.querySelector('button');
   let dirty=false;
-  form.oninput=()=>{dirty=true;note.textContent='Niet-opgeslagen wijzigingen'};
+  form.oninput=()=>{dirty=true;note.textContent='Unsaved changes'};
   window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
   form.onsubmit=async e=>{
     e.preventDefault();
     if(button.disabled)return;
     const profile=Object.fromEntries(new FormData(form));
     const steps=profile.funnel.split('\n').map(x=>x.trim()).filter(Boolean);
-    if(steps.length===1||steps.length>20){note.textContent='Gebruik 2 tot 20 stappen of laat de route leeg.';return}
-    if(Number(profile.rate.replace(',','.'))>100){note.textContent='Gebruik een percentage van 0 tot 100.';return}
-    if(profile.value&&!profile.currency){note.textContent='Vul ook de valuta in.';return}
+    if(steps.length===1||steps.length>20){note.textContent='Enter 2 to 20 steps or leave the funnel blank.';return}
+    if(Number(profile.rate.replace(',','.'))>100){note.textContent='Enter a percentage between 0 and 100.';return}
+    if(profile.value&&!profile.currency){note.textContent='Enter the currency as well.';return}
     const controls=form.querySelectorAll('fieldset,button');
     controls.forEach(el=>{el.disabled=true});
     button.setAttribute('aria-busy','true');
-    note.textContent='Opslaan…';
+    note.textContent='Saving…';
     try{
       const res=await fetch('/api/owner/conversion-profile',{method:'POST',headers:{'Content-Type':'application/json','X-CS-Profile':'1'},
         body:JSON.stringify({site:form.dataset.site,version:Number(form.dataset.version),profile})});
       if(!res.ok){
-        note.textContent=res.status===409?'Nieuwere versie gevonden. Kopieer je invoer en herlaad de pagina.':
-          res.status===400?'Vul minstens één veld in en controleer de getallen.':'Opslaan mislukt. Controleer je sessie en probeer opnieuw.';
+        note.textContent=res.status===409?'A newer version exists. Copy your changes and reload.':
+          res.status===400?'Complete at least one field and check the numbers.':'Save failed. Check your session and try again.';
         return;
       }
       const {version}=await res.json();
@@ -123,8 +123,8 @@ function bindProfile(){
       document.getElementById('worksheetGoal').textContent=goal;
       document.getElementById('profileRoute').textContent=steps.join(' → ');
       dirty=false;
-      note.textContent='✓ Opgeslagen · versie '+version;
-    }catch{note.textContent='Verbinding verbroken. Controleer de opgeslagen versie.'}
+      note.textContent='✓ Saved · version '+version;
+    }catch{note.textContent='Connection lost. Check the saved version.'}
     finally{controls.forEach(el=>{el.disabled=false});button.removeAttribute('aria-busy')}
   };
 }

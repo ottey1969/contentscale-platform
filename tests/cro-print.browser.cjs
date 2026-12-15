@@ -36,7 +36,7 @@ test('inventory scope, registration advice and A4 output in all report languages
       window.finished?{state:'stopped',done:1}:{state:'running',total:2,done:1,failed:0}});
   });
   await page.click('#selectedRun');
-  await page.waitForFunction(()=>document.querySelector('#selectedRun').textContent.includes('1 van 2'));
+  await page.waitForFunction(()=>document.querySelector('#selectedRun').textContent.includes('1 of 2'));
   const rotation=()=>page.$eval('#selectedRun',el=>getComputedStyle(el,'::before').transform);
   const before=await rotation();
   await page.waitForFunction(old=>getComputedStyle(document.querySelector('#selectedRun'),'::before').transform!==old,{timeout:4000},before);
@@ -45,7 +45,7 @@ test('inventory scope, registration advice and A4 output in all report languages
   assert.equal(await rotation(),'none');
   await page.waitForFunction(()=>parseInt(document.querySelector('#elapsed').textContent,10)>=1,{timeout:4000});
   await page.evaluate(()=>{window.finished=true});
-  await page.waitForFunction(()=>document.querySelector('#selectedRun').textContent==='Start selectie');
+  await page.waitForFunction(()=>document.querySelector('#selectedRun').textContent==='Audit selection');
   assert.equal(await page.$eval('#selectionProgress',p=>p.hidden),true);
   await page.evaluate(r=>window.show({...r,omit:[]}),result);
   await page.setViewport({width:710,height:1000});
@@ -168,7 +168,7 @@ test('owner dashboard, illustrated navigation, practice and two scan modes work 
   await page.click('#practice form button');
   await page.waitForSelector('#practice a:not([hidden])');
   await page.click('#practice a');
-  await page.waitForFunction(()=>document.querySelector('#practice h1').textContent==='Bedrijfsprofiel');
+  await page.waitForFunction(()=>document.querySelector('#practice h1').textContent==='Business Profile');
   await page.goto(host+'/owner/cro?site=nl.contentscale.site');
   assert.equal(await page.$eval('#url',e=>e.value),'https://nl.contentscale.site/');
   await page.click('#mapMode');

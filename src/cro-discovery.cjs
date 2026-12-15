@@ -45,12 +45,12 @@ async function discover(job, raw, { read, inspect, target }) {
   job.checks = [];
   function check(kind,url){
     job.phase=kind;
-    const row={kind,url,status:'Bezig',added:0};
+    const row={kind,url,status:'Running',added:0};
     job.checks.push(row);
     return row;
   }
   function failure(e){
-    return /^HTTP_\d{3}$/.test(e.code)?e.code:e.code==='REDIRECT_LIMIT'?'Redirect':'Leesfout';
+    return /^HTTP_\d{3}$/.test(e.code)?e.code:e.code==='REDIRECT_LIMIT'?'Redirect':'Read error';
   }
   let robots = parseRobots(''),
     partial = false,
@@ -65,7 +65,7 @@ async function discover(job, raw, { read, inspect, target }) {
     });
     if (file.truncated) throw Error('robots');
     robots = parseRobots(file.html);
-    robotCheck.status='Gelezen · '+robots.sitemaps.length+' sitemapverwijzingen';
+    robotCheck.status='Read · '+robots.sitemaps.length+' sitemap references';
     if (
       robots.rules.length > 1000 ||
       robots.rules.some(
@@ -116,13 +116,13 @@ async function discover(job, raw, { read, inspect, target }) {
     origin + '/wp-sitemap.xml',
   ];
   const readPage = async (url) => {
-    const row=check('Interne crawl',url);
+    const row=check('Internal crawl',url);
     try {
       const page = await get(url);
       const parsed=inspect(page);
       const limited=page.truncated||parsed.linksLimited;
       if(limited)partial=true;
-      row.status=limited?'Gedeeltelijk gelezen':'Gelezen';
+      row.status=limited?'Partially read':'Read';
       const links=[];
       edges.set(url,links);
       for(const [href,rank] of parsed.discovery){
@@ -150,7 +150,7 @@ async function discover(job, raw, { read, inspect, target }) {
       const file = await get(url, { allowSitemapXml: true, limit: 3000000 });
       if (file.truncated) partial = true;
       const parsed = sitemapLocs(file.html);
-      row.status=file.truncated?'Gedeeltelijk gelezen':parsed.sitemaps.length?'Index · '+parsed.sitemaps.length:parsed.urls.length?'URL’s · '+parsed.urls.length:'Geen bruikbare vermeldingen';
+      row.status=file.truncated?'Partially read':parsed.sitemaps.length?'Index · '+parsed.sitemaps.length:parsed.urls.length?'URLs · '+parsed.urls.length:'No usable entries';
       if (parsed.urls.length || parsed.sitemaps.length) validMaps++;
       parsed.sitemaps.forEach(pushMap);
       for (const page of parsed.urls) {
@@ -331,10 +331,10 @@ function registerJobs(
         job.state = 'error';
         job.error =
           e.message === 'robots'
-            ? 'robots.txt kon niet veilig worden gelezen.'
+            ? 'Could not safely read robots.txt.'
             : blocked(e)
-              ? 'Website weigert de controle.'
-              : 'Geen pagina’s gelezen. Controleer de exacte HTTPS-URL, inclusief eventuele www en afsluitende slash.';
+              ? 'Website denied access.'
+              : 'No pages read. Check the exact HTTPS URL including www and any trailing slash.';
       })
       .finally(() => {
         expire(job.id);

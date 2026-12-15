@@ -8,7 +8,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   const valid=host=>typeof host==='string' && host.length<=253 && /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host);
   const saved=read('cro-domains',[]);
   const domains=Array.isArray(saved)?saved.filter(valid):[];
-  for(const host of domains)if(!configured.has(host))selector.add(new Option(host+' · lokaal',host));
+  for(const host of domains)if(!configured.has(host))selector.add(new Option(host+' · local',host));
   const preferred=params.get('site')||read('cro-selected','contentscale.site');
   const site=mode==='practice'?'practice':mode==='audit'&&!params.get('site')?'contentscale.site':configured.has(preferred)||domains.includes(preferred)||preferred==='practice'?preferred:'contentscale.site';
   selector.value=site;
@@ -30,11 +30,11 @@ window.addEventListener('DOMContentLoaded',()=>{
       if(!valid(url.hostname)||url.username||url.password||url.port||url.search||url.hash||url.protocol!=='https:')throw Error();
       const host=url.hostname;
       if(!configured.has(host)&&!save('cro-domains',[...new Set([...domains,host])])){
-        err.textContent='Browseropslag is niet beschikbaar.';return;
+        err.textContent='Browser storage is unavailable.';return;
       }
       save('cro-selected',host);
       location.assign(home(host));
-    }catch{err.textContent='Gebruik een openbaar HTTPS-domein zonder parameters.'}
+    }catch{err.textContent='Enter a public HTTPS domain without parameters.'}
   };
   const menu=nav.querySelector('.csMenu');
   if(menu)menu.onclick=()=>menu.setAttribute('aria-expanded',String(nav.classList.toggle('expanded')));
@@ -46,10 +46,10 @@ window.addEventListener('DOMContentLoaded',()=>{
   for(const a of links){
     const i=Number(a.dataset.step);
     a.href=link(i);
-    if(demo&&progress[i]){a.classList.add('done');a.title='Oefening afgerond'}
+    if(demo&&progress[i]){a.classList.add('done');a.title='Exercise complete'}
   }
   if(mode==='dashboard'&&local){
-    document.querySelector('.dashSub').textContent='Lokaal auditproject · gebruik de zeven stappen als werkblad. Meetgegevens vereisen een koppeling.';
+    document.querySelector('.dashSub').textContent='Local audit project · Use the seven steps as a worksheet. Live data requires a connection.';
   }
   function select(i){
     for(const a of links){
@@ -104,14 +104,14 @@ window.addEventListener('DOMContentLoaded',()=>{
     return;
   }
   const lessons=[
-    ['Quick Audit','Een potentiële klant stuurt alleen een websiteadres. Wat kun je nu al controleren?','De omzet per verkeersbron','Zichtbare actielinks en stappen naar contact','Het exacte aantal afhakers',1,'Een openbare audit laat mogelijke routes zien. Voor uitval heb je betrouwbare metingen nodig.'],
-    ['Bedrijfsprofiel','Een installateur wil meer serieuze offerteaanvragen. Wat kies je als primaire conversie?','Een paginaweergave','Een klik op de offerteknop','Een ontvangen aanvraag die aan de afgesproken criteria voldoet',2,'Spreek vooraf met de klant af wat een gekwalificeerde aanvraag is.'],
-    ['Meetkwaliteit','Je doet één testaanvraag. Het CRM toont één aanvraag en Analytics twee conversies. Wat doe je eerst?','Controleer dubbele tags en triggers met een herhaalbare test','Wijzig het formulier','Rapporteer twee leads',0,'Valideer het volledige traject van formulier tot bevestiging en CRM.'],
-    ['Verkeer & intentie','Een gids trekt veel lezers en levert weinig offertes. Wat controleer je eerst?','Verwijder de gids','Vergelijk zoekvragen, kanalen en de vervolgstap naar de dienst','Verhoog het advertentiebudget',1,'Een informatieve zoekvraag kan een eerdere fase van de klantreis vertegenwoordigen.'],
-    ['Conversiefunnel','Van 1.000 sessies met een productweergave bereiken er 200 de winkelwagen. Daarvan kopen er 60. Hoe groot is de uitval bij de eerste overgang?','20%','70%','80%',2,'800 van de 1.000 gaan niet verder. De volgende overgang verliest 140 van de 200, dus 70%.'],
-    ['Bezoekersgedrag','Clarity toont herhaalde klikken op een afbeelding. Wat kun je hieruit afleiden?','Een mogelijke verwachting van interactie die je moet controleren','Alle bezoekers zijn gefrustreerd','De prijs is te hoog',0,'Controleer opnames, apparaten en de werking van de pagina voordat je een oorzaak noemt.'],
-    ['Aanbevelingen','Op mobiel staat de offerteknop ver onder de tekst. Welke hypothese kun je toetsen?','Een nieuw design werkt altijd','Een eerder zichtbare knop verhoogt het aantal bevestigde aanvragen per mobiele sessie','Mobiele bezoekers willen nooit kopen',1,'Verander één element en spreek vooraf af hoe je succes en leadkwaliteit meet.'],
-    ['Testen & bewijs','De conversieratio stijgt van 1,8% naar 2,5% tijdens een nieuwe campagne. Wat rapporteer je?','De wijziging verklaart de volledige stijging','Een gegarandeerde winst van 39%','Een stijging van 0,7 procentpunt met een nog onzekere oorzaak',2,'Controleer de verkeersmix en vergelijk zo mogelijk gelijktijdige testgroepen.']
+    ['Quick Audit','A prospect sends you only a URL. What can you check straight away?','Revenue by acquisition channel','Public calls to action and paths to contact','The exact number of visitors who dropped off',1,'A public audit reveals possible paths. Measuring drop-off requires reliable tracking.'],
+    ['Business Profile','An installer wants more qualified quote requests. Which primary conversion would you choose?','A page view','A click on the quote button','A received request that meets the agreed criteria',2,'Define a qualified lead with the client before you start.'],
+    ['Tracking Health','One test enquiry appears once in the CRM but twice in Analytics. What do you check first?','Reproduce the test and check for duplicate tags and triggers','Redesign the form','Report two leads',0,'Validate each step from submission to confirmation and the CRM record.'],
+    ['Traffic & Intent','A guide attracts many readers but generates few enquiries. Where do you start?','Delete the guide','Compare search queries, acquisition channels and the next step to the service page','Increase ad spend',1,'An informational query can indicate an earlier stage of the customer journey.'],
+    ['Conversion Funnel','Of 1,000 sessions with a product view, 200 reach the cart and 60 result in a purchase. What is the drop-off rate at the first step?','20%','70%','80%',2,'800 out of 1,000 sessions do not reach the cart. At the next step 140 out of 200 drop off, or 70%.'],
+    ['Visitor Behaviour','Clarity shows repeated clicks on an image. What does this suggest?','Visitors may expect the image to be interactive','All visitors are frustrated','The price is too high',0,'Review recordings, devices and page functionality before drawing conclusions.'],
+    ['Recommendations','On mobile, the quote button is far below the main text. Which hypothesis is testable?','A redesign always works','Moving the button higher increases confirmed enquiries per mobile session','Mobile users never buy',1,'Change one element and define success and lead quality in advance.'],
+    ['Testing & Proof','The conversion rate rises from 1.8% to 2.5% during a new campaign. What can you report?','The optimisation caused the entire increase','A guaranteed 39% gain','An increase of 0.7 percentage points with an uncertain cause',2,'Check the traffic mix and compare concurrent test groups where possible.']
   ];
   function display(){
     const i=Number(location.hash.match(/^#step-([0-7])$/)?.[1]||0);
@@ -128,18 +128,18 @@ window.addEventListener('DOMContentLoaded',()=>{
       if(!local||!i)return;
       const section=document.createElement('section');
       section.id='localCase';
-      section.innerHTML='<h2></h2><p></p><label>Je bevindingen<textarea rows="5"></textarea></label><p>Alleen opgeslagen in deze browser. Vermijd persoonsgegevens.</p><button>Bewaar notitie</button> <span role="status"></span>';
+      section.innerHTML='<h2></h2><p></p><label>Your findings<textarea rows="5"></textarea></label><p>Saved in this browser only. Do not enter personal data.</p><button>Save note</button> <span role="status"></span>';
       section.querySelector('h2').textContent=site+' · '+lessons[i][0];
-      section.querySelector('p').textContent=['','Wie wil je bereiken en welke actie telt?','Hoe controleer je de meting en dubbele gebeurtenissen?','Welke zoekvraag en landingspagina horen bij elkaar?','Welke stappen liggen tussen bezoek en bevestiging?','Welke klikpatronen wil je onderzoeken?','Welke hypothese test je eerst en waarom?','Hoe bepaal je of de aanpassing hielp?'][i];
+      section.querySelector('p').textContent=['','Who is your audience and what counts as a conversion?','How will you validate tracking and check for duplicate events?','Which search query matches the landing page?','Which steps connect a visit to confirmation?','Which click patterns will you investigate?','Which hypothesis will you test first and why?','How will you measure the impact of the change?'][i];
       const key='cro-local-'+site+'-'+i;
       section.querySelector('textarea').value=read(key,'');
-      section.querySelector('button').onclick=()=>{section.querySelector('[role=status]').textContent=save(key,section.querySelector('textarea').value)?'Opgeslagen':'Opslaan mislukt'};
+      section.querySelector('button').onclick=()=>{section.querySelector('[role=status]').textContent=save(key,section.querySelector('textarea').value)?'Saved':'Save failed'};
       $('localCase')?.remove();document.body.append(section);section.scrollIntoView();return;
     }
     select(i);
     const [title,question,...choices]=lessons[i];
     const panel=$('practice');
-    panel.innerHTML='<p>OEFENPROJECT · FICTIEVE VOORBEELDEN</p><h1></h1><section><h2></h2><form><div></div><p><button>Controleer antwoord</button></p></form><p role="status"></p><a hidden>Volgende stap →</a></section>';
+    panel.innerHTML='<p>PRACTICE PROJECT · FICTIONAL SCENARIOS</p><h1></h1><section><h2></h2><form><div></div><p><button>Check answer</button></p></form><p role="status"></p><a hidden>Next step →</a></section>';
     const count=document.createElement('p');
     count.className='lessonCount';
     const bar=document.createElement('progress');
@@ -148,7 +148,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     panel.querySelector('section').before(count,bar);
     function updateProgress(){
       bar.value=lessons.filter((_,index)=>progress[index]).length;
-      count.textContent=bar.value+' van '+bar.max+' oefeningen afgerond';
+      count.textContent=bar.value+' of '+bar.max+' exercises completed';
     }
     updateProgress();
     panel.querySelector('h1').textContent=title;
@@ -162,14 +162,14 @@ window.addEventListener('DOMContentLoaded',()=>{
     form.onsubmit=e=>{
       e.preventDefault();
       const ok=Number(form.elements.answer.value)===choices[3];
-      panel.querySelector('[role=status]').textContent=ok?'✓ Goed. '+choices[4]:'Probeer opnieuw. '+choices[4];
+      panel.querySelector('[role=status]').textContent=ok?'✓ Correct. '+choices[4]:'Try again. '+choices[4];
       const next=panel.querySelector('a');next.hidden=!ok;
       if(ok){
         progress[i]=true;save('cro-exercise-v1',progress);
         updateProgress();
         nav.querySelector('[data-step="'+i+'"]').classList.add('done');
         next.href=i<7?drill(i+1):home('practice');
-        if(i===7)next.textContent='Terug naar dashboard →';
+        if(i===7)next.textContent='Back to dashboard →';
       }
     };
     window.scrollTo(0,0);
