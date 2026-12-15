@@ -1,3 +1,4 @@
+/* global funnelCalculator */
 window.addEventListener('DOMContentLoaded',()=>{
   const $=id=>document.getElementById(id);
   const nav=document.querySelector('.csNav'),mode=nav.dataset.mode;
@@ -121,6 +122,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     ['Testing & Proof','The conversion rate rises from 1.8% to 2.5% during a new campaign. What can you report?','The optimisation caused the entire increase','A guaranteed 39% gain','An increase of 0.7 percentage points with an uncertain cause',2,"Why it works — Percentage points measure the absolute difference between two rates. The campaign could also explain the change.\n\nHow to check\nSubtract the baseline. 2.5% − 1.8% = 0.7 percentage points. For relative lift, divide by the baseline. 0.7 ÷ 1.8 × 100 ≈ 38.9%. Compare concurrent groups before claiming causation.",
       ["The campaign may have changed who visited. Compare similar groups before crediting the optimisation.", "(2.5 − 1.8) ÷ 1.8 × 100 ≈ 39% is the observed relative lift. It cannot guarantee future results."]]
   ];
+  if(mode==='metrics'&&$('step-4'))$('step-4').after(funnelCalculator(false));
   function display(){
     const i=Number(location.hash.match(/^#step-([0-7])$/)?.[1]||0);
     if(mode==='metrics'){
@@ -141,6 +143,7 @@ window.addEventListener('DOMContentLoaded',()=>{
       section.querySelector('p').textContent=['','Who is your audience and what counts as a conversion?','How will you validate tracking and check for duplicate events?','Which search query matches the landing page?','Which steps connect a visit to confirmation?','Which click patterns will you investigate?','Which hypothesis will you test first and why?','How will you measure the impact of the change?'][i];
       const key='cro-local-'+site+'-'+i;
       section.querySelector('textarea').value=read(key,'');
+      if(i===4)section.append(funnelCalculator(false));
       section.querySelector('button').onclick=()=>{section.querySelector('[role=status]').textContent=save(key,section.querySelector('textarea').value)?'Saved':'Save failed'};
       $('localCase')?.remove();document.body.append(section);section.scrollIntoView();return;
     }
@@ -150,6 +153,8 @@ window.addEventListener('DOMContentLoaded',()=>{
     const feedback=[...mistakes];
     feedback.splice(correct,0,explanation);
     const panel=$('practice');
+    $('fcBox')?.remove();
+    if(i===4)panel.after(funnelCalculator(true));
     panel.innerHTML='<p>PRACTICE PROJECT · FICTIONAL SCENARIOS</p><h1></h1><section><h2></h2><form><div></div><p><button>Check answer</button></p></form><p role="status"></p><a hidden>Next step →</a></section>';
     const count=document.createElement('p');
     count.className='lessonCount';

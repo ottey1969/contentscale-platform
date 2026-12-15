@@ -155,3 +155,15 @@ body.csPage{margin:0;background:linear-gradient(#e7f2fc,#f7fbff 40%,#e9f3fa);min
 .csNav .csSide a.current{background:#007d73}
 @media(max-width:480px){.tiles .tile{max-width:410px;width:100%;justify-self:center}}
 #practice [role=status]:not(:empty){white-space:pre-line;line-height:1.55;background:#edf7f6;color:#123846;border-left:4px solid #00776a;padding:16px;border-radius:6px}
+#fcBox{max-width:1000px;margin:22px auto;padding:clamp(12px,3vw,26px);border:1px solid #cbdde1;border-radius:16px;background:white;color:#102b40;line-height:1.5;box-sizing:border-box}
+#fcBox .fcRow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#fcBox label{font-size:14px;display:block;min-width:0;overflow-wrap:anywhere}
+#fcBox input{display:block;box-sizing:border-box;min-width:0;width:100%;padding:10px 5px;font:inherit;color:#102b40;background:white;border:1px solid #829aa9;border-radius:7px}
+#fcGrid>div{margin:14px 0;padding:10px;background:#f3f7fa;border-radius:9px}
+#fcGrid>div:last-child{background:#e5f5ef}
+#fcBox output{display:block;font-weight:700;color:#00685f;min-height:22px}
+#fcBox .fcBad{color:#9d3812}
+#fcBox button{padding:11px;margin:3px;border:0;border-radius:8px;background:#00685f;color:white;font:inherit;cursor:pointer}
+#fcBox #fcReset{background:#e5edf2;color:#163247}
+#fcWork{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+@media(prefers-reduced-motion:no-preference){#fcBox button{transition:transform .18s}#fcBox button:hover{transform:translateY(-2px)}#fcBox button:active{transform:scale(.97)}}
