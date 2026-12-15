@@ -140,6 +140,17 @@ window.addEventListener('DOMContentLoaded',()=>{
     const [title,question,...choices]=lessons[i];
     const panel=$('practice');
     panel.innerHTML='<p>OEFENPROJECT · FICTIEVE VOORBEELDEN</p><h1></h1><section><h2></h2><form><div></div><p><button>Controleer antwoord</button></p></form><p role="status"></p><a hidden>Volgende stap →</a></section>';
+    const count=document.createElement('p');
+    count.className='lessonCount';
+    const bar=document.createElement('progress');
+    bar.max=lessons.length;
+    bar.setAttribute('aria-label','Afgeronde oefeningen');
+    panel.querySelector('section').before(count,bar);
+    function updateProgress(){
+      bar.value=lessons.filter((_,index)=>progress[index]).length;
+      count.textContent=bar.value+' van '+bar.max+' oefeningen afgerond';
+    }
+    updateProgress();
     panel.querySelector('h1').textContent=title;
     panel.querySelector('h2').textContent=question;
     const form=panel.querySelector('form');
@@ -155,6 +166,8 @@ window.addEventListener('DOMContentLoaded',()=>{
       const next=panel.querySelector('a');next.hidden=!ok;
       if(ok){
         progress[i]=true;save('cro-exercise-v1',progress);
+        updateProgress();
+        nav.querySelector('[data-step="'+i+'"]').classList.add('done');
         next.href=i<7?drill(i+1):home('practice');
         if(i===7)next.textContent='Terug naar dashboard →';
       }
