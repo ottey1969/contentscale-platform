@@ -144,3 +144,13 @@ body.csPage{margin:0;background:linear-gradient(#e7f2fc,#f7fbff 40%,#e9f3fa);min
  #summary .grid>div{padding:9px}
  .auditHelp:not([open]){float:none}
 }
+.tile:first-child .art{clip-path:inset(0 0 5% 0)}
+.tile:first-child strong{position:relative}
+.tile:nth-child(n+5) .art{aspect-ratio:376/266;background-position-y:82.2314%!important}
+.tile:nth-child(n+5) strong{margin-top:0}
+#practice a[hidden]{display:none}
+#practice .lessonCount{color:#00685f;font-weight:650;font-size:15px}
+#practice progress{width:100%;height:10px;accent-color:#00776a}
+.csSide a.done:after{content:'✓';color:#74efca;margin-left:auto}
+.csNav .csSide a.current{background:#007d73}
+@media(max-width:480px){.tiles .tile{max-width:410px;width:100%;justify-self:center}}
