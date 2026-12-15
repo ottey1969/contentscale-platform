@@ -496,9 +496,11 @@
       /></label>
       <div id="images"></div>
     </section>
+    <div id="closerReview"></div>
     <div id="report"></div>
-    <footer>ContentScale · Ottmar J.G. Francisca · SEO & GEO</footer>
+    <footer>ContentScale · SEO & GEO</footer>
   </main>
+  <script src="cro-closer.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     const tr = (s) => s.split('|')[$('lang').selectedIndex];
@@ -533,6 +535,10 @@
         'Mijn advies|My recommendations|Mis recomendaciones',
       );
       $('notes').textContent = $('editor').value = data.notes || '';
+      if(typeof croCloser!=='undefined'){
+        const review=croCloser.create(data,()=>{},$('lang').value);
+        $('closerReview').replaceChildren(review.el,review.report);
+      }
       const summary = $('summary'),
         report = $('report');
       summary.replaceChildren();

@@ -225,6 +225,7 @@ function register(app, key, read) {
     if (!ownerSessionValid(req, key)) return res.sendStatus(404);
     next();
   };
+  app.get('/owner/cro-closer.js',guard,(_req,res)=>res.sendFile(__dirname+'/cro-closer.js',{cacheControl:false}));
   require('./cro-workspace.cjs').register(app,guard);
   let busy = false;
   const running=require('./cro-discovery.cjs').registerJobs(app,{guard,read,inspect,target,busy:()=>busy});

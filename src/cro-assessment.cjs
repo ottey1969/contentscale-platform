@@ -21,8 +21,8 @@ function valid(d){
   return record(d)&&Object.keys(d).every(k=>['name','profile','business','routes'].includes(k))&&title(d.name)&&
     record(d.profile)&&(!Object.keys(d.profile).length||validate(d.profile))&&step(d.business)&&
     Array.isArray(d.routes)&&d.routes.length>0&&d.routes.length<=50&&d.routes.every(r=>
-      record(r)&&Object.keys(r).every(k=>['name','website','landing','destination','steps'].includes(k))&&
-      title(r.name)&&address(r.website)&&(r.landing===''||address(r.landing)===address(r.website))&&
+      record(r)&&Object.keys(r).every(k=>['name','website','landing','destination','steps','closer'].includes(k))&&
+      (r.closer===undefined||require('./cro-closer.js').valid(r.closer))&&title(r.name)&&address(r.website)&&(r.landing===''||address(r.landing)===address(r.website))&&
       (r.destination===''||address(r.destination))&&Array.isArray(r.steps)&&r.steps.length===6&&r.steps.every(step));
 }
 const validId=id=>typeof id==='string'&&/^[a-z0-9-]{1,64}$/.test(id);
@@ -38,7 +38,7 @@ function register(app,pool,key){
     const read=name=>fs.readFileSync(__dirname+'/cro-'+name,'utf8');
     const style=read('workspace.css');
     const calculatorStyle=style.slice(style.indexOf('#fcBox,#fcGrid')).split('#caseStudy{')[0];
-    res.send(read('assessment.html').replace('</style>',()=>calculatorStyle+'</style>').replace('<!--script-->',()=>'<script nonce="'+nonce+'">const groups='+JSON.stringify(groups)+',limits='+JSON.stringify(fields)+';\n'+read('calculator.js')+'\n'+read('guide.js')+'\n'+read('assessment.js')+'</script>'));
+    res.send(read('assessment.html').replace('</style>',()=>calculatorStyle+'</style>').replace('<!--script-->',()=>'<script nonce="'+nonce+'">const groups='+JSON.stringify(groups)+',limits='+JSON.stringify(fields)+';\n'+read('closer.js')+'\n'+read('calculator.js')+'\n'+read('guide.js')+'\n'+read('assessment.js')+'</script>'));
   });
   app.get(api,guard,async(_req,res)=>{
     try{

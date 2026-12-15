@@ -1,4 +1,4 @@
-/* global funnelCalculator,phases,topics,guidance,groups,limits */
+/* global croCloser,funnelCalculator,phases,topics,guidance,groups,limits */
 (()=>{
   const $=id=>document.getElementById(id);
   const main=document.querySelector('main');
@@ -50,9 +50,40 @@
     });
   }
   $('nl').onchange=guide;
+  let review;
+  function commercial(){
+    review=croCloser.create(current(),(changed=true)=>{
+      $('report').hidden=true;
+      if(changed)edit();
+    });
+    $('clEditor').replaceChildren(review.el);
+    $('importAudit').hidden=practice;
+    $('clImportStatus').textContent='';
+  }
+  $('importAudit').onclick=()=>{
+    const r=current(),status=$('clImportStatus');
+    try{
+      const url=new URL(r.landing||r.website).href;
+      const stored=JSON.parse(localStorage.getItem('cs-cro-v1')||'[]');
+      const match=stored.find(a=>a?.start===url&&croCloser.valid(a.closer));
+      if(!match){status.textContent='No saved CLOSER review for this exact URL in this browser.';return}
+      if(!window.confirm('Copy the review for '+url+' from '+match.at+'? This replaces only the CLOSER entries for this route.'))return;
+      r.closer=match.closer;
+      edit();commercial();status.textContent='Copied from '+match.at+'. Save progress to keep this review.';
+    }catch{status.textContent='Check the route URL and browser storage.'}
+  };
   const calculators=new WeakMap();
   function worksheet(){
     progress();guide();
+    $('clPhase').textContent=[
+      'Lure and Result · What does your audience gain from taking the first step?',
+      'Result · Verify delivery of the promised outcome independently of the recorded click.',
+      'Lure · Compare the search query with the promise on the landing page.',
+      'Ease · Inspect the transition with the highest observed loss.',
+      'Objection Handling · Look for hesitations and check them with user feedback.',
+      'Credibility and Social Proof · Recommend a specific, verifiable improvement.',
+      'Result · Test whether the change improves confirmed outcomes. Revisit the supporting evidence.'
+    ][phase];
     $('fcBox')?.remove();
     if(phase===3){
       if(!calculators.has(current())){
@@ -102,7 +133,7 @@
       });
     }
     $('add').disabled=data.routes.length>=50;
-    links();worksheet();main.hidden=false;
+    links();commercial();worksheet();main.hidden=false;
   }
   $('company').oninput=()=>{data.name=$('company').value;edit()};
   $('route').onchange=()=>{route=Number($('route').value);draw()};
@@ -117,6 +148,7 @@
       const text=step(i).summary?.trim();
       if(text){report.append(node('h3',name),node('p',text));included++}
     });
+    if(!review.report.hidden){report.append(review.report.cloneNode(true));included++}
     if(included)report.append(print);
     else report.append(node('p','Enter client report text in a worksheet first. Private notes are excluded.'));
     report.hidden=false;report.scrollIntoView();
