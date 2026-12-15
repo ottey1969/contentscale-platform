@@ -188,6 +188,65 @@ function mergeOutline(b) {
   }
 }
 
+// Template placeholders left by the generator (owner 2026-12-16, "consultor geo": "una auditoría puede costar entre X y Y,
+// mientras que un acompañamiento mensual puede oscilar entre Z y W"). A sentence with two or more stand-alone X/Y/Z/W/N
+// letters is a template, not a claim, and goes; one letter alone ("X (antes Twitter)") is a name and stays.
+const PLACEHOLDER = /(?<![\p{L}\p{N}])[XYZWN](?![\p{L}\p{N}])/gu;
+const isTemplate = t => (String(t).match(PLACEHOLDER) || []).length >= 2;
+function dropPlaceholderSentences(text) {
+  const parts = String(text || '').match(/[^.!?]+[.!?]*\s*/g) || [];
+  return parts.filter(x => !isTemplate(x)).join('').trim();
+}
+function dropPlaceholders(b) {
+  for (const k of ['page_blueprint', 'definitive_outline']) {
+    if (!Array.isArray(b[k])) continue;
+    for (const x of b[k]) {
+      if (!x || typeof x !== 'object') continue;
+      for (const f of ['citation_hook', 'purpose']) {
+        if (typeof x[f] !== 'string' || !isTemplate(x[f])) continue;
+        const t = dropPlaceholderSentences(x[f]);
+        if (t) x[f] = t; else delete x[f];
+      }
+      if (Array.isArray(x.cover)) x.cover = x.cover.filter(c => typeof c !== 'string' || !isTemplate(c));
+    }
+  }
+}
+
+// At least three steps (owner 2026-12-16, "Aún no es suficiente: los pasos"). The clean-up above and the EXPAND alignment
+// can merge or drop steps, and the quality gate needs three. Steps are added only for what this brief has, in its
+// language; the baseline measurement always applies. A plan with three or more steps is left as it is.
+const STEP_TEXT = {
+  es: { verify: 'Comprueba en una página de origen cada punto de «Compruebe esto antes de escribirlo»; lo que no tenga fuente se queda fuera.',
+        faq: 'Añade las preguntas frecuentes del brief con sus respuestas en una sección de preguntas frecuentes.',
+        links: 'Enlaza las páginas propias que indica el brief.',
+        measure: 'Guarda hoy la posición, los clics y las citas de IA como línea de base y vuelve a medir con las mismas preguntas después de publicar.' },
+  nl: { verify: 'Controleer elk punt onder «Controleer dit voordat u het opschrijft» op een bronpagina; wat geen bron heeft, blijft weg.',
+        faq: 'Voeg de veelgestelde vragen uit de brief met hun antwoorden toe in een sectie met veelgestelde vragen.',
+        links: 'Link naar de eigen pagina’s die de brief noemt.',
+        measure: 'Leg vandaag de positie, de klikken en de AI-citaten vast als nulmeting en meet na publicatie opnieuw met dezelfde vragen.' },
+  en: { verify: 'Check every item under "Check before you write it down" on a source page; anything without a source stays out.',
+        faq: 'Add the brief’s frequently asked questions with their answers in an FAQ section.',
+        links: 'Link to the site’s own pages the brief lists.',
+        measure: 'Record today’s position, clicks and AI citations as a baseline and measure again with the same questions after publishing.' }
+};
+function topUpActionPlan(b) {
+  if (!Array.isArray(b.action_plan)) return;
+  const real = b.action_plan.filter(a => a && typeof a === 'object' && typeof a.action === 'string' && a.action.trim());
+  if (!real.length || real.length >= 3) return;
+  const t = STEP_TEXT[langOf(b)] || STEP_TEXT.en;
+  const candidates = [];
+  if (filled(b.fact_safety && b.fact_safety.verify_first)) candidates.push(t.verify);
+  if (filled(b.paa_questions)) candidates.push(t.faq);
+  if (filled(b.internal_link_targets)) candidates.push(t.links);
+  candidates.push(t.measure);
+  const have = b.action_plan.map(a => String(a && a.action || ''));
+  for (const c of candidates) {
+    if (b.action_plan.filter(a => a && typeof a.action === 'string' && a.action.trim()).length >= 3) break;
+    if (!have.includes(c)) b.action_plan.push({ action: c, priority: 'medium', added_by: 'brief_polish' });
+  }
+  b.action_plan = b.action_plan.map((a, i) => a && typeof a === 'object' ? Object.assign({}, a, { step: i + 1 }) : a);
+}
+
 function polishBrief(b) {
   if (!b || typeof b !== 'object') return b;
   const corpus = evidenceText(b);
@@ -210,7 +269,9 @@ function polishBrief(b) {
     for (const k of ['must_have_h2s', 'h2s']) if (Array.isArray(b.recommended_structure[k])) b.recommended_structure[k] = b.definitive_outline.map(x => x && x.h2).filter(Boolean);
   }
   ensureChoiceSection(b);
+  dropPlaceholders(b);
+  topUpActionPlan(b);
   return b;
 }
 
-module.exports = { polishBrief, dropUnknownSources, sentenceCase, ensureChoiceSection, bodyText, readableActionPlan };
+module.exports = { polishBrief, dropUnknownSources, sentenceCase, ensureChoiceSection, bodyText, readableActionPlan, topUpActionPlan, dropPlaceholders };
