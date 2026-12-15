@@ -164,11 +164,26 @@ test('owner dashboard, illustrated navigation, practice and two scan modes work 
   await page.setViewport({width:390,height:844,isMobile:true});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await Promise.all([page.waitForNavigation(),page.click('.csFoot a')]);
+  const checkChoice=async index=>{
+    await page.click('[name=answer][value="'+index+'"]');
+    await page.click('#practice form button');
+    return page.$eval('#practice [role=status]',el=>el.textContent);
+  };
+  assert.match(await checkChoice(0),/revenue/i);
+  assert.match(await checkChoice(2),/drop-off/i);
+  assert.equal(await page.$eval('#practice progress',el=>el.value),0);
   await page.click('[name=answer][value="1"]');
   await page.click('#practice form button');
   await page.waitForSelector('#practice a:not([hidden])');
   await page.click('#practice a');
   await page.waitForFunction(()=>document.querySelector('#practice h1').textContent==='Business Profile');
+  await page.goto(host+'/owner/cro/practice#step-4');
+  await page.waitForFunction(()=>document.querySelector('#practice h1').textContent==='Conversion Funnel');
+  assert.match(await checkChoice(0),/60 ÷ 1,000 × 100 = 6%/);
+  assert.match(await checkChoice(1),/540 ÷ 600 × 100 = 90%/);
+  assert.equal(await page.$eval('#practice a',el=>el.hidden),true);
+  assert.match(await checkChoice(2),/60 ÷ 600 × 100 = 10%/);
+  assert.equal(await page.$eval('#practice progress',el=>el.value),2);
   await page.goto(host+'/owner/cro?site=nl.contentscale.site');
   assert.equal(await page.$eval('#url',e=>e.value),'https://nl.contentscale.site/');
   await page.click('#mapMode');
