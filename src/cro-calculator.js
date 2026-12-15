@@ -24,7 +24,7 @@ function funnelCalculator(practice,site=''){
   const template=get('Template'),compare=get('Compare'),steps=get('Steps'),grid=get('Grid');
   for(const [key,names] of Object.entries(templates))template.add(new Option(key+' · '+names.length+' steps',key));
   template.value=!practice&&/(^|\.)contentscale\.site$/.test(site)?'ContentScale':'Quick';
-  const drafts=new Map();
+  const drafts=new Map(),comparisons=new Set();
   let rows,results,stages,pairs;
   function newRow(name,count=''){
     const row=document.createElement('div');
@@ -75,9 +75,14 @@ function funnelCalculator(practice,site=''){
     if(!drafts.has(template.value))drafts.set(template.value,templates[template.value].map((name,i)=>
       newRow(name,practice&&template.value==='Quick'?[25000,10000,2000][i]:'')));
     rows=drafts.get(template.value);
+    compare.checked=comparisons.has(template.value);
     render();
   };
-  compare.onchange=toggle;
+  compare.onchange=()=>{
+    if(compare.checked)comparisons.add(template.value);
+    else comparisons.delete(template.value);
+    toggle();
+  };
   get('Add').onclick=()=>{
     rows.push(newRow('Step '+(rows.length+1)));
     render();
