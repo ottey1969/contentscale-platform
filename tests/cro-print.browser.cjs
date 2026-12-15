@@ -209,6 +209,35 @@ test('owner dashboard, illustrated navigation, practice and two scan modes work 
   assert.equal(await page.$eval('#run',e=>e.hidden),false);
   await page.goto(host+'/owner/metrics?site=nl.contentscale.site#step-2');
   assert.ok(await page.$eval('#step-2',e=>e.open));
+  assert.equal(await page.$eval('#fcTemplate',el=>el.value),'ContentScale');
+  assert.equal((await page.$$('#fcSteps .fcName')).length,8);
+  await page.click('#fcCompare');
+  await page.evaluate(()=>{
+    const set=(cls,values)=>document.querySelectorAll('#fcSteps '+cls).forEach((el,i)=>{
+      el.value=values[i];el.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    set('.fcCount',[1000,800,600,450,400,200,100,48]);
+    set('.fcPrevious',[1000,900,600,450,400,200,100,36]);
+  });
+  await page.click('#fcShow');
+  assert.equal((await results()).length,24);
+  assert.deepEqual((await results()).slice(-3),['952','4.8%','95.2%']);
+  assert.match(await page.$eval('#fcGrid',el=>el.textContent),/−10 pp.*−11.11%/s);
+  assert.match(await page.$eval('#fcGrid',el=>el.textContent),/\+1.2 pp.*\+33.33%/s);
+  assert.match(await page.$eval('#fcAdvice',el=>el.textContent),/tracking/i);
+  assert.ok(await page.$eval('#fcBox',el=>el.scrollWidth<=el.clientWidth));
+  for(const [name,size] of [['E-commerce',5],['Lead generation',5],['SaaS',6],['Custom',2]]){
+    await page.select('#fcTemplate',name);
+    assert.equal((await page.$$('#fcSteps .fcName')).length,size);
+  }
+  await page.click('#fcAdd');
+  assert.equal((await page.$$('#fcSteps .fcName')).length,3);
+  await page.type('#fcSteps .fcName','<b>Trial</b>');
+  assert.equal(await page.$('#fcGrid strong b'),null);
+  assert.match(await page.$eval('#fcGrid strong',el=>el.textContent),/Trial/);
+  await page.click('#fcSteps button');
+  assert.equal((await page.$$('#fcSteps .fcName')).length,2);
+  await page.select('#fcTemplate','Quick');
   assert.equal(await page.$eval('#fcStart',el=>el.value),'');
   await page.type('#fcStart','100');
   await page.type('#fcCart','0');
