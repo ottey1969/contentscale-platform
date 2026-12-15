@@ -5,44 +5,44 @@ const sources = [
   [
     'Quick Scan',
     'prospect_quick_scans',
-    'Aangemaakt',
+    'Created',
     'TRUE',
     {
-      Gestart: 'scan_started_at IS NOT NULL',
-      'Gestart en scanresultaat gereed':
+      Started: 'scan_started_at IS NOT NULL',
+      'Started with results ready':
         'scan_started_at IS NOT NULL AND scan_completed_at IS NOT NULL',
-      'Status mislukt': "status='failed'",
+      'Failed': "status='failed'",
     },
   ],
   [
     'Free Growth',
     'growth_free_checks',
-    'Checks zonder cache',
+    'Uncached checks',
     'cached_from IS NULL',
-    { Gereed: "status='DONE'", Mislukt: "status='FAILED'" },
+    { Completed: "status='DONE'", Failed: "status='FAILED'" },
   ],
   [
     'Free Pre-Write',
     'prewrite_briefs',
-    'Publieke briefs',
+    'Public briefs',
     'public_access_hash IS NOT NULL AND client_id IS NULL',
     {
       Open: "status='open'",
-      Gepubliceerd: "status='published'",
-      Mislukt: "status='failed'",
+      Published: "status='published'",
+      Failed: "status='failed'",
     },
   ],
   [
     'Rank Tracker',
     'rank_free_accounts',
-    'Registraties',
+    'Registrations',
     'TRUE',
-    { 'E-mail bevestigd': 'verified_at IS NOT NULL' },
+    { 'Email confirmed': 'verified_at IS NOT NULL' },
   ],
   [
     'Free Growth · Contact',
     'growth_free_hire_requests',
-    'Aanvragen',
+    'Enquiries',
     'TRUE',
     {},
   ],
@@ -78,7 +78,7 @@ async function card(pool, days, at, [name, table, label, where, metrics]) {
     ];
     if (table === 'prospect_quick_scans')
       rows.push([
-        'Resultaat per gestarte scan',
+        'Results per scan start',
         r.m0 ? Math.round((100 * r.m1) / r.m0) + '%' : '—',
       ]);
     return (
@@ -89,7 +89,7 @@ async function card(pool, days, at, [name, table, label, where, metrics]) {
       '</section>'
     );
   } catch {
-    return '<section><h2>' + name + '</h2>Niet beschikbaar</section>';
+    return '<section><h2>' + name + '</h2>Unavailable</section>';
   }
 }
 function register(app, pool, key) {
@@ -117,7 +117,7 @@ function register(app, pool, key) {
     const cards = site?[]:await Promise.all(
       sources.map((s) => card(pool, Number(days), at, s)),
     );
-    res.send(`<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    res.send(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <title>Conversion Intelligence · ContentScale</title>
  <style>body{max-width:980px;margin:4vh auto;padding:16px;background:#f1f6f8;color:#173349;font:16px/1.55 system-ui}h1{font-size:clamp(25px,5vw,38px)}a{color:#00685f;margin-right:15px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:16px;margin:24px 0}section{background:white;border-radius:14px;padding:20px}h2{font-size:19px;margin-top:0}div{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #dde7ef;padding:9px 0}b{color:#00685f}
  .case{border-top:4px solid #00685f;margin:16px 0}.case label{display:block;font-weight:650;margin-top:12px}.case textarea{display:block;box-sizing:border-box;width:100%;font:inherit;border:1px solid #9db6c7;border-radius:8px;padding:10px}
@@ -148,11 +148,11 @@ function register(app, pool, key) {
  @media(prefers-reduced-motion:reduce){.periods a,.periods a:hover,.periods a:active{transition:none;transform:none}.periods [aria-busy]::before{animation:none}}
  #periodStatus{display:block;color:#00685f;min-height:1.55em}
  </style>
- <a href="/owner">← Owner overview</a><h1>Conversion Intelligence</h1>
+ ${site?require('./cro-workspace.cjs').shell('metrics',nonce):'<a href="/owner">← Owner overview</a> · <a href="/owner/cro/dashboard">CRO-dashboard</a>'}<h1>Conversion Intelligence</h1>
  ${intelligence.navigation(days,site)}
- <p>ContentScale · afgelopen ${days} dagen tot ${at.slice(0, 16).replace('T', ' ')} UTC</p>
- <nav class="periods" aria-label="Rapportperiode">
- ${[7, 30, 90].map((n) => '<a href="?days=' + n + (site?'&amp;site='+site:'') + '"' + (n===Number(days)?' aria-current="page"':'') + '>' + n + ' dagen</a>').join('')}
+ <p>ContentScale · Last ${days} days ending ${at.slice(0, 16).replace('T', ' ')} UTC</p>
+ <nav class="periods" aria-label="Reporting period">
+ ${[7, 30, 90].map((n) => '<a href="?days=' + n + (site?'&amp;site='+site:'') + '"' + (n===Number(days)?' aria-current="page"':'') + '>' + n + ' days</a>').join('')}
  </nav>
  <span id="periodStatus" role="status"></span>
  <script nonce="${nonce}">
@@ -172,8 +172,8 @@ function register(app, pool, key) {
    if(loading){event.preventDefault();return}
    loading=link;
    link.setAttribute('aria-busy','true');
-   note.textContent='Cijfers voor '+link.textContent+' laden…';
-   timer=setTimeout(()=>{resetPeriod();note.textContent='Het laden duurt langer. Kies de periode opnieuw als de pagina niet opent.'},20000);
+   note.textContent='Loading results for '+link.textContent+'…';
+   timer=setTimeout(()=>{resetPeriod();note.textContent='Loading is taking longer. Select the period again if the page does not open.'},20000);
  }));
  window.addEventListener('pageshow',resetPeriod);
  window.addEventListener('DOMContentLoaded',()=>{
@@ -189,15 +189,15 @@ function register(app, pool, key) {
        a.download='CRO-'+box.dataset.site+'.txt';
        a.click();
        setTimeout(()=>URL.revokeObjectURL(a.href),30000);
-       status.textContent='✓ Download aangevraagd';
-     }catch{status.textContent='Kopieer je notities voordat je de pagina verlaat.'}
+       status.textContent='✓ Download requested';
+     }catch{status.textContent='Copy your notes before leaving the page.'}
    };
  });
  </script>
  ${site?await intelligence.report(pool,site,Number(days)):`<main>${cards.join('')}</main>
  ${await traffic.report(pool,days)}
- <p>De cijfers tonen de huidige status van records die binnen de periode zijn aangemaakt. Een scanresultaat kan gereed zijn terwijl de AI-controle nog loopt. Bij nul starts blijft het percentage leeg.</p>
- <p>Ook eigen tests kunnen meetellen. Dit overzicht telt geen unieke bezoekers. Aanvragen zijn afzonderlijk geteld en kunnen niet aan een specifieke verkeersbron worden toegeschreven.</p>`}</html>`);
+ <p>Counts reflect the current status of records created during this period. Scan results may be ready before the AI check finishes. Rates are blank when no scans were started.</p>
+ <p>Ook eigen tests kunnen meetellen. Dit overzicht telt geen unieke bezoekers. Enquiries zijn afzonderlijk geteld en kunnen niet aan een specifieke verkeersbron worden toegeschreven.</p>`}</html>`);
   });
 }
 module.exports = { register };

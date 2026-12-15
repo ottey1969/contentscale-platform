@@ -412,3 +412,31 @@ test('CRO preset samples ten matching articles and preserves commercial pages',(
  preset(); [...chosen].join(',')`,{URL,document:{createElement:()=>({}),getElementById,querySelector:getElementById,documentElement:{}}});
  assert.equal(selected,'1,2,3,4,5,6,7,8,9,10,13');
 });
+
+test('CRO workspace and illustrations are private, with seven guided steps plus audit',async()=>{
+ const app=express(),key='w'.repeat(32),exp=String(Date.now()+60000);
+ register(app,key);
+ const cookie='gf_admin='+exp+'.'+require('../src/owner-session.cjs').sign(key,exp);
+ for(const path of ['/owner/cro/dashboard','/owner/cro/art.webp','/owner/cro/practice']){
+   await request(app).get(path).expect(404);
+   const res=await request(app).get(path).set('Cookie',cookie).expect(200);
+   assert.match(res.headers['cache-control'],/no-store/);
+   if(path.endsWith('dashboard')){
+     assert.equal((res.text.match(/class="tile"/g)||[]).length,8);
+     assert.match(res.text,/Visitor Behaviour/);
+   }
+ }
+});
+
+test('English workspace terminology is independent of report language',async()=>{
+ const app=express(),key='v'.repeat(32),exp=String(Date.now()+60000);
+ register(app,key);
+ const cookie='gf_admin='+exp+'.'+require('../src/owner-session.cjs').sign(key,exp);
+ const dashboard=await request(app).get('/owner/cro/dashboard').set('Cookie',cookie).expect(200);
+ for(const term of ['CRO Dashboard','Tracking Health','Traffic &amp; Intent','Conversion Funnel','Recommendations','Testing &amp; Proof'])
+   assert.ok(dashboard.text.includes(term),term);
+ const auditPage=await request(app).get('/owner/cro').set('Cookie',cookie).expect(200);
+ assert.match(auditPage.text,/lang="en"/);
+ assert.match(auditPage.text,/<option selected>EN<\/option>/);
+ assert.match(auditPage.text,/Sitemap &amp; internal links/);
+});
