@@ -1,3 +1,4 @@
+/* global funnelCalculator */
 window.addEventListener('DOMContentLoaded',()=>{
   const $=id=>document.getElementById(id);
   const nav=document.querySelector('.csNav'),mode=nav.dataset.mode;
@@ -104,15 +105,24 @@ window.addEventListener('DOMContentLoaded',()=>{
     return;
   }
   const lessons=[
-    ['Quick Audit','A prospect sends you only a URL. What can you check straight away?','Revenue by acquisition channel','Public calls to action and paths to contact','The exact number of visitors who dropped off',1,'A public audit reveals possible paths. Measuring drop-off requires reliable tracking.'],
-    ['Business Profile','An installer wants more qualified quote requests. Which primary conversion would you choose?','A page view','A click on the quote button','A received request that meets the agreed criteria',2,'Define a qualified lead with the client before you start.'],
-    ['Tracking Health','One test enquiry appears once in the CRM but twice in Analytics. What do you check first?','Reproduce the test and check for duplicate tags and triggers','Redesign the form','Report two leads',0,'Validate each step from submission to confirmation and the CRM record.'],
-    ['Traffic & Intent','A guide attracts many readers but generates few enquiries. Where do you start?','Delete the guide','Compare search queries, acquisition channels and the next step to the service page','Increase ad spend',1,'An informational query can indicate an earlier stage of the customer journey.'],
-    ['Conversion Funnel','Of 1,000 sessions with a product view, 200 reach the cart and 60 result in a purchase. What is the drop-off rate at the first step?','20%','70%','80%',2,'800 out of 1,000 sessions do not reach the cart. At the next step 140 out of 200 drop off, or 70%.'],
-    ['Visitor Behaviour','Clarity shows repeated clicks on an image. What does this suggest?','Visitors may expect the image to be interactive','All visitors are frustrated','The price is too high',0,'Review recordings, devices and page functionality before drawing conclusions.'],
-    ['Recommendations','On mobile, the quote button is far below the main text. Which hypothesis is testable?','A redesign always works','Moving the button higher increases confirmed enquiries per mobile session','Mobile users never buy',1,'Change one element and define success and lead quality in advance.'],
-    ['Testing & Proof','The conversion rate rises from 1.8% to 2.5% during a new campaign. What can you report?','The optimisation caused the entire increase','A guaranteed 39% gain','An increase of 0.7 percentage points with an uncertain cause',2,'Check the traffic mix and compare concurrent test groups where possible.']
+    ['Quick Audit','A prospect sends you only a URL. What can you check straight away?','Revenue by acquisition channel','Public calls to action and paths to contact','The exact number of visitors who dropped off',1,"Why it works — A URL shows the public journey even when visitor counts are unknown.\n\nHow to check\nFind the main call to action. Follow it to the form. Record obstacles and treat their effect as a hypothesis.",
+      ["Revenue by channel requires sales data linked to traffic sources. A URL only shows what a visitor can see.", "Drop-off requires counts before and after each step. A public page shows the route but gives you no counts."]],
+    ['Business Profile','An installer wants more qualified quote requests. Which primary conversion would you choose?','A page view','A click on the quote button','A received request that meets the agreed criteria',2,"Why it works — The business wants qualified requests. Receipt and qualification must both be confirmed.\n\nHow to check\nAgree on criteria. Verify receipt in the CRM. Count each qualifying request once.",
+      ["A page view tells you someone saw the offer. It leaves both submission and lead quality unknown.", "A click shows intent. The visitor can still abandon the form or submit an unqualified request."]],
+    ['Tracking Health','One test enquiry appears once in the CRM but twice in Analytics. What do you check first?','Reproduce the test and check for duplicate tags and triggers','Redesign the form','Report two leads',0,"Why it works — Two events for one submission may inflate the conversion rate.\n\nHow to check\nSubmit once. Inspect tag triggers and event IDs. Compare events with the CRM record.",
+      ["A redesign changes the form before you know why one submission was counted twice. Trace the events first.", "Two events can describe one enquiry. Check whether a single submission fires the event twice."]],
+    ['Traffic & Intent','A guide attracts many readers but generates few enquiries. Where do you start?','Delete the guide','Compare search queries, acquisition channels and the next step to the service page','Increase ad spend',1,"Why it works — Guide readers may still be researching. Their intent affects the next step they are ready to take.\n\nHow to check\nGroup visits by channel. Review queries for intent. Check the path from the guide to the service page.",
+      ["Removing the guide could cut off a useful source of future leads. Check how readers reach the service page first.", "More traffic can bring more readers with the same mismatch. Check what they searched for first."]],
+    ['Conversion Funnel','Of 1,000 sessions with a product page view, 600 reach the cart. Of those, 60 complete a purchase. What is the cart-to-purchase conversion rate?','6%','90%','10%',2,"Why it works — Cart-to-purchase conversion measures the share of cart sessions that result in a purchase. Both counts must come from the same group.\n\nHow to check\n1. Choose the denominator. 600 sessions reached the cart.\n2. Find the numerator. 60 of those sessions ended in a purchase.\n3. Divide purchases by cart sessions. 60 ÷ 600 = 0.10.\n4. Multiply by 100. 60 ÷ 600 × 100 = 10%.\nOne in ten converted. The other 540 ÷ 600 × 100 = 90% dropped off.",
+      ["60 ÷ 1,000 × 100 = 6% measures purchases across all product-view sessions. The question starts at the cart, so divide by 600.", "540 ÷ 600 × 100 = 90% is cart abandonment. Those 540 sessions ended without a purchase. Use the 60 purchases for conversion."]],
+    ['Visitor Behaviour','Clarity shows repeated clicks on an image. What does this suggest?','Visitors may expect the image to be interactive','All visitors are frustrated','The price is too high',0,"Why it works — Repeated clicks suggest visitors expect a response. Their motive remains uncertain.\n\nHow to check\nReview recordings where permitted. Test on the same device type. Check for a missing link or zoom function.",
+      ["The clicks came from a subset of visitors. Repeated clicks alone cannot establish how everyone felt.", "Clicking an image gives no direct evidence about price. Check whether people expect a zoom or a link."]],
+    ['Recommendations','On mobile, the quote button is far below the main text. Which hypothesis is testable?','A redesign always works','Moving the button higher increases confirmed enquiries per mobile session','Mobile users never buy',1,"Why it works — The hypothesis specifies a change, an audience and a measurable outcome.\n\nHow to check\nTest both button positions with comparable groups. Divide confirmed enquiries by eligible mobile sessions in each group. Check lead quality too.",
+      ["A redesign covers many changes and “works” has no defined outcome. Choose one change and one measurable result.", "One mobile purchase would disprove “never”. The claim gives you no change to test on the quote page."]],
+    ['Testing & Proof','The conversion rate rises from 1.8% to 2.5% during a new campaign. What can you report?','The optimisation caused the entire increase','A guaranteed 39% gain','An increase of 0.7 percentage points with an uncertain cause',2,"Why it works — Percentage points measure the absolute difference between two rates. The campaign could also explain the change.\n\nHow to check\nSubtract the baseline. 2.5% − 1.8% = 0.7 percentage points. For relative lift, divide by the baseline. 0.7 ÷ 1.8 × 100 ≈ 38.9%. Compare concurrent groups before claiming causation.",
+      ["The campaign may have changed who visited. Compare similar groups before crediting the optimisation.", "(2.5 − 1.8) ÷ 1.8 × 100 ≈ 39% is the observed relative lift. It cannot guarantee future results."]]
   ];
+  if(mode==='metrics'&&$('step-4'))$('step-4').after(funnelCalculator(false));
   function display(){
     const i=Number(location.hash.match(/^#step-([0-7])$/)?.[1]||0);
     if(mode==='metrics'){
@@ -133,18 +143,24 @@ window.addEventListener('DOMContentLoaded',()=>{
       section.querySelector('p').textContent=['','Who is your audience and what counts as a conversion?','How will you validate tracking and check for duplicate events?','Which search query matches the landing page?','Which steps connect a visit to confirmation?','Which click patterns will you investigate?','Which hypothesis will you test first and why?','How will you measure the impact of the change?'][i];
       const key='cro-local-'+site+'-'+i;
       section.querySelector('textarea').value=read(key,'');
+      if(i===4)section.append(funnelCalculator(false));
       section.querySelector('button').onclick=()=>{section.querySelector('[role=status]').textContent=save(key,section.querySelector('textarea').value)?'Saved':'Save failed'};
       $('localCase')?.remove();document.body.append(section);section.scrollIntoView();return;
     }
     select(i);
-    const [title,question,...choices]=lessons[i];
+    const [title,question,first,second,third,correct,explanation,mistakes]=lessons[i];
+    const choices=[first,second,third];
+    const feedback=[...mistakes];
+    feedback.splice(correct,0,explanation);
     const panel=$('practice');
+    $('fcBox')?.remove();
+    if(i===4)panel.after(funnelCalculator(true));
     panel.innerHTML='<p>PRACTICE PROJECT · FICTIONAL SCENARIOS</p><h1></h1><section><h2></h2><form><div></div><p><button>Check answer</button></p></form><p role="status"></p><a hidden>Next step →</a></section>';
     const count=document.createElement('p');
     count.className='lessonCount';
     const bar=document.createElement('progress');
     bar.max=lessons.length;
-    bar.setAttribute('aria-label','Afgeronde oefeningen');
+    bar.setAttribute('aria-label','Completed exercises');
     panel.querySelector('section').before(count,bar);
     function updateProgress(){
       bar.value=lessons.filter((_,index)=>progress[index]).length;
@@ -154,16 +170,20 @@ window.addEventListener('DOMContentLoaded',()=>{
     panel.querySelector('h1').textContent=title;
     panel.querySelector('h2').textContent=question;
     const form=panel.querySelector('form');
-    choices.slice(0,3).forEach((answer,j)=>{
+    choices.forEach((answer,j)=>{
       const label=document.createElement('label');
       label.innerHTML='<input type="radio" name="answer" required value="'+j+'"> ';
       label.append(answer);form.querySelector('div').append(label);
     });
+    const status=panel.querySelector('[role=status]');
+    const next=panel.querySelector('a');
+    form.onchange=()=>{status.textContent='';next.hidden=true};
     form.onsubmit=e=>{
       e.preventDefault();
-      const ok=Number(form.elements.answer.value)===choices[3];
-      panel.querySelector('[role=status]').textContent=ok?'✓ Correct. '+choices[4]:'Try again. '+choices[4];
-      const next=panel.querySelector('a');next.hidden=!ok;
+      const selected=Number(form.elements.answer.value);
+      const ok=selected===correct;
+      status.textContent=(ok?'✓ Correct. '+choices[selected]+'\n\n':'Try again. ')+feedback[selected];
+      next.hidden=!ok;
       if(ok){
         progress[i]=true;save('cro-exercise-v1',progress);
         updateProgress();
