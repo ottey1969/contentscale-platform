@@ -34,6 +34,30 @@ test('isolated PostgreSQL pilot keeps verified evidence and site counts separate
   const profiles=require('../src/conversion-profile.cjs');
   const key='s'.repeat(32),exp=String(Date.now()+60000);
   profiles.register(app,db,key);
+  require('../src/cro-assessment.cjs').register(app,db,key);
+  const api='/api/owner/cro-assessments';
+  const cookie='gf_admin='+exp+'.'+require('../src/owner-session.cjs').sign(key,exp);
+  const entry={name:'Sample',profile:{primary:'Enquiry'},routes:['en','es'].map(language=>({
+    name:language,website:'https://'+language+'.example.org',landing:'',destination:'',steps:Array.from({length:6},()=>({}))
+  })),business:{}};
+  entry.routes[0].steps[0].findings='EN only';
+  const write=(data,origin='same-origin')=>request(app).post(api).set('Cookie',cookie)
+    .set('Sec-Fetch-Site',origin).set('X-CS-Assessment','1').send(data);
+  const draft={id:'sample',version:0,data:entry};
+  await request(app).get(api).expect(404);
+  await request(app).post(api).send(draft).expect(404);
+  await write(draft,'cross-site').expect(403);
+  await write({...draft,id:'../bad'}).expect(400);
+  await write({...draft,data:{...entry,routes:[]}}).expect(400);
+  await write(draft).expect(200);
+  await write(draft).expect(409);
+  await write({...draft,version:1}).expect(200);
+  await write({...draft,version:1}).expect(409);
+  const read=await request(app).get(api+'/sample').set('Cookie',cookie).expect(200);
+  assert.equal(read.body.version,2);
+  assert.equal(read.body.data.routes[0].steps[0].findings,'EN only');
+  assert.equal(read.body.data.routes[1].steps[0].findings,undefined);
+  await request(app).get(api+'/other').set('Cookie',cookie).expect(404);
   const save=(version,primary)=>request(app).post('/api/owner/conversion-profile')
     .set('Cookie','gf_admin='+exp+'.'+require('../src/owner-session.cjs').sign(key,exp))
     .set('Sec-Fetch-Site','same-origin').set('X-CS-Profile','1')

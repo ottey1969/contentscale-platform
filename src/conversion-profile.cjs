@@ -128,4 +128,4 @@ function bindProfile(){
     finally{controls.forEach(el=>{el.disabled=false});button.removeAttribute('aria-busy')}
   };
 }
-module.exports={register,read,render,bindProfile};
+module.exports={register,read,render,bindProfile,groups,validate};
