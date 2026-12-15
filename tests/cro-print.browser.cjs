@@ -272,7 +272,7 @@ test('CRO assessment separates route findings and keeps practice offline',async 
   await page.type('[name=primary]','Test request');
   await page.click('#phases button:nth-child(4)');
   assert.equal((await page.$$('#guide article')).length,6);
-  await page.type('[name=findings]','Private note');
+  await page.type('[name=findings]','Private finding EN 821');
   await page.select('#route','1');
   assert.equal(await page.$eval('[name=findings]',el=>el.value),'');
   await page.click('#phases button:first-child');
@@ -281,9 +281,11 @@ test('CRO assessment separates route findings and keeps practice offline',async 
   await page.reload();
   await page.select('#route','0');
   await page.click('#phases button:nth-child(4)');
-  assert.equal(await page.$eval('[name=findings]',el=>el.value),'Private note');
+  assert.equal(await page.$eval('[name=findings]',el=>el.value),'Private finding EN 821');
+  await page.type("[name=summary]","Client summary EN 912");
   await page.click('#preview');
-  assert.doesNotMatch(await page.$eval('#report',el=>el.textContent),/Private note/);
+  assert.doesNotMatch(await page.$eval('#report',el=>el.textContent),/Private finding EN 821/);
+  assert.match(await page.$eval('#report',el=>el.textContent),/Client summary EN 912/);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert.equal(calls,0);
 });
