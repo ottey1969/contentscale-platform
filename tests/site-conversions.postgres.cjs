@@ -31,8 +31,24 @@ test('isolated PostgreSQL pilot keeps verified evidence and site counts separate
     await request(app).post('/api/site-conversions').set('Host','app.contentscale.site').set('Origin','https://'+site)
       .send({analytics:true,page:'home',event:'view'}).expect(204);
   }
+  const profiles=require('../src/conversion-profile.cjs');
+  const key='s'.repeat(32),exp=String(Date.now()+60000);
+  profiles.register(app,db,key);
+  const save=(version,primary)=>request(app).post('/api/owner/conversion-profile')
+    .set('Cookie','gf_admin='+exp+'.'+require('../src/owner-session.cjs').sign(key,exp))
+    .set('Sec-Fetch-Site','same-origin').set('X-CS-Profile','1')
+    .send({site:'nl.contentscale.site',profile:{primary,funnel:'Start\nContact'},version});
+  await save(0,'Offerte').expect(200);
+  await save(0,'Conflict').expect(409);
+  await save(1,'Offerte <bevestigd>').expect(200);
+  await save(1,'Conflict').expect(409);
+  assert.equal((await profiles.read(db,'es.contentscale.site','ES')).version,0);
+  assert.equal((await profiles.read(db,'nl.contentscale.site','OTHER')).version,0);
   const result=await report(db,'nl.contentscale.site',7,{CS_CI_NL_TRACKER_ID:'7'});
   assert.match(result,/verified sample/);
+  assert.match(result,/Offerte &#60;bevestigd&#62;/);
+  assert.match(result,/Start → Contact/);
+  assert.doesNotMatch(result,/Conflict|<bevestigd>/);
   assert.match(result,/Eerst controleren/);
   assert.doesNotMatch(result,/different customer|excluded sample/);
   const counts=await require('../src/site-conversions.cjs').report(db,7,true,'nl.contentscale.site');
