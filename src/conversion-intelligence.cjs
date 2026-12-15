@@ -102,8 +102,11 @@ async function report(pool,site,days,env=process.env){
   const goal=record?.profile?.primary||fallback;
   const route=(record?.profile?.funnel||'').split('\n').join(' → ');
   return '<h2>'+site+'</h2><p><b>Conversiedoel</b> · <span id="profileGoal">'+escape(goal)+'</span></p><p id="profileRoute">'+escape(route)+'</p>'+
-    profiles.render(record,site,fallback,escape)+'<p>Begin bij de zoekopdracht. Vergelijk daarna de betrokkenheid per kanaal met contactacties. De bronnen gebruiken verschillende telmethoden en zijn niet per persoon gekoppeld.</p>'+
-    evidence+acquisition+behaviour+'<h2>Conversion &amp; Drop-off · eigen meting</h2><p>'+days+' kalenderdagen (UTC). Alleen met toestemming. Klikken zijn geen bevestigde aanvragen.</p>'+events+worksheet(site,goal,days);
+    '<div id="step-1"></div>'+profiles.render(record,site,fallback,escape)+
+    '<details id="step-2"><summary>02 · Meetkwaliteit</summary><p>Controleer per website vóór je conclusies trekt.</p>'+
+    ['Controleer of toestemming wordt gerespecteerd.','Controleer één testaanvraag in het formulier, Analytics en het CRM.','Controleer dubbele tags, domeinwissels en ontbrekende bevestigingen.','Vergelijk periode, tijdzone en definities van de cijfers.'].map(x=>'<p><label><input type="checkbox"> '+x+'</label></p>').join('')+
+    '<small>Handmatige controle voor deze sessie. Geen automatische validatie.</small></details>'+'<p>Begin bij de zoekopdracht. Vergelijk daarna de betrokkenheid per kanaal met contactacties. De bronnen gebruiken verschillende telmethoden en zijn niet per persoon gekoppeld.</p>'+
+    '<div id="step-3"></div>'+evidence+acquisition+'<div id="step-5"></div>'+behaviour+'<h2 id="step-4">Conversion &amp; Drop-off · eigen meting</h2><p>'+days+' kalenderdagen (UTC). Alleen met toestemming. Klikken zijn geen bevestigde aanvragen.</p>'+events+worksheet(site,goal,days);
 }
 function worksheet(site,goal,days){
   const questions=[
@@ -114,13 +117,13 @@ function worksheet(site,goal,days){
     ['5. Evaluatie','Vergelijk bevestigde aanvragen per geschikte sessie met de uitgangssituatie. Controleer ook leadkwaliteit. Wat blijft onzeker?'],
     ['6. Besluit','Behouden, verder onderzoeken of terugdraaien? Leg het bewijs en de volgende controledatum vast.'],
   ];
-  return '<section class="case" data-site="'+site+'"><h2>CRO-werkblad · '+site+'</h2><p><span id="worksheetGoal">'+escape(goal)+'</span> · '+days+' dagen</p>'+
+  return '<section id="step-6" class="case" data-site="'+site+'"><h2>CRO-werkblad · '+site+'</h2><p><span id="worksheetGoal">'+escape(goal)+'</span> · '+days+' dagen</p>'+
     '<details><summary>Hoe interpreteer ik de signalen?</summary><ul>'+
     '<li>Veel vertoningen en weinig klikken? Controleer positie, zoekintentie en titel voordat je de landingspagina wijzigt.</li>'+
     '<li>Wel betrokkenheid, weinig contactacties? Bekijk de volgende stap op mobiel en vergelijk de route met de CRO-audit.</li>'+
     '<li>Veel pogingen, weinig bevestigingen? Test validatie en verzending. Controleer ook de meetcode.</li>'+
     '<li>Vergelijk alleen cijfers met dezelfde definitie en periode. Een verschil vóór en na een wijziging kan ook door seizoen of kanaalmix komen.</li></ul></details>'+
-    questions.map(([label,hint])=>'<label>'+label+'<textarea autocomplete="off" rows="3" placeholder="'+hint+'"></textarea></label>').join('')+
+    questions.map(([label,hint],i)=>(i===3?'<h3 id="step-7">07 · Testen &amp; bewijs</h3>':'')+'<label>'+label+'<textarea autocomplete="off" rows="3" placeholder="'+hint+'"></textarea></label>').join('')+
     '<p>Gebruik geen persoonsgegevens. Download het werkblad vóór je van website of periode wisselt. Invoer wordt niet op de server opgeslagen.</p>'+
     '<button type="button">Werkblad downloaden</button> <span role="status"></span></section>';
 }

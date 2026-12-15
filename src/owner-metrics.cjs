@@ -148,7 +148,7 @@ function register(app, pool, key) {
  @media(prefers-reduced-motion:reduce){.periods a,.periods a:hover,.periods a:active{transition:none;transform:none}.periods [aria-busy]::before{animation:none}}
  #periodStatus{display:block;color:#00685f;min-height:1.55em}
  </style>
- <a href="/owner">← Owner overview</a><h1>Conversion Intelligence</h1>
+ ${site?require('./cro-workspace.cjs').shell('metrics',nonce):'<a href="/owner">← Owner overview</a> · <a href="/owner/cro/dashboard">CRO-dashboard</a>'}<h1>Conversion Intelligence</h1>
  ${intelligence.navigation(days,site)}
  <p>ContentScale · afgelopen ${days} dagen tot ${at.slice(0, 16).replace('T', ' ')} UTC</p>
  <nav class="periods" aria-label="Rapportperiode">

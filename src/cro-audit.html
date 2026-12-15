@@ -346,8 +346,9 @@
     }
   </style>
   <div class="tools">
-    <a href="/owner">← Owner overview</a>
-    <form id="scan" class="row">
+    <div class="auditHead"><h1>Quick Audit</h1><button id="printTop" disabled>⇩　Rapport als PDF</button></div>
+    <div class="auditBox">
+    <form id="scan" class="auditFields"><label>Website-URL
       <input
         id="url"
         aria-label="Website"
@@ -355,15 +356,8 @@
         required
         maxlength="1500"
       />
-      <select id="limit" aria-label="Maximaal aantal pagina’s">
-        <option value="4">4 pagina’s</option>
-        <option value="10">10 pagina’s</option>
-        <option value="20" selected>20 pagina’s</option>
-        <option value="30">30 pagina’s</option>
-      </select>
-    </form>
-    <div class="row">
-      <label>Paginataal via URL
+      </label>
+      <label>Paginataal
         <select id="localeScope">
           <option value="">Alle mappen</option>
           <option value="nl">NL</option><option value="en">EN</option>
@@ -377,19 +371,29 @@
         <option>EN</option>
         <option>ES</option>
       </select></label>
-      <button id="run" form="scan">Directe audit</button>
-      <button id="discover" type="button">Website inventariseren</button>
+    </form>
+    <div class="row auditModes">
+      <div class="segments"><button id="fastMode" aria-pressed="true">Snelle audit</button><button id="mapMode" aria-pressed="false">Sitemap &amp; interne links</button></div>
+      <select id="limit" aria-label="Maximaal aantal pagina’s">
+        <option value="4">4 pagina’s</option>
+        <option value="10">10 pagina’s</option>
+        <option value="20" selected>20 pagina’s</option>
+        <option value="30">30 pagina’s</option>
+      </select>
+      <button id="run" form="scan">Start audit　→</button>
+      <button id="discover" type="button" hidden>Inventariseren　→</button>
       <button id="stopJob" hidden type="button">Stoppen</button>
       <progress hidden id="work" aria-label="Voortgang"></progress>
     </div>
     <p id="status" role="status"></p>
-    <small
+    </div>
+    <details class="auditHelp"><summary>Hoe werkt de audit?</summary><small
       >Kies bijvoorbeeld EN voor /en/ en /en-gb/. De paginataal geldt voor de volgende audit. De rapporttaal kun je ook achteraf wijzigen.
       Directe audit · maximaal 30 pagina’s via interne links. Inventaris · tot 500
       geschikte URL’s op dezelfde HTTPS-host, aangevuld met interne links.
       Gebruik de definitieve URL zonder parameters.</small
     >
-    <section hidden id="originPanel">
+    </details><section hidden id="originPanel">
       <h2>Hoe zijn de URL’s gevonden?</h2>
       <div id="originTotals" class="grid"></div>
       <p id="originNote"></p>
@@ -456,7 +460,7 @@
         herstart vervalt de taak. Bewaar het rapport na afloop.</small
       >
     </section>
-    <div class="row">
+    <details id="saved"><summary>Opgeslagen rapporten</summary><div class="row">
       <select id="historyList" aria-label="Opgeslagen audits"></select
       ><button id="open">Open</button><button id="remove">Verwijder</button>
     </div>
@@ -464,6 +468,7 @@
       >Opslaan is optioneel, alleen in deze browser op dit apparaat. Gebruik een
       privéprofiel. Screenshots worden niet opgeslagen.</small
     >
+    </details>
   </div>
   <header>
     <b>CONTENTSCALE / CRO QUICK AUDIT</b>
@@ -479,7 +484,11 @@
         uit.</small
       >
     </div>
+    <div class="tools auditHead"><h2>Auditresultaten</h2><span id="previewSite"></span><span id="previewDate"></span></div>
     <div id="summary"></div>
+    <div class="tools previewAdvice"><b>◎　Eerste advies</b><span id="shortAdvice"></span></div>
+    <div class="tools auditPreview"><div class="auditHead"><h2>Conversieroutes</h2><button id="allRoutes">Alle routes bekijken →</button></div>
+    <div class="scroll"><table><thead><tr><th>Vanaf</th><th>Actie</th><th>Bestemming</th><th>Status</th></tr></thead><tbody id="routeRows"></tbody></table></div></div>
     <section>
       <h2 id="advice"></h2>
       <textarea
@@ -541,9 +550,9 @@
         add(d, 'strong', n);
       }
       const sum = (fn) => data.pages.reduce((s, p) => s + fn(p), 0);
-      metric('Pagina’s|Pages|Páginas', data.pages.length);
+      metric('Pagina’s onderzocht|Pages|Páginas', data.pages.length);
       metric(
-        'Unieke actiedoelen|Unique action destinations|Destinos de acción únicos',
+        'Actiebestemmingen|Unique action destinations|Destinos de acción únicos',
         new Set(data.pages.flatMap((p) => p.actions.map((a) => a.href))).size,
       );
       metric(
