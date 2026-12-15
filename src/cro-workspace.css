@@ -155,6 +155,8 @@ body.csPage{margin:0;background:linear-gradient(#e7f2fc,#f7fbff 40%,#e9f3fa);min
 .csNav .csSide a.current{background:#007d73}
 @media(max-width:480px){.tiles .tile{max-width:410px;width:100%;justify-self:center}}
 #practice [role=status]:not(:empty){white-space:pre-line;line-height:1.55;background:#edf7f6;color:#123846;border-left:4px solid #00776a;padding:16px;border-radius:6px}
+#fcBox,#fcGrid,#fcGrid>div,#fcWork{display:block}
+#fcBox div{border:0;padding:0}
 #fcBox{max-width:1000px;margin:22px auto;padding:clamp(12px,3vw,26px);border:1px solid #cbdde1;border-radius:16px;background:white;color:#102b40;line-height:1.5;box-sizing:border-box}
 #fcBox .fcRow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 #fcBox label{font-size:14px;display:block;min-width:0;overflow-wrap:anywhere}

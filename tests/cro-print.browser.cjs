@@ -213,6 +213,7 @@ test('owner dashboard, illustrated navigation, practice and two scan modes work 
   await page.type('#fcStart','100');
   await page.type('#fcCart','0');
   await page.type('#fcBuy','0');
+  assert.ok(await page.$eval('#fcBox',el=>el.scrollWidth<=el.clientWidth));
   await page.click('#fcShow');
   assert.deepEqual(await results(),['100','0%','100%','0','N/A','N/A','100','0%','100%']);
   assert.deepEqual(errors,[]);
