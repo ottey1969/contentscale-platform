@@ -100,6 +100,7 @@ function register(app, pool, key) {
   sites.register(app,pool);
   const profiles=require('./conversion-profile.cjs');
   profiles.register(app,pool,key);
+  require('./cro-assessment.cjs').register(app,pool,key);
   app.get('/owner/metrics', async (req, res) => {
     const nonce = require('node:crypto').randomBytes(18).toString('base64');
     res.set({

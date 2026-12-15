@@ -3,6 +3,13 @@ window.addEventListener('DOMContentLoaded',()=>{
   const $=id=>document.getElementById(id);
   const nav=document.querySelector('.csNav'),mode=nav.dataset.mode;
   const selector=$('csSite'),params=new URLSearchParams(location.search);
+  const assessment=document.createElement('a');
+  assessment.href='/owner/cro/assessment'+(mode==='practice'?'?practice=1':'');
+  assessment.textContent=mode==='practice'?'Practice assessment':'CRO projects · Client assessment';
+  if(mode==='dashboard'){
+    const intro=document.querySelector('.dashSub');
+    assessment.style.margin='0 2vw';intro.after(assessment);
+  }else nav.querySelector('.csSide hr').before(assessment);
   const configured=new Set(Array.from(selector.options).slice(1).map(o=>o.value));
   const read=(key,def)=>{try{return JSON.parse(localStorage.getItem(key))??def}catch{return def}};
   const save=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}};
@@ -63,6 +70,14 @@ window.addEventListener('DOMContentLoaded',()=>{
   if(mode==='audit'){
     select(0);
     if(params.has('site')&&!demo&&!$('url').value)$('url').value='https://'+site+'/';
+    const landing=new URLSearchParams(location.hash.slice(1)).get('landing');
+    if(landing&&mode==='audit'){
+      try{
+        const target=new URL(landing);
+        if(target.protocol==='https:'&&valid(target.hostname)&&target.hostname===params.get('site')&&
+           !target.username&&!target.password&&!target.search&&!target.hash&&!target.port)$('url').value=target.href;
+      }catch{/* Ignore malformed manual links. */}
+    }
     const limit=$('limit'),run=$('run'),discover=$('discover');
     function choose(map){
       $('fastMode').setAttribute('aria-pressed',String(!map));
