@@ -98,13 +98,15 @@ function register(app, pool, key) {
   const sites=require('./site-conversions.cjs');
   const intelligence=require('./conversion-intelligence.cjs');
   sites.register(app,pool);
+  const profiles=require('./conversion-profile.cjs');
+  profiles.register(app,pool,key);
   app.get('/owner/metrics', async (req, res) => {
     const nonce = require('node:crypto').randomBytes(18).toString('base64');
     res.set({
       'Cache-Control': 'private, no-store',
       'X-Robots-Tag': 'noindex',
       'Content-Security-Policy':
-        `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; frame-ancestors 'none'`,
+        `default-src 'none'; connect-src 'self'; form-action 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; frame-ancestors 'none'`,
     });
     if (!ownerSessionValid(req, key)) return res.sendStatus(404);
     const days = req.query.days ?? '7';
@@ -121,6 +123,18 @@ function register(app, pool, key) {
  .case{border-top:4px solid #00685f;margin:16px 0}.case label{display:block;font-weight:650;margin-top:12px}.case textarea{display:block;box-sizing:border-box;width:100%;font:inherit;border:1px solid #9db6c7;border-radius:8px;padding:10px}
  .case button{background:#00685f;color:white;padding:12px;font:inherit;border:0;border-radius:8px;cursor:pointer}
  @media(prefers-reduced-motion:no-preference){.case button{transition:transform .15s}.case button:hover{transform:translateY(-2px)}.case button:active{transform:scale(.97)}}
+ #intake{border:1px solid #bed7da;border-radius:14px;background:white;padding:18px;margin:18px 0}
+ #intake summary{cursor:pointer;font-size:19px;font-weight:700;color:#00685f}
+ #profile fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:14px;border:0;border-top:1px solid #cddde1;padding:14px 0;margin:12px 0;min-width:0}
+ #profile legend{font-weight:750;padding:0 8px 0 0}
+ #profile label{font-size:14px;font-weight:600}
+ #profile label:has(textarea){grid-column:1/-1}
+ #profile input,#profile textarea{display:block;width:100%;box-sizing:border-box;border:1px solid #9db6c7;border-radius:8px;padding:10px;font:400 16px system-ui;margin-top:5px}
+ #profile button{background:#00685f;color:white;padding:12px;border:0;border-radius:8px;cursor:pointer;font:inherit}
+ #profile button[aria-busy]::before{content:'';display:inline-block;width:.8em;height:.8em;border:2px solid;border-right-color:transparent;border-radius:50%;margin-right:8px;animation:rotate .75s linear infinite}
+ @media(prefers-reduced-motion:no-preference){#profile button{transition:transform .15s}#profile button:hover{transform:translateY(-2px)}#profile button:active{transform:scale(.97)}}
+ @media(prefers-reduced-motion:reduce){#profile button[aria-busy]::before{content:none}}
+ #profileRoute{color:#00685f;font-weight:650;overflow-wrap:anywhere}
  article{overflow:auto;background:white;border-radius:12px}table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:12px;text-align:left;border-bottom:1px solid #dde7ef;vertical-align:top;overflow-wrap:anywhere;min-width:90px}th{background:#e1f2ee;color:#11504e}td:first-child{min-width:160px}h2{margin-top:30px}nav{margin-bottom:12px}
  .periods{display:flex;gap:8px;flex-wrap:wrap}
  .periods a{display:inline-flex;align-items:center;gap:7px;margin:0;background:white;border:1px solid #b6ccd3;border-radius:10px;padding:10px 14px;text-decoration:none;font-weight:650;transition:transform .16s,background .16s,box-shadow .16s}
@@ -142,6 +156,7 @@ function register(app, pool, key) {
  </nav>
  <span id="periodStatus" role="status"></span>
  <script nonce="${nonce}">
+ ${site?'window.addEventListener("DOMContentLoaded",'+profiles.bindProfile.toString()+');':''}
  const periods=document.querySelectorAll('.periods');
  const note=document.getElementById('periodStatus');
  let loading,timer;

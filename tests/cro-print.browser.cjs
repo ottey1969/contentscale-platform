@@ -110,3 +110,34 @@ test('CRO and Conversion Intelligence respect reduced motion and prevent duplica
   await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
   assert.equal(await page.$('.periods [aria-busy]'),null);
 });
+
+test('owner can save a site goal and route without losing worksheet notes',async t=>{
+  const browser=await require('puppeteer').launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',args:['--no-sandbox']});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  const app=require('express')(),key='g'.repeat(32),exp=String(Date.now()+60000);
+  const cookie='gf_admin='+exp+'.'+require('../src/owner-session.cjs').sign(key,exp);
+  require('../src/owner-metrics.cjs').register(app,{query:async()=>({rows:[]})},key);
+  const path='/owner/metrics?site=nl.contentscale.site';
+  const html=await require('supertest')(app).get(path).set('Cookie',cookie).expect(200);
+  let sent;
+  await page.setRequestInterception(true);
+  page.on('request',req=>{
+    if(req.method()==='POST'){
+      sent=JSON.parse(req.postData());
+      return req.respond({status:200,contentType:'application/json',body:'{"version":1}'});
+    }
+    return req.respond({status:200,contentType:'text/html; charset=utf-8',
+      headers:{'content-security-policy':html.headers['content-security-policy']},body:html.text});
+  });
+  await page.goto('https://example.org'+path);
+  await page.type('.case textarea','Bewijs');
+  await page.type('#profile [name=primary]','Aanvraag');
+  await page.type('#profile [name=funnel]','Bezoek\nAanvraag');
+  await page.click('#profile button');
+  await page.waitForFunction(()=>document.querySelector('#worksheetGoal').textContent==='Aanvraag');
+  assert.equal(sent.site,'nl.contentscale.site');
+  assert.equal(sent.profile.primary,'Aanvraag');
+  assert.equal(await page.$eval('#profileRoute',el=>el.textContent),'Bezoek → Aanvraag');
+  assert.equal(await page.$eval('.case textarea',el=>el.value),'Bewijs');
+});

@@ -144,3 +144,25 @@ test('other CMS integration waits for explicit consent and honours privacy prefe
   listeners.click({isTrusted:true,target:{closest:()=>new URL('tel:123')}});
   assert.equal(calls.length,1);
 });
+
+test('owner intake rejects foreign writes, invalid metrics and stale versions',async()=>{
+  const app=express(), key='k'.repeat(32), exp=String(Date.now()+60000);
+  const cookie='gf_admin='+exp+'.'+require('../src/owner-session.cjs').sign(key,exp);
+  const db={query:async(sql,args)=>{
+    if(!args)return {rows:[]};
+    assert.equal(args[0],'nl.contentscale.site');
+    assert.equal(args[1],'NL');
+    return {rows:sql.includes('INSERT')?[{version:1}]:[]};
+  }};
+  require('../src/owner-metrics.cjs').register(app,db,key);
+  const url='/api/owner/conversion-profile';
+  const data={site:'nl.contentscale.site',version:0,profile:{primary:'Aanvraag',rate:'1,8',funnel:'Bezoek\nAanvraag'}};
+  const send=(body,from='same-origin')=>request(app).post(url).set('Cookie',cookie).set('Sec-Fetch-Site',from).set('X-CS-Profile','1').send(body);
+  await request(app).post(url).send(data).expect(404);
+  await send(data,'cross-site').expect(403);
+  await send({...data,site:'unknown.example'}).expect(400);
+  for(const profile of [{rate:'101'},{volume:'-1'},{value:'abc'},{funnel:'one'},{unknown:'x'}])
+    await send({...data,profile}).expect(400);
+  await send(data).expect(200);
+  await send({...data,version:1}).expect(409);
+});

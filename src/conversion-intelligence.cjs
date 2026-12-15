@@ -1,4 +1,5 @@
 'use strict';
+const profiles=require('./conversion-profile.cjs');
 const conversions=require('./site-conversions.cjs');
 const escape=value=>String(value??'—').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const number=x=>x!=null && x!=='' && Number.isFinite(Number(x))?Number(x).toLocaleString('nl-NL',{maximumFractionDigits:1}):'—';
@@ -93,11 +94,15 @@ async function report(pool,site,days,env=process.env){
   const project=conversions.projects(env).get(site);
   if(!project)throw Error('site');
   const prefix='CS_CI_'+project.key+'_';
-  const goal=project.goal||env[prefix+'GOAL']||'Bepaal de belangrijkste actie en hoe je die bevestigt.';
-  const [evidence,acquisition,behaviour,events]=await Promise.all([
+  const fallback=project.goal||env[prefix+'GOAL']||'Bepaal de belangrijkste actie en hoe je die bevestigt.';
+  const [evidence,acquisition,behaviour,events,record]=await Promise.all([
     tracker(pool,site,env[prefix+'TRACKER_ID']),ga4(site,days,env[prefix+'GA4_PROPERTY'],env),
-    clarity(site,env[prefix+'CLARITY_TOKEN']),conversions.report(pool,days,undefined,site,env)]);
-  return '<h2>'+site+'</h2><p><b>Conversiedoel</b> · '+escape(goal)+'</p><p>Begin bij de zoekopdracht. Vergelijk daarna de betrokkenheid per kanaal met contactacties. De bronnen gebruiken verschillende telmethoden en zijn niet per persoon gekoppeld.</p>'+
+    clarity(site,env[prefix+'CLARITY_TOKEN']),conversions.report(pool,days,undefined,site,env),
+    profiles.read(pool,site,project.key)]);
+  const goal=record?.profile?.primary||fallback;
+  const route=(record?.profile?.funnel||'').split('\n').join(' → ');
+  return '<h2>'+site+'</h2><p><b>Conversiedoel</b> · <span id="profileGoal">'+escape(goal)+'</span></p><p id="profileRoute">'+escape(route)+'</p>'+
+    profiles.render(record,site,fallback,escape)+'<p>Begin bij de zoekopdracht. Vergelijk daarna de betrokkenheid per kanaal met contactacties. De bronnen gebruiken verschillende telmethoden en zijn niet per persoon gekoppeld.</p>'+
     evidence+acquisition+behaviour+'<h2>Conversion &amp; Drop-off · eigen meting</h2><p>'+days+' kalenderdagen (UTC). Alleen met toestemming. Klikken zijn geen bevestigde aanvragen.</p>'+events+worksheet(site,goal,days);
 }
 function worksheet(site,goal,days){
@@ -109,7 +114,7 @@ function worksheet(site,goal,days){
     ['5. Evaluatie','Vergelijk bevestigde aanvragen per geschikte sessie met de uitgangssituatie. Controleer ook leadkwaliteit. Wat blijft onzeker?'],
     ['6. Besluit','Behouden, verder onderzoeken of terugdraaien? Leg het bewijs en de volgende controledatum vast.'],
   ];
-  return '<section class="case" data-site="'+site+'"><h2>CRO-werkblad · '+site+'</h2><p>'+escape(goal)+' · '+days+' dagen</p>'+
+  return '<section class="case" data-site="'+site+'"><h2>CRO-werkblad · '+site+'</h2><p><span id="worksheetGoal">'+escape(goal)+'</span> · '+days+' dagen</p>'+
     '<details><summary>Hoe interpreteer ik de signalen?</summary><ul>'+
     '<li>Veel vertoningen en weinig klikken? Controleer positie, zoekintentie en titel voordat je de landingspagina wijzigt.</li>'+
     '<li>Wel betrokkenheid, weinig contactacties? Bekijk de volgende stap op mobiel en vergelijk de route met de CRO-audit.</li>'+
