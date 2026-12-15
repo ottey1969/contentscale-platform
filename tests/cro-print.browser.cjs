@@ -238,6 +238,7 @@ test('owner dashboard, illustrated navigation, practice and two scan modes work 
   await page.click('#fcSteps button');
   assert.equal((await page.$$('#fcSteps .fcName')).length,2);
   await page.select('#fcTemplate','Quick');
+  assert.equal(await page.$eval('#fcCompare',el=>el.checked),false);
   assert.equal(await page.$eval('#fcStart',el=>el.value),'');
   await page.type('#fcStart','100');
   await page.type('#fcCart','0');
