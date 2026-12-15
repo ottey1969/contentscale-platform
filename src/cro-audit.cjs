@@ -220,14 +220,12 @@ function register(app, key, read) {
       'X-Robots-Tag': 'noindex',
       'Referrer-Policy': 'no-referrer',
       'Content-Security-Policy':
-        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
     });
     if (!ownerSessionValid(req, key)) return res.sendStatus(404);
     next();
   };
-  app.get('/owner/cro', guard, (_, res) =>
-    res.sendFile(__dirname + '/cro-audit.html', { cacheControl: false }),
-  );
+  require('./cro-workspace.cjs').register(app,guard);
   let busy = false;
   const running=require('./cro-discovery.cjs').registerJobs(app,{guard,read,inspect,target,busy:()=>busy});
   app.post(

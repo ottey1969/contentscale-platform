@@ -7,6 +7,7 @@ const {ownerSessionValid,adminKeyOf}=require('./owner-session.cjs');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Each area: where to go, what it is for, and the counts to show. A missing table counts as "no data", never as an error.
 const AREAS=[
+ {id:'cro_dashboard',name:'CRO-dashboard',url:'/owner/cro/dashboard',what:'Quick Audit, seven conversion steps and guided practice.',counts:[]},
  {id:'metrics',name:'Conversion Intelligence',url:'/owner/metrics',what:'Product activity, scan completion and hire requests across ContentScale.',counts:[]},
  {id:'cro',name:'CRO Quick Audit',url:'/owner/cro',what:'Check public conversion paths, review evidence and print a client report.',counts:[]},
  {id:'admin',name:'Admin dashboard',url:'/admin',what:'Users, scan log, engine codes, Tracker clients, leaderboard, messages.',
