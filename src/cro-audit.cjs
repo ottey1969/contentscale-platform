@@ -247,7 +247,7 @@ function register(app, key, read) {
           .status(422)
           .json({
             error: e.message==='LANGUAGE_SCOPE'
-              ? 'De startpagina past niet bij de taalmap. Kies een bijpassende URL of gebruik Website inventariseren.'
+              ? 'The starting URL does not match the language folder. Change the URL or use Sitemap and internal links.'
               : /^HTTP_\d{3}$/.test(e.code)
               ? e.code
               : 'Check public HTTPS URL without query parameters or site availability.',
