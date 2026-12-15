@@ -49,12 +49,16 @@ test('isolated PostgreSQL pilot keeps verified evidence and site counts separate
   await write(draft,'cross-site').expect(403);
   await write({...draft,id:'../bad'}).expect(400);
   await write({...draft,data:{...entry,routes:[]}}).expect(400);
+  entry.routes[0].closer=[{score:11}];
+  await write(draft).expect(400);
+  entry.routes[0].closer=Array.from({length:6},()=>({score:0,evidence:"Checked",action:"Review"}));
   await write(draft).expect(200);
   await write(draft).expect(409);
   await write({...draft,version:1}).expect(200);
   await write({...draft,version:1}).expect(409);
   const read=await request(app).get(api+'/sample').set('Cookie',cookie).expect(200);
   assert.equal(read.body.version,2);
+  assert.equal(read.body.data.routes[0].closer[0].score,0);
   assert.equal(read.body.data.routes[0].steps[0].findings,'EN only');
   assert.equal(read.body.data.routes[1].steps[0].findings,undefined);
   await request(app).get(api+'/other').set('Cookie',cookie).expect(404);
