@@ -154,3 +154,4 @@ body.csPage{margin:0;background:linear-gradient(#e7f2fc,#f7fbff 40%,#e9f3fa);min
 .csSide a.done:after{content:'✓';color:#74efca;margin-left:auto}
 .csNav .csSide a.current{background:#007d73}
 @media(max-width:480px){.tiles .tile{max-width:410px;width:100%;justify-self:center}}
+#practice [role=status]:not(:empty){white-space:pre-line;line-height:1.55;background:#edf7f6;color:#123846;border-left:4px solid #00776a;padding:16px;border-radius:6px}

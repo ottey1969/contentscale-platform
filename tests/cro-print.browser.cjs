@@ -175,6 +175,7 @@ test('owner dashboard, illustrated navigation, practice and two scan modes work 
   await page.click('[name=answer][value="1"]');
   await page.click('#practice form button');
   await page.waitForSelector('#practice a:not([hidden])');
+  assert.match(await page.$eval('#practice [role=status]',el=>el.textContent),/Why it works[\s\S]*How to check/);
   await page.click('#practice a');
   await page.waitForFunction(()=>document.querySelector('#practice h1').textContent==='Business Profile');
   await page.goto(host+'/owner/cro/practice#step-4');
@@ -182,7 +183,9 @@ test('owner dashboard, illustrated navigation, practice and two scan modes work 
   assert.match(await checkChoice(0),/60 ÷ 1,000 × 100 = 6%/);
   assert.match(await checkChoice(1),/540 ÷ 600 × 100 = 90%/);
   assert.equal(await page.$eval('#practice a',el=>el.hidden),true);
-  assert.match(await checkChoice(2),/60 ÷ 600 × 100 = 10%/);
+  const worked=await checkChoice(2);
+  assert.match(worked,/60 ÷ 600 × 100 = 10%/);
+  assert.match(worked,/1\. .*600[\s\S]*2\. .*60[\s\S]*3\. .*0\.10[\s\S]*4\. .*100/);
   assert.equal(await page.$eval('#practice progress',el=>el.value),2);
   await page.goto(host+'/owner/cro?site=nl.contentscale.site');
   assert.equal(await page.$eval('#url',e=>e.value),'https://nl.contentscale.site/');
