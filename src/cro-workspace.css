@@ -1,0 +1,156 @@
+.csNav,.csNav *,#csDialog *,body.csPage *{box-sizing:border-box}
+.csPage,.csNav,#csDialog{font:16px/1.45 system-ui,sans-serif;color:#0b1832}
+body.csPage{margin:0;background:linear-gradient(#e7f2fc,#f7fbff 40%,#e9f3fa);min-height:100vh}
+.csNav a,.csPage a{text-decoration:none;color:inherit}
+.csBar,.csUser,.dashIntro,.csLogo{display:flex;align-items:center;gap:16px}
+.csNav .csBar{padding:0 2vw;height:clamp(60px,4.6vw,78px);background:white;border-bottom:1px solid #d6e0e8;font-size:18px}
+.csNav[data-mode=dashboard] .csBar,.csSide{background:linear-gradient(115deg,#0a1c3b,#06162d);color:#fff}
+.csNav .csLogo{font-size:clamp(23px,2vw,34px);font-weight:800;color:#fff;letter-spacing:-.5px;gap:11px}
+.csLogo i{display:block;background:#71efca;height:1em;width:1.18em;clip-path:polygon(0 67%,23% 67%,23% 100%,0 100%,0 67%,38% 67%,38% 34%,61% 34%,61% 100%,38% 100%,38% 67%,76% 67%,76% 0,100% 0,100% 100%,76% 100%,76% 67%)}
+.csBrandTitle{border-left:2px solid #91a2ba;padding-left:20px;font-size:clamp(16px,1.5vw,26px)}
+.csAvatar{display:grid;place-items:center;background:#71efca;color:#07172d;font-size:20px;font-weight:800;width:44px;height:44px;border-radius:50%}
+#csSite,.csNew,.csMenu,#csDialog button,#practice button{cursor:pointer;font:inherit;font-weight:650;border:1px solid #a7bacc;border-radius:9px;padding:9px 15px;color:#10213a;background:white}
+#csSite{margin-left:auto;max-width:min(36vw,360px)}
+.csNav[data-mode=dashboard] #csSite{border-radius:32px;background:#0a1a35;color:white;border-color:white}
+.dashIntro{justify-content:space-between;margin:1vw 2vw 0}
+.dashIntro h1{font-size:clamp(32px,4vw,74px);line-height:1.16;letter-spacing:-.045em;margin:0}
+.dashIntro .csNew{font-size:clamp(16px,1.5vw,26px);color:#007f74;border-color:#008e79;padding:10px 22px}
+.dashSub{margin:0 2vw 1.45vw;font-size:clamp(16px,1.8vw,32px);color:#30445e}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.68vw;padding:0 .9vw}
+.tiles .tile{display:flex;position:relative;flex-direction:column;align-items:center;border:1px solid #adc5d7;border-radius:1.2vw;overflow:hidden;aspect-ratio:1;background:linear-gradient(white,#fafcff);color:#080c21;line-height:1.2;box-shadow:0 3px 10px #0b345008;container-type:inline-size}
+.tile .art{width:100%;aspect-ratio:376/257;background:url(/owner/cro/art.webp) no-repeat;background-size:421.80851% auto;display:block}
+.tile strong{font-weight:820;font-size:8.2cqw;letter-spacing:-.035em;margin-top:2cqw}
+.tileSub{color:#223653;font-size:5.65cqw;margin-top:1.5cqw}
+.tileArrow{position:absolute;right:4%;bottom:2%;font-size:9cqw;color:#008b78}
+.tiles .tile:first-child{background:#081935;color:white;border-color:#081935}
+.tile:first-child strong{font-size:10cqw;margin-top:-3cqw}
+.tile:first-child .tileSub{background:#74efc9;color:#07182d;border-radius:3cqw;width:74%;text-align:center;font-weight:800;font-size:6cqw;padding:3cqw;margin-top:3cqw}
+.tile:first-child .tileSub:after{content:'　→'}
+.tile:first-child .tileArrow{display:none}
+.tile.done .tileArrow{font-size:0}
+.tile.done .tileArrow:after{content:'✓';font-size:7cqw}
+.csFoot{margin:20px;text-align:center;color:#33627a}
+.csFoot a:hover{text-decoration:underline}
+.csMenu{display:none}
+.csSide{position:fixed;inset:0 auto 0 0;width:var(--rail);background:linear-gradient(145deg,#0b3745,#0e3044 65%,#0b293b);padding:20px 12px;overflow:auto;display:flex;flex-direction:column;gap:4px;z-index:9}
+.csSide>a:not(.csLogo){display:flex;align-items:center;gap:14px;color:white;padding:12px 15px;border-radius:8px;font-size:clamp(15px,1.28vw,21px);font-weight:550}
+.csSide b{color:#77ebc4}
+.csSide>a:hover,.csSide>a.current{background:#007d73}
+.csSide>small{margin:24px 12px 9px;color:#bed2e0;font-weight:bold;letter-spacing:.06em}
+.csSide hr{width:90%;border:none;border-top:1px solid #8eacba;margin:16px auto}
+.csSide .csLogo{justify-content:center;font-size:clamp(22px,2vw,34px)}
+.csNav .csUser{margin-top:auto;padding:18px 8px 0;border:0;color:white;justify-content:start}
+.csUser small{color:#bed2e0}
+#csDialog{width:min(440px,96vw);border:0;border-radius:16px;padding:26px}
+#csDialog::backdrop{background:#07162c88}
+#csDialog input{display:block;width:100%;padding:12px;border:1px solid #98acba;border-radius:8px;font:inherit}
+#csDialog button:last-child,#practice button{background:#00685f;color:#fff}
+#practice{max-width:1050px;margin:30px auto;padding:0 3%}
+#practice section,.auditBox,.auditPreview{padding:20px;border-radius:16px;background:white;border:1px solid #d7e0e7;box-shadow:0 4px 12px #1232}
+#practice label{display:block;padding:14px 0;border-bottom:1px solid #edf1f5;cursor:pointer}
+#practice a{display:inline-block;font-weight:700;color:#00685f;margin:12px}
+.csNav a:focus-visible,.tile:focus-visible,.csPage button:focus-visible{outline:4px solid #db9e22;outline-offset:-4px}
+@media screen{
+ body:has(.csSide){--rail:clamp(252px,21vw,345px);margin:0 0 0 var(--rail);max-width:none;padding:0 2vw 30px;background:#f5f8fc;box-sizing:border-box}
+ .csNav:has(.csSide) .csBar{margin:0 -2vw 20px;justify-content:start;gap:10px}
+ .csNav #csCrumb{white-space:nowrap}
+ .csNav #csSite{min-width:0}
+}
+@media(prefers-reduced-motion:no-preference){
+ .tile,.art,.csNew,.csMenu,.csSide a,#practice button,#csDialog button{transition:transform .18s,box-shadow .18s,background .18s}
+ .tile:hover,.csNew:hover,#practice button:hover,#csDialog button:hover{transform:translateY(-3px);box-shadow:0 10px 22px #0a365a24}
+ .tile:active,.csNew:active,#practice button:active,#csDialog button:active{transform:scale(.98)}
+}
+@media(max-width:1000px){
+ body:has(.csSide){margin-left:0}
+ .csMenu{display:block}
+ .csSide{display:none;top:60px}
+ .csNav.expanded .csSide{display:flex}
+ .tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:12px}
+ .tiles .tile{border-radius:16px}
+ .csBrandTitle{display:none}
+}
+@media(max-width:680px){
+ .csBar{gap:6px!important;font-size:14px!important}
+ .csNav .csLogo{font-size:18px;gap:4px}
+ .csBar .csAvatar,#csCrumb{display:none}
+ .csBar #csSite{max-width:44vw;padding:8px}
+ .csBar button{padding:7px;font-size:13px}
+ .dashIntro{margin:14px;flex-wrap:wrap;gap:8px}
+ .dashIntro .csNew{font-size:14px;padding:8px}
+ .dashSub{margin:0 14px}
+ .tiles{gap:8px;padding:8px}
+}
+@media(max-width:480px){.tiles{grid-template-columns:1fr}.dashIntro h1{font-size:29px}}
+@media print{.csNav,#csDialog{display:none!important}}
+.csNav{display:block;border:0;padding:0}
+.csNav div{border:0;padding:0;justify-content:flex-start}
+.csNav .csSide a{margin:0}
+#localCase,#step-2{padding:20px;background:white;border:1px solid #d6e0eb;border-radius:15px;margin:18px}
+#localCase textarea{display:block;width:100%;font:inherit;min-height:130px}
+#localCase button{border:0;border-radius:8px;padding:12px;color:white;background:#00685f;font:inherit;cursor:pointer;transition:background .15s}
+#localCase button:hover{background:#085046}
+#step-2 summary{font-size:19px;font-weight:700;color:#00685f;cursor:pointer}
+@media screen{
+ body:has(.csNav[data-mode=audit]) header{display:none}
+ .auditHead{display:flex;gap:14px;align-items:center;flex-wrap:wrap;color:#091932}
+ .auditHead h1{font-size:clamp(30px,3.3vw,55px);font-weight:820;letter-spacing:-.05em}
+ .auditHead h2{font-size:clamp(23px,2.3vw,40px);letter-spacing:-.04em;font-weight:800}
+ .auditHead button,#previewDate{margin-left:auto}
+ #printTop,#allRoutes,.segments button{background:#fff;color:#14243d;border:1px solid #b2bece;opacity:1}
+ #printTop:disabled{opacity:.55;cursor:default}
+ .auditBox,.auditPreview{margin:12px 0;box-shadow:0 4px 18px #0e36520a}
+ .auditFields{display:grid;grid-template-columns:2.5fr 1fr 1fr;gap:18px}
+ .auditFields label{font-weight:650;min-width:0}
+ .auditFields input,.auditFields select{display:block;margin-top:7px;width:100%;font-weight:450;background:white;color:#0f223b}
+ .auditModes{margin-top:18px}
+ .auditModes>button:not(#stopJob){margin-left:auto;padding-inline:28px}
+ .segments{display:flex}
+ .segments button{border-radius:8px 0 0 8px;font-weight:550;padding:11px 20px}
+ .segments button+button{border-radius:0 8px 8px 0}
+ .segments button[aria-pressed=true]{background:#d8f9ef;border-color:#099689;color:#00594f}
+ .segments button[aria-pressed=true]:before{content:'✓  '}
+ #status:empty{display:none}
+ #saved,.auditHelp{font-size:14px;margin:8px 0}
+ .auditHelp:not([open]){float:right}
+ #saved[open],#inventory,#originPanel,body:has(.csNav) main{clear:both}
+ body:has(.csNav) main:not([hidden]){display:flex;flex-direction:column}
+ body:has(.csNav) main>.tools.row{order:1}
+ body:has(.csNav) main>section,body:has(.csNav) main>#report,body:has(.csNav) footer{order:2}
+ #summary .grid{gap:14px}
+ #summary .grid>div{padding:18px;background:white;border:1px solid #dae1ea;border-radius:14px;color:#0d2342;font-size:clamp(14px,1.1vw,20px);font-weight:650}
+ #summary .grid>div:before{content:'▤';float:left;color:#00766d;margin-right:12px;font-size:1.5em}
+ #summary .grid>div:nth-child(2):before{content:'◎'}
+ #summary .grid>div:nth-child(3):before{content:'☷'}
+ #summary .grid>div:nth-child(4):before{content:'ⓘ'}
+ #summary strong{font-size:clamp(32px,3vw,48px);line-height:1.25;padding-left:36px}
+ #summary>p{font-size:14px;display:inline;color:#465b71;margin-right:8px}
+ #previewSite{background:#daf8ef;color:#00675e;border-radius:28px;padding:6px 12px;font-size:14px}
+ .previewAdvice{border-left:6px solid #009d8a;background:#dbf6f0;padding:18px;border-radius:10px;margin:16px 0;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+ .previewAdvice b{color:#072a38;font-size:19px}
+ .previewAdvice span{flex:1 1 300px}
+ #allRoutes{border:0;color:#00685f}
+ .auditPreview th{background:#edf1f5;color:#122239}
+ .auditPreview td:last-child{font-weight:650;color:#076759}
+ .auditPreview table{font-size:16px;min-width:580px}
+ .auditPreview td{max-width:340px}
+}
+@media(max-width:760px){
+ .auditFields{grid-template-columns:1fr 1fr;gap:8px}
+ .auditFields label:first-child{grid-column:1/-1}
+ .auditBox,.auditPreview{padding:12px}
+ .segments button{padding:8px;font-size:14px}
+ #summary .grid{grid-template-columns:1fr 1fr;gap:6px}
+ #summary .grid>div{padding:9px}
+ .auditHelp:not([open]){float:none}
+}
+.tile:first-child .art{clip-path:inset(0 0 5% 0)}
+.tile:first-child strong{position:relative}
+.tile:nth-child(n+5) .art{aspect-ratio:376/266;background-position-y:82.2314%!important}
+.tile:nth-child(n+5) strong{margin-top:0}
+#practice a[hidden]{display:none}
+#practice .lessonCount{color:#00685f;font-weight:650;font-size:15px}
+#practice progress{width:100%;height:10px;accent-color:#00776a}
+.csSide a.done:after{content:'✓';color:#74efca;margin-left:auto}
+.csNav .csSide a.current{background:#007d73}
+@media(max-width:480px){.tiles .tile{max-width:410px;width:100%;justify-self:center}}

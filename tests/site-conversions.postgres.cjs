@@ -49,7 +49,7 @@ test('isolated PostgreSQL pilot keeps verified evidence and site counts separate
   assert.match(result,/Offerte &#60;bevestigd&#62;/);
   assert.match(result,/Start → Contact/);
   assert.doesNotMatch(result,/Conflict|<bevestigd>/);
-  assert.match(result,/Eerst controleren/);
+  assert.match(result,/Check first/);
   assert.doesNotMatch(result,/different customer|excluded sample/);
   const counts=await require('../src/site-conversions.cjs').report(db,7,true,'nl.contentscale.site');
   assert.match(counts,/Homepage<\/th><td>2<\/td>/);

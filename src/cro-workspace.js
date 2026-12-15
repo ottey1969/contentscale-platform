@@ -1,0 +1,179 @@
+window.addEventListener('DOMContentLoaded',()=>{
+  const $=id=>document.getElementById(id);
+  const nav=document.querySelector('.csNav'),mode=nav.dataset.mode;
+  const selector=$('csSite'),params=new URLSearchParams(location.search);
+  const configured=new Set(Array.from(selector.options).slice(1).map(o=>o.value));
+  const read=(key,def)=>{try{return JSON.parse(localStorage.getItem(key))??def}catch{return def}};
+  const save=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}};
+  const valid=host=>typeof host==='string' && host.length<=253 && /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host);
+  const saved=read('cro-domains',[]);
+  const domains=Array.isArray(saved)?saved.filter(valid):[];
+  for(const host of domains)if(!configured.has(host))selector.add(new Option(host+' · local',host));
+  const preferred=params.get('site')||read('cro-selected','contentscale.site');
+  const site=mode==='practice'?'practice':mode==='audit'&&!params.get('site')?'contentscale.site':configured.has(preferred)||domains.includes(preferred)||preferred==='practice'?preferred:'contentscale.site';
+  selector.value=site;
+  const demo=site==='practice', local=!demo&&!configured.has(site);
+  const home=host=>'/owner/cro/dashboard?site='+encodeURIComponent(host);
+
+  const drill=i=>'/owner/cro/practice#step-'+i;
+  const link=i=>demo?drill(i):i===0?'/owner/cro?site='+site:local?home(site)+'#step-'+i:'/owner/metrics?site='+site+'#step-'+i;
+  selector.onchange=()=>{save('cro-selected',selector.value);location.assign(home(selector.value))};
+  const dialog=$('csDialog'), form=dialog.querySelector('form');
+  document.querySelectorAll('.csNew').forEach(b=>b.onclick=()=>dialog.showModal());
+  form.querySelector('button').onclick=()=>dialog.close();
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const err=form.querySelector('[role=alert]');
+    try{
+      const value=form.querySelector('input').value.trim();
+      const url=new URL(/^https?:\/\//i.test(value)?value:'https://'+value);
+      if(!valid(url.hostname)||url.username||url.password||url.port||url.search||url.hash||url.protocol!=='https:')throw Error();
+      const host=url.hostname;
+      if(!configured.has(host)&&!save('cro-domains',[...new Set([...domains,host])])){
+        err.textContent='Browser storage is unavailable.';return;
+      }
+      save('cro-selected',host);
+      location.assign(home(host));
+    }catch{err.textContent='Enter a public HTTPS domain without parameters.'}
+  };
+  const menu=nav.querySelector('.csMenu');
+  if(menu)menu.onclick=()=>menu.setAttribute('aria-expanded',String(nav.classList.toggle('expanded')));
+  document.querySelectorAll('.csHome').forEach(a=>a.href=home(site));
+  const reports=nav.querySelector('.csReports');
+  if(reports)reports.href=demo?drill(0):link(0)+'#saved';
+  const progress=read('cro-exercise-v1',{});
+  const links=document.querySelectorAll('[data-step]');
+  for(const a of links){
+    const i=Number(a.dataset.step);
+    a.href=link(i);
+    if(demo&&progress[i]){a.classList.add('done');a.title='Exercise complete'}
+  }
+  if(mode==='dashboard'&&local){
+    document.querySelector('.dashSub').textContent='Local audit project · Use the seven steps as a worksheet. Live data requires a connection.';
+  }
+  function select(i){
+    for(const a of links){
+      a.classList.toggle('current',Number(a.dataset.step)===i);
+      if(Number(a.dataset.step)===i&&$('csCrumb'))$('csCrumb').textContent=' / '+a.lastChild.textContent.trim();
+    }
+    nav.classList.remove('expanded');
+    menu?.setAttribute('aria-expanded','false');
+  }
+  if(mode==='audit'){
+    select(0);
+    if(params.has('site')&&!demo&&!$('url').value)$('url').value='https://'+site+'/';
+    const limit=$('limit'),run=$('run'),discover=$('discover');
+    function choose(map){
+      $('fastMode').setAttribute('aria-pressed',String(!map));
+      $('mapMode').setAttribute('aria-pressed',String(map));
+      run.hidden=limit.hidden=map;
+      discover.hidden=!map;
+    }
+    $('fastMode').onclick=()=>choose(false);
+    $('mapMode').onclick=()=>choose(true);
+    choose(false);
+    $('scan').addEventListener('submit',e=>{
+      if(!run.hidden)return;
+      e.preventDefault();e.stopImmediatePropagation();discover.click();
+    },true);
+    $('printTop').onclick=()=>$('pdf').click();
+    $('allRoutes').onclick=()=>document.querySelectorAll('#report .sheet')[2]?.scrollIntoView();
+    const refresh=()=>{
+      const visible=!document.querySelector('main').hidden;
+      $('printTop').disabled=!visible;
+      if(!visible)return;
+      $('shortAdvice').textContent=document.querySelector('#report .focus')?.textContent||'';
+      const rows=document.querySelectorAll('#report .sheet')[2]?.querySelectorAll('tbody tr')||[];
+      const preview=$('routeRows');
+      preview.replaceChildren();
+      for(const row of Array.from(rows).slice(0,3)){
+        const tr=preview.insertRow();
+        for(const td of Array.from(row.cells).slice(1)){
+          const cell=tr.insertCell();
+          cell.textContent=td.querySelector('span')?.textContent||td.textContent;
+        }
+      }
+      $('previewDate').textContent=$('date').textContent;
+      $('previewSite').textContent=$('title').textContent;
+    };
+    new MutationObserver(refresh).observe($('report'),{childList:true});
+    new MutationObserver(refresh).observe(document.querySelector('main'),{attributes:true,attributeFilter:['hidden']});
+    refresh();
+    if(location.hash==='#saved')$('saved').open=true;
+    window.addEventListener('hashchange',()=>{if(location.hash==='#saved')$('saved').open=true});
+    return;
+  }
+  const lessons=[
+    ['Quick Audit','A prospect sends you only a URL. What can you check straight away?','Revenue by acquisition channel','Public calls to action and paths to contact','The exact number of visitors who dropped off',1,'A public audit reveals possible paths. Measuring drop-off requires reliable tracking.'],
+    ['Business Profile','An installer wants more qualified quote requests. Which primary conversion would you choose?','A page view','A click on the quote button','A received request that meets the agreed criteria',2,'Define a qualified lead with the client before you start.'],
+    ['Tracking Health','One test enquiry appears once in the CRM but twice in Analytics. What do you check first?','Reproduce the test and check for duplicate tags and triggers','Redesign the form','Report two leads',0,'Validate each step from submission to confirmation and the CRM record.'],
+    ['Traffic & Intent','A guide attracts many readers but generates few enquiries. Where do you start?','Delete the guide','Compare search queries, acquisition channels and the next step to the service page','Increase ad spend',1,'An informational query can indicate an earlier stage of the customer journey.'],
+    ['Conversion Funnel','Of 1,000 sessions with a product view, 200 reach the cart and 60 result in a purchase. What is the drop-off rate at the first step?','20%','70%','80%',2,'800 out of 1,000 sessions do not reach the cart. At the next step 140 out of 200 drop off, or 70%.'],
+    ['Visitor Behaviour','Clarity shows repeated clicks on an image. What does this suggest?','Visitors may expect the image to be interactive','All visitors are frustrated','The price is too high',0,'Review recordings, devices and page functionality before drawing conclusions.'],
+    ['Recommendations','On mobile, the quote button is far below the main text. Which hypothesis is testable?','A redesign always works','Moving the button higher increases confirmed enquiries per mobile session','Mobile users never buy',1,'Change one element and define success and lead quality in advance.'],
+    ['Testing & Proof','The conversion rate rises from 1.8% to 2.5% during a new campaign. What can you report?','The optimisation caused the entire increase','A guaranteed 39% gain','An increase of 0.7 percentage points with an uncertain cause',2,'Check the traffic mix and compare concurrent test groups where possible.']
+  ];
+  function display(){
+    const i=Number(location.hash.match(/^#step-([0-7])$/)?.[1]||0);
+    if(mode==='metrics'){
+      if(!i)return;
+      select(i);
+      const el=$('step-'+i);
+      if(i===2&&el)el.open=true;
+      if(i===1&&$('intake'))$('intake').open=true;
+      el?.scrollIntoView();
+      return;
+    }
+    if(mode==='dashboard'){
+      if(!local||!i)return;
+      const section=document.createElement('section');
+      section.id='localCase';
+      section.innerHTML='<h2></h2><p></p><label>Your findings<textarea rows="5"></textarea></label><p>Saved in this browser only. Do not enter personal data.</p><button>Save note</button> <span role="status"></span>';
+      section.querySelector('h2').textContent=site+' · '+lessons[i][0];
+      section.querySelector('p').textContent=['','Who is your audience and what counts as a conversion?','How will you validate tracking and check for duplicate events?','Which search query matches the landing page?','Which steps connect a visit to confirmation?','Which click patterns will you investigate?','Which hypothesis will you test first and why?','How will you measure the impact of the change?'][i];
+      const key='cro-local-'+site+'-'+i;
+      section.querySelector('textarea').value=read(key,'');
+      section.querySelector('button').onclick=()=>{section.querySelector('[role=status]').textContent=save(key,section.querySelector('textarea').value)?'Saved':'Save failed'};
+      $('localCase')?.remove();document.body.append(section);section.scrollIntoView();return;
+    }
+    select(i);
+    const [title,question,...choices]=lessons[i];
+    const panel=$('practice');
+    panel.innerHTML='<p>PRACTICE PROJECT · FICTIONAL SCENARIOS</p><h1></h1><section><h2></h2><form><div></div><p><button>Check answer</button></p></form><p role="status"></p><a hidden>Next step →</a></section>';
+    const count=document.createElement('p');
+    count.className='lessonCount';
+    const bar=document.createElement('progress');
+    bar.max=lessons.length;
+    bar.setAttribute('aria-label','Afgeronde oefeningen');
+    panel.querySelector('section').before(count,bar);
+    function updateProgress(){
+      bar.value=lessons.filter((_,index)=>progress[index]).length;
+      count.textContent=bar.value+' of '+bar.max+' exercises completed';
+    }
+    updateProgress();
+    panel.querySelector('h1').textContent=title;
+    panel.querySelector('h2').textContent=question;
+    const form=panel.querySelector('form');
+    choices.slice(0,3).forEach((answer,j)=>{
+      const label=document.createElement('label');
+      label.innerHTML='<input type="radio" name="answer" required value="'+j+'"> ';
+      label.append(answer);form.querySelector('div').append(label);
+    });
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const ok=Number(form.elements.answer.value)===choices[3];
+      panel.querySelector('[role=status]').textContent=ok?'✓ Correct. '+choices[4]:'Try again. '+choices[4];
+      const next=panel.querySelector('a');next.hidden=!ok;
+      if(ok){
+        progress[i]=true;save('cro-exercise-v1',progress);
+        updateProgress();
+        nav.querySelector('[data-step="'+i+'"]').classList.add('done');
+        next.href=i<7?drill(i+1):home('practice');
+        if(i===7)next.textContent='Back to dashboard →';
+      }
+    };
+    window.scrollTo(0,0);
+  }
+  window.addEventListener('hashchange',display);
+  display();
+});
