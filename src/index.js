@@ -17784,7 +17784,7 @@ return result;
                    const page=_opportunityInjectAiTeaser(_opportunityClarifyAiVerification(_ceoReportLook(_renderOpportunityReportHtml(report),report),report),linked,language);
                    const initial=JSON.stringify({ready:!!(linked&&linked.outreach_ai_teaser_explicit&&linked.outreach_ai_teaser_approved),updated:linked&&linked.outreach_ai_teaser_updated_at||null}).replace(/</g,'\\u003c');
                    const live=`<script>(function(){var initial=${initial},busy=false;async function check(){if(busy||document.hidden)return;busy=true;try{var r=await fetch('/api/opportunity-report/${token}/live-state',{cache:'no-store'}),d=await r.json();if(d.success&&d.bonus_ready===true&&(!initial.ready||String(d.bonus_updated_at||'')!==String(initial.updated||'')))location.reload()}catch(e){}finally{busy=false}}setInterval(check,5000);document.addEventListener('visibilitychange',function(){if(!document.hidden)check()})})();<\/script>`;
-                   res.type('html').send(_injectProspectFooter(page.replace('</body>',live+'</body>'),language));
+                   res.type('html').send(_injectProspectFooter(page.replace('</body>',live+'<div style="max-width:900px;margin:0 auto;padding:0 16px">'+_reviewRequest.ratingBlockHtml({ref:token,language})+'</div></body>'),language));
                  }catch(e){res.status(500).send('Report could not be loaded');}
                });
 
@@ -22164,6 +22164,14 @@ app.post('/api/lead-crawler/contact-discovery',requireAdmin,async(req,res)=>{
     res.json({success:true,results});
   }catch(e){res.status(500).json({success:false,error:e.message});}
 });
+// Owner 2026-12-15: rating question after every free review (👍 → Google, 👎 → private
+// feedback plus the same Google button; no review gating). See src/review-request.cjs.
+const _reviewRequest=require('./review-request.cjs');
+require('./review-request.cjs').register(app,{pool,notify:async({subject,html,replyTo})=>{
+  const key=process.env.BREVO_API_KEY||'';if(!key)throw new Error('BREVO_API_KEY is not configured');
+  const r=await fetch('https://api.brevo.com/v3/smtp/email',{method:'POST',headers:{'Content-Type':'application/json','api-key':key},body:JSON.stringify(Object.assign({to:[{email:process.env.QUICK_SCAN_NOTIFY_EMAIL||'info@contentscale.site'}],sender:{email:process.env.FROM_EMAIL||'info@contentscale.site',name:'ContentScale review feedback'},subject,htmlContent:html},replyTo?{replyTo:{email:replyTo}}:{}))});
+  if(!r.ok)throw new Error('Brevo '+r.status);
+}});
 async function _pqsMaybeSendCompletion(token){
   try{
     const claimed=await pool.query(`UPDATE prospect_quick_scans SET completion_email_sent_at=NOW(),completion_email_error=NULL,updated_at=NOW()
@@ -22175,7 +22183,7 @@ async function _pqsMaybeSendCompletion(token){
     if(!key)throw new Error('BREVO_API_KEY is not configured');
     const report='https://app.contentscale.site/scan/'+String(row.token).slice(0,16),name=row.business_name||row.domain||'your website';
     const subject='Your ContentScale Quick Scan is ready — '+name;
-    const html='<div style="font-family:Arial,sans-serif;line-height:1.6;color:#111"><h2>Your Quick Scan is ready</h2><p>The live page scan and all five AI-system checks for <b>'+_pqsHtml(name)+'</b> are complete.</p><p><a style="display:inline-block;background:#6d28d9;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:bold" href="'+report+'">Open your private report</a></p><p style="font-size:12px;color:#666">This completion message is separate from the optional news and updates preference.</p></div>';
+    const html='<div style="font-family:Arial,sans-serif;line-height:1.6;color:#111"><h2>Your Quick Scan is ready</h2><p>The live page scan and all five AI-system checks for <b>'+_pqsHtml(name)+'</b> are complete.</p><p><a style="display:inline-block;background:#6d28d9;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:bold" href="'+report+'">Open your private report</a></p>'+_reviewRequest.ratingBlockHtml({ref:row.token,language:row.language})+'<p style="font-size:12px;color:#666">This completion message is separate from the optional news and updates preference.</p></div>';
     const rr=await fetch('https://api.brevo.com/v3/smtp/email',{method:'POST',headers:{'Content-Type':'application/json','api-key':key},body:JSON.stringify({to:[{email:row.visitor_email,name}],sender:{email:process.env.FROM_EMAIL||'info@contentscale.site',name:'ContentScale'},subject,htmlContent:html})});
     if(!rr.ok)throw new Error('Brevo '+rr.status+': '+(await rr.text()).slice(0,300));
     return true;
