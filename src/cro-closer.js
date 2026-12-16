@@ -61,9 +61,9 @@ const croCloser=(()=>{
     note.setAttribute('role','status');
     const title=tr('Experiments','Experimenten','Experimentos');
     box.append(node('h3',title),node('small',page.url),
-      node('p',tr('Manual counts. Saved automatically in this browser for this page only. Exclude personal data.',
-        'Handmatige tellingen. Automatisch opgeslagen in deze browser voor deze pagina. Vul geen persoonsgegevens in.',
-        'Recuentos manuales. Se guardan en este navegador para esta página. Evita datos personales.')),note,list,editor);
+      node('p',tr('Manual or GA4 counts. Saved automatically in this browser for this page only. Exclude personal data.',
+        'Handmatige of GA4-tellingen. Automatisch opgeslagen in deze browser voor deze pagina. Vul geen persoonsgegevens in.',
+        'Recuentos manuales o de GA4. Se guardan en este navegador para esta página. Evita datos personales.')),note,list,editor);
     const key='cs.cro.experiments.v1:'+page.url;
     const stages=tr(['Planned','Running','Evaluated'],['Gepland','Lopend','Geëvalueerd'],['Planificado','En curso','Evaluado']);
     const decisions=tr(['Undecided','Keep','Retest','Roll back'],['Nog open','Behouden','Opnieuw testen','Terugdraaien'],['Sin decidir','Mantener','Repetir','Revertir']);
@@ -85,7 +85,73 @@ const croCloser=(()=>{
       if(!Array.isArray(records)||!records.every(x=>x && typeof x.change==='string' && Number.isInteger(x.criterion) && criteria[x.criterion]))throw Error();
       items=records;
     }catch{blocked=true;note.textContent=failure}
+    const sync=node('div'),message=node('p');
+    sync.className='croSync';
+    message.setAttribute('role','status');
+    const serverKey=key+'.server';
+    let version=0;
+    try{version=Number(localStorage.getItem(serverKey)||0)}catch{}
+    async function api(payload){
+      const res=await fetch('/api/owner/cro-experiments',{method:'POST',headers:{'Content-Type':'application/json','X-CS-Profile':'1'},
+        body:JSON.stringify({...payload,page:page.url})});
+      if(!res.ok)throw Error(String(res.status));
+      return res.json();
+    }
+    async function transfer(op){
+      const initial=JSON.stringify(items);
+      save.disabled=load.disabled=true;
+      message.textContent=tr('Connecting…','Verbinden…','Conectando…');
+      try{
+        if(blocked||localStorage.getItem(key)!==snapshot)throw Error('local');
+        const result=await api(op==='save'?{op,items,version}:{op});
+        if(!sync.isConnected)return;
+        if(localStorage.getItem(key)!==snapshot||JSON.stringify(items)!==initial)throw Error('local');
+        if(op==='load'){
+          if(!result.version){message.textContent=tr('No central copy yet.','Nog geen centrale kopie.','Sin copia central.');return}
+          if(items.length&&initial!==JSON.stringify(result.items)){
+            if(!window.confirm(tr('Keep a local backup and replace this list with the central copy?',
+              'Een lokale reservekopie maken en deze lijst vervangen door de centrale versie?',
+              '¿Guardar una copia local y reemplazar esta lista con la versión central?'))){
+              message.textContent='';return;
+            }
+            localStorage.setItem(key+'.backup',initial);
+          }
+          items=result.items;
+          editor.replaceChildren();
+          persist();
+          if(snapshot!==JSON.stringify(items))throw Error('local');
+        }
+        version=result.version;
+        localStorage.setItem(serverKey,String(version));
+        message.textContent=tr('Central version','Centrale versie','Versión central')+' '+version+' ✓';
+      }catch(e){
+        message.textContent=e.message==='409'?tr('Another version exists. Open it before saving.','Er is een andere versie. Open die eerst.','Hay otra versión. Ábrela antes de guardar.'):
+          e.message==='local'?tr('Local changes detected. Check and reload.','Controleer lokale wijzigingen en herlaad.','Revisa cambios locales y recarga.'):
+          tr('Sync unavailable. Check the registered website and experiment fields.','Synchronisatie mislukt. Controleer de geregistreerde website en de experimentvelden.','Revisa el sitio registrado y los campos.');
+      }finally{save.disabled=load.disabled=false;showBackup()}
+    }
+    const save=button(tr('Save centrally','Centraal opslaan','Guardar en servidor'),()=>transfer('save'));
+    const load=button(tr('Open central copy','Centrale versie openen','Abrir copia central'),()=>transfer('load'));
+    const restore=button(tr('Swap with local backup','Wisselen met lokale reservekopie','Intercambiar con copia local'),()=>{
+      try{
+        if(blocked||localStorage.getItem(key)!==snapshot)throw Error();
+        const previous=JSON.parse(localStorage.getItem(key+'.backup'));
+        if(!Array.isArray(previous))throw Error();
+        localStorage.setItem(key+'.backup',JSON.stringify(items));
+        items=previous;
+        editor.replaceChildren();
+        persist();
+      }catch{message.textContent=failure}
+    });
+    function showBackup(){
+      try{restore.hidden=!localStorage.getItem(key+'.backup')}catch{restore.hidden=true}
+    }
+    showBackup();
+    sync.append(node('small',tr('Central storage includes all experiments on this page. Save again after changes.',
+      'Centraal opslaan geldt voor alle experimenten op deze pagina. Sla na wijzigingen opnieuw op.',
+      'El guardado central incluye todos los experimentos de esta página. Guarda de nuevo tras los cambios.')),node('br'),save,load,restore,message);
     function persist(){
+      message.textContent='';
       try{
         if(blocked||localStorage.getItem(key)!==snapshot)throw Error();
         const next=JSON.stringify(items);
@@ -146,7 +212,15 @@ const croCloser=(()=>{
         el.maxLength=1200;
         el.style.cssText='display:block;box-sizing:border-box;width:100%;min-width:0;margin:4px 0 10px;'+(type==='textarea'?'height:5rem':'');
         el.value=x[k]??'';
-        el.oninput=()=>{x[k]=el.value;update();persist()};
+        el.oninput=()=>{
+          x[k]=el.value;
+          if(['from','to','start','end','before','baseGoals','after','testGoals'].includes(k)&&x.metric==='GA4 · landingPage · sessions × sessionKeyEventRate'){
+            controls.metric.value=x.metric=tr('Manually edited after GA4 import','Handmatig aangepast na GA4-import','Editado tras importar GA4');
+            controls.decision.value=x.decision='0';
+            controls.stage.value=x.stage='1';
+          }
+          update();persist();
+        };
         wrap.append(el);
         editor.append(wrap);
       }
@@ -165,6 +239,36 @@ const croCloser=(()=>{
         field(c,tr('Eligible visits','Relevante bezoeken','Visitas aptas'),'number');
         field(d,tr('Visits with conversion','Bezoeken met conversie','Visitas con conversión'),'number');
       }
+      const gaStatus=node('p');
+      gaStatus.setAttribute('role','status');
+      const ga=button(tr('Import both periods from GA4','Beide periodes uit GA4 ophalen','Importar ambos periodos de GA4'),async()=>{
+        const baseline=JSON.stringify(x);
+        ga.disabled=true;
+        gaStatus.textContent=tr('Loading…','Laden…','Cargando…');
+        try{
+          const {from,to,start,end}=x;
+          const result=await api({op:'measure',from,to,start,end});
+          if(!ga.isConnected||JSON.stringify(x)!==baseline)throw Error('changed');
+          const summary=result.baseGoals+' / '+result.before+' → '+result.testGoals+' / '+result.after;
+          if(!window.confirm(summary+'\n'+tr('Apply these counts and replace the metric?','Deze tellingen toepassen en de meetbron vervangen?','¿Aplicar estos datos y sustituir la métrica?'))){
+            gaStatus.textContent='';return;
+          }
+          for(const k of ['before','baseGoals','after','testGoals'])controls[k].value=x[k]=result[k];
+          controls.metric.value=x.metric='GA4 · landingPage · sessions × sessionKeyEventRate';
+          x.stage=controls.stage.value='1';
+          x.decision=controls.decision.value='0';
+          update();
+          persist();
+          gaStatus.textContent=tr('Imported. Review the decision again.','Geïmporteerd. Beoordeel het besluit opnieuw.','Importado. Revisa la decisión.');
+        }catch(e){
+          gaStatus.textContent=e.message==='422'?tr('Choose two completed, non-overlapping periods.','Kies twee afgelopen periodes zonder overlap.','Elige dos periodos completos sin solapamiento.'):
+            tr('No import. Check GA4 access, page data and dates.','Geen import. Controleer GA4-toegang, paginadata en datums.','Sin importar. Revisa acceso, página y fechas.');
+        }finally{ga.disabled=false}
+      });
+      ga.className='gaImport';
+      editor.append(node('small',tr('Sessions starting on this exact path with any GA4 key event. Counts derived from the session key event rate.',
+        'Sessies die op dit exacte pad starten, met minstens één belangrijk GA4-evenement. Aantal afgeleid uit het sessiepercentage.',
+        'Sesiones iniciadas en esta ruta con algún evento clave. Recuento derivado de la tasa por sesión.')),node('br'),ga,gaStatus);
       editor.append(outcome,warning);
       outcome.style.cssText='padding:12px;background:#e5f5ef;color:#103347;font-weight:650';
       field('decision',tr('Decision','Besluit','Decisión'),null,decisions);
@@ -179,7 +283,7 @@ const croCloser=(()=>{
       controls.change.focus();
     }
     overview();
-    return {box,plan:(r,change)=>{
+    return {box,sync,plan:(r,change)=>{
       const x={criterion:r.id,priority:r.priority,stage:'0',decision:'0',change};
       items.unshift(x);
       persist();
@@ -294,7 +398,7 @@ const croCloser=(()=>{
     };
     manual.onchange=use.onchange=render;
     render();
-    return {box,log:log.box,refresh:()=>{if(manual.checked)render()},setDrafts:items=>{drafts=items;render()}};
+    return {box,log:log.box,sync:log.sync,refresh:()=>{if(manual.checked)render()},setDrafts:items=>{drafts=items;render()}};
   }
   function copyReview(page,index,tr,setDrafts){
     const box=node('div'),start=node('button',tr('Prepare AI review','AI-analyse voorbereiden','Preparar análisis de IA'));
@@ -419,7 +523,7 @@ const croCloser=(()=>{
         detail.append(summary,node('p',what+' · '+(found?tr('Detected','Gevonden','Detectado'):tr('Not detected in sample','Niet herkend in fragment','No detectado en la muestra'))),node('p',advice));
         body.append(detail);
       });
-      body.append(copyReview(p,index,tr,priorities.setDrafts),priorities.box,priorities.log);
+      body.append(copyReview(p,index,tr,priorities.setDrafts),priorities.box,priorities.log,priorities.sync);
     }
     select.onchange=draw;
     draw();

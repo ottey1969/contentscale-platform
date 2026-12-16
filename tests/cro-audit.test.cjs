@@ -556,3 +556,26 @@ test('experiment comparisons distinguish relative lift, points, missing values a
   for(const edit of [{before:'0'},{after:'2'},{testGoals:'-1'},{baseGoals:'0.2'},{start:data.to},{end:'2026-02-30'}])
     assert.equal(comparePeriods({...data,...edit}).state,'invalid');
 });
+
+test('GA4 experiment periods use exact host and entry path, reject partial or thresholded imports',async()=>{
+  const {measure}=require('../src/cro-experiments.cjs');
+  const env={CS_CI_NL_GA4_PROPERTY:'123',CS_GA4_CLIENT_ID:'id',CS_GA4_CLIENT_SECRET:'secret',CS_GA4_REFRESH_TOKEN:'refresh'};
+  const page=new URL('https://nl.contentscale.site/advies/');
+  const periods={from:'2025-01-01',to:'2025-01-07',start:'2025-01-08',end:'2025-01-14'};
+  const calls=[];
+  let limited=false;
+  const read=async(url,opts)=>{
+    if(url.includes('oauth2'))return {ok:true,json:async()=>({access_token:'x'})};
+    const body=JSON.parse(opts.body);
+    calls.push(body);
+    return {ok:true,json:async()=>({metadata:{subjectToThresholding:limited},
+      rows:[{metricValues:[{value:'200'},{value:body.dateRanges[0].startDate===periods.from?'0':'0.06'}]}]})};
+  };
+  assert.deepEqual(await measure(page,'NL',periods,env,read),{before:'200',baseGoals:'0',after:'200',testGoals:'12'});
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls[0].dimensionFilter.andGroup.expressions.map(x=>x.filter.stringFilter.value),[page.hostname,page.pathname]);
+  assert.deepEqual(calls[1].dateRanges,[{startDate:periods.start,endDate:periods.end}]);
+  limited=true;
+  await assert.rejects(measure(page,'NL',periods,env,read));
+  await assert.rejects(measure(page,'NL',{...periods,to:periods.start},env,read));
+});

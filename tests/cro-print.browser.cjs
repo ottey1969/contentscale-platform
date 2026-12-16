@@ -362,9 +362,16 @@ test('authenticated Quick Audit previews input and only sends reviewed copy on r
   await page.setCookie({name:'gf_admin',value:exp+'.'+require('../src/owner-session.cjs').sign(key,exp),url:origin});
   await page.goto(origin+'/owner/cro');
   await page.evaluate(r=>window.show({...r,omit:[]}),await audit('nl.contentscale.site',read));
-  let sent;
+  let sent,central;
   await page.setRequestInterception(true);
   page.on('request',req=>{
+    if(req.url().endsWith('/cro-experiments')){
+      const input=JSON.parse(req.postData());
+      if(input.op==='save')central=input.items;
+      const data=input.op==='measure'?{before:'100',baseGoals:'2',after:'200',testGoals:'10'}:
+        input.op==='save'?{version:1}:{items:central,version:1};
+      return req.respond({contentType:'application/json',body:JSON.stringify(data)});
+    }
     if(req.url().endsWith('/cro-priority')){
       return req.respond({contentType:'application/json',body:JSON.stringify({state:'ok',counts:[50,45,20]})});
     }
@@ -418,6 +425,19 @@ test('authenticated Quick Audit previews input and only sends reviewed copy on r
   assert.match(await page.$eval('.croExperiments button',el=>el.innerText),/Evaluated.*2 pp.*Keep/);
   await page.click('.croExperiments button');
   assert.equal(await page.$eval('[data-field="metric"]',el=>el.value),sample.metric);
+  page.on('dialog',d=>d.accept());
+  await page.click('.gaImport');
+  await page.waitForFunction(()=>document.querySelector('[data-field="baseGoals"]').value==='2',{timeout:5000});
+  assert.equal(await page.$eval('[data-field="decision"]',e=>e.value),'0');
+  await page.click('.croSync button');
+  await page.waitForFunction(()=>document.querySelector('.croSync').innerText.includes('1 ✓'),{timeout:5000});
+  assert.equal(central[0].testGoals,'10');
+  await page.evaluate(()=>localStorage.clear());
+  await page.reload();
+  await page.evaluate(r=>window.show({...r,omit:[]}),await audit('nl.contentscale.site',read));
+  await page.evaluate(()=>document.querySelectorAll('.croSync button')[1].click());
+  await page.waitForSelector('.croExperiments button',{timeout:5000});
+  assert.match(await page.$eval('.croExperiments button',el=>el.innerText),/3 pp/);
   await page.emulateMediaType('print');
   assert.equal(await page.$eval('.landingChecks',e=>getComputedStyle(e).display),'none');
 });

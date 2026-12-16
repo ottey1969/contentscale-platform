@@ -37,6 +37,20 @@ test('isolated PostgreSQL pilot keeps verified evidence and site counts separate
   require('../src/cro-assessment.cjs').register(app,db,key);
   const api='/api/owner/cro-assessments';
   const cookie='gf_admin='+exp+'.'+require('../src/owner-session.cjs').sign(key,exp);
+  const experiments='/api/owner/cro-experiments';
+  const page='https://nl.contentscale.site/advies';
+  const sendExperiment=body=>request(app).post(experiments).set('Cookie',cookie)
+    .set('Sec-Fetch-Site','same-origin').set('X-CS-Profile','1').send({page,...body});
+  const items=[{criterion:1,priority:2,stage:'0',decision:'0',change:'New title'}];
+  await request(app).post(experiments).send({page}).expect(404);
+  await sendExperiment({op:'load',page:'https://unknown.example/'}).expect(400);
+  await sendExperiment({op:'save',items:[{...items[0],secret:'x'}],version:0}).expect(400);
+  await sendExperiment({op:'save',items,version:0}).expect(200,{version:1});
+  await sendExperiment({op:'save',items:[],version:0}).expect(409);
+  await sendExperiment({op:'load'}).expect(200,{items,version:1});
+  await sendExperiment({op:'load',page:page+'/'}).expect(200,{items:[],version:0});
+  await sendExperiment({op:'save',items:[],version:1}).expect(200,{version:2});
+  await sendExperiment({op:'save',items,version:1}).expect(409);
   const entry={name:'Sample',profile:{primary:'Enquiry'},routes:['en','es'].map(language=>({
     name:language,website:'https://'+language+'.example.org',landing:'',destination:'',steps:Array.from({length:6},()=>({}))
   })),business:{}};
