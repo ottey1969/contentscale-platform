@@ -53,7 +53,7 @@ const PROTECT=/(contact|about us|author|review|testimonial|customers? say|why ch
 // The page's own offer, contact and proof (owner 2026-11-20, contentscale.site homepage): "Done-For-You", "Team Handoff",
 // "Ask your question", "See the Live Tracker", a case-study baseline… No competitor has these headings, and that is the
 // point: they sell, invite or prove. Never proposed for shortening, in English, Dutch or Spanish.
-const OWN_OFFER=/(done[- ]for[- ]you|do it yourself|\bdiy\b|hand-?off|ask (?:your|a|me|us)\b|your question|work (?:directly )?with|\bhire\b|pricing|\bprices?\b|\bplans?\b|packages?|free (?:scan|check|trial|audit|tool)|\btry\b|\bdemo\b|live tracker|tracker view|new here|start here|^new\s*[–—-]|starting point|before[- ]and[- ]after|case study|guarantee|warranty|tarifa|precio|presupuesto|contacto|cont[aá]ctame|hazlo|lo hago|lo hacemos|prijs|tarief|tarieven|offerte|uit handen|zelf doen|neem contact|direct contact)/i;
+const OWN_OFFER=/(done[- ]for[- ]you|do it yourself|\bdiy\b|hand-?off|ask (?:your|a|me|us)\b|your question|work (?:directly )?with|\bhire\b|pricing|\bprices?\b|\bplans?\b|packages?|free (?:scan|check|trial|audit|tool)|\btry\b|\bdemo\b|live tracker|tracker view|new here|start here|^new\s*[–—-]|starting point|before[- ]and[- ]after|case study|guarantee|warranty|tarifa|precio|presupuesto|contacto|cont[aá]ctame|hazlo|lo hago|lo hacemos|prijs|tarief|tarieven|offerte|uit handen|zelf doen|neem contact|direct contact|conmigo|con nosotros|qu[eé] (?:entrega|incluye|recibes)|proyecto de \d+|werk(?:en)? met (?:mij|ons)|wat (?:levert|krijg je)|traject van \d+|what you get|\d+[- ]day (?:project|plan|engagement))/i;
 // A numbered step belongs to a process the page explains; one step is never trimmed on its own.
 const STEP=/^\s*(?:step\s*)?\d+\s*[.):-]/i;
 function trimCandidates({report,aiGap,items,queryWords,summaryGaps}){
@@ -104,9 +104,14 @@ function brandLine(title,sites){
  const tw=String(title).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>=3);
  return sites.some(s=>{const label=String(s).toLowerCase().replace(/^www\./,'').split('.')[0];return label.length>=5&&tw.some(w=>w!==label&&label.startsWith(w)&&w.length<=label.length-3)||tw.includes(label)});
 }
-function noiseReason(x){
+// Becoming a specialist (studies, training, career, salary) is a different searcher than hiring one (owner 2026-12-16:
+// "Estudios y formación para ser especialista en SEO y GEO" from a careers portal on the consultor-geo service page).
+const CAREER=/(?:\bestudios(?: y formaci[oó]n)? para (?:ser|trabajar)\b|\bformaci[oó]n (?:para ser|de un[a]? (?:especialista|experto|consultor))|\bc[oó]mo (?:ser|llegar a ser|convertirse en) (?:un[a]? )?(?:especialista|experto|consultor)|\bsalario\b|\bsueldo\b|\bhow to become\b|\bcareer path\b|\bsalary\b|\bopleiding (?:tot|voor)\b|\bhoe word je\b|\bsalaris\b)/i;
+const CAREER_QUERY=/\b(?:estudi\w*|formaci[oó]n|carrera|salario|sueldo|curso|become|career|salary|course|training|opleiding|studie|salaris|cursus|vacature|job)\b/i;
+function noiseReason(x,query){
  if(x.kind!=='TOPIC')return null;
  const t=String(x.title||'');
+ if(CAREER.test(t)&&!CAREER_QUERY.test(String(query||'')))return 'About becoming a specialist (studies, career, salary): a different searcher than someone who wants to hire one.';
  if(CTA.test(t))return 'A call to action on a competitor page, not a topic.';
  if(SELF_CHECK.test(t))return 'An invitation to check your own site on a competitor page, not a topic.';
  if(paragraph(t))return 'A paragraph that was read as a heading, not a topic.';
@@ -166,7 +171,7 @@ function buildContentPriorities({summary,aiGap,report,bestOwnPage=null}={}){
    evidence:evidenceOf(f.example?[{site:f.example.site}]:[],aiGap)});
  }
  const observations=[];
- const kept=items.filter(x=>{const why=noiseReason(x);if(why){observations.push({title:x.title,reason:why,sources:x.evidence.map(e=>e.url)});return false}return true});
+ const kept=items.filter(x=>{const why=noiseReason(x,s.query||(s.checked&&(s.checked.search_term||s.checked.query))||(report&&report.competitor_overview&&report.competitor_overview.query)||'');if(why){observations.push({title:x.title,reason:why,sources:x.evidence.map(e=>e.url)});return false}return true});
  const best=bestOwnPage&&bestOwnPage.status==='FOUND'&&bestOwnPage.url?bestOwnPage:null;
  // The live page states a price now (for example added after this research ran): the price items are checks, not open work.
  const onPage=bestOwnPage&&bestOwnPage.status==='THIS_PAGE_HAS_PRICE'?bestOwnPage:null;
