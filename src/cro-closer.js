@@ -17,6 +17,62 @@ const croCloser=(()=>{
     el.textContent=text;
     return el;
   }
+  function landing(pages,index){
+    const panel=node('section');
+    panel.className='tools landingChecks';
+    panel.lang=['en','nl','es'][index];
+    const tr=(...values)=>values[index];
+    const label=node('label',tr('Landing page','Landingspagina','Página de destino'));
+    const select=node('select'),body=node('div');
+    select.style.cssText='display:block;width:100%;max-width:100%;margin:8px 0';
+    for(const [i,p] of pages.entries())select.add(new Option(p.url,String(i)));
+    label.append(select);
+    panel.append(node('h2',tr('CLOSER · Page signals','CLOSER · Signalen per pagina','CLOSER · Señales por página')),label,
+      node('p',tr('Text clues in HTML order. Check the actual mobile page. Scores remain manual.',
+        'Tekstsignalen in HTML-volgorde. Controleer de mobiele pagina zelf. Je beoordeelt de scores handmatig.',
+        'Indicios en orden HTML. Comprueba la página móvil. La puntuación sigue siendo manual.')),body);
+    function draw(){
+      const p=pages[select.selectedIndex],s=p.landing;
+      body.replaceChildren();
+      if(!s){body.append(node('p',tr('Run a new audit.','Start een nieuwe audit.','Repite la auditoría.')));return}
+      const fields=Math.max(0,...p.forms);
+      const checks=[
+        [s.authority,tr('Credential wording','Vermelding van kwalificaties','Mención de acreditación'),
+          tr('Verify the credential and name the provider near the offer.','Controleer de kwalificatie en vermeld bij het aanbod wie de dienst levert.','Verifica la acreditación e identifica al proveedor junto a la oferta.')],
+        [s.benefit,tr('Benefit verb in the opening before the CTA','Voordeel in de opening vóór de CTA','Beneficio inicial antes de la acción'),
+          tr('Test a headline naming the audience and the result they receive.','Test een kop die de doelgroep en het concrete resultaat noemt.','Prueba un título con el público y el resultado concreto.')],
+        [s.terms,tr('Cost or commitment wording before the action','Kosten of voorwaarden vóór de actie','Precio o condiciones antes de la acción'),
+          tr('State the actual cost and commitment next to the button.','Zet de echte kosten en verplichtingen direct bij de knop.','Indica el coste y el compromiso reales junto al botón.')],
+        [s.proof,tr('Review or case reference','Verwijzing naar reviews of cases','Referencia a reseñas o casos'),
+          tr('Check the source and show a relevant, approved customer example beside the claim.','Controleer de bron en plaats een goedgekeurd klantvoorbeeld naast de belofte.','Verifica la fuente y muestra un caso autorizado junto a la promesa.')],
+        [s.actions>0,tr('Action controls','Actieknoppen en links','Acciones')+' · '+s.actions+' / '+tr('Most required fields in one form','Meeste verplichte velden in één formulier','Máximo de campos obligatorios')+' · '+fields,
+          !s.actions?tr('Test one button that names the next step under the offer.','Test onder het aanbod één knop die de volgende stap benoemt.','Prueba un botón bajo la oferta que describa el siguiente paso.'):
+          fields?tr('Test the form on mobile and defer an unnecessary field.','Test het formulier mobiel en stel een overbodige vraag uit.','Prueba el formulario móvil y aplaza un campo innecesario.'):
+          tr('Follow the main button on mobile and verify its destination.','Volg de belangrijkste knop op mobiel en controleer de bestemming.','Prueba el botón principal en el móvil y comprueba el destino.')],
+        [s.outcome,tr('Confirmation or next-step wording','Uitleg over bevestiging of vervolg','Confirmación o siguiente paso'),
+          tr('Explain what happens after the click. Verify delivery with a test.','Leg uit wat er na de klik gebeurt. Controleer met een test of de belofte uitkomt.','Explica qué sucede tras el clic y verifica la entrega con una prueba.')]
+      ];
+      const focus=[4,1,2,5,0,3].find(i=>!checks[i][0]);
+      const title=p.partial?tr('Partial HTML. Verify the full page first.','Onvolledige HTML. Controleer eerst de hele pagina.','HTML parcial. Comprueba primero la página completa.'):
+        focus===undefined?tr('Verify the full journey on mobile.','Controleer de hele route op mobiel.','Verifica el recorrido móvil completo.'):
+        tr('First test','Eerste test','Primera prueba')+' · '+checks[focus][2];
+      body.append(node('strong',title),node('p',tr('Compare completed goals per eligible visit and check lead quality.',
+        'Vergelijk voltooide doelen per relevant bezoek en controleer de kwaliteit van aanvragen.',
+        'Compara objetivos por visita apta y revisa la calidad de los contactos.')));
+      checks.forEach(([found,what,advice],i)=>{
+        const detail=node('details'),state=found?tr('Signal','Signaal','Indicio'):tr('Check','Controleren','Revisar');
+        detail.open=!p.partial && focus===i;
+        detail.style.cssText='border-top:1px solid #ccdae2;padding:10px 0';
+        const summary=node('summary',criteria[i][index]+' · '+state);
+        summary.style.cursor='pointer';
+        detail.append(summary,node('p',what+' · '+(found?tr('Detected','Gevonden','Detectado'):tr('Not detected in sample','Niet herkend in fragment','No detectado en la muestra'))),node('p',advice));
+        body.append(detail);
+      });
+    }
+    select.onchange=draw;
+    draw();
+    return panel;
+  }
   function create(owner,onEdit,lang='EN'){
     const index=Math.max(0,['EN','NL','ES'].indexOf(lang));
     const rows=valid(owner.closer)?owner.closer:Array.from({length:6},()=>({score:null,evidence:'',action:''}));
@@ -86,6 +142,12 @@ const croCloser=(()=>{
     });
     share.onchange=()=>{update(false);onEdit(false)};
     update(false);
+    if(owner.pages?.length){
+      const wrapper=node('div');
+      wrapper.className='tools';
+      wrapper.append(landing(owner.pages,index),el);
+      return {el:wrapper,report};
+    }
     return {el,report};
   }
   return {valid,create};
