@@ -26,7 +26,10 @@ const TEXT = {
     NO_VERIFIED_NUMBERS: 'No number in this brief was found on a source page. Check every size, price and percentage before you publish it.',
     CONTRADICTION: (a, b) => `These two statements contradict each other: "${a}" and "${b}".`,
     HOOK_REPEATS_AI: (n, list) => `${n} citation hook(s) mostly repeat what the AI answers already say: ${list}. Add your practice knowledge or a point the AI answers miss.`,
-    ownPage: 'Is one of these pages yours? Then start again with your website: the brief will advise expanding that page.'
+    ownPage: 'Is one of these pages yours? Then start again with your website: the brief will advise expanding that page.',
+    DETECTION_BYPASS: q => `The brief suggests getting past AI detection ("${q}"). Google treats text made to evade detection as a spam risk, and it does not fit a quality brand: write for the reader, check the facts, and leave this out.`,
+    HOMEPAGE_SPECIFIC_QUESTION: list => 'This specific question is planned on your homepage. A homepage carries your brand and main topic; a new H1 and sections for one question can weaken it. ' +
+      (list ? 'Better: expand ' + list + ', or answer it on a new page.' : 'Better: answer it on a new page and link to it from the homepage.')
   },
   nl: {
     PLACEHOLDER: f => `Er staat een lege plek in ${f}.`,
@@ -39,7 +42,10 @@ const TEXT = {
     NO_VERIFIED_NUMBERS: 'Geen enkel getal in deze brief is op een bronpagina gevonden. Controleer elke maat, prijs en elk percentage voordat u het publiceert.',
     CONTRADICTION: (a, b) => `Deze twee uitspraken spreken elkaar tegen: "${a}" en "${b}".`,
     HOOK_REPEATS_AI: (n, list) => `${n} citation hooks herhalen vooral wat de AI-antwoorden al zeggen: ${list}. Voeg uw praktijkkennis toe of een punt dat de AI-antwoorden missen.`,
-    ownPage: 'Is een van deze pagina’s van u? Begin dan opnieuw met uw website: de brief adviseert dan die pagina uit te breiden.'
+    ownPage: 'Is een van deze pagina’s van u? Begin dan opnieuw met uw website: de brief adviseert dan die pagina uit te breiden.',
+    DETECTION_BYPASS: q => `De brief stelt voor om AI-detectie te omzeilen ("${q}"). Google ziet tekst die detectie moet ontwijken als spamrisico, en het past niet bij een kwaliteitsmerk: schrijf voor de lezer, controleer de feiten en laat dit weg.`,
+    HOMEPAGE_SPECIFIC_QUESTION: list => 'Deze specifieke vraag is gepland op uw homepage. Een homepage draagt uw merk en hoofdonderwerp; een nieuwe H1 en secties voor één vraag kunnen die verzwakken. ' +
+      (list ? 'Beter: breid ' + list + ' uit, of beantwoord de vraag op een nieuwe pagina.' : 'Beter: beantwoord de vraag op een nieuwe pagina en link ernaar vanaf de homepage.')
   },
   es: {
     PLACEHOLDER: f => `Queda un hueco vacío en ${f}.`,
@@ -52,7 +58,10 @@ const TEXT = {
     NO_VERIFIED_NUMBERS: 'Ninguna cifra de este brief se encontró en una página de origen. Compruebe cada medida, precio y porcentaje antes de publicarlo.',
     CONTRADICTION: (a, b) => `Estas dos afirmaciones se contradicen: "${a}" y "${b}".`,
     HOOK_REPEATS_AI: (n, list) => `${n} citation hooks repiten sobre todo lo que ya dicen las respuestas de IA: ${list}. Añada su conocimiento práctico o un punto que falte en las respuestas de IA.`,
-    ownPage: '¿Alguna de estas páginas es suya? Empiece de nuevo con su sitio web: el brief le aconsejará ampliar esa página.'
+    ownPage: '¿Alguna de estas páginas es suya? Empiece de nuevo con su sitio web: el brief le aconsejará ampliar esa página.',
+    DETECTION_BYPASS: q => `El brief propone evitar la detección de IA ("${q}"). Google considera un riesgo de spam el texto hecho para eludir la detección, y no encaja con una marca de calidad: escriba para el lector, compruebe los datos y omita esto.`,
+    HOMEPAGE_SPECIFIC_QUESTION: list => 'Esta pregunta específica está planificada en su página de inicio. La página de inicio lleva su marca y su tema principal; un nuevo H1 y secciones para una sola pregunta pueden debilitarla. ' +
+      (list ? 'Mejor: amplíe ' + list + ', o responda la pregunta en una página nueva.' : 'Mejor: responda la pregunta en una página nueva y enlácela desde la página de inicio.')
   }
 };
 const FIELD_NAME = {
@@ -133,6 +142,19 @@ function checks(b) {
   // A citation hook that mostly repeats the AI answers gives an AI no reason to cite this page (owner 2026-12-14).
   const repeating = require('./prewrite-expert-input.cjs').hooksRepeatingAi(b);
   if (repeating.length) add('HOOK_REPEATS_AI', T.HOOK_REPEATS_AI(repeating.length, repeating.map(x => '"' + x.h2 + '"').join(', ')), 'definitive_outline');
+  // Advice to get past AI detection (owner 2026-12-16): flagged, never silently kept. Explaining detectors is fine.
+  const BYPASS = /\b(?:bypass(?:es|ed|ing)?|evad(?:e|es|ing)|avoid(?:s|ing)?|beat(?:s|ing)?|pass(?:es|ing)?|trick(?:s|ing)?|fool(?:s|ing)?)\s+(?:the\s+)?(?:ai[-\s]?)?detect(?:ion|ors?)\b|\bundetectable\b|\b(?:ai-?)?detectie\s+(?:te\s+)?(?:omzeilen|ontwijken|misleiden)\b|\b(?:evitar|eludir|burlar|enga[ñn]ar)\s+(?:la\s+|los\s+)?detec(?:ci[oó]n|tores)\b/i;
+  const allText = [...places.flatMap(([, list]) => list), ...arr(b.definitive_outline).concat(arr(b.page_blueprint)).flatMap(s => s ? [s.purpose] : []), ...arr(b.action_plan).map(a => a && a.action)]
+    .filter(x => typeof x === 'string');
+  const bypass = allText.find(x => BYPASS.test(x));
+  if (bypass) add('DETECTION_BYPASS', T.DETECTION_BYPASS((bypass.match(BYPASS) || [''])[0]), 'definitive_outline');
+  // Free Growth: a specific question planned on the homepage, with the own pages that fit it better (owner 2026-12-16).
+  const fit = b.growth_context && b.growth_context.target_fit;
+  if (fit && fit.state === 'homepage_specific_question') {
+    const cited = { en: 'cited by', nl: 'geciteerd door', es: 'citada por' }[l] || 'cited by';
+    const list = arr(fit.better_pages).filter(p => p && p.url).map(p => p.url + (arr(p.cited_by).length ? ' (' + cited + ' ' + p.cited_by.join(', ') + ')' : '')).join('; ');
+    add('HOMEPAGE_SPECIFIC_QUESTION', T.HOMEPAGE_SPECIFIC_QUESTION(list), 'content_decision');
+  }
   const fs = b.fact_safety || {}, ov = fs.output_validation || {};
   if (ov.passed === false && !arr(b.price_facts).length && !arr(b.measurement_facts).length) add('NO_VERIFIED_NUMBERS', T.NO_VERIFIED_NUMBERS, 'fact_safety');
   return flags;

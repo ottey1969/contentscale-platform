@@ -122,6 +122,9 @@ function register(app, pool, key) {
  <title>Conversion Intelligence · ContentScale</title>
  <style>body{max-width:980px;margin:4vh auto;padding:16px;background:#f1f6f8;color:#173349;font:16px/1.55 system-ui}h1{font-size:clamp(25px,5vw,38px)}a{color:#00685f;margin-right:15px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:16px;margin:24px 0}section{background:white;border-radius:14px;padding:20px}h2{font-size:19px;margin-top:0}div{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #dde7ef;padding:9px 0}b{color:#00685f}
  .case{border-top:4px solid #00685f;margin:16px 0}.case label{display:block;font-weight:650;margin-top:12px}.case textarea{display:block;box-sizing:border-box;width:100%;font:inherit;border:1px solid #9db6c7;border-radius:8px;padding:10px}
+ #form-scenario{border-left:4px solid #00685f;padding:16px;background:white;margin:16px 0}
+ #form-scenario label{display:block;margin:12px 0}#form-scenario input{display:block;width:8em;padding:8px;font:inherit}
+ #form-scenario output{display:block;background:#e4f5ef;color:#064d46;font-weight:650;padding:12px;overflow-wrap:anywhere}
  .case button{background:#00685f;color:white;padding:12px;font:inherit;border:0;border-radius:8px;cursor:pointer}
  @media(prefers-reduced-motion:no-preference){.case button{transition:transform .15s}.case button:hover{transform:translateY(-2px)}.case button:active{transform:scale(.97)}}
  #intake{border:1px solid #bed7da;border-radius:14px;background:white;padding:18px;margin:18px 0}
@@ -178,6 +181,31 @@ function register(app, pool, key) {
  }));
  window.addEventListener('pageshow',resetPeriod);
  window.addEventListener('DOMContentLoaded',()=>{
+   const scenario=document.getElementById('form-scenario');
+   const profile=document.getElementById('profile');
+   if(scenario && profile){
+     const [recover,close]=scenario.querySelectorAll('input');
+     const value=profile.elements.namedItem('value'),currency=profile.elements.namedItem('currency');
+     const output=scenario.querySelector('output');
+     const update=()=>{
+       if(!recover.validity.valid || !close.validity.valid){
+         output.textContent='Enter both percentages from 0 to 100.';
+         return;
+       }
+       const extra=Number(scenario.dataset.gap)*recover.valueAsNumber/100*Number(scenario.dataset.yield);
+       const customers=extra*close.valueAsNumber/100;
+       const format=n=>n.toLocaleString('en-GB',{maximumFractionDigits:2});
+       output.textContent='Estimated additional confirmations · '+format(extra)+' · Expected customers · '+format(customers);
+       const amount=value.value.trim().replace(',','.');
+       if(!amount || !value.validity.valid || !currency.value || !currency.validity.valid){
+         output.textContent+=' · Enter customer value and currency in step 01 to estimate value.';
+         return;
+       }
+       output.textContent+=' · Potential value · '+currency.value.toUpperCase()+' '+format(customers*Number(amount));
+     };
+     for(const field of [recover,close,value,currency])field.addEventListener('input',update);
+     update();
+   }
    const box=document.querySelector('.case');
    if(!box)return;
    const status=box.querySelector('[role=status]');

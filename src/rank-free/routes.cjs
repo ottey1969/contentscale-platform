@@ -7,7 +7,7 @@ const crypto = require('node:crypto');
 const engine = require('./engine.cjs');
 const { pgStore, hash, token: randomToken } = require('./store.cjs');
 const { runDue, sendDigests } = require('./runner.cjs');
-const { t, langOf, esc, positionText, mapsText, mapsList, mapsCell, gridText, gridTable, posColor, mapsLegendHtml, changeText, verifyEmail, accessEmail, followText, plainFollow } = require('./texts.cjs');
+const { t, langOf, esc, positionText, positionCell, mapsText, mapsList, mapsCell, gridText, gridTable, posColor, mapsLegendHtml, changeText, verifyEmail, accessEmail, followText, plainFollow } = require('./texts.cjs');
 const links = require('./links.cjs');
 const gscMod = require('./gsc.cjs');
 const { brevo } = require('../growth-free/reminders.cjs');
@@ -45,7 +45,7 @@ input,select,textarea{width:100%;padding:10px;border:1px solid #cbd5e1;border-ra
 button{background:#6d28d9;color:#fff;border:0;border-radius:8px;padding:12px 20px;font-weight:700;font-size:1rem;cursor:pointer;margin-top:14px}
 button.ghost{background:#fff;color:#6d28d9;border:1px solid #6d28d9}.muted{color:#555;font-size:14px}.msg{padding:12px;border-radius:8px;margin-top:12px}
 .ok{background:#ecfdf5;border:1px solid #86efac}.err{background:#fef2f2;border:1px solid #fca5a5}table{width:100%;border-collapse:collapse;font-size:15px}
-th,td{text-align:left;padding:9px 8px;border-bottom:1px solid #eee;vertical-align:top}th{background:#f5f3ff}.pos{font-weight:800;font-size:1.1rem}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid #eee;vertical-align:top}th{background:#f5f3ff}.pos{font-weight:800;font-size:1.1rem}.pos.miss{font-weight:600;font-size:.95rem;min-width:7.5em}.pos.miss .sub{font-weight:400}
 .consent-note{font-size:14px;color:#5b6475;margin:12px 0 2px}.consent{display:flex;gap:8px;align-items:flex-start;font-weight:400}.consent input{width:auto;margin-top:5px}a{color:#6d28d9}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.chip{background:#f5f3ff;color:#1a1a1a;border:1px solid #c4b5fd;border-radius:999px;padding:6px 12px;margin:0;font-weight:400;font-size:14px}
 .chip:disabled{opacity:.5;cursor:default}.sub{display:block;color:#555;font-size:13px;margin-top:4px}.spark{vertical-align:middle}.best{border:2px solid #6d28d9}.cta{display:inline-block;background:#6d28d9;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:700}
@@ -149,6 +149,11 @@ function mapsKeywordIdeas(data, places, max = 6) {
 
 function dashboardPage(lang, data, tok, cfg, now = new Date()) {
   const L = t(lang);
+  const posCell = (last, k) => {
+    if (!last) return `<td class="pos" data-l="${esc(L.pos)}"><span class="muted">${esc(k.last_error ? L.failed(k.last_error, new Date(k.next_check_at).toISOString().slice(11, 16) + ' UTC') : L.pending)}</span></td>`;
+    const c = positionCell(last, L);
+    return `<td class="pos${c.miss ? ' miss' : ''}" data-l="${esc(L.pos)}">${esc(c.main)}${c.sub ? `<span class="sub">${esc(c.sub)}</span>` : ''}</td>`;
+  };
   const num = n => Number(n).toLocaleString(lang, { maximumFractionDigits: 1 });
   const gscBy = new Map((data.gsc && data.gsc.queries || []).map(q => [q.query, q]));
   const rows = data.keywords.map(k => {
@@ -160,9 +165,15 @@ function dashboardPage(lang, data, tok, cfg, now = new Date()) {
     const topLine = top.length ? `<span class="sub">${esc(L.top3)}: ${top.map(x => x.url ? `<a href="${esc(x.url)}" rel="nofollow noopener" target="_blank">${esc(x.host)}</a>` : esc(x.host)).join(', ')}</span>` : '';
     const improve = cfg.growthLinks && last && (last.status !== 'FOUND' || last.position > 3) ? `<span class="sub"><a href="${esc(growthLink(cfg, data, k.keyword, last))}">${esc(L.growthFor)} →</a></span>` : '';
     const g = gscBy.get(k.keyword);
+    const sib = last && last.sibling && last.sibling.host ? `<span class="sub">↗ ${esc(L.sibling(last.sibling.host, last.sibling.position))}</span>` : '';
+    // The brand as keyword, not found, while Google shows other sites: the word means something else there.
+    const brandKey = engine.siteKeyOf(data.host || '').split('.')[0];
+    const otherHosts = [...new Set(top.map(x => x.host).filter(h => h && engine.siteKeyOf(h) !== engine.siteKeyOf(data.host || '')))].slice(0, 2);
+    const brand = last && last.status === 'NOT_IN_RESULTS' && brandKey && k.keyword.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') === brandKey && otherHosts.length
+      ? `<span class="sub">ℹ️ ${esc(L.brandOther(otherHosts.join(', ')))}</span>` : '';
     const cLine = k.changed_at && k.changed_position != null ? `<span class="sub">✎ ${esc(L.cRow(new Date(k.changed_at).toISOString().slice(0, 10), k.changed_position))}</span>` : '';
     const gLine = (g ? `<span class="sub">${esc(L.gRow(num(g.clicks), num(g.impressions), g.position != null ? num(g.position) : null))}</span>` : '') + cLine;
-    return `<tr><td><strong>${esc(k.keyword)}</strong>${topLine}${gLine}</td><td class="pos" data-l="${esc(L.pos)}">${last ? esc(positionText(last, L)) : `<span class="muted">${esc(k.last_error ? L.failed(k.last_error, new Date(k.next_check_at).toISOString().slice(11, 16) + ' UTC') : L.pending)}</span>`}</td><td data-l="${esc(L.trend)}">${sparkline(k.history, L)}</td><td data-l="${esc(L.change)}">${esc(ch)}</td><td data-l="${esc(L.page)}">${pageUrl}${improve}</td><td class="muted" data-l="${esc(L.checked)}" style="white-space:nowrap">${esc(when)}</td></tr>`;
+    return `<tr><td><strong>${esc(k.keyword)}</strong>${topLine}${sib}${brand}${gLine}</td>${posCell(last, k)}<td data-l="${esc(L.trend)}">${sparkline(k.history, L)}</td><td data-l="${esc(L.change)}">${esc(ch)}</td><td data-l="${esc(L.page)}">${pageUrl}${improve}</td><td class="muted" data-l="${esc(L.checked)}" style="white-space:nowrap">${esc(when)}</td></tr>`;
   }).join('');
   const pending = data.keywords.some(k => !k.history[0] && !k.last_error);
   const providerNote = pending && !data.provider_ready ? `<div class="msg err">${esc(L.noProvider)}</div>` : '';
@@ -198,11 +209,29 @@ function dashboardPage(lang, data, tok, cfg, now = new Date()) {
     if (!anyResult) return `<p class="muted">${esc(L.mapsNoResults)}</p>`;
     const rowsM = data.keywords.map(k => {
       const r = k.history[0] && k.history[0].result, list = mapsList(r);
-      const cells = places.map(pl => { const m = list.find(x => x && x.location === pl) || null; const pos = m && m.status === 'FOUND' ? m.position : null, shown = m && (m.status === 'FOUND' || m.status === 'NOT_IN_RESULTS'); return `<td class="pos">${shown ? `<span style="display:inline-block;min-width:22px;padding:2px 8px;border-radius:999px;background:${posColor(pos)};color:#fff;font-weight:700;white-space:nowrap;font-size:${pos == null ? '13px' : 'inherit'}">${esc(pos == null ? '× ' + mapsCell(m, L) : mapsCell(m, L))}</span>` : esc(mapsCell(m, L))}</td>`; }).join('');
+      const cells = places.map(pl => { const m = list.find(x => x && x.location === pl) || null; const pos = m && m.status === 'FOUND' ? m.position : null, shown = m && (m.status === 'FOUND' || m.status === 'NOT_IN_RESULTS'); return `<td class="pos">${shown ? `<span style="display:inline-block;min-width:22px;padding:2px 8px;border-radius:999px;background:${posColor(pos)};color:#fff;font-weight:700;white-space:nowrap;font-size:${pos == null ? '13px' : 'inherit'}">${esc(pos == null ? '× ' + mapsCell(m, L) : mapsCell(m, L))}</span>` : esc(mapsCell(m, L))}${m && m.status === 'FOUND' && (m.match_by === 'domain' || m.match_by === 'name') ? `<span class="sub">${esc(L.mapsBy(m.match_by === 'domain' ? m.website_host : ''))}</span>` : ''}</td>`; }).join('');
       const g = r && gridText(r, L) ? `<span class="sub">🗺️ ${esc(gridText(r, L))}</span>${gridTable(r, L)}` : '';
       return `<tr><td><strong>${esc(k.keyword)}</strong>${g}</td>${cells}</tr>`;
     }).join('');
-    return `<div class="card" style="overflow-x:auto"><table class="mt" style="width:100%;border-collapse:collapse"><thead><tr><th>${esc(L.kw)}</th>${places.map(pl => `<th>📍 ${esc(pl)}</th>`).join('')}</tr></thead><tbody>${rowsM}</tbody></table>${mapsLegendHtml(L)}</div>`;
+    // Owner 2026-12-16: "amsterdam" for a Spanish site, every keyword "not found" without a word why.
+    const all = data.keywords.flatMap(k => mapsList(k.history[0] && k.history[0].result));
+    const warns = [];
+    const gl = String(data.gl || '').toLowerCase(), alias = { gb: 'uk' }, GLOBAL = new Set(['io', 'ai', 'co', 'me', 'tv', 'ly', 'gg', 'so', 'to', 'fm', 'cc', 'ws', 'la', 'app', 'com', 'net', 'org', 'info', 'biz']);
+    for (const pl of places) {
+      const tlds = all.filter(m => m && m.location === pl && Array.isArray(m.place_tlds)).flatMap(m => m.place_tlds).map(x => String(x).toLowerCase()).filter(x => /^[a-z]{2}$/.test(x) && !GLOBAL.has(x));
+      if (tlds.length < 3 || !gl) continue;
+      const count = new Map(); for (const x of tlds) count.set(x, (count.get(x) || 0) + 1);
+      const [tld, n] = [...count].sort((a, b) => b[1] - a[1])[0];
+      if (tld !== gl && tld !== alias[gl] && n / tlds.length > 0.6) warns.push(L.mapsOtherCountry(pl, tld, data.country || gl.toUpperCase()));
+    }
+    const shownAll = all.filter(m => m && (m.status === 'FOUND' || m.status === 'NOT_IN_RESULTS'));
+    if (shownAll.length && shownAll.every(m => m.status === 'NOT_IN_RESULTS')) warns.push(L.mapsNoneFound);
+    const warnHtml = warns.map(w => `<div class="msg err">${esc(w)}</div>`).join('');
+    // What Maps showed where the business was not found, so the owner can see who stands there (owner 2026-12-16).
+    const shownRows = data.keywords.flatMap(k => mapsList(k.history[0] && k.history[0].result).filter(m => m && m.status === 'NOT_IN_RESULTS' && Array.isArray(m.top) && m.top.length)
+      .map(m => `<li>${esc(k.keyword + ' · ' + m.location + ': ' + m.top.map(x => x.position + '. ' + x.title).join(', '))}</li>`));
+    const shownHtml = shownRows.length ? `<details style="margin-top:10px"><summary>${esc(L.mapsShown)}</summary><ul class="muted">${shownRows.join('')}</ul></details>` : '';
+    return `<div class="card" style="overflow-x:auto">${warnHtml}<table class="mt" style="width:100%;border-collapse:collapse"><thead><tr><th>${esc(L.kw)}</th>${places.map(pl => `<th>📍 ${esc(pl)}</th>`).join('')}</tr></thead><tbody>${rowsM}</tbody></table>${shownHtml}${mapsLegendHtml(L)}</div>`;
   })();
   const notOnOne = data.keywords.find(k => { const r = k.history[0] && k.history[0].result; return r && (r.status !== 'FOUND' || r.position > 10); });
   return page(lang, L.dash, `<p class="eyebrow">ContentScale · ${esc(L.title)}</p><h1>${esc(L.dash)}</h1>
