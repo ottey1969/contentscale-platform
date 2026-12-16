@@ -607,8 +607,11 @@ function isQuestionField(path, value) {
 // "The provided context does not contain information about …" is the model saying it has no answer: not an answer.
 const placeholderAnswer = /\b(?:(?:the\s+)?(?:provided\s+)?(?:context|information|brief)|(?:de\s+)?(?:aangeleverde\s+|gegeven\s+)?context|(?:el\s+)?contexto(?:\s+proporcionado)?)\b[^.]{0,40}\b(?:does\s+not|doesn't|did\s+not|bevat\s+geen|geeft\s+geen|no\s+(?:contiene|especifica|proporciona|ofrece))\b|\bthe context does not specify\b/i;
 function cleanPaa(list) {
+  // An answer that repeats an earlier answer word for word answers nothing new (owner 2026-12-16: three FAQ answers alike).
+  const seen = new Set();
   return (Array.isArray(list) ? list : []).filter(item => item && typeof item.q === 'string' && item.q.trim() &&
-    !(typeof item.a === 'string' && placeholderAnswer.test(item.a)) && !(typeof item.a === 'string' && !item.a.trim()));
+    !(typeof item.a === 'string' && placeholderAnswer.test(item.a)) && !(typeof item.a === 'string' && !item.a.trim()))
+    .filter(item => { if (typeof item.a !== 'string') return true; const key = fold(item.a).replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); if (seen.has(key)) return false; seen.add(key); return true; });
 }
 
 // Same site: equal registrable domain, so a scanner on app.example.com is the own site of www.example.com.
@@ -673,6 +676,17 @@ function wholeAnchor(heading) {
 // A private address is never a link in a brief (owner 2026-12-16: a tracker link with its secret key was proposed): a path
 // segment that is a key (long hex or random string), the private views (/track/, /owner, /admin, /api/, /r/), or a key in
 // the query.
+// A promise to the reader is softened; an instruction stays an instruction (owner 2026-12-16: "ensure" became "aims to
+// support", which broke "make sure your robots.txt … does not block these bots").
+function softenPromise(value) {
+  return String(value || '')
+    .replace(/\bguarantees?\b/gi, 'can support')
+    .replace(/\bwill\s+ensure\b/gi, 'can help make sure')
+    .replace(/\bensures\b/gi, 'helps make sure')
+    .replace(/\bensuring\b/gi, 'making sure')
+    .replace(/\bEnsure\b/g, 'Make sure').replace(/\bensure\b/gi, 'make sure')
+    .replace(/\s{2,}/g, ' ').trim();
+}
 function privateUrl(value) {
   let url;
   try { url = new URL(String(value)); } catch { return true; }
@@ -829,7 +843,7 @@ function geminiUsage(model, response) {
     usage_reported: Boolean(response?.usageMetadata), billing_verified: false };
 }
 
-module.exports = { privateUrl, stems, fold, siteWideStems, competitorPlaceholder, withoutAgeLimits, ownPageFromRead, metricRiskAnyLanguage, marketOfUrl, wholeAnchor, repairMetadata,
+module.exports = { softenPromise, privateUrl, stems, fold, siteWideStems, competitorPlaceholder, withoutAgeLimits, ownPageFromRead, metricRiskAnyLanguage, marketOfUrl, wholeAnchor, repairMetadata,
   serpFormats, websitePage, firstPartyOffers, offerResearch, seedResearch, intentPlan, imageBrief, publicDiscoveryUrl, readOwnPage, contentMatch, pricingEvidenceUrl, missingInformation, repairPricingDraft, alignOpening, overlappingPlan,
   prewritePublicationBlockers, metadataIssues, metadataRecommendations, gapReview, schemaAdvice, relevantInternalLinks, verifiedSourceTargets, sourceCaptureOrder, reviewSourceTargets, writerBrief, googleObservation, aiObservations,
   cutOff, isQuestionField, cleanPaa, sameSite, siteOf, suggestInternalLinks, linkResearch,

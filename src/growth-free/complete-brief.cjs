@@ -141,7 +141,8 @@ function applyTarget(brief, ctx, research) {
   }
   if (!Array.isArray(brief.preserve_sections) || !brief.preserve_sections.length) brief.preserve_sections = (ctx.keep_sections || []).slice(0, 8);
   // The homepage keeps its H1: it carries the brand and the main topic (owner 2026-12-16: the question became the homepage H1).
-  if (isHome(ctx.page_url)) {
+  // So does a page about another topic than the question: its H1 is not rewritten to a question it was never about.
+  if (isHome(ctx.page_url) || (fit && fit.state === 'page_other_topic')) {
     const own = (research && Array.isArray(research.ownPages) ? research.ownPages : []).find(p => p && p.url === ctx.page_url);
     const current = text(own && (own.h1 || own.heading), 200);
     brief.meta_package = brief.meta_package && typeof brief.meta_package === 'object' ? brief.meta_package : {};
@@ -186,13 +187,25 @@ function surgicalCoverage(brief, ctx) {
 const SYSTEM_NAMES = { google_aio: 'Google AI Overview', chatgpt: 'ChatGPT', perplexity: 'Perplexity', claude: 'Claude', copilot: 'Copilot' };
 const QUESTION_START = /^(?:what|how|which|why|when|where|who|is|are|can|does|do|should|wat|hoe|welke|waarom|wanneer|waar|wie|kan|moet|qu[eé]|c[oó]mo|cu[aá]l|cu[aá]ndo|d[oó]nde|por\s+qu[eé])\b/i;
 function targetFit(brief, pageUrl, ownPages) {
-  if (!isHome(pageUrl)) return null;
   const Q = require('../prewrite-quality.cjs');
   const keyword = text(brief && brief.keyword, 300);
-  const wordCount = (keyword.match(/[\p{L}\p{N}]+/gu) || []).length;
-  if (wordCount < 5 && !QUESTION_START.test(keyword)) return null;
   const site = Q.siteOf(pageUrl);
-  const usable = url => { try { const u = new URL(url); return Q.siteOf(u.href) === site && !isHome(u.href) && !Q.privateUrl(u.href); } catch { return false; } };
+  const usable = url => { try { const u = new URL(url); return Q.siteOf(u.href) === site && !isHome(u.href) && !Q.privateUrl(u.href) && u.href !== pageUrl; } catch { return false; } };
+  let state = null;
+  if (isHome(pageUrl)) {
+    const wordCount = (keyword.match(/[\p{L}\p{N}]+/gu) || []).length;
+    if (wordCount < 5 && !QUESTION_START.test(keyword)) return null;
+    state = 'homepage_specific_question';
+  } else {
+    // Another page: the question must share a topic word with the page's H1 (owner 2026-12-16: a ChatGPT-citation question on
+    // the BrandWell rebrand page found 0/8 matches and stayed "undecided", while the brief rewrote that page's H1).
+    const own = (Array.isArray(ownPages) ? ownPages : []).find(p => p && p.url === pageUrl);
+    const h1 = text(own && own.h1, 300);
+    if (!h1) return null;
+    const pageWords = Q.stems(h1);
+    if ([...Q.stems(keyword)].some(w => pageWords.has(w))) return null;
+    state = 'page_other_topic';
+  }
   const cited = new Map();
   for (const [key, system] of Object.entries(brief && brief.ai_systems_analysis && typeof brief.ai_systems_analysis === 'object' ? brief.ai_systems_analysis : {})) {
     for (const source of Array.isArray(system && system.citation_sources) ? system.citation_sources : []) {
@@ -206,12 +219,12 @@ function targetFit(brief, pageUrl, ownPages) {
   const pages = (Array.isArray(ownPages) ? ownPages : []).filter(p => p && usable(p.url) && p.type !== 'interactive_tool');
   const common = Q.siteWideStems(pages);
   const want = new Set([...Q.stems(keyword)].filter(w => !common.has(w)));
-  const scored = pages.map(p => ({ url: p.url, heading: text(p.h1 || p.heading, 140), shared: [...Q.stems(p.h1 || p.heading)].filter(w => want.has(w)).length }))
+  const scored = pages.map(p => ({ url: p.url, heading: text(p.h1 || p.heading, 140), shared: [...Q.stems([p.h1, p.heading].filter(Boolean).join(' '))].filter(w => want.has(w)).length }))
     .filter(p => p.shared >= 2 || cited.has(p.url));
   const better = [...cited].map(([url, names]) => ({ url, heading: (scored.find(p => p.url === url) || {}).heading || '', cited_by: names }))
     .concat(scored.filter(p => !cited.has(p.url)).sort((a, b) => b.shared - a.shared).map(p => ({ url: p.url, heading: p.heading, cited_by: [] })))
     .slice(0, 3);
-  return { state: 'homepage_specific_question', page_url: pageUrl, better_pages: better };
+  return { state, page_url: pageUrl, better_pages: better };
 }
 function audienceCheck(raw) {
   if (!raw || typeof raw !== 'object' || typeof raw.same_audience !== 'boolean') return null;
