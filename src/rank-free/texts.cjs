@@ -343,6 +343,9 @@ Object.assign(T.es, { nf: 'no encontrado', inShown: n => 'en los ' + n + ' resul
   brandOther: hs => 'Para esta palabra Google muestra sobre todo otra cosa (' + hs + ')',
   mapsOtherCountry: (place, tld, country) => 'Los negocios que Google Maps muestra para ' + place + ' están sobre todo en otro país (.' + tld + ') que el que sigues (' + country + '). Elige un lugar en ' + country + ' o sigue el sitio de ese país.',
   mapsNoneFound: 'No encontrado en Google Maps para ninguna palabra clave. Comprueba que tu Perfil de Empresa de Google muestra este sitio web y que el lugar es donde están tus clientes.' });
+Object.assign(T.en, { mapsBy: h => h ? 'recognised by ' + h : 'recognised by name', mapsShown: 'What Google Maps showed' });
+Object.assign(T.nl, { mapsBy: h => h ? 'herkend aan ' + h : 'herkend aan de naam', mapsShown: 'Wat Google Maps toonde' });
+Object.assign(T.es, { mapsBy: h => h ? 'reconocido por ' + h : 'reconocido por el nombre', mapsShown: 'Lo que mostró Google Maps' });
 // The position cell of the dashboard: a number, or a short "not found" with the depth in small print.
 function positionCell(r, L) {
   if (!r || r.status === 'FOUND') return { miss: false, main: positionText(r, L), sub: '' };

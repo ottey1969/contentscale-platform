@@ -58,3 +58,42 @@ test('3. Maps places in another country than the one tracked, and "not found" ev
   const ok = dashboardPage('nl', { ...base, maps_location: 'madrid', keywords: [kw('consultor geo', { status: 'FOUND', position: 3, url: 'https://es.contentscale.site/', maps_places: [es] })] }, 'tok', { maxKeywords: 10 });
   assert.doesNotMatch(ok, /ander land/);
 });
+
+// Owner 2026-12-16 17:30: "kan ranktracker niet vinden wat wel gevonden wordt in gbp … of in maps". The business was only
+// recognised by the exact website host of its Business Profile: a profile that links contentscale.site (while the dashboard
+// tracks es.contentscale.site), or a profile without a website, was always "not found". And nothing showed what Maps returned.
+const mapsOf = places => async () => ({ ok: true, json: async () => ({ places }) });
+test('5. Maps: the own business is found by its domain or, without a website, by its name; the way is recorded', async () => {
+  const root = await engine.checkMaps({ keyword: 'consultor geo', host: 'es.contentscale.site', location: 'amsterdam', gl: 'es', hl: 'es', key: 'k',
+    fetchImpl: mapsOf([{ title: 'Bureau A', website: 'https://bureau-a.nl/' }, { title: 'ContentScale', website: 'https://contentscale.site/', position: 2 }]) });
+  assert.equal(root.status, 'FOUND');
+  assert.equal(root.position, 2);
+  assert.equal(root.match_by, 'domain');
+  assert.equal(root.website_host, 'contentscale.site');
+  const noSite = await engine.checkMaps({ keyword: 'content at scale', host: 'es.contentscale.site', location: 'amsterdam', gl: 'es', hl: 'es', key: 'k',
+    fetchImpl: mapsOf([{ title: 'Studio B', website: 'https://studio-b.nl/' }, { title: 'Content Scale | SEO & GEO', position: 2 }]) });
+  assert.equal(noSite.status, 'FOUND');
+  assert.equal(noSite.match_by, 'name');
+  // A business with the brand word but another website is someone else.
+  const other = await engine.checkMaps({ keyword: 'x', host: 'es.contentscale.site', location: 'amsterdam', gl: 'es', hl: 'es', key: 'k',
+    fetchImpl: mapsOf([{ title: 'ContentScale Reseller', website: 'https://reseller.example/' }]) });
+  assert.equal(other.status, 'NOT_IN_RESULTS');
+  const exact = await engine.checkMaps({ keyword: 'x', host: 'es.contentscale.site', location: 'madrid', gl: 'es', hl: 'es', key: 'k',
+    fetchImpl: mapsOf([{ title: 'ContentScale', website: 'https://es.contentscale.site/' }]) });
+  assert.equal(exact.match_by, 'website');
+  // The geo-grid uses the same recognition.
+  const grid = await engine.checkMapsGrid({ keyword: 'x', host: 'es.contentscale.site', center: { lat: 52.37, lng: 4.89 }, gl: 'es', hl: 'es', key: 'k', size: 1,
+    fetchImpl: mapsOf([{ title: 'ContentScale', website: 'https://contentscale.site/' }]) });
+  assert.equal(grid.points[0].position, 1);
+});
+
+test('5. the dashboard says how the business was recognised, and what Maps showed when it was not', () => {
+  const found = { location: 'amsterdam', status: 'FOUND', position: 2, depth: 20, match_by: 'domain', website_host: 'contentscale.site' };
+  const miss = { location: 'amsterdam', status: 'NOT_IN_RESULTS', depth: 20, top: [{ position: 1, title: 'Bureau A' }, { position: 2, title: 'Studio B' }, { position: 3, title: 'Agency C' }] };
+  const data = { ...base, maps_location: 'amsterdam', keywords: [kw('consultor geo', { status: 'FOUND', position: 3, url: 'https://es.contentscale.site/', maps_places: [found] }),
+    kw('content at scale', { status: 'FOUND', position: 3, url: 'https://es.contentscale.site/', maps_places: [miss] })] };
+  const html = dashboardPage('nl', data, 'tok', { maxKeywords: 10 });
+  assert.match(html, /herkend aan contentscale\.site/);
+  assert.match(html, /Wat Google Maps toonde/);
+  assert.match(html, /content at scale · amsterdam: 1\. Bureau A, 2\. Studio B, 3\. Agency C/);
+});

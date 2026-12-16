@@ -209,7 +209,7 @@ function dashboardPage(lang, data, tok, cfg, now = new Date()) {
     if (!anyResult) return `<p class="muted">${esc(L.mapsNoResults)}</p>`;
     const rowsM = data.keywords.map(k => {
       const r = k.history[0] && k.history[0].result, list = mapsList(r);
-      const cells = places.map(pl => { const m = list.find(x => x && x.location === pl) || null; const pos = m && m.status === 'FOUND' ? m.position : null, shown = m && (m.status === 'FOUND' || m.status === 'NOT_IN_RESULTS'); return `<td class="pos">${shown ? `<span style="display:inline-block;min-width:22px;padding:2px 8px;border-radius:999px;background:${posColor(pos)};color:#fff;font-weight:700;white-space:nowrap;font-size:${pos == null ? '13px' : 'inherit'}">${esc(pos == null ? '× ' + mapsCell(m, L) : mapsCell(m, L))}</span>` : esc(mapsCell(m, L))}</td>`; }).join('');
+      const cells = places.map(pl => { const m = list.find(x => x && x.location === pl) || null; const pos = m && m.status === 'FOUND' ? m.position : null, shown = m && (m.status === 'FOUND' || m.status === 'NOT_IN_RESULTS'); return `<td class="pos">${shown ? `<span style="display:inline-block;min-width:22px;padding:2px 8px;border-radius:999px;background:${posColor(pos)};color:#fff;font-weight:700;white-space:nowrap;font-size:${pos == null ? '13px' : 'inherit'}">${esc(pos == null ? '× ' + mapsCell(m, L) : mapsCell(m, L))}</span>` : esc(mapsCell(m, L))}${m && m.status === 'FOUND' && (m.match_by === 'domain' || m.match_by === 'name') ? `<span class="sub">${esc(L.mapsBy(m.match_by === 'domain' ? m.website_host : ''))}</span>` : ''}</td>`; }).join('');
       const g = r && gridText(r, L) ? `<span class="sub">🗺️ ${esc(gridText(r, L))}</span>${gridTable(r, L)}` : '';
       return `<tr><td><strong>${esc(k.keyword)}</strong>${g}</td>${cells}</tr>`;
     }).join('');
@@ -227,7 +227,11 @@ function dashboardPage(lang, data, tok, cfg, now = new Date()) {
     const shownAll = all.filter(m => m && (m.status === 'FOUND' || m.status === 'NOT_IN_RESULTS'));
     if (shownAll.length && shownAll.every(m => m.status === 'NOT_IN_RESULTS')) warns.push(L.mapsNoneFound);
     const warnHtml = warns.map(w => `<div class="msg err">${esc(w)}</div>`).join('');
-    return `<div class="card" style="overflow-x:auto">${warnHtml}<table class="mt" style="width:100%;border-collapse:collapse"><thead><tr><th>${esc(L.kw)}</th>${places.map(pl => `<th>📍 ${esc(pl)}</th>`).join('')}</tr></thead><tbody>${rowsM}</tbody></table>${mapsLegendHtml(L)}</div>`;
+    // What Maps showed where the business was not found, so the owner can see who stands there (owner 2026-12-16).
+    const shownRows = data.keywords.flatMap(k => mapsList(k.history[0] && k.history[0].result).filter(m => m && m.status === 'NOT_IN_RESULTS' && Array.isArray(m.top) && m.top.length)
+      .map(m => `<li>${esc(k.keyword + ' · ' + m.location + ': ' + m.top.map(x => x.position + '. ' + x.title).join(', '))}</li>`));
+    const shownHtml = shownRows.length ? `<details style="margin-top:10px"><summary>${esc(L.mapsShown)}</summary><ul class="muted">${shownRows.join('')}</ul></details>` : '';
+    return `<div class="card" style="overflow-x:auto">${warnHtml}<table class="mt" style="width:100%;border-collapse:collapse"><thead><tr><th>${esc(L.kw)}</th>${places.map(pl => `<th>📍 ${esc(pl)}</th>`).join('')}</tr></thead><tbody>${rowsM}</tbody></table>${shownHtml}${mapsLegendHtml(L)}</div>`;
   })();
   const notOnOne = data.keywords.find(k => { const r = k.history[0] && k.history[0].result; return r && (r.status !== 'FOUND' || r.position > 10); });
   return page(lang, L.dash, `<p class="eyebrow">ContentScale · ${esc(L.title)}</p><h1>${esc(L.dash)}</h1>
