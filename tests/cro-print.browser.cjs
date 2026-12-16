@@ -400,6 +400,24 @@ test('authenticated Quick Audit previews input and only sends reviewed copy on r
   assert.match(await page.$eval('.landingChecks article',e=>e.textContent),/Schedule a demo/);
   assert.ok(await page.$eval('.landingChecks',e=>e.scrollWidth<=e.clientWidth+1));
   assert.equal(await page.$eval('.closer textarea',e=>e.value),'');
+  await page.click('.planExperiment');
+  const sample={hypothesis:'Increase conversion by reducing friction',metric:'Orders per visit',from:'2026-01-01',to:'2026-01-07',start:'2026-01-08',end:'2026-01-14',before:'100',baseGoals:'4',after:'200',testGoals:'12',stage:'2',decision:'1'};
+  await page.evaluate(values=>{
+    for(const [key,v] of Object.entries(values)){
+      const el=document.querySelector('.croExperiments [data-field="'+key+'"]');
+      el.value=v;
+      el.dispatchEvent(new Event('input'));
+    }
+  },sample);
+  assert.match(await page.$eval('.croExperiments',el=>el.innerText),/4% → 6%.*2 percentage points.*50%/);
+  assert.ok(await page.$eval('.croExperiments',el=>el.scrollWidth<=el.clientWidth+1));
+  await page.reload();
+  await page.evaluate(r=>window.show({...r,omit:[]}),await audit('example.org',read));
+  assert.equal(await page.$('.croExperiments button'),null);
+  await page.evaluate(r=>window.show({...r,omit:[]}),await audit('nl.contentscale.site',read));
+  assert.match(await page.$eval('.croExperiments button',el=>el.innerText),/Evaluated.*2 pp.*Keep/);
+  await page.click('.croExperiments button');
+  assert.equal(await page.$eval('[data-field="metric"]',el=>el.value),sample.metric);
   await page.emulateMediaType('print');
   assert.equal(await page.$eval('.landingChecks',e=>getComputedStyle(e).display),'none');
 });
