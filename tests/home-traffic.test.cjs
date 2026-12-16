@@ -142,3 +142,21 @@ test('owner sees separate counts per scan stage', async () => {
   assert.match(html,/Scan requested<b>8<\/b>/);
   assert.match(html,/Result displayed<b>7<\/b>/);
 });
+
+test('scan ratios use combined counts and flag inconsistent measurements', async () => {
+  const sample = async counts => report({query:async()=>({rows:counts.flatMap((set,i)=>
+    ['view','scan','requested','rendered'].map((event,j)=>({
+      event,lang:i?'nl':'en',source:'search',hits:set[j],last_day:'2026-12-14'
+    })))})},7,true);
+  const normal=await sample([[90,40,20,10],[10,10,5,5]]);
+  assert.match(normal,/50 van 100/);
+  assert.match(normal,/15 van 25/);
+  assert.match(normal,/60%/);
+  assert.match(normal,/2026-12-14/);
+  assert.match(normal,/invoerveld/);
+  const incomplete=await sample([[1,2,0,1]]);
+  assert.match(incomplete,/Controleer de meting/);
+  assert.doesNotMatch(incomplete,/200%|Infinity|NaN/);
+  const empty=await sample([]);
+  assert.doesNotMatch(empty,/0 van 0|NaN/);
+});
