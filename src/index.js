@@ -62189,6 +62189,9 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
       ? _manualAi.perplexity
       : (perplexity.checked ? perplexity.answer_excerpt : '');
     const _perplexityEvidenceSource = _manualAi.perplexity ? 'manual' : (perplexity.checked ? 'automatic fallback' : 'not checked');
+    // What the research itself says in ordinary words (ranking pages, the own pages, the AI answers): a domain name used as
+    // an ordinary word there ("ranked", "progress") is no competitor name in a sentence (owner 2026-12-16).
+    const _pwbOrdinaryText=[...compScrapes.map(x=>x&&x.text),..._pwbOwnPages.map(p=>p&&p.text),...Object.values(_manualAi),_perplexityEvidenceText].filter(x=>typeof x==='string'&&x).join('\n').slice(0,400000);
     const aiSystemsBlock = `5 AI ANSWER RESEARCH — PRE-PUBLICATION WRITING INPUT. MANUAL INPUT IS PRIMARY. NEVER SIMULATE ANOTHER AI SYSTEM.
 Google AIO / Gemini [${_manualAi.google_aio ? 'manual paste, origin not verified · source: ' + (_manualAiGoogleSource==='gemini'?'Gemini':_manualAiGoogleSource==='ai_overview'?'Google AI Overview':'not recorded') : (_manualAiGoogleSource==='no_ai_overview' ? 'NO AI OVERVIEW SHOWN (checked; not an AI answer)' : 'NOT CHECKED')}]:
 ${_manualAi.google_aio || (_manualAiGoogleSource==='no_ai_overview' ? 'No AI Overview was shown for this query. Gemini was not researched. Do not invent a Google answer.' : 'NOT CHECKED')}
@@ -62328,7 +62331,7 @@ Return ONLY valid JSON, no markdown, no preamble.
       // Free Growth (owner 2026-12-16): the brief is for the checked page, with what Growth checked and the GRAAF findings.
       + (publicBrief&&publicBrief.growthContext?require('./growth-free/complete-brief.cjs').promptBlock(publicBrief.growthContext, _pwbOwnPages.find(p=>p.url===publicBrief.targetUrl)?.text):'')
       + _pwbPlacement.serpFormatPrompt(_observedFormats)
-      + (()=>{try{_pwbBrands=_pwbQuality.competitorBrands({serpUrls,aiLeads:_pwbAiSourceLeads,competitorTable:[],ownUrl:_pwbOwnOrigin});}catch(e){_pwbBrands=[];}
+      + (()=>{try{_pwbBrands=_pwbQuality.competitorBrands({serpUrls,aiLeads:_pwbAiSourceLeads,competitorTable:[],ownUrl:_pwbOwnOrigin,ordinaryText:_pwbOrdinaryText});}catch(e){_pwbBrands=[];}
           return '\n\nNEVER NAME THESE COMPANIES OR TOOLS in opening_passage, ai_answer, page_blueprint, definitive_outline, quick_facts, use_cases, paa_questions answers, faq, titles or meta: '
             +(_pwbBrands.map(b=>b.name).join(', ')||'none listed')+'. They are research only. Do not write "best tools" lists or comparison tables of named competitors; compare criteria instead.'
             +(_pwbOwnOffers.length?' The answer to which tool or service to use is the site\'s own offer: '+JSON.stringify(_pwbOwnOffers.map(o=>({url:o.url,heading:o.heading})))+'. Put it in the opening and give it its own section.':'');})()
@@ -62980,7 +62983,7 @@ ${claimsBlock.slice(0,2400)}`;
       if(!_pwbRealPaaQuestions.every(function(q){return _pwbCanonicalGood(_paaMap.get(_pwbPaaKey(q)));}))_pwbCanonicalNeeds.push('paa_questions');
     }
     // Named competitors in a reader-facing field: that field is repaired by the model with the names forbidden.
-    try{const _pwbAiNamed=Object.values(brief.ai_systems_analysis&&typeof brief.ai_systems_analysis==='object'?brief.ai_systems_analysis:{}).flatMap(function(x){return x&&typeof x==='object'?[].concat(x.mentioned_companies||[],x.recommended_companies||[]):[];});_pwbBrands=_pwbQuality.competitorBrands({serpUrls,aiLeads:_pwbAiSourceLeads,competitorTable:brief.competitor_table||[],ownUrl:_pwbOwnOrigin,aiCompanies:_pwbAiNamed});}catch(e){}
+    try{const _pwbAiNamed=Object.values(brief.ai_systems_analysis&&typeof brief.ai_systems_analysis==='object'?brief.ai_systems_analysis:{}).flatMap(function(x){return x&&typeof x==='object'?[].concat(x.mentioned_companies||[],x.recommended_companies||[]):[];});_pwbBrands=_pwbQuality.competitorBrands({serpUrls,aiLeads:_pwbAiSourceLeads,competitorTable:brief.competitor_table||[],ownUrl:_pwbOwnOrigin,aiCompanies:_pwbAiNamed,ordinaryText:_pwbOrdinaryText});}catch(e){}
     const _pwbCompetitorKeys=_pwbQuality.competitorFields(brief,_pwbBrands).filter(function(k){return ['opening_passage','page_blueprint','definitive_outline','ai_answer','quick_facts','use_cases','paa_questions'].includes(k);});
     _pwbCompetitorKeys.forEach(function(k){if(!_pwbCanonicalNeeds.includes(k))_pwbCanonicalNeeds.push(k);});
     const _pwbNoCompetitorRule=function(k){return _pwbCompetitorKeys.includes(k)

@@ -229,14 +229,31 @@ const GENERIC_BRANDS = new Set(['medium','blog','blogs','wiki','news','info','on
 // own tools or the site itself (owner 2026-11-29: Seobility, Semrush and DebugBear stayed in the reader text).
 const OFFICIAL_VENDORS = new Set(['google','bing','microsoft','apple','yandex','baidu','openai','chatgpt','perplexity','claude','anthropic','gemini','copilot','youtube','wikipedia']);
 const NAME_NOISE = new Set(['seo','free','gratis','best','top','online','website','web','tool','tools','checker','herramienta','herramientas','the','site','page','search','analyzer','audit']);
-function competitorBrands({ serpUrls = [], aiLeads = [], competitorTable = [], ownUrl = '', aiCompanies = [] } = {}) {
+// The words the research itself uses as ordinary language: lowercase words inside a sentence (not its first word), without
+// URLs or domains. Owner 2026-12-16: ranked.ai, progress.com, sanity.io and contentatscale.ai made "ranked", "track
+// progress", "sanity check" and "content at scale" competitor names, and 32 sentences of a brief were removed.
+function ordinaryLanguage(text) {
+  const plain = String(text || '').replace(/\bhttps?:\/\/\S+/gi, ' ').replace(/\S+\.[a-z]{2,}(?:\/\S*)?/gi, ' ');
+  return plain.split(/(?<=[.!?])\s+|\n+/u).map(sentence => {
+    const tokens = sentence.trim().split(/\s+/).slice(1);
+    return tokens.map(token => /^[\p{Ll}\p{N}'’-]+[,;:]?$/u.test(token) ? fold(token).replace(/[,;:]$/, '') : '|').join(' ');
+  }).join(' | ');
+}
+function competitorBrands({ serpUrls = [], aiLeads = [], competitorTable = [], ownUrl = '', aiCompanies = [], ordinaryText = '' } = {}) {
   const own = siteOf(ownUrl);
   const out = new Map();
+  const ordinary = ordinaryLanguage(ordinaryText);
   const add = (name, source) => {
     const key = fold(name).replace(/[^\p{L}\p{N}]+/gu, '');
     if (key.length < 4 || GENERIC_BRANDS.has(key) || out.has(key)) return;
     const letters = [...key].map(ch => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\-_.]?');
-    out.set(key, { name: key, source, re: new RegExp('(?<![\\p{L}\\p{N}])' + letters + '(?![\\p{L}\\p{N}])', 'u') });
+    const re = new RegExp('(?<![\\p{L}\\p{N}])' + letters + '(?![\\p{L}\\p{N}])', 'u');
+    // Used as an ordinary word in the research: only the written-out domain (ranked.ai) names the competitor.
+    if (ordinary && re.test(ordinary)) {
+      out.set(key, { name: key, source, ordinary_word: true, re: new RegExp('(?<![\\p{L}\\p{N}])' + key + '\\.[a-z]{2,}(?![\\p{L}\\p{N}])', 'u') });
+      return;
+    }
+    out.set(key, { name: key, source, re });
   };
   const fromUrl = (url, source) => {
     const value = typeof url === 'string' ? url : url && (url.url || url.link || url.exact_url);
