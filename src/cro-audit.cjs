@@ -7,7 +7,13 @@ const {
 } = require('./growth-public-html-reader.cjs');
 const { ownerSessionValid } = require('./owner-session.cjs');
 const action =
-  /contact|offerte|quote|estimate|afspraak|\bbook(?:ing)?\b|reserv|buy|koop|comprar|presupuesto|aanvrag|request|sign[ -]?up|open an account|registr|scan starten|start scan|demo|checkout|cita|consult|pricing|prijzen|precios/i;
+  /contact|offerte|quote|estimate|afspraak|\bbook(?:ing)?\b|reserv|buy|koop|comprar|presupuesto|aanvrag|request|sign[ -]?up|open an account|registr|scan starten|start scan|demo|checkout|\bcitas?\b|consult|pricing|prijzen|precios/i;
+
+const scanAction = /^(?:scan (?:een pagina|nu gratis|a page|my site|your site|now)|analyseer (?:mijn|je) site|gratis (?:[\w-]+[- ])?scan|free (?:seo )?scan|escanea (?:tu )?(?:página|sitio))\b/i;
+const trialAction = /^(?:start (?:your |a )?(?:\d+[- ]day )?free trial|start (?:je )?gratis proefperiode|(?:inicia|empieza) (?:tu )?prueba gratis)\b/i;
+function isAction(label, path = '') {
+  return action.test(label + ' ' + path) || scanAction.test(label) || trialAction.test(label);
+}
 
 function target(raw) {
   if (
@@ -32,7 +38,7 @@ function landingSample(){
     const t=node.tagName;
     if(a.disabled===undefined && ((t==='a' && a.href) || t==='button' || (t==='input' && /^(submit|button)$/i.test(a.type)))){
       const label=t==='input' ? a.value||'' : anchor(node,a);
-      if(action.test(label) || /add to cart|winkelwagen|carrito|send|submit|verstuur|verzend|enviar|aanvragen|solicitar|plan een|start gratis/i.test(label) ||
+      if(isAction(label) || /add to cart|winkelwagen|carrito|send|submit|verstuur|verzend|enviar|aanvragen|solicitar|plan een|start gratis/i.test(label) ||
         (t==='input' && a.type.toLowerCase()==='submit') || (t==='button' && a.type==='submit') ||
         (t==='a' && /^(tel:|mailto:)/i.test(a.href))) flags.actions++;
     }
@@ -45,7 +51,7 @@ function landingSample(){
       opening=Math.max(0,opening-text.length);
     }
     flags.authority ||= /\b(certified|accredited|licensed|registered|gecertificeerd\w*|erkend\w*|kvk|certificad[oa]s?|acreditad[oa]s?)\b/i.test(text);
-    flags.proof ||= /\b(reviews?|testimonials?|case stud(?:y|ies)|klantervaringen|klantverhalen|ervaringen|reseñas|opiniones|testimonios|casos de éxito)\b/i.test(text);
+    flags.proof ||= /\b(trusted by \d[\d.,]*\+? (?:websites|customers|organizations|teams)|\d[\d.,]*\+? (?:paying customers|betalende klanten|clientes de pago)|reviews?|testimonials?|case stud(?:y|ies)|klantervaringen|klantverhalen|ervaringen|reseñas|opiniones|testimonios|casos de éxito)\b/i.test(text);
     flags.outcome ||= /\b(you(?: will|’ll|'ll) receive|confirmation|next steps?|bevestiging|je ontvangt|u ontvangt|vervolgstap|recibirás|confirmación|siguientes pasos)\b/i.test(text);
   }
   return {observe,flags};
@@ -146,7 +152,7 @@ function inspect({ html, final_url, truncated }) {
     if (t === 'button' || (t === 'input' && /^(submit|button)$/i.test(a.type)))
       p.buttons++;
     if (
-      /reviews?|testimonials?|ervaringen|opiniones|reseñas|garantie|warranty|garantía/i.test(
+      /\d[\d.,]*\+? (?:paying customers|betalende klanten|clientes de pago)|reviews?|testimonials?|ervaringen|opiniones|reseñas|garantie|warranty|garantía/i.test(
         node.value || '',
       )
     )
@@ -171,7 +177,7 @@ function inspect({ html, final_url, truncated }) {
           ) {
             link.hash = '';
             const text = label + ' ' + link.pathname;
-            const active = action.test(text) && !/(^|\.)(facebook|instagram|linkedin|twitter|youtube|x)\.com$/i.test(link.hostname);
+            const active = isAction(label, link.pathname) && !/(^|\.)(facebook|instagram|linkedin|twitter|youtube|x)\.com$/i.test(link.hostname);
             if (link.origin === url.origin && link.href !== url.href) {
               const priority = active ? 3 : /service|product|dienst|producto|invest|fund|account|plan|tarief|fees/i.test(text) ? 2 : 1;
               p.discovery.set(link.href, Math.max(priority,p.discovery.get(link.href)||0));
@@ -184,6 +190,7 @@ function inspect({ html, final_url, truncated }) {
             if (active && p.actions.length < 40 && !p.actions.some((x) => x.href === link.href))
               p.actions.push({
                 label, region,
+                ...(scanAction.test(label) ? {scan:true} : {}),
                 href: link.href,
                 internal: link.origin === url.origin,
               });
