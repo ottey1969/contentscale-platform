@@ -365,6 +365,9 @@ test('authenticated Quick Audit previews input and only sends reviewed copy on r
   let sent;
   await page.setRequestInterception(true);
   page.on('request',req=>{
+    if(req.url().endsWith('/cro-priority')){
+      return req.respond({contentType:'application/json',body:JSON.stringify({state:'ok',counts:[50,45,20]})});
+    }
     if(req.url().endsWith('/cro-copy')&&JSON.parse(req.postData()).review){
       sent=JSON.parse(req.postData());
       return req.respond({contentType:'application/json',body:JSON.stringify({suggestions:[
@@ -380,6 +383,20 @@ test('authenticated Quick Audit previews input and only sends reviewed copy on r
   await page.click('.landingChecks button:not([hidden])');
   await page.waitForSelector('.landingChecks article',{timeout:5000});
   assert.match(sent.copy,/Updated/);
+  assert.match(await page.$eval('.croMatrix',e=>e.innerText),/Schedule a demo/);
+  await page.select('.croMatrix select','30');
+  await page.waitForFunction(()=>document.querySelector('.croMatrix').innerText.includes('50 → 45 → 20'),{timeout:4000});
+  const top=()=>page.$eval('.croMatrix strong',el=>el.innerText);
+  assert.doesNotMatch(await top(),/Result/);
+  await page.click('.croMatrix input:nth-of-type(1):not([disabled])');
+  await page.evaluate(()=>document.querySelectorAll('.croMatrix input')[1].click());
+  assert.match(await top(),/Result/);
+  await page.select('[data-choice="impact5"]','1');
+  assert.doesNotMatch(await top(),/Result/);
+  await page.select('.closer select','1');
+  await page.type('.closer textarea','Mobile evidence');
+  assert.match(await top(),/Credibility/);
+  await page.evaluate(()=>{const el=document.querySelector('.closer textarea');el.value='';el.dispatchEvent(new Event('input'))});
   assert.match(await page.$eval('.landingChecks article',e=>e.textContent),/Schedule a demo/);
   assert.ok(await page.$eval('.landingChecks',e=>e.scrollWidth<=e.clientWidth+1));
   assert.equal(await page.$eval('.closer textarea',e=>e.value),'');

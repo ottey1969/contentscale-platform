@@ -17,7 +17,124 @@ const croCloser=(()=>{
     el.textContent=text;
     return el;
   }
-  function copyReview(page,index,tr){
+  function rankTests({checks,rows,drafts,overrides,manual,gap,partial}){
+    if(partial)return [];
+    const mapping={headline:1,offer:1,cta:4,objection:2};
+    const ranked=[];
+    checks.forEach(([found,signal,advice],id)=>{
+      const row=rows[id],linked=gap===id;
+      const observed=manual && row.score!==null && row.evidence.trim().length>0;
+      const variants=drafts.filter(d=>mapping[d.kind]===id);
+      if(observed && row.score>=8 && !linked)return;
+      if(!observed && found && !linked && !variants.length)return;
+      const impact=overrides[id]?.impact??(linked || (observed && row.score<=3)?3:found && !observed?1:2);
+      const effort=overrides[id]?.effort??([0,3,5].includes(id)?2:1);
+      const confidence=1+Number(!!observed)+Number(linked);
+      ranked.push({id,impact,effort,confidence,linked,observed,variants,signal,found,
+        advice:observed && row.action.trim() || advice,priority:impact*confidence/effort});
+    });
+    return ranked.sort((a,b)=>b.priority-a.priority||b.confidence-a.confidence||a.id-b.id);
+  }
+  function matrix(p,index,tr,checks,rows){
+    const box=node('section'),list=node('div'),summary=node('p'),period=node('select');
+    box.className='croMatrix';
+    box.style.cssText='min-width:0;overflow-wrap:anywhere;padding:12px;background:#f0f7f6;color:#133747';
+    summary.setAttribute('role','status');
+    const manual=node('input'),use=node('input'),evidence=node('p'),scope=node('label');
+    manual.type=use.type='checkbox';
+    for(const el of [manual,use])el.style.cssText='width:auto;display:inline;margin-right:6px';
+    const consent=node('label');
+    consent.append(manual,tr('Apply the manual review to this page. Scores of 8+ defer tests unless flagged by the funnel.','Gebruik de handmatige review voor deze pagina. Bij 8 of hoger vervalt de test, behalve bij een funnelsignaal.','Aplicar la evaluación manual. Con 8 o más se omite la prueba salvo señal del embudo.'));
+    scope.append(use,tr('This site funnel applies to this page','Deze websitefunnel geldt voor deze pagina','Este embudo corresponde a esta página'));
+    scope.hidden=true;
+    period.add(new Option(tr('Add form data','Formulierdata toevoegen','Añadir datos del formulario'),''));
+    for(const n of [7,30,90])period.add(new Option(n+tr(' days',' dagen',' días')+' · UTC',String(n)));
+    period.setAttribute('aria-label',period.options[0].text);
+    const levels=tr(['Low','Medium','High'],['Laag','Middel','Hoog'],['Bajo','Medio','Alto']);
+    const impactLabel=tr('Impact','Impact','Impacto');
+    const effortLabel=tr('Effort','Inspanning','Esfuerzo');
+    const proof=tr('Evidence','Bewijskracht','Evidencia');
+    box.append(node('h3',tr('Test priorities','Testprioriteiten','Prioridades de prueba')),
+      node('p',tr('Impact × evidence ÷ effort. Each scale runs from 1 to 3. Manual evidence and a matching funnel step each add one evidence point. AI only suggests variants. Estimates reset on page or language change.',
+      'Impact × bewijskracht ÷ inspanning. Elke schaal loopt van 1 tot 3. Een onderbouwde review en een passende funnelstap geven elk één extra bewijspunt. AI levert alleen varianten. Schattingen vervallen bij wisselen van pagina of taal.',
+      'Impacto × evidencia ÷ esfuerzo. Escalas de 1 a 3. La evaluación documentada y el paso relevante suman un punto de evidencia cada uno. La IA solo propone variantes. Los ajustes se reinician al cambiar página o idioma.')),
+      consent,node('p'),period,evidence,scope,summary,list);
+    let gap=null,drafts=[],version=0;
+    const overrides={};
+    function render(){
+      const ranked=rankTests({checks,rows,drafts,overrides,manual:manual.checked,gap:use.checked?gap:null,partial:p.partial});
+      for(const item of ranked){
+        if(!item.linked || (item.observed && rows[item.id].action.trim()))continue;
+        item.advice=item.id===4?
+          tr('Check mobile validation and compare attempts per form start after simplifying one field.',
+            'Controleer validatiefouten op mobiel. Vereenvoudig één veld en vergelijk verzendpogingen per formulierstart.',
+            'Revisa la validación móvil. Simplifica un campo y compara intentos por inicio.'):
+          tr('Send a test enquiry and check delivery and tracking before changing the confirmation text.',
+            'Verstuur een proefaanvraag en controleer de aflevering en meting voordat je de bevestigingstekst wijzigt.',
+            'Envía una consulta de prueba y comprueba la entrega y la medición antes de cambiar la confirmación.');
+      }
+      list.replaceChildren();
+      summary.textContent=p.partial?tr('Verify the full page first.','Controleer eerst de volledige pagina.','Revisa primero la página completa.'):
+        ranked.length?tr('Test first','Test eerst','Probar primero')+' · '+ranked[0].advice:
+        tr('No open test candidates.','Geen open testvoorstellen.','No hay pruebas pendientes.');
+      ranked.forEach((r,i)=>{
+        const card=node('div'),name=criteria[r.id][index];
+        card.style.cssText='background:white;padding:12px;margin:8px 0;border-left:4px solid '+(i?'#b6ccca':'#007563');
+        card.append(node('strong',(i+1)+'. '+name+' · '+Number(r.priority.toFixed(2))),node('p',r.advice));
+        const sources=[proof+' '+r.confidence+'/3'];
+        if(r.observed)sources.push('CLOSER '+rows[r.id].score+'/10 · '+rows[r.id].evidence);
+        if(r.linked)sources.push('Contact Form 7');
+        if(!r.found)sources.push(tr('Check','Controleer','Revisar')+' · '+r.signal);
+        card.append(node('p',sources.join(' · ')));
+        for(const variant of r.variants)card.append(node('p','AI · '+variant.draft+' — '+variant.verify));
+        for(const [k,label] of [['impact',impactLabel],['effort',effortLabel]]){
+          const wrap=node('label',label+' '),control=node('select');
+          control.setAttribute('aria-label',name+' '+label);
+          control.style.cssText='width:auto;max-width:100%;margin:4px 8px 4px 0';
+          levels.forEach((v,j)=>control.add(new Option((j+1)+' · '+v,j+1)));
+          control.value=String(r[k]);
+          control.dataset.choice=k+r.id;
+          control.onchange=()=>{
+            (overrides[r.id]??={})[k]=Number(control.value);
+            render();
+            list.querySelector('[data-choice="'+k+r.id+'"]').focus();
+          };
+          wrap.append(control);
+          card.append(wrap);
+        }
+        list.append(card);
+      });
+    }
+    period.onchange=async()=>{
+      const current=++version;
+      gap=null;use.checked=false;scope.hidden=true;evidence.textContent='';
+      render();
+      if(!period.value)return;
+      evidence.textContent=tr('Loading…','Laden…','Cargando…');
+      try{
+        const response=await fetch('/api/owner/cro-priority',{method:'POST',headers:{'Content-Type':'application/json','X-CS-Profile':'1'},
+          body:JSON.stringify({site:new URL(p.url).hostname,days:Number(period.value)})});
+        if(!response.ok)throw Error();
+        const data=await response.json();
+        if(current!==version)return;
+        if(data.state!=='ok'){
+          evidence.textContent=data.state==='invalid'?tr('Verify tracking first.','Controleer eerst de meting.','Verifica la medición.'):tr('No usable data.','Geen bruikbare gegevens.','Sin datos utilizables.');
+          return;
+        }
+        const [a,b,c]=data.counts;
+        evidence.textContent=tr('Site events · starts → attempts → confirmations','Website-events · starts → pogingen → bevestigingen','Eventos del sitio · inicios → intentos → confirmaciones')+' · '+data.counts.join(' → ');
+        if(a>c){
+          gap=a-b>b-c?4:5;
+          scope.hidden=false;
+          evidence.textContent+=' · '+criteria[gap][index]+' · '+tr('Check tracking before attributing a cause.','Controleer de meting voordat je een oorzaak aanwijst.','Verifica la medición antes de atribuir causas.');
+        }
+      }catch{if(current===version)evidence.textContent=tr('Data unavailable.','Gegevens niet beschikbaar.','Datos no disponibles.')}
+    };
+    manual.onchange=use.onchange=render;
+    render();
+    return {box,refresh:()=>{if(manual.checked)render()},setDrafts:items=>{drafts=items;render()}};
+  }
+  function copyReview(page,index,tr,setDrafts){
     const box=node('div'),start=node('button',tr('Prepare AI review','AI-analyse voorbereiden','Preparar análisis de IA'));
     start.type='button';
     box.style.cssText='margin-top:16px;border-top:2px solid #00685f;padding:16px 0;overflow-wrap:anywhere';
@@ -49,7 +166,7 @@ const croCloser=(()=>{
         el.maxLength=key==='copy'?6000:200;
         el.autocomplete='off';
         el.value=key==='copy'?preview?.copy||'':profile?.[key]||'';
-        el.oninput=()=>{output.replaceChildren();status.textContent=''};
+        el.oninput=()=>{output.replaceChildren();setDrafts([]);status.textContent=''};
         wrap.append(el);
         editor.append(wrap);
       }
@@ -64,10 +181,11 @@ const croCloser=(()=>{
         }
         run.disabled=true;
         for(const el of Object.values(fields))el.readOnly=true;
-        output.replaceChildren();
+        output.replaceChildren();setDrafts([]);
         status.textContent=tr('Reviewing…','Analyseren…','Analizando…');
         try{
           const {suggestions}=await post('cro-copy',{...input,review:true,lang:['EN','NL','ES'][index]});
+          setDrafts(suggestions);
           status.textContent=suggestions.length?tr('Drafts for testing. Verify all claims.','Testvoorstellen. Controleer alle claims.','Propuestas para probar. Comprueba cada afirmación.'):
             tr('No supported suggestions.','Geen onderbouwde voorstellen.','Sin propuestas fundamentadas.');
           const names={headline:tr('Headline','Kop','Título'),offer:tr('Value proposition','Waardepropositie','Propuesta de valor'),cta:tr('Button','Knoptekst','Botón'),objection:tr('Objection','Bezwaar','Objeción')};
@@ -88,7 +206,7 @@ const croCloser=(()=>{
     };
     return box;
   }
-  function landing(pages,index){
+  function landing(pages,index,rows){
     const panel=node('section');
     panel.className='tools landingChecks';
     panel.lang=['en','nl','es'][index];
@@ -105,6 +223,7 @@ const croCloser=(()=>{
     function draw(){
       const p=pages[select.selectedIndex],s=p.landing;
       body.replaceChildren();
+      panel.refresh=null;
       if(!s){body.append(node('p',tr('Run a new audit.','Start een nieuwe audit.','Repite la auditoría.')));return}
       const fields=Math.max(0,...p.forms);
       const checks=[
@@ -124,10 +243,9 @@ const croCloser=(()=>{
           tr('Explain what happens after the click. Verify delivery with a test.','Leg uit wat er na de klik gebeurt. Controleer met een test of de belofte uitkomt.','Explica qué sucede tras el clic y verifica la entrega con una prueba.')]
       ];
       const focus=[4,1,2,5,0,3].find(i=>!checks[i][0]);
-      const title=p.partial?tr('Partial HTML. Verify the full page first.','Onvolledige HTML. Controleer eerst de hele pagina.','HTML parcial. Comprueba primero la página completa.'):
-        focus===undefined?tr('Verify the full journey on mobile.','Controleer de hele route op mobiel.','Verifica el recorrido móvil completo.'):
-        tr('First test','Eerste test','Primera prueba')+' · '+checks[focus][2];
-      body.append(node('strong',title),node('p',tr('Compare completed goals per eligible visit and check lead quality.',
+      const priorities=matrix(p,index,tr,checks,rows);
+      panel.refresh=priorities.refresh;
+      body.append(node('p',tr('Compare completed goals per eligible visit and check lead quality.',
         'Vergelijk voltooide doelen per relevant bezoek en controleer de kwaliteit van aanvragen.',
         'Compara objetivos por visita apta y revisa la calidad de los contactos.')));
       checks.forEach(([found,what,advice],i)=>{
@@ -139,7 +257,7 @@ const croCloser=(()=>{
         detail.append(summary,node('p',what+' · '+(found?tr('Detected','Gevonden','Detectado'):tr('Not detected in sample','Niet herkend in fragment','No detectado en la muestra'))),node('p',advice));
         body.append(detail);
       });
-      body.append(copyReview(p,index,tr));
+      body.append(copyReview(p,index,tr,priorities.setDrafts),priorities.box);
     }
     select.onchange=draw;
     draw();
@@ -166,9 +284,11 @@ const croCloser=(()=>{
     const share=el.querySelector('.clShare'),total=el.querySelector('.clTotal');
     const report=node('div');
     report.className='clPrint';
+    let panel;
     function update(changed){
       if(changed){
         owner.closer=rows;
+        panel?.refresh?.();
         share.checked=false;
         onEdit();
       }
@@ -217,11 +337,12 @@ const croCloser=(()=>{
     if(owner.pages?.length){
       const wrapper=node('div');
       wrapper.className='tools';
-      wrapper.append(landing(owner.pages,index),el);
+      panel=landing(owner.pages,index,rows);
+      wrapper.append(panel,el);
       return {el:wrapper,report};
     }
     return {el,report};
   }
-  return {valid,create};
+  return {valid,create,rankTests};
 })();
 if(typeof module!=='undefined')module.exports=croCloser;
