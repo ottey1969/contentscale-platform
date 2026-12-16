@@ -36,7 +36,7 @@ test('disabled by default with no DB access', async () => {
   const app = express();
   register(app, null, '', false);
   await request(app).post('/api/home-traffic').expect(404);
-  assert.match(await report(null, 7, false), /uitgeschakeld/);
+  assert.match(await report(null, 7, false), /disabled/);
 });
 test('consent changes gate every event, including revocation and duplicate clicks', () => {
   const handlers = {},
@@ -138,9 +138,9 @@ test('owner sees separate counts per scan stage', async () => {
   const rows = ['view','scan','requested','rendered'].map((event,i) =>
     ({lang:'nl',source:'search',event,hits:10-i}));
   const html = await report({query:async()=>({rows})}, 7, true);
-  assert.match(html,/Scanknop bovenaan<b>9<\/b>/);
-  assert.match(html,/Scanverzoek gestart<b>8<\/b>/);
-  assert.match(html,/Resultaat getoond<b>7<\/b>/);
+  assert.match(html,/Top scan button<b>9<\/b>/);
+  assert.match(html,/Scan requested<b>8<\/b>/);
+  assert.match(html,/Result displayed<b>7<\/b>/);
 });
 
 test('scan ratios use combined counts and flag inconsistent measurements', async () => {

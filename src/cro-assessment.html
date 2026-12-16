@@ -1,0 +1,39 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CRO projects · ContentScale</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1190px;padding:18px;color:#123447;background:#f2f6fa;font:16px/1.5 system-ui}
+header,section,article{background:white;border-radius:15px;padding:18px;margin:12px 0;border:1px solid #dae4eb}
+header{background:#103346;color:white}a{color:#00685f}header a{color:#96eedc}
+h1,h2,h3,p{margin:6px 0 12px}button,select,input,textarea{font:inherit;border:1px solid #96b1c2;border-radius:8px;padding:10px;color:inherit;background:white;max-width:100%}
+button,summary,select{cursor:pointer}button{background:#00685f;color:white;font-weight:600}button:disabled{opacity:.65}
+@media(prefers-reduced-motion:no-preference){button{transition:transform .18s}button:hover{transform:translateY(-2px)}}
+input,textarea,label,select{display:block;width:100%;min-width:0}textarea{min-height:88px;resize:vertical}
+label{font-weight:600;margin:6px 0}input,textarea,select{font-weight:400}
+.grid,#guide,#phases{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,275px),1fr));gap:12px}
+#phases{grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr))}
+#phases button{text-align:left;background:white;color:#13394d}#phases [aria-current]{background:#103346;color:white}
+#guide article{margin:0;background:#f0faf7}summary{color:#00685f;font-weight:650}
+footer{position:sticky;bottom:0;background:#fff;padding:12px;border-top:1px solid #bbcdd8}
+#report{white-space:pre-wrap;overflow-wrap:anywhere}#message{font-weight:600}small{display:block}
+[hidden]{display:none!important}@media print{body>*:not(#report),#report button{display:none!important}#report{border:none}}
+</style>
+<body>
+<header><a href="/owner/cro/dashboard">← CRO dashboard</a><h1 id="title">CRO projects</h1>
+<p id="intro">One company profile · Separate investigations per landing page</p></header>
+<section id="chooser"><label>Project<select id="project" disabled></select></label><button id="create">+ New project</button></section>
+<main hidden>
+<section><div class="grid"><label>Company / project<input id="company" maxlength="120"></label><label>Investigation route<select id="route"></select></label></div>
+<div id="urls" class="grid"></div><button id="add">+ Add route</button> <a id="audit" target="_blank" rel="noreferrer">Quick Audit</a> <a id="metrics" target="_blank" rel="noreferrer">Investigation &amp; calculator</a>
+<small>Use public HTTPS URLs without query strings. Keep landing pages on the selected website. Links open separate tools. No automatic attribution.</small></section>
+<p id="progress"></p><nav id="phases" aria-label="Investigation steps"></nav>
+<section><h2 id="heading"></h2><label><input type="checkbox" style="display:inline;width:auto" id="nl"> Nederlandse uitleg</label><div id="guide"></div></section>
+<details id="commercial"><summary>CLOSER · Review this route</summary>
+<p id="clPhase"></p><button type="button" id="importAudit">Import latest matching saved audit</button>
+<p id="clImportStatus" role="status"></p><div id="clEditor"></div></details>
+<section id="intake"><h2>Shared business intake</h2><p>Fill in yourself or during a client interview. Leave unknown values blank. Use route notes for local differences.</p><div id="profile"></div></section>
+<section><h2>Investigation worksheet</h2><p id="scope"></p><p>Keep personal information, credentials and session identifiers out of this file.</p><div id="work" class="grid"></div></section>
+</main>
+<footer><button id="save" disabled>Save progress</button> <button id="preview" disabled>Client report</button> <span role="status" id="message"></span></footer>
+<section id="report" hidden></section>
+<!--script-->
+</body></html>

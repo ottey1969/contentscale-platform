@@ -69,3 +69,513 @@ test('reports unavailable links separately and caps the sample', async () => {
   assert.equal(r.failed.length, 3);
   assert.equal(r.failed[0].status, 'HTTP_404');
 });
+test('expanded sample follows nested service pages and separates external sign-up', async () => {
+  const r = await audit(
+    'example.org/en/',
+    async (url) => ({
+      final_url: url,
+      html:
+        '<a href="https://facebook.com/example">Facebook</a><a href="https://join.example.org/">Sign up</a><a href="/en/logout">Logout</a>' +
+        (url.endsWith('/en/')
+          ? '<a href="/en/services">Services</a>'
+          : url.endsWith('services')
+            ? Array.from(
+                { length: 30 },
+                (_, i) => '<a href="/en/product/' + i + '">Product</a>',
+              ).join('')
+            : ''),
+    }),
+    10,
+  );
+  assert.equal(r.pages.length, 10);
+  assert.equal(r.pages[0].actions.length, 1);
+  assert.equal(r.pages[0].actions[0].internal, false);
+  assert.ok(
+    r.pages.every(
+      (p) =>
+        p.url.startsWith('https://example.org/en/') &&
+        !p.url.includes('logout'),
+    ),
+  );
+  assert.equal(r.remaining, 22);
+});
+
+test('report counts unique destinations including one external handoff across languages', async () => {
+  const result = await audit(
+    'example.org',
+    async (url) => ({
+      final_url: url,
+      html: '<a href="/contact">Contact</a><a href="https://join.example.org/">Sign up</a>',
+    }),
+    20,
+  );
+  const html = require('fs').readFileSync(
+    require.resolve('../src/cro-audit.html'),
+    'utf8',
+  );
+  const script = html.split('<script>')[1].split('</script>')[0];
+  for (const selectedIndex of [0, 1, 2]) {
+    const nodes = {};
+    const createElement = (tag) => ({
+      tag,
+      children: [],
+      append(el) {
+        this.children.push(el);
+      },
+      replaceChildren() {
+        this.children = [];
+      },
+      classList: { toggle() {} },
+    });
+    const getElementById = (id) => (nodes[id] ??= createElement());
+    nodes.lang = { value: ['NL', 'EN', 'ES'][selectedIndex], selectedIndex };
+    const document = {
+      createElement,
+      getElementById,
+      documentElement: {},
+      querySelector: getElementById,
+    };
+    require('vm').runInNewContext(script + ';data=result;render()', {
+      document,
+      URL,
+      result: { ...result, omit: [] },
+    });
+    assert.deepEqual(
+      nodes.summary.children[0].children.map(
+        (el) => el.children[0].textContent,
+      ),
+      [2, 2, 0, 0],
+    );
+    const flatten = (el) => [el, ...el.children.flatMap(flatten)];
+    const all = flatten(nodes.report);
+    assert.equal(all.filter((el) => el.tag === 'table').length, 6);
+    assert.equal(all.filter((el) => el.tag === 'thead').length, 6);
+    const evidence = all.filter((el) =>
+      String(el.textContent).includes('join.example.org'),
+    );
+    assert.equal(evidence.length, 1);
+  }
+});
+
+test('discovery combines nested maps with internal links and enforces owner selection', async () => {
+  const app = express(),
+    key = 'c'.repeat(32),
+    exp = String(Date.now() + 60000);
+  const cookie =
+    'gf_admin=' +
+    exp +
+    '.' +
+    require('../src/owner-session.cjs').sign(key, exp);
+  const seen = [];
+  const read = async (url) => {
+    seen.push(url);
+    const path = new URL(url).pathname;
+    const html =
+      {
+        '/robots.txt':
+          'User-agent: *\nDisallow: /private\nSitemap: https://example.org/index.xml',
+        '/index.xml':
+          '<sitemapindex><sitemap><loc>https://example.org/sub.xml</loc></sitemap></sitemapindex>',
+        '/sub.xml':
+          '<urlset>' +
+          ['prices', 'prices', 'private', 'blog/news', 'login', 'x?token=a']
+            .map((x) => '<url><loc>https://example.org/' + x + '</loc></url>')
+            .join('') +
+          '<url><loc>https://other.example/sign-up</loc></url></urlset>',
+        '/': '<a href="/contact">Contact</a>',
+        '/contact': '<a href="/prices"><span>Bekijk prijzen</span></a>',
+      }[path] || '<h1>Price</h1>';
+    return { final_url: url, html };
+  };
+  register(app, key, read);
+  const path = '/api/owner/cro/jobs';
+  const post = (body) =>
+    request(app).post(path).set('Cookie', cookie).send(body);
+  await request(app).post(path).send({ url: 'example.org' }).expect(404);
+  const poll = async (id) => {
+    for (let i = 0; i < 30; i++) {
+      const { body } = await request(app)
+        .get(path + '/' + id)
+        .set('Cookie', cookie)
+        .expect(200);
+      if (body.state !== 'running') return body;
+    }
+    throw Error('unfinished');
+  };
+  const {
+    body: { id },
+  } = await post({ url: 'example.org' }).expect(202);
+  await request(app)
+    .get(path + '/' + id)
+    .expect(404);
+  const inventory = await poll(id);
+  assert.equal(inventory.items.length, 4);
+  const index = inventory.items.findIndex((x) => x.type === 'Prijzen');
+  assert.ok(index >= 0);
+  const price = inventory.items[index];
+  assert.equal(price.mapUrl,'https://example.org/sub.xml');
+  assert.equal(price.parent,'https://example.org/contact');
+  assert.equal(price.anchor,'Bekijk prijzen');
+  assert.equal(price.depth,2);
+  assert.equal(inventory.items.find(x=>x.type==='Blog').depth,null);
+  assert.equal(inventory.totals.both,1);
+  assert.equal(inventory.totals.maps,2);
+  assert.equal(inventory.totals.links,2);
+  assert.equal(inventory.totals.duplicates,2);
+  assert.equal(inventory.totals.excluded,4);
+  assert.ok(inventory.checks.some(c=>c.kind==='Sitemap'&&c.added===2));
+  assert.doesNotMatch(JSON.stringify(inventory),/token=a/);
+  await post({ inventory: id, selection: [9999] }).expect(400);
+  const run = await post({ inventory: id, selection: [index] }).expect(202);
+  const result = await poll(run.body.id);
+  assert.deepEqual(
+    result.result.pages.map((p) => p.url),
+    ['https://example.org/prices'],
+  );
+  assert.equal(result.done, 1);
+  assert.ok(
+    !seen.some((x) => /private|other.example|login|token|blog/.test(x)),
+  );
+});
+
+test('missing sitemap falls back to internal paths and a refusal stops later batches', async () => {
+  const app = express(),
+    key = 'e'.repeat(32),
+    exp = String(Date.now() + 60000);
+  const cookie =
+    'gf_admin=' +
+    exp +
+    '.' +
+    require('../src/owner-session.cjs').sign(key, exp);
+  const path = '/api/owner/cro/jobs';
+  let refuse = false;
+  const calls = [];
+  register(app, key, async (url) => {
+    if (refuse) calls.push(url);
+    if (refuse || url.endsWith('.xml') || url.endsWith('.txt'))
+      throw Object.assign(Error(), { code: refuse ? 'HTTP_429' : 'HTTP_404' });
+    return {
+      final_url: url,
+      html: url.endsWith('/')
+        ? '<a href="/diensten">Services</a>'
+        : '<a href="/contact">Contact</a>',
+    };
+  });
+  const run = async (payload) => {
+    const {
+      body: { id },
+    } = await request(app)
+      .post(path)
+      .set('Cookie', cookie)
+      .send(payload)
+      .expect(202);
+    for (let i = 0; i < 25; i++) {
+      const { body } = await request(app)
+        .get(path + '/' + id)
+        .set('Cookie', cookie)
+        .expect(200);
+      if (body.state !== 'running') return body;
+    }
+    throw Error('unfinished');
+  };
+  const inventory = await run({ url: 'example.org' });
+  assert.equal(inventory.validMaps, 0);
+  assert.equal(inventory.checks.filter(c=>c.kind==='Sitemap'&&c.status==='HTTP_404').length,3);
+  assert.equal(inventory.totals.links,2);
+  assert.equal(inventory.totals.maps,0);
+  assert.equal(inventory.items.length, 3);
+  refuse = true;
+  const scan = await run({ inventory: inventory.id, selection: [0, 1, 2] });
+  assert.equal(scan.state, 'stopped');
+  assert.equal(scan.refused, true);
+  assert.equal(calls.length, 2);
+});
+
+test('CRO paths use unique internal edges, shortest routes and confirmed failures',async()=>{
+ const pages={
+  '/':'<a href="/info"><span>Meer informatie</span></a><a href="/info#top">Info</a><a href="/gone">Contact</a><a href="/denied">Help</a>',
+  '/info':'<a href="/">Home</a><a href="/request"><img alt="Offerte"></a>',
+  '/request':'<form><input required></form>'
+ };
+ const r=await audit('example.org',async url=>{
+   const path=new URL(url).pathname;
+   if(!pages[path])throw Object.assign(Error(),{code:path==='/gone'?'HTTP_410':'HTTP_403'});
+   return {final_url:url,html:pages[path]};
+ },10);
+ const [home,info,goal]=r.pages;
+ assert.equal(home.network.out,3);
+ assert.equal(home.network.broken,1);
+ assert.equal(home.network.distance,2);
+ assert.equal(home.network.next,1);
+ assert.equal(info.network.incoming.length,1);
+ assert.equal(info.network.weak,0);
+ assert.equal(goal.network.depth,2);
+ assert.equal(goal.network.distance,0);
+ assert.equal(goal.network.deadEnd,false);
+ assert.match(JSON.stringify(home.network),/Meer informatie/);
+ assert.match(JSON.stringify(info.network),/Offerte/);
+});
+
+test('search forms are not contact goals and an omitted start has no depth', async()=>{
+ const r=await audit('example.org',async url=>({final_url:url,html:'<form role="search"><input type="search"></form>'}));
+ assert.equal(r.pages[0].network.goal,null);
+ const {attachPaths}=require('../src/cro-paths.cjs');
+ const pages=['info','contact'].map(path=>({url:'https://example.org/'+path,forms:[],actions:[],linkLabels:new Map()}));
+ attachPaths({pages,start:'https://example.org/',failed:[]},[{url:pages[1].url,sources:['Sitemap']}]);
+ assert.equal(pages[1].network.noInbound,true);
+ assert.equal(pages[0].network.noInbound,false);
+ assert.equal(pages[1].network.depth,null);
+});
+
+test('CRO report keeps field types and CTA region without form values', async()=>{
+ const r=await audit('example.org',async url=>({final_url:url,html:'<main><a href="https://join.example.org/">Sign up</a><form><input required type="email" value="secret"><input required disabled><input required type="hidden"><textarea required></textarea></form></main>'}));
+ assert.deepEqual(r.pages[0].requiredTypes,[['email','textarea']]);
+ assert.equal(r.pages[0].actions[0].region,'main');
+ assert.doesNotMatch(JSON.stringify(r),/secret/);
+});
+test('inventory language scope limits presets even when search filters change',()=>{
+ const html=require('fs').readFileSync(require.resolve('../src/cro-audit.html'),'utf8');
+ const script=html.split('<script>')[1].split('</script>')[0];
+ const nodes={mode:{value:'quick'},localeScope:{value:'en'}};
+ const getElementById=id=>nodes[id]??={replaceChildren(){},append(){}};
+ const result=require('vm').runInNewContext(script+`
+ choices=()=>{};
+ catalog={items:['/ar/','/en-gb/','/en/contact','/pricing'].map(path=>({url:'https://example.org'+path}))};
+ preset(); [...chosen].join(',')`,{URL,document:{createElement:()=>({}),getElementById,querySelector:getElementById,documentElement:{}}});
+ assert.equal(result,'1,2');
+});
+
+test('direct audit locks duplicate submissions and restores controls after failure',async()=>{
+ const html=require('fs').readFileSync(require.resolve('../src/cro-audit.html'),'utf8');
+ const nodes={};
+ const el=()=>({append(){},replaceChildren(){},setAttribute(k,v){this[k]=v},removeAttribute(k){delete this[k]}});
+ const getElementById=id=>nodes[id]??=el();
+ let calls=0;
+ require('vm').runInNewContext(html.split('<script>')[1].split('</script>')[0],{
+  document:{getElementById,querySelector:getElementById,createElement:el},
+  fetch:async()=>{calls++;return {ok:false,status:429}},setTimeout(){},clearTimeout(){}
+ });
+ const submit=()=>nodes.scan.onsubmit({preventDefault(){}});
+ const pending=submit();
+ submit();
+ assert.equal(calls,1);
+ assert.equal(nodes.run['aria-busy'],'true');
+ await pending;
+ assert.equal(nodes.run.disabled,false);
+ assert.equal(nodes.run['data-state'],'error');
+ assert.notEqual(nodes.run['aria-busy'],'true');
+});
+
+test('direct audit respects the chosen language folder and excludes redirected translations',async()=>{
+ const seen=[];
+ const read=async url=>{
+   seen.push(url);
+   return {final_url:url.endsWith('redirect')?'https://example.org/ar/':url,
+     html:'<a href="/ar/">Arabic</a><a href="/en-gb/contact">Contact</a><a href="/en/redirect">More</a>'};
+ };
+ const result=await audit('example.org/en/',read,4,'en');
+ assert.deepEqual(result.pages.map(p=>p.url),['https://example.org/en/','https://example.org/en-gb/contact']);
+ assert.ok(!seen.includes('https://example.org/ar/'));
+ assert.equal(result.failed[0].status,'LANGUAGE_SCOPE');
+ await assert.rejects(audit('example.org/ar/',read,4,'en'),/LANGUAGE_SCOPE/);
+});
+
+test('content route follows a contextual offer to contact even with a phone on the article',async()=>{
+ const html={
+  '/blog/tips':'<a href="tel:1">Call</a><nav><a href="/diensten">Menu</a></nav><main><a href="/diensten">Bekijk diensten</a></main>',
+  '/diensten':'<a href="/blog/tips">Tips</a><a href="/contact">Contact</a>',
+  '/contact':'<form><input required></form>',
+ };
+ const scan=()=>audit('example.org/blog/tips',async url=>({final_url:url,html:html[new URL(url).pathname]}));
+ const result=await scan();
+ const route=result.pages[0].contentRoute;
+ assert.equal(route.label,'Bekijk diensten');
+ assert.equal(route.region,'main');
+ assert.deepEqual(route.steps.map(i=>new URL(result.pages[i].url).pathname),['/diensten','/contact']);
+ assert.equal(route.goal,'form');
+ html['/diensten']='<a href="/blog/tips">Tips</a>';
+ assert.equal((await scan()).pages[0].contentRoute.goal,null);
+ html['/blog/tips']='<a href="/contact">Contact</a>';
+ assert.deepEqual((await scan()).pages[0].contentRoute.steps,[]);
+});
+
+test('CRO preset samples ten matching articles and preserves commercial pages',()=>{
+ const html=require('fs').readFileSync(require.resolve('../src/cro-audit.html'),'utf8');
+ const script=html.split('<script>')[1].split('</script>')[0];
+ const nodes={mode:{value:'commercial'},localeScope:{value:'en'}};
+ const getElementById=id=>nodes[id]??={replaceChildren(){},append(){}};
+ const selected=require('vm').runInNewContext(script+`
+ choices=()=>{};
+ catalog={items:[{url:'https://example.org/ar/blog/',type:'Blog'},
+ ...Array.from({length:12},(_,i)=>({url:'https://example.org/en/blog/'+i,type:'Blog'})),
+ {url:'https://example.org/en/contact',commercial:true}]};
+ preset(); [...chosen].join(',')`,{URL,document:{createElement:()=>({}),getElementById,querySelector:getElementById,documentElement:{}}});
+ assert.equal(selected,'1,2,3,4,5,6,7,8,9,10,13');
+});
+
+test('CRO workspace and illustrations are private, with seven guided steps plus audit',async()=>{
+ const app=express(),key='w'.repeat(32),exp=String(Date.now()+60000);
+ register(app,key);
+ const cookie='gf_admin='+exp+'.'+require('../src/owner-session.cjs').sign(key,exp);
+ for(const path of ['/owner/cro/dashboard','/owner/cro/art.webp','/owner/cro/practice']){
+   await request(app).get(path).expect(404);
+   const res=await request(app).get(path).set('Cookie',cookie).expect(200);
+   assert.match(res.headers['cache-control'],/no-store/);
+   if(path.endsWith('dashboard')){
+     assert.equal((res.text.match(/class="tile"/g)||[]).length,8);
+     assert.match(res.text,/Visitor Behaviour/);
+   }
+ }
+});
+
+test('English workspace terminology is independent of report language',async()=>{
+ const app=express(),key='v'.repeat(32),exp=String(Date.now()+60000);
+ register(app,key);
+ const cookie='gf_admin='+exp+'.'+require('../src/owner-session.cjs').sign(key,exp);
+ const dashboard=await request(app).get('/owner/cro/dashboard').set('Cookie',cookie).expect(200);
+ for(const term of ['CRO Dashboard','Tracking Health','Traffic &amp; Intent','Conversion Funnel','Recommendations','Testing &amp; Proof'])
+   assert.ok(dashboard.text.includes(term),term);
+ const auditPage=await request(app).get('/owner/cro').set('Cookie',cookie).expect(200);
+ assert.match(auditPage.text,/lang="en"/);
+ assert.match(auditPage.text,/<option selected>EN<\/option>/);
+ assert.match(auditPage.text,/Sitemap &amp; internal links/);
+});
+
+test('landing signals separate the opening, decision and follow-up without retaining copy',async()=>{
+  const result=await audit('example.org',async url=>({final_url:url,html:
+    '<nav>Reviews</nav><main><h1>Bespaar tijd</h1><p>Gecertificeerd team. Bekijk de kosten.</p>'+
+    '<button>Vraag een offerte aan</button><p>Je ontvangt een bevestiging. PrivateMarker</p>'+
+    '<p hidden>Reviews</p><script>reviews</script><div aria-hidden="true">testimonials</div></main>'}));
+  const s=result.pages[0].landing;
+  assert.equal(s.benefit,true);
+  assert.equal(s.authority,true);
+  assert.equal(s.terms,true);
+  assert.equal(s.proof,false);
+  assert.equal(s.outcome,true);
+  assert.equal(s.actions,1);
+  assert.doesNotMatch(JSON.stringify(s),/PrivateMarker|Bespaar/);
+});
+test('terms below the action are not pre-action proof and hidden controls do not count',async()=>{
+  const result=await audit('example.org',async url=>({final_url:url,truncated:true,html:
+    '<main><button>Comprar</button><button disabled>Comprar</button><p>Precio y garantía</p>'+
+    '<p>Opiniones de clientes</p><footer>Certificado</footer></main>'}));
+  const s=result.pages[0].landing;
+  assert.equal(s.terms,false);
+  assert.equal(s.proof,true);
+  assert.equal(s.authority,false);
+  assert.equal(s.actions,1);
+});
+
+test('CRO copy review keeps profile scoped, separates preview and AI, and checks evidence', async t=>{
+  const app=express(),key='a'.repeat(32),exp=String(Date.now()+60000);
+  const cookie='gf_admin='+exp+'.'+require('../src/owner-session.cjs').sign(key,exp);
+  const pool={query:async(sql,args)=>{
+    assert.deepEqual(args,['nl.contentscale.site','NL']);
+    return {rows:[{version:1,profile:{model:'Service',audience:'Teams',primary:'Demo',history:'private'}}]};
+  }};
+  require('../src/conversion-profile.cjs').register(app,pool,key);
+  register(app,key,async url=>({final_url:url,html:'<nav>private</nav><main><h1>Improve your workflow</h1><p>For small teams. Call team@example.org</p><button>Book demo</button><textarea>private</textarea></main>'}));
+  const send=(route,data)=>request(app).post('/api/owner/'+route).set('Cookie',cookie).set('sec-fetch-site','same-origin').set('x-cs-profile','1').send(data);
+  await request(app).post('/api/owner/cro-copy').send({}).expect(404);
+  await request(app).post('/api/owner/cro-copy').set('Cookie',cookie).send({}).expect(403);
+  const profile=(await send('cro-profile',{site:'nl.contentscale.site'}).expect(200)).body;
+  assert.deepEqual(profile,{model:'Service',audience:'Teams',primary:'Demo'});
+  const preview=await send('cro-copy',{url:'https://nl.contentscale.site/'}).expect(200);
+  assert.match(preview.body.copy,/Book demo/);
+  assert.doesNotMatch(preview.body.copy,/private|team@example/);
+  const old=global.fetch,oldKey=process.env.GEMINI_API_KEY;
+  t.after(()=>{global.fetch=old;if(oldKey===undefined)delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=oldKey});
+  process.env.GEMINI_API_KEY='fake';
+  const payload={...profile,copy:preview.body.copy,lang:'NL',review:true,history:'private'};
+  const suggestions=['headline','offer','cta','objection'].map(kind=>({kind,source:'Book demo',why:'Too vague',draft:'Plan een gesprek',verify:'Check availability'}));
+  global.fetch=async(url,options)=>{
+    assert.doesNotMatch(options.body,/private|fake|team@example/);
+    assert.match(options.body,/Teams/);
+    return {ok:true,json:async()=>({candidates:[{content:{parts:[{text:JSON.stringify({suggestions,secret:'private'})}]}}]})};
+  };
+  const out=await send('cro-copy',payload).expect(200);
+  assert.equal(out.body.suggestions.length,4);
+  assert.doesNotMatch(out.text,/private|fake/);
+  suggestions[0].source='made up';
+  suggestions[1].draft='Save 90%';
+  assert.equal((await send('cro-copy',payload).expect(200)).body.suggestions.length,2);
+});
+
+test('priorities separate evidence from drafts, respect scope and allow effort overrides',()=>{
+  const {rankTests}=require('../src/cro-closer.js');
+  const checks=Array.from({length:6},(_,i)=>[i!==1,'signal','test']);
+  const rows=checks.map(()=>({score:null,evidence:'',action:''}));
+  rows[0]={score:1,evidence:'Verified',action:'Name provider'};
+  const input={checks,rows,drafts:[{kind:'cta',draft:'Try now'}],overrides:{}};
+  const base=rankTests(input);
+  assert.deepEqual(base.map(r=>r.id),[1,4]);
+  assert.equal(base[1].confidence,1);
+  assert.equal(rankTests({...input,manual:true})[0].id,0);
+  const funnel=rankTests({...input,gap:4});
+  assert.equal(funnel[0].id,4);
+  assert.equal(rankTests({...input,gap:4,overrides:{4:{impact:1,effort:3}}})[0].id,1);
+  assert.deepEqual(rankTests({...input,partial:true}),[]);
+});
+test('priority counts require an enabled project, validate each page type and scope the period',async t=>{
+  const app=express(),key='x'.repeat(32),exp=String(Date.now()+60000);
+  const cookie='gf_admin='+exp+'.'+require('../src/owner-session.cjs').sign(key,exp);
+  const old=process.env.CS_SITE_CONVERSIONS;
+  t.after(()=>{if(old===undefined)delete process.env.CS_SITE_CONVERSIONS;else process.env.CS_SITE_CONVERSIONS=old});
+  const rows=[{page:'contact',starts:'20',attempts:'12',confirmed:'10'}];
+  require('../src/conversion-profile.cjs').register(app,{query:async(sql,args)=>{
+    assert.deepEqual(args,['nl.contentscale.site',30]);
+    assert.match(sql,/site=\$1/);
+    return {rows};
+  }},key);
+  const path='/api/owner/cro-priority';
+  const run=(days=30,site='nl.contentscale.site')=>request(app).post(path).set('Cookie',cookie).set('sec-fetch-site','same-origin').set('x-cs-profile','1').send({site,days});
+  await request(app).post(path).send({}).expect(404);
+  process.env.CS_SITE_CONVERSIONS='false';
+  assert.equal((await run()).body.state,'unavailable');
+  process.env.CS_SITE_CONVERSIONS='true';
+  await run(12).expect(400);
+  await run(30,'fake.example').expect(400);
+  assert.deepEqual((await run()).body,{state:'ok',counts:[20,12,10]});
+  rows.push({page:'home',starts:'0',attempts:'0',confirmed:'1'});
+  assert.equal((await run()).body.state,'invalid');
+});
+
+test('experiment comparisons distinguish relative lift, points, missing values and a zero baseline',()=>{
+  const {comparePeriods}=require('../src/cro-closer.js');
+  const data={from:'2026-01-01',to:'2026-01-07',start:'2026-01-08',end:'2026-01-14',
+    before:'100',baseGoals:'4',after:'200',testGoals:'12'};
+  const result=comparePeriods(data);
+  assert.equal(result.before,4);
+  assert.equal(result.after,6);
+  assert.equal(result.points,2);
+  assert.equal(result.lift,50);
+  assert.equal(comparePeriods({...data,baseGoals:'0'}).lift,null);
+  assert.equal(comparePeriods({...data,testGoals:'0'}).lift,-100);
+  assert.equal(comparePeriods({...data,testGoals:''}).state,'pending');
+  assert.equal(comparePeriods({...data,end:'2026-01-15'}).unequal,true);
+  for(const edit of [{before:'0'},{after:'2'},{testGoals:'-1'},{baseGoals:'0.2'},{start:data.to},{end:'2026-02-30'}])
+    assert.equal(comparePeriods({...data,...edit}).state,'invalid');
+});
+
+test('GA4 experiment periods use exact host and entry path, reject partial or thresholded imports',async()=>{
+  const {measure}=require('../src/cro-experiments.cjs');
+  const env={CS_CI_NL_GA4_PROPERTY:'123',CS_GA4_CLIENT_ID:'id',CS_GA4_CLIENT_SECRET:'secret',CS_GA4_REFRESH_TOKEN:'refresh'};
+  const page=new URL('https://nl.contentscale.site/advies/');
+  const periods={from:'2025-01-01',to:'2025-01-07',start:'2025-01-08',end:'2025-01-14'};
+  const calls=[];
+  let limited=false;
+  const read=async(url,opts)=>{
+    if(url.includes('oauth2'))return {ok:true,json:async()=>({access_token:'x'})};
+    const body=JSON.parse(opts.body);
+    calls.push(body);
+    return {ok:true,json:async()=>({metadata:{subjectToThresholding:limited},
+      rows:[{metricValues:[{value:'200'},{value:body.dateRanges[0].startDate===periods.from?'0':'0.06'}]}]})};
+  };
+  assert.deepEqual(await measure(page,'NL',periods,env,read),{before:'200',baseGoals:'0',after:'200',testGoals:'12'});
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls[0].dimensionFilter.andGroup.expressions.map(x=>x.filter.stringFilter.value),[page.hostname,page.pathname]);
+  assert.deepEqual(calls[1].dateRanges,[{startDate:periods.start,endDate:periods.end}]);
+  limited=true;
+  await assert.rejects(measure(page,'NL',periods,env,read));
+  await assert.rejects(measure(page,'NL',{...periods,to:periods.start},env,read));
+});
