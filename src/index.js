@@ -60859,7 +60859,8 @@ function _pwbFinalPublicationPass(b){
       .replace(/\bensur(?:e|es|ing)\s+brand\s+presence\b/gi,'supporting brand visibility')
       .replace(/\bsecures?\s+direct\s+answers\b/gi,'can improve eligibility for direct-answer experiences')
       .replace(/\bguarantees?\b/gi,'can support')
-      .replace(/\bensures?\b/gi,'aims to support')
+      // An instruction stays an instruction (owner 2026-12-16): "ensure" → "make sure", never "aims to support".
+      .replace(/\bwill\s+ensure\b/gi,'can help make sure').replace(/\bensures\b/gi,'helps make sure').replace(/\bensuring\b/gi,'making sure').replace(/\bEnsure\b/g,'Make sure').replace(/\bensure\b/gi,'make sure')
       .replace(/\bincreasing\s+visibility\b/gi,'which may improve visibility')
       .replace(/\bdriving\s+more\s+qualified\s+traffic\s+and\s+conversions\b/gi,'which may support qualified traffic and conversions')
       .replace(/\bbuilding\s+trust\s+and\s+recognition\b/gi,'which may support trust and recognition')
@@ -61565,7 +61566,7 @@ async function _pwbCompleteMissingFromDiagnostic(opts,res){
       completionUsage={label:'completion_missing_only',model:rr.modelUsed||model,input_tokens:input,output_tokens:output,thinking_tokens:thinking,billable_output_tokens:output+thinking,total_tokens:total,cached_input_tokens:Number(u.cachedContentTokenCount||0),prompt_chars:prompt.length,max_output_tokens:3000,elapsed_ms:Date.now()-t0};
       const raw=((rr.data.candidates||[])[0]&&((rr.data.candidates[0].content||{}).parts||[]).map(function(x){return x&&x.text||'';}).join(''))||'';
       const obj=extractJsonFromText(raw)||{};
-      const safe=function(v){return String(v||'').replace(/\bguarantees?\b/gi,'can support').replace(/\bensures?\b/gi,'aims to support').trim();};
+      const safe=function(v){return require('./prewrite-quality.cjs').softenPromise(v);};
       if(ask.includes('entity_strategy')&&obj.entity_strategy&&typeof obj.entity_strategy==='object'){
         brief.entity_strategy=brief.entity_strategy&&typeof brief.entity_strategy==='object'?brief.entity_strategy:{};
         ['primary','secondary','supporting'].forEach(function(k){if(Array.isArray(obj.entity_strategy[k]))brief.entity_strategy[k]=obj.entity_strategy[k].map(safe).filter(Boolean).slice(0,12);});
@@ -63694,7 +63695,7 @@ ${sourceText}`;
             _pwbRecordUsage('paa_answers_fill',_rr.modelUsed||'gemini-2.5-flash-lite',_rr.data,{prompt_chars:_prompt.length,max_output_tokens:2000,elapsed_ms:Date.now()-_t0});
             const _raw=((_rr.data.candidates||[])[0]&&((_rr.data.candidates[0].content||{}).parts||[]).map(x=>x&&x.text||'').join(''))||'';
             const _obj=extractJsonFromText(_raw)||{};
-            const _got=new Map((Array.isArray(_obj.paa_questions)?_obj.paa_questions:[]).map(x=>[_pk(x&&(x.q||x.question)),String(x&&(x.a||x.answer)||'').replace(/\bguarantees?\b/gi,'can support').replace(/\bensures?\b/gi,'aims to support').trim()]));
+            const _got=new Map((Array.isArray(_obj.paa_questions)?_obj.paa_questions:[]).map(x=>[_pk(x&&(x.q||x.question)),_pwbQuality.softenPromise(x&&(x.a||x.answer))]));
             const _all=(Array.isArray(brief.people_also_ask)?brief.people_also_ask:[]).map(x=>typeof x==='string'?x:(x&&x.question)||'').map(x=>String(x).trim()).filter(Boolean);
             brief.paa_questions=_all.map(q=>({q:q,a:_have.get(_pk(q))||_got.get(_pk(q))||''})).filter(x=>x.a);
             console.log('[prewrite-brief] paa_answers filled from the Brief: '+brief.paa_questions.length+'/'+_all.length);
