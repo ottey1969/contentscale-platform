@@ -55,6 +55,7 @@ function register(app,pool,key){
     if(!req.is('application/json')||req.get('sec-fetch-site')!=='same-origin'||req.get('x-cs-profile')!=='1')return res.sendStatus(403);
     next();
   };
+  require('./cro-experiments.cjs').register(app,pool,guard);
   app.post('/api/owner/cro-priority',guard,require('express').json({limit:'2kb'}),async(req,res)=>{
     const {site,days}=req.body||{};
     if(!projects().has(site)||![7,30,90].includes(days))return res.sendStatus(400);
