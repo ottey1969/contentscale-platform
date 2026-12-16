@@ -288,7 +288,7 @@ const namedCompetitors = (text, brands) => {
   return (brands || []).filter(brand => brand.re.test(folded)).map(brand => brand.name);
 };
 const READER_FIELDS = ['opening_passage','ai_answer','page_blueprint','definitive_outline','quick_facts','use_cases','paa_questions',
-  'recommended_title_h1','meta_package','faq_questions','conclusion'];
+  'recommended_title_h1','meta_package','faq_questions','conclusion','action_plan'];
 function stringsOf(value, skipKeys = []) {
   if (typeof value === 'string') return [value];
   if (Array.isArray(value)) return value.flatMap(item => stringsOf(item, skipKeys));
@@ -320,6 +320,8 @@ function scrubCompetitorSentences(brief, brands) {
     return value;
   };
   for (const key of READER_FIELDS) if (brief && brief[key] != null) brief[key] = walk(brief[key], key);
+  // A step whose whole action named a competitor is gone, not an empty step (owner 2026-12-16).
+  if (brief && Array.isArray(brief.action_plan)) brief.action_plan = brief.action_plan.filter(step => !step || typeof step !== 'object' || String(step.action || '').trim());
   return removed;
 }
 // One H1 for the whole brief: the SEO package's H1 wins; otherwise the recommended title fills it.
@@ -603,7 +605,7 @@ function isQuestionField(path, value) {
     /(?:^|\.)(?:q|question|primary_question)$|(?:^|\.)(?:secondary_questions|questions|paa_questions)\[\d+\]$/.test(String(path || ''));
 }
 // "The provided context does not contain information about …" is the model saying it has no answer: not an answer.
-const placeholderAnswer = /\b(?:(?:the\s+)?(?:provided\s+)?context|(?:de\s+)?(?:aangeleverde\s+|gegeven\s+)?context|(?:el\s+)?contexto(?:\s+proporcionado)?)\b[^.]{0,40}\b(?:does\s+not|doesn't|did\s+not|bevat\s+geen|geeft\s+geen|no\s+(?:contiene|especifica|proporciona|ofrece))\b|\bthe context does not specify\b/i;
+const placeholderAnswer = /\b(?:(?:the\s+)?(?:provided\s+)?(?:context|information|brief)|(?:de\s+)?(?:aangeleverde\s+|gegeven\s+)?context|(?:el\s+)?contexto(?:\s+proporcionado)?)\b[^.]{0,40}\b(?:does\s+not|doesn't|did\s+not|bevat\s+geen|geeft\s+geen|no\s+(?:contiene|especifica|proporciona|ofrece))\b|\bthe context does not specify\b/i;
 function cleanPaa(list) {
   return (Array.isArray(list) ? list : []).filter(item => item && typeof item.q === 'string' && item.q.trim() &&
     !(typeof item.a === 'string' && placeholderAnswer.test(item.a)) && !(typeof item.a === 'string' && !item.a.trim()));
@@ -667,19 +669,45 @@ function wholeAnchor(heading) {
   while (parts.length > 2 && dangling.has(parts[parts.length - 1].toLowerCase().replace(/[^\p{L}]/gu, ''))) parts.pop();
   return parts.join(' ').replace(/[,;:]+$/, '');
 }
+// A private address is never a link in a brief (owner 2026-12-16: a tracker link with its secret key was proposed): a path
+// segment that is a key (long hex or random string), the private views (/track/, /owner, /admin, /api/, /r/), or a key in
+// the query.
+function privateUrl(value) {
+  let url;
+  try { url = new URL(String(value)); } catch { return true; }
+  const segments = url.pathname.split('/').filter(Boolean);
+  if (segments.some(seg => /^[a-f0-9]{24,}$/i.test(seg) || (/^[A-Za-z0-9_-]{20,}$/.test(seg) && /\d/.test(seg) && /[A-Za-z]/.test(seg) && !/-/.test(seg)))) return true;
+  if (/^(?:track|owner|admin|api|r)$/i.test(segments[0] || '') || segments.includes('r') && segments.length > segments.indexOf('r') + 1) return true;
+  return [...url.searchParams.keys()].some(key => /^(?:k|key|token|access|secret|auth|sig|signature)$/i.test(key));
+}
+// Words nearly every page of the site has in its heading (the brand: "content" on contentscale.site) say nothing about a
+// shared topic (owner 2026-12-16: the Lead Crawler page "shared the topic: content").
+function siteWideStems(pages) {
+  const count = new Map();
+  for (const page of pages) for (const word of stems(page.heading)) count.set(word, (count.get(word) || 0) + 1);
+  // Only with enough pages to tell: on a handful of pages a shared word is still a real topic.
+  if (pages.length < 8) return new Set();
+  const limit = Math.ceil(pages.length * 0.5);
+  return new Set([...count].filter(([, n]) => n >= limit).map(([word]) => word));
+}
 function suggestInternalLinks(targets, pages, topic, target, { min = 3, max = 6, market } = {}) {
+  pages = (Array.isArray(pages) ? pages : []).filter(page => page && !privateUrl(page.url));
+  targets = (Array.isArray(targets) ? targets : []).filter(link => link && !privateUrl(link.link_to));
+  const common = siteWideStems(pages);
   // Content from another market is not linked (a Spanish page does not send readers to the Dutch homepage); the own tool may be.
   const targetMarket = typeof market === 'string' ? market : /^https?:/i.test(String(target || '')) ? marketOfUrl(target) : null;
   const typeOf = url => (pages.find(page => page.url === url) || {}).type;
   const sameMarket = (url, type) => targetMarket === null || type === 'interactive_tool' || marketOfUrl(url) === targetMarket;
   const chosen = relevantInternalLinks(Array.isArray(targets) ? targets : [], pages, topic, target).filter(link => sameMarket(link.link_to, typeOf(link.link_to)));
   const seen = new Set(chosen.map(link => link.link_to));
-  const want = stems(topic);
+  const want = new Set([...stems(topic)].filter(word => !common.has(word)));
   const wantsTool = /\b(?:check|checker|scan|scanner|tool|audit|comprobador|controle)\b/i.test(topic);
   const scored = pages.filter(page => page.url !== target && !seen.has(page.url) && sameMarket(page.url, page.type)).map(page => {
     const shared = [...stems(page.heading)].filter(word => want.has(word));
     const own = page.type !== 'content' && (wantsTool ? page.type === 'interactive_tool' : true) && shared.length > 0 ||
-      (wantsTool && page.type === 'interactive_tool' && stems(page.heading).size > 0 && /\b(?:seo|content|website|site|pagina|página)\b/i.test(page.heading));
+      (wantsTool && page.type === 'interactive_tool' && stems(page.heading).size > 0 &&
+        // A tool page for this search: an SEO, website or content check, not any app page whose heading has the brand word.
+        (/\b(?:seo|website|site|pagina|página)\b/i.test(page.heading) || /\bcontent\b/i.test(page.heading) && /\b(?:check(?:er)?|scan(?:ner)?|score|audit|analy[sz]er|quality)\b/i.test(page.heading)));
     return { page, shared, own };
   }).filter(item => item.own || item.shared.length > 0)
     .sort((a, b) => (b.own - a.own) || (b.shared.length - a.shared.length));
@@ -798,7 +826,7 @@ function geminiUsage(model, response) {
     usage_reported: Boolean(response?.usageMetadata), billing_verified: false };
 }
 
-module.exports = { competitorPlaceholder, withoutAgeLimits, ownPageFromRead, metricRiskAnyLanguage, marketOfUrl, wholeAnchor, repairMetadata,
+module.exports = { privateUrl, stems, fold, siteWideStems, competitorPlaceholder, withoutAgeLimits, ownPageFromRead, metricRiskAnyLanguage, marketOfUrl, wholeAnchor, repairMetadata,
   serpFormats, websitePage, firstPartyOffers, offerResearch, seedResearch, intentPlan, imageBrief, publicDiscoveryUrl, readOwnPage, contentMatch, pricingEvidenceUrl, missingInformation, repairPricingDraft, alignOpening, overlappingPlan,
   prewritePublicationBlockers, metadataIssues, metadataRecommendations, gapReview, schemaAdvice, relevantInternalLinks, verifiedSourceTargets, sourceCaptureOrder, reviewSourceTargets, writerBrief, googleObservation, aiObservations,
   cutOff, isQuestionField, cleanPaa, sameSite, siteOf, suggestInternalLinks, linkResearch,
