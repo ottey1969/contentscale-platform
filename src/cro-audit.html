@@ -930,6 +930,68 @@
         : pages.some(p=>p.network?.deadEnd) ? tr('Test eerst de pagina’s zonder gevonden contactroute. Controleer of de volgende stap zichtbaar is.|Test pages without an observed contact path first. Check whether the next step is visible.|Revisa primero las páginas sin ruta de contacto. Comprueba si el siguiente paso es visible.')
         : tr('Test de belangrijkste actie op mobiel tot aan de bevestiging. Meet waar bezoekers stoppen.|Test the main action on mobile through confirmation. Measure where visitors stop.|Prueba la acción principal en móvil hasta la confirmación. Mide dónde se detienen los visitantes.');
       summaries.push([tr('Mogelijke impact|Potential impact|Impacto potencial'),tr('Uitval en omzetverlies zijn niet vastgesteld.|Drop-off and lost revenue are unverified.|No se han confirmado abandonos ni pérdidas de ingresos.'),access]);
+      // Group identical recommendations, retaining the page references in print.
+      const profiles = {
+        saas:'SaaS|SaaS|SaaS',
+        local:'Lokale diensten|Local services|Servicios locales',
+        consulting:'Adviesdiensten|Consulting|Consultoría',
+        unknown:'Onbekend|Unknown|Sin determinar',
+        trial:'Uitproberen|Try a product|Probar un producto',
+        compare:'Aanbieders vergelijken|Compare providers|Comparar proveedores',
+        urgent:'Direct hulp zoeken|Get urgent help|Buscar ayuda urgente',
+        learn:'Informatie zoeken|Find information|Buscar información',
+        activation:'Actief proefgebruik|Trial activation|Activación de prueba',
+        demo:'Demo bekijken|View demo|Ver demo',
+        call:'Relevant gesprek|Qualified call|Llamada cualificada',
+        quote:'Offerteaanvraag|Quote request|Solicitud de presupuesto',
+        brief:'Gratis brief aanvragen|Request a free brief|Solicitar un brief gratuito',
+        request:'Gratis aanvraag|Free offer request|Solicitud gratuita',
+        briefOffer:'Gratis brief|Free brief|Brief gratuito',
+        urgency:'Spoedaanbod|Emergency service|Servicio de urgencia',
+        trialButton:'Proefknop|Trial button|Botón de prueba',
+        demoButton:'Demoknop|Demo button|Botón de demo',
+        chat:'WhatsApp|WhatsApp|WhatsApp',
+        read:'Antwoord vinden|Find an answer|Encontrar respuesta',
+        phone:'Telefoonlink|Phone link|Enlace telefónico',
+        whatsapp:'WhatsApp|WhatsApp|WhatsApp',
+        offer:'Gratis aanbod|Free offer|Oferta gratuita',
+        estimate:'Offerte|Estimate|Presupuesto',
+        form:'Formulier|Form|Formulario',
+        trade:'Vakdienst|Trade service|Oficio',
+        software:'Software|Software|Software',
+        expert:'Advies|Consulting|Asesoría',
+        question:'Vraag in H1|Question in H1|Pregunta en H1'
+      };
+      const experiments = {
+        activation:'Test een kortere start en meet het eerste productgebruik.|Test a shorter signup and measure first product use.|Prueba un registro más corto y mide el primer uso.',
+        call:'Test een zichtbare belknop en meet beantwoorde relevante gesprekken.|Test a prominent call button and count relevant calls answered.|Prueba un botón de llamada destacado y mide las llamadas relevantes atendidas.',
+        quote:'Test een kort formulier en meet ontvangen offerteaanvragen.|Test a short form and count quote requests received.|Prueba un formulario breve y mide las solicitudes recibidas.',
+        request:'Beschrijf de opvolging en meet bevestigde aanvragen.|Explain the follow-up and measure confirmed requests.|Explica el seguimiento y mide solicitudes confirmadas.',
+        brief:'Toon een voorbeeld bij de knop en meet bevestigde aanvragen.|Show a sample beside the button and count confirmed requests.|Muestra un ejemplo junto al botón y mide solicitudes confirmadas.',
+        chat:'Test een openingsvraag en meet relevante gesprekken.|Test an opening question and count qualified chats.|Prueba una pregunta inicial y mide conversaciones relevantes.',
+        read:'Geef eerst antwoord en test een relevante vervolgstap.|Answer first and test a relevant next step.|Responde primero y prueba un siguiente paso relevante.'
+      };
+      const groups = new Map();
+      pages.forEach((page,i)=>{
+        const s=page.strategy;
+        if(!s) return;
+        const key=JSON.stringify(s);
+        if(!groups.has(key)) groups.set(key,{s,refs:[]});
+        groups.get(key).refs.push(ref(i));
+      });
+      for(const {s,refs} of groups.values()){
+        const label=k=>tr(profiles[k]||profiles.unknown);
+        const goals=[s.primary,s.secondary].filter(Boolean).map(label);
+        const evidence=s.evidence.map(label).join(', ');
+        summaries.push([
+          tr('Hypothese over zoekintentie|Search intent hypothesis|Hipótesis de intención de búsqueda')+' '+refs.join(', '),
+          [label(s.model),label(s.intent),evidence && '('+evidence+')',
+           goals.length && tr('Hoofddoel|Primary goal|Objetivo principal')+' · '+goals[0],
+           goals[1] && tr('Tweede doel|Secondary goal|Objetivo secundario')+' · '+goals[1],
+           tr(experiments[s.primary]||'Controleer zoekopdrachten en bepaal het doel.|Review search queries and define the goal.|Revisa las consultas y define el objetivo.')
+          ].filter(Boolean).join(' — '),review
+        ]);
+      }
       function impact(f) {
         if (f.id==='tags' || f.id==='handoff') return tr('Betrouwbare meting|Reliable attribution|Medición fiable');
         if (f.id.includes('form')) return tr('Formulier afronden|Form completion|Envío del formulario');

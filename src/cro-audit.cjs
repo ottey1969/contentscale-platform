@@ -7,12 +7,14 @@ const {
 } = require('./growth-public-html-reader.cjs');
 const { ownerSessionValid } = require('./owner-session.cjs');
 const action =
-  /contact|offerte|quote|estimate|afspraak|\bbook(?:ing)?\b|reserv|buy|koop|comprar|presupuesto|aanvrag|request|sign[ -]?up|open an account|registr|scan starten|start scan|demo|checkout|\bcitas?\b|consult|pricing|prijzen|precios/i;
+  /contact|offerte|quote|estimate|afspraak|\bbook(?:ing)?\b|reserv|buy|koop|comprar|presupuesto|aanvrag|request|sign[ -]?up|open an account|registr|scan starten|start scan|demo|checkout|\bcita\b|\bconsult(?:ation|ancy|a)?\b|pricing|prijzen|precios/i;
 
 const scanAction = /^(?:scan (?:een pagina|nu gratis|a page|my site|your site|now)|analyseer (?:mijn|je) site|gratis (?:[\w-]+[- ])?scan|free (?:seo )?scan|escanea (?:tu )?(?:página|sitio))\b/i;
 const trialAction = /^(?:start (?:your |a )?(?:\d+[- ]day )?free trial|start (?:je )?gratis proefperiode|(?:inicia|empieza) (?:tu )?prueba gratis)\b/i;
 function isAction(label, path = '') {
-  return action.test(label + ' ' + path) || scanAction.test(label) || trialAction.test(label);
+  if (/registration verification|license verification/i.test(label)) return false;
+  return /\b(?:pedir|solicitar|agendar|reservar) (?:una )?citas?\b|consultar mi caso/i.test(label) ||
+    action.test(label + ' ' + path) || scanAction.test(label) || trialAction.test(label);
 }
 
 function target(raw) {
@@ -31,10 +33,62 @@ function target(raw) {
   return url.href;
 }
 // Only derived flags leave the reader. DOM order is not visual placement.
+// Infer a hypothesis from the page, never a measured query or conversion.
+function strategySample() {
+  let copy='', title='';
+  const signals=new Set();
+  function observe(node,a) {
+    const tag=node.tagName;
+    if(node.nodeName==='#text' && copy.length<32000)
+      copy+=' '+node.value.slice(0,32000-copy.length);
+    if(tag==='h1' && !title) title=anchor(node,a);
+    if(tag==='form' && a.role!=='search') signals.add('form');
+    if(!['a','button','input'].includes(tag) || a.disabled!==undefined ||
+      (tag==='a' && !a.href) || (tag==='input' && !/^(submit|button)$/i.test(a.type))) return;
+    const label=tag==='input'?a.value||'':anchor(node,a);
+    if(trialAction.test(label)) signals.add('trialButton');
+    if(/\bdemo\b/i.test(label)) signals.add('demoButton');
+    if(/^tel:\+?\d/i.test(a.href)) signals.add('phone');
+    if(/^https:\/\/(wa\.me|(?:api\.)?whatsapp\.com)\//i.test(a.href)) signals.add('whatsapp');
+    if(/brief gratuito|gratis brief|free brief/i.test(label)) signals.add('briefOffer');
+    if(/diagnóstico gratuito|gratis adviesgesprek|free consultation/i.test(label)) signals.add('offer');
+    if(/offerte|presupuesto|estimate|quote/i.test(label)) signals.add('estimate');
+  }
+  function result() {
+    const has=key=>signals.has(key);
+    const page=(title+' '+copy).replace(/\s+/g,' ');
+    const profile=(model,intent,primary,secondary=null)=>({model,intent,primary,secondary,evidence:[...signals]});
+    if(/\b(software|saas|analytics|dashboard|platform|plataforma)\b/i.test(page)) signals.add('software');
+    if(/\b(consultor(?:a|ía)?|consultant|consultancy|adviesbureau|adviseur|consulting)\b/i.test(page)) signals.add('expert');
+    if(/\b(roofing|roof repair|roofers?|dakdekker|dakreparatie|reparación de tejados|plumber|loodgieter|fontanero|locksmith|slotenmaker|cerrajero)\b/i.test(page)) signals.add('trade');
+    if(/\b(emergency|spoed|urgencias?|emergencia|nooddienst)\b/i.test(page)) signals.add('urgency');
+    if(has('form') && /free (estimate|quote)|gratis offerte|presupuesto gratis/i.test(page)) signals.add('estimate');
+    const trial=has('software') && has('trialButton');
+    const local=has('trade') && (has('phone') || has('estimate'));
+    const offer=has('briefOffer')?'brief':has('offer')?'request':null;
+    const expert=has('expert') && (offer || has('whatsapp'));
+    if([trial,local,expert].filter(Boolean).length>1) return profile('unknown','unknown',null);
+    if(local) {
+      if(has('urgency') && has('phone')) return profile('local','urgent','call',has('estimate')?'quote':null);
+      return profile('local','compare',has('estimate')?'quote':'call',has('estimate') && has('phone')?'call':null);
+    }
+    if(trial) return profile('saas','trial','activation',has('demoButton')?'demo':null);
+    if(expert) return profile('consulting','compare',offer || 'chat',offer && has('whatsapp')?'chat':null);
+    if(/^(how to |what is |hoe |wat is |¿?(cómo |qué es ))/i.test(title)){
+      signals.add('question');
+      return profile('unknown','learn','read');
+    }
+    return profile('unknown','unknown',null);
+  }
+  return {observe,result};
+}
+
 function landingSample(){
+  const strategy=strategySample();
   const flags={benefit:false,authority:false,terms:false,proof:false,outcome:false,actions:0};
   let opening=650;
   function observe(node,a){
+    strategy.observe(node,a);
     const t=node.tagName;
     if(a.disabled===undefined && ((t==='a' && a.href) || t==='button' || (t==='input' && /^(submit|button)$/i.test(a.type)))){
       const label=t==='input' ? a.value||'' : anchor(node,a);
@@ -54,7 +108,7 @@ function landingSample(){
     flags.proof ||= /\b(trusted by \d[\d.,]*\+? (?:websites|customers|organizations|teams)|\d[\d.,]*\+? (?:paying customers|betalende klanten|clientes de pago)|reviews?|testimonials?|case stud(?:y|ies)|klantervaringen|klantverhalen|ervaringen|reseñas|opiniones|testimonios|casos de éxito)\b/i.test(text);
     flags.outcome ||= /\b(you(?: will|’ll|'ll) receive|confirmation|next steps?|bevestiging|je ontvangt|u ontvangt|vervolgstap|recibirás|confirmación|siguientes pasos)\b/i.test(text);
   }
-  return {observe,flags};
+  return {observe,flags,strategy};
 }
 function inspect({ html, final_url, truncated }) {
   const url = new URL(final_url);
@@ -177,7 +231,8 @@ function inspect({ html, final_url, truncated }) {
           ) {
             link.hash = '';
             const text = label + ' ' + link.pathname;
-            const active = isAction(label, link.pathname) && !/(^|\.)(facebook|instagram|linkedin|twitter|youtube|x)\.com$/i.test(link.hostname);
+            const active = link.href!==url.href &&
+              isAction(label,link.origin===url.origin ? link.pathname : '') && !/(^|\.)(facebook|instagram|linkedin|twitter|youtube|x)\.com$/i.test(link.hostname);
             if (link.origin === url.origin && link.href !== url.href) {
               const priority = active ? 3 : /service|product|dienst|producto|invest|fund|account|plan|tarief|fees/i.test(text) ? 2 : 1;
               p.discovery.set(link.href, Math.max(priority,p.discovery.get(link.href)||0));
@@ -201,6 +256,7 @@ function inspect({ html, final_url, truncated }) {
     for (let i = (node.childNodes?.length || 0) - 1; i >= 0; i--)
       stack.push([node.childNodes[i], form, region, ignore, main]);
   }
+  p.strategy=(hasMain?mainSample:bodySample).strategy.result();
   p.landing=(hasMain?mainSample:bodySample).flags;
   p.linksLimited=p.discovery.size>=250;
   p.tags = [...signals];
