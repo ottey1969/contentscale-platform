@@ -440,3 +440,28 @@ test('English workspace terminology is independent of report language',async()=>
  assert.match(auditPage.text,/<option selected>EN<\/option>/);
  assert.match(auditPage.text,/Sitemap &amp; internal links/);
 });
+
+test('landing signals separate the opening, decision and follow-up without retaining copy',async()=>{
+  const result=await audit('example.org',async url=>({final_url:url,html:
+    '<nav>Reviews</nav><main><h1>Bespaar tijd</h1><p>Gecertificeerd team. Bekijk de kosten.</p>'+
+    '<button>Vraag een offerte aan</button><p>Je ontvangt een bevestiging. PrivateMarker</p>'+
+    '<p hidden>Reviews</p><script>reviews</script><div aria-hidden="true">testimonials</div></main>'}));
+  const s=result.pages[0].landing;
+  assert.equal(s.benefit,true);
+  assert.equal(s.authority,true);
+  assert.equal(s.terms,true);
+  assert.equal(s.proof,false);
+  assert.equal(s.outcome,true);
+  assert.equal(s.actions,1);
+  assert.doesNotMatch(JSON.stringify(s),/PrivateMarker|Bespaar/);
+});
+test('terms below the action are not pre-action proof and hidden controls do not count',async()=>{
+  const result=await audit('example.org',async url=>({final_url:url,truncated:true,html:
+    '<main><button>Comprar</button><button disabled>Comprar</button><p>Precio y garantía</p>'+
+    '<p>Opiniones de clientes</p><footer>Certificado</footer></main>'}));
+  const s=result.pages[0].landing;
+  assert.equal(s.terms,false);
+  assert.equal(s.proof,true);
+  assert.equal(s.authority,false);
+  assert.equal(s.actions,1);
+});

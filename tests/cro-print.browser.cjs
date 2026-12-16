@@ -48,6 +48,13 @@ test('inventory scope, registration advice and A4 output in all report languages
   await page.waitForFunction(()=>document.querySelector('#selectedRun').textContent==='Audit selection');
   assert.equal(await page.$eval('#selectionProgress',p=>p.hidden),true);
   await page.evaluate(r=>window.show({...r,omit:[]}),result);
+  assert.equal((await page.$$('.landingChecks details')).length,6);
+  await page.setViewport({width:390,height:844});
+  await page.select('.landingChecks select','1');
+  assert.ok(await page.$eval('.landingChecks',el=>el.scrollWidth<=el.clientWidth+1));
+  await page.setViewport({width:800,height:600});
+  assert.equal(await page.$eval('.landingChecks select',s=>s.selectedIndex),1);
+  assert.equal(await page.$eval('.closer textarea',e=>e.value),'');
   assert.equal((await page.$$('.closer tbody tr')).length,6);
   await page.select('.closer select','0');
   assert.match(await page.$eval('.closer .clTotal',el=>el.textContent),/0 of 6/);
@@ -78,6 +85,8 @@ test('inventory scope, registration advice and A4 output in all report languages
   await page.emulateMediaType('print');
   for (const [lang,word] of [['EN','registration'],['ES','registro'],['NL','registratie']]) {
     await page.select('#lang',lang);
+    assert.equal(await page.$eval('.landingChecks',e=>e.lang),lang.toLowerCase());
+    assert.equal(await page.$eval('.landingChecks',e=>getComputedStyle(e).display),'none');
     const text = await page.$eval('#report',e=>e.innerText);
     assert.ok(text.includes('Explore services') && text.includes('HTML main'));
     assert.ok(text.includes(word) && text.includes('sign_up'));
