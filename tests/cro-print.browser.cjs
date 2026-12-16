@@ -347,3 +347,42 @@ test('CRO assessment separates route findings and keeps practice offline',async 
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert.equal(calls,0);
 });
+
+test('authenticated Quick Audit previews input and only sends reviewed copy on request',async t=>{
+  const app=require('express')(),key='t'.repeat(32),exp=String(Date.now()+120000);
+  const read=async url=>({final_url:url,html:'<main><h1>Improve your workflow for teams</h1><button>Book demo</button></main>'});
+  require('../src/cro-audit.cjs').register(app,key,read);
+  require('../src/conversion-profile.cjs').register(app,{query:async()=>({rows:[{version:1,profile:{model:'Software',audience:'Teams',primary:'Demo'}}]})},key);
+  const server=app.listen(0,'127.0.0.1');
+  t.after(()=>server.close());
+  const browser=await require('puppeteer').launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',args:['--no-sandbox']});
+  t.after(()=>browser.close());
+  const page=await browser.newPage(),origin='http://127.0.0.1:'+server.address().port;
+  await page.setViewport({width:390,height:840});
+  await page.setCookie({name:'gf_admin',value:exp+'.'+require('../src/owner-session.cjs').sign(key,exp),url:origin});
+  await page.goto(origin+'/owner/cro');
+  await page.evaluate(r=>window.show({...r,omit:[]}),await audit('nl.contentscale.site',read));
+  let sent;
+  await page.setRequestInterception(true);
+  page.on('request',req=>{
+    if(req.url().endsWith('/cro-copy')&&JSON.parse(req.postData()).review){
+      sent=JSON.parse(req.postData());
+      return req.respond({contentType:'application/json',body:JSON.stringify({suggestions:[
+        {kind:'cta',source:'Book demo',why:'Explain the next step',draft:'Schedule a demo',verify:'Check delivery'}]})});
+    }
+    return req.continue();
+  });
+  await page.click('.landingChecks button');
+  await page.waitForSelector('.landingChecks textarea',{timeout:5000});
+  assert.equal(sent,undefined);
+  assert.equal(await page.$eval('.landingChecks input',e=>e.value),'Software');
+  await page.type('.landingChecks textarea','Updated ');
+  await page.click('.landingChecks button:not([hidden])');
+  await page.waitForSelector('.landingChecks article',{timeout:5000});
+  assert.match(sent.copy,/Updated/);
+  assert.match(await page.$eval('.landingChecks article',e=>e.textContent),/Schedule a demo/);
+  assert.ok(await page.$eval('.landingChecks',e=>e.scrollWidth<=e.clientWidth+1));
+  assert.equal(await page.$eval('.closer textarea',e=>e.value),'');
+  await page.emulateMediaType('print');
+  assert.equal(await page.$eval('.landingChecks',e=>getComputedStyle(e).display),'none');
+});

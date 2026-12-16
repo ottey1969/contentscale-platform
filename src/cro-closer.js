@@ -17,6 +17,77 @@ const croCloser=(()=>{
     el.textContent=text;
     return el;
   }
+  function copyReview(page,index,tr){
+    const box=node('div'),start=node('button',tr('Prepare AI review','AI-analyse voorbereiden','Preparar análisis de IA'));
+    start.type='button';
+    box.style.cssText='margin-top:16px;border-top:2px solid #00685f;padding:16px 0;overflow-wrap:anywhere';
+    const status=node('p'),editor=node('div'),output=node('div');
+    status.setAttribute('role','status');
+    box.append(node('h3',tr('Landing page copy','Landingspaginatekst','Texto de la página')),start,status,editor,output);
+    async function post(route,payload){
+      const r=await fetch('/api/owner/'+route,{method:'POST',headers:{'Content-Type':'application/json','X-CS-Profile':'1'},body:JSON.stringify(payload)});
+      if(!r.ok)throw Error(String(r.status));
+      return r.json();
+    }
+    start.onclick=async()=>{
+      start.disabled=true;
+      status.textContent=tr('Loading…','Laden…','Cargando…');
+      const [preview,profile]=await Promise.all([
+        post('cro-copy',{url:page.url}).catch(()=>null),
+        post('cro-profile',{site:new URL(page.url).hostname}).catch(()=>null)
+      ]);
+      start.hidden=true;
+      const fields={};
+      const run=node('button',tr('Review with Gemini','Analyseer met Gemini','Analizar con Gemini'));
+      run.type='button';
+      editor.append(node('p',tr('Review this excerpt and the profile. Only these fields and the report language go to Gemini. Remove names and private data first. Drafts are temporary.',
+        'Controleer het fragment en profiel. Alleen deze velden en de rapporttaal gaan naar Gemini. Verwijder namen en privégegevens. Concepten zijn tijdelijk.',
+        'Revisa el fragmento y el perfil. Solo estos campos y el idioma del informe se envían a Gemini. Quita nombres y datos privados. Los borradores son temporales.')));
+      for(const [key,label] of [['model',tr('Offer','Aanbod','Oferta')],['audience',tr('Audience','Doelgroep','Público')],['primary',tr('Goal','Conversiedoel','Objetivo')],['copy',tr('Page excerpt','Paginafragment','Fragmento')]]){
+        const el=fields[key]=node(key==='copy'?'textarea':'input'),wrap=node('label',label);
+        el.style.cssText='display:block;box-sizing:border-box;width:100%;margin:4px 0 12px;'+(key==='copy'?'height:12rem':'');
+        el.maxLength=key==='copy'?6000:200;
+        el.autocomplete='off';
+        el.value=key==='copy'?preview?.copy||'':profile?.[key]||'';
+        el.oninput=()=>{output.replaceChildren();status.textContent=''};
+        wrap.append(el);
+        editor.append(wrap);
+      }
+      status.textContent=preview?.copy && profile?.primary?'':tr('Fill in any missing fields.','Vul ontbrekende velden aan.','Completa los campos que faltan.');
+      editor.append(run);
+      editor.after(status);
+      run.onclick=async()=>{
+        const input=Object.fromEntries(Object.entries(fields).map(([k,el])=>[k,el.value.trim()]));
+        if(Object.values(input).some(v=>!v)||input.copy.replace(/\s+/g,' ').length<20){
+          status.textContent=tr('Complete all fields and provide at least 20 characters of copy.','Vul alles in en gebruik minstens 20 tekens paginatekst.','Completa los campos y usa al menos 20 caracteres de texto.');
+          return;
+        }
+        run.disabled=true;
+        for(const el of Object.values(fields))el.readOnly=true;
+        output.replaceChildren();
+        status.textContent=tr('Reviewing…','Analyseren…','Analizando…');
+        try{
+          const {suggestions}=await post('cro-copy',{...input,review:true,lang:['EN','NL','ES'][index]});
+          status.textContent=suggestions.length?tr('Drafts for testing. Verify all claims.','Testvoorstellen. Controleer alle claims.','Propuestas para probar. Comprueba cada afirmación.'):
+            tr('No supported suggestions.','Geen onderbouwde voorstellen.','Sin propuestas fundamentadas.');
+          const names={headline:tr('Headline','Kop','Título'),offer:tr('Value proposition','Waardepropositie','Propuesta de valor'),cta:tr('Button','Knoptekst','Botón'),objection:tr('Objection','Bezwaar','Objeción')};
+          for(const s of suggestions){
+            const card=node('article');
+            card.style.cssText='background:#eff7f6;color:#163c40;padding:14px;border-radius:10px;margin:12px 0';
+            card.append(node('h4',names[s.kind]),node('blockquote',s.source),node('p',s.why),node('strong',s.draft),node('p',s.verify));
+            output.append(card);
+          }
+        }catch(e){
+          status.textContent=e.message==='503'?tr('Gemini is not configured.','Gemini is niet ingesteld.','Gemini no está configurado.'):
+            tr('Review unavailable. Try again.','Analyse niet beschikbaar. Probeer opnieuw.','Análisis no disponible. Inténtalo de nuevo.');
+        }finally{
+          run.disabled=false;
+          for(const el of Object.values(fields))el.readOnly=false;
+        }
+      };
+    };
+    return box;
+  }
   function landing(pages,index){
     const panel=node('section');
     panel.className='tools landingChecks';
@@ -68,6 +139,7 @@ const croCloser=(()=>{
         detail.append(summary,node('p',what+' · '+(found?tr('Detected','Gevonden','Detectado'):tr('Not detected in sample','Niet herkend in fragment','No detectado en la muestra'))),node('p',advice));
         body.append(detail);
       });
+      body.append(copyReview(p,index,tr));
     }
     select.onchange=draw;
     draw();

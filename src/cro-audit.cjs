@@ -256,11 +256,12 @@ function register(app, key, read) {
       'X-Robots-Tag': 'noindex',
       'Referrer-Policy': 'no-referrer',
       'Content-Security-Policy':
-        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+        "default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
     });
     if (!ownerSessionValid(req, key)) return res.sendStatus(404);
     next();
   };
+  require('./cro-copy.cjs').registerCopy(app,guard,read||fetchPublicGrowthHtml,target);
   app.get('/owner/cro-closer.js',guard,(_req,res)=>res.sendFile(__dirname+'/cro-closer.js',{cacheControl:false}));
   require('./cro-workspace.cjs').register(app,guard);
   let busy = false;
