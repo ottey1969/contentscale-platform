@@ -14,6 +14,12 @@
   let downloadUrl;
   const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), value => value.toString(16).padStart(2, '0')).join('');
   const element = id => document.getElementById(id);
+  // The Free Growth result shows the same readable brief, without the Pre-Write form (owner 2026-12-16).
+  if (window.prewriteEmbedOnly) {
+    window.renderPrewriteReadable = (box, editor, result, options) => renderReadable(editor, result, box, options || {});
+    document.dispatchEvent(new Event('prewrite-readable-ready'));
+    return;
+  }
   // A different document URL makes each revision load its own brief and form state.
   const openRevision = revisionKey => location.replace(root + '/r?lang=' + lang + (new URLSearchParams(location.search).get('rl') === '1' ? '&rl=1' : '') + '&revision=' + Date.now() + '#' + revisionKey);
   // Switching language keeps the brief (its private key in the address) and the half-filled form (owner 2026-11-29).
@@ -271,12 +277,12 @@
     }
   }
   // The brief in plain words above the copy buttons: for the owner and for a human writer (owner 2026-11-29).
-  function renderReadable(editor, result) {
-    const box = element('brief-readable'), t = window.prewriteReadable;
+  function renderReadable(editor, result, target, options = {}) {
+    const box = target || element('brief-readable'), t = window.prewriteReadable;
     if (!box || !t) return;
     const b = Object.assign({}, editor || {}, result.brief || {});
     box.replaceChildren();
-    if (!result.growth_url) addText(box, 'p', t.intro).className = 'note';
+    if (!result.growth_url && !result.growth) addText(box, 'p', t.intro).className = 'note';
     const arr = value => Array.isArray(value) ? value.filter(x => x !== null && x !== undefined && x !== '') : [];
     const str = value => typeof value === 'string' ? value.trim() : '';
     const section = title => addText(box, 'h3', title);
@@ -289,6 +295,49 @@
     // What a reader would stumble over, right after the decision (owner 2026-12-14, "Kwaliteit + presentatie").
     const flags = arr(b.brief_review?.flags).map(f => f && f.message).filter(Boolean);
     if (flags.length && t.review) { section(t.review); list(flags); }
+    // Free Growth: the ranking pages serve another audience than this page (owner 2026-12-16, "melden + betere zoekvraag").
+    const audience = b.growth_audience_check;
+    if (audience && audience.same_audience === false && t.audience) {
+      const warn = document.createElement('div'); warn.className = 'not-passed audience-check';
+      addText(warn, 'strong', t.audience);
+      if (str(audience.page_audience) || str(audience.ranking_audience)) pairs([[t.audiencePage, str(audience.page_audience)], [t.audienceRanking, str(audience.ranking_audience)]], warn);
+      if (str(audience.why)) addText(warn, 'p', audience.why);
+      addText(warn, 'p', t.audienceAdvice);
+      const queries = arr(audience.better_queries).map(textOf).filter(Boolean);
+      if (queries.length) {
+        addText(warn, 'p', t.betterQueries + ':');
+        const ul = document.createElement('ul');
+        for (const q of queries) {
+          const li = document.createElement('li');
+          const href = typeof options.questionLink === 'function' ? options.questionLink(q) : '';
+          if (href) { const a = addText(li, 'a', q); a.href = href; } else li.textContent = q;
+          ul.append(li);
+        }
+        warn.append(ul);
+      }
+      box.append(warn);
+    }
+    const aiAnchor = document.createComment('ai');
+    box.append(aiAnchor);
+    // An existing page: what stays and what changes where (an EXPAND or OPTIMIZE brief).
+    const changes = arr(b.surgical_changes).filter(x => x && str(x.change));
+    const keepSections = arr(b.preserve_sections).map(textOf).filter(Boolean);
+    if (!create && t.changes && (changes.length || keepSections.length)) {
+      section(t.changes);
+      changes.forEach((x, i) => {
+        addText(box, 'h4', (i + 1) + '. ' + (str(x.where) || t.where));
+        addText(box, 'p', x.change);
+        if (str(x.why)) addText(box, 'p', t.changeWhy + ': ' + x.why).className = 'note';
+        if (str(x.complete_when)) addText(box, 'p', t.doneWhen + ': ' + x.complete_when).className = 'note';
+      });
+      if (keepSections.length) { addText(box, 'h4', t.keep); list(keepSections); }
+    }
+    // The GRAAF ContentScore findings of the page, taken into the brief automatically (owner 2026-12-16).
+    const graaf = b.growth_context?.graaf;
+    if (graaf && arr(graaf.recommendations).length && t.graaf) {
+      section(t.graaf + (Number.isFinite(graaf.score) ? ' · ' + graaf.score + '/100' : ''));
+      list(arr(graaf.recommendations).map(r => [r.title, r.priority ? '(' + r.priority + ')' : '', r.action ? '— ' + r.action : ''].filter(Boolean).join(' ')));
+    }
     const m = b.meta_package || {};
     section(t.page);
     pairs([[t.h1, m.h1 || b.recommended_title_h1 || ''], [t.title, m.seo_title || ''], [t.description, m.meta_description || ''], [t.slug, m.url_slug || ''],
@@ -391,6 +440,7 @@
       str(typeof b.ai_overview_citation_strategy === 'string' ? b.ai_overview_citation_strategy : '')].filter(Boolean);
     const hostOf = u => { try { return new URL(String(u)).hostname.replace(/^www\./, '').toLowerCase(); } catch { return String(u || '').replace(/^https?:\/\//i, '').replace(/\/.*$/, '').replace(/^www\./, '').toLowerCase(); } };
     const own = result.website ? hostOf(result.website) : '';
+    const aiFrom = box.childNodes.length;
     if (ai || aioGap.length) {
       section(t.ai);
       const names = { google_aio: 'Google AI Overview / Gemini', chatgpt: 'ChatGPT Search', perplexity: 'Perplexity', claude: 'Claude', copilot: 'Microsoft Copilot' };
@@ -423,6 +473,9 @@
         if (needs.length) { addText(box, 'p', t.citedBy ? t.citedBy.replace('§', names[key].split(' /')[0]) : t.aiGap + ':').className = 'label'; list(needs); }
       }
     }
+    // Free Growth puts the AI citation gaps first, right after the decision (owner 2026-12-16: "met nadruk op ai en citation gaps").
+    if (result.growth) { const moved = Array.from(box.childNodes).slice(aiFrom); aiAnchor.after(...moved); }
+    aiAnchor.remove();
     const links = arr(b.internal_link_targets).filter(x => x && x.link_to);
     if (links.length) { section(t.links); list(links.map(x => (x.anchor_text ? x.anchor_text + ' → ' : '') + x.link_to + (str(x.why || x.reason) ? ' (' + str(x.why || x.reason) + ')' : ''))); }
     const external = arr(b.external_link_targets).filter(x => x && (x.exact_url || x.url));
