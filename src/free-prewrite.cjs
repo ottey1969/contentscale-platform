@@ -1103,7 +1103,7 @@ async function growthBriefResult(pool, key) {
 function readableEmbed(lang) {
   const l = Object.hasOwn(texts, lang) ? lang : 'en';
   return '<script>window.prewriteEmbedOnly=true;window.prewriteQuality=' + JSON.stringify(qualityTexts[l]) + ';window.prewriteOffers=' + JSON.stringify(offerTexts[l]) +
-    ';window.prewriteReadable=' + JSON.stringify(readableTexts[l]) + ';window.prewriteIntentTexts=' + JSON.stringify({ ...currentIntentTexts[l], labels: Object.fromEntries(intents.slice(1).map((value, index) => [value, intentLabels[l][index + 2]])) }) +
+    ';window.prewriteReadable=' + JSON.stringify(readableTexts[l]) + ';window.prewriteFailures=' + JSON.stringify(failureTexts[l]) + ';window.prewriteSteps=' + JSON.stringify(stepTexts[l]) + ';window.prewriteIntentTexts=' + JSON.stringify({ ...currentIntentTexts[l], labels: Object.fromEntries(intents.slice(1).map((value, index) => [value, intentLabels[l][index + 2]])) }) +
     ';</script><script src="/free-prewrite.js?v=' + assetVersion('free-prewrite.js') + '" defer></script>';
 }
 module.exports = { __test: { view, reportTexts: readableTexts, aiFieldsHtml: lang => aiFields(lang) }, aiChecked, briefLanguageOf, withPerplexityAnswer, cleanTopic, prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug, generatorResponse, startGrowthBrief, growthBriefResult, readableEmbed };
