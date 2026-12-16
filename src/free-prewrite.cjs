@@ -119,7 +119,7 @@ const offerTexts = {
     no_relevant_offer_observed: 'No se encontraron ofertas relevantes en las páginas consultadas.', discovery_failed: 'No se pudieron leer las páginas encontradas.', discovery_incomplete: 'Todavía faltan datos del sitio.', relevant_offer_observed: 'Se han consultado estas páginas. Compruebe el funcionamiento y las condiciones de acceso antes de hacer afirmaciones.' }
 };
 const readableTexts = {
-  en: { aiNotUsed: "Answer received but not used", newPageCite: "New page: not published yet, so it cannot be cited yet.", citedOther: "Your site is cited, with another page", aiReasons: {"prompt_echo": "The pasted text is the research prompt, not the answer. Paste only the answer of the AI system.", "source_not_chosen": "Choose where this Google answer comes from: Google AI Overview or Gemini.", "source_conflict": "\"No AI Overview shown\" is selected, but there is text in the field.", "too_short": "Too short to be an AI answer.", "placeholder": "This is a placeholder, not an AI answer.", "query_only": "This is only the question, not the answer.", "context_contaminated": "The answer mentions ContentScale’s own workflow, so it came from a chat that knew the task. Ask the question in a new chat."}, intro: 'The brief in plain words, one topic per block, for you and for a writer or editor. Copy brief and Download below give the full brief, which an AI can also use.',
+  en: { audience: 'Google shows pages for another audience', audiencePage: 'Your page is for', audienceRanking: 'The ranking pages are for', audienceAdvice: 'Their topics are not advice for your page. Check the page with a search your own customers use.', betterQueries: 'Check your page with one of these searches', changes: 'What to change on your page', where: 'On the page', changeWhy: 'Why', doneWhen: 'Done when', keep: 'Keep as it is', graaf: 'GRAAF ContentScore: fix these on the page', aiNotUsed: "Answer received but not used", newPageCite: "New page: not published yet, so it cannot be cited yet.", citedOther: "Your site is cited, with another page", aiReasons: {"prompt_echo": "The pasted text is the research prompt, not the answer. Paste only the answer of the AI system.", "source_not_chosen": "Choose where this Google answer comes from: Google AI Overview or Gemini.", "source_conflict": "\"No AI Overview shown\" is selected, but there is text in the field.", "too_short": "Too short to be an AI answer.", "placeholder": "This is a placeholder, not an AI answer.", "query_only": "This is only the question, not the answer.", "context_contaminated": "The answer mentions ContentScale’s own workflow, so it came from a chat that knew the task. Ask the question in a new chat."}, intro: 'The brief in plain words, one topic per block, for you and for a writer or editor. Copy brief and Download below give the full brief, which an AI can also use.',
     decision: 'What to do', create: 'New page', expand: 'Expand the existing page', page: 'Page', h1: 'H1 (main heading)', title: 'SEO title', description: 'Meta description', slug: 'Address',
     intent: 'Search intent', opening: 'Start the page with this answer', takeaways: 'Key takeaways', who: 'Who it is for', why: 'Why it matters', facts: 'Quick facts',
     outline: 'Page plan: sections in this order', words: 'about § words', cover: 'Cover', hook: 'Sentence AI systems can quote',
@@ -129,7 +129,7 @@ const readableTexts = {
     questions: 'Questions to answer on the page', faqIdeas: 'More FAQ ideas', eeat: 'Evidence and trust (E-E-A-T)', trust: 'Trust signals', experience: 'Experience to include', leads: 'Source leads from AI answers: not verified, check before use',
     balance: 'Balanced view', limits: 'Limitations', notFor: 'Not for', compare: 'Comparisons', useCases: 'Use cases', conclusion: 'Conclusion', recap: 'Recap', outlook: 'Outlook', recommendation: 'Recommendation',
     verify: 'Check before you write it down', plan: 'Steps', gain: 'What this page adds', gainOwner: 'your practice', gainSingle: 'only § mentions this', gainNone: 'in none of the AI answers', gainUnder: 'under', review: 'Check before you use this brief', overlap: 'Which AI cites which site', overlapNote: 'Sites cited by more than one AI are the ones to beat (or yours, if one of them is your site).', checkedNumbers: 'Numbers found on a source page', foundOn: 'found on', noOfficial: 'Fewer than 2 official sources were found. Add an official source (government, standards body, official documentation) before you state a fact that needs one.' },
-  nl: { aiNotUsed: "Antwoord ontvangen maar niet gebruikt", newPageCite: "Nieuwe pagina: nog niet gepubliceerd, dus nog niet te citeren.", citedOther: "Uw site wordt geciteerd, met een andere pagina", aiReasons: {"prompt_echo": "De geplakte tekst is de onderzoeksprompt, niet het antwoord. Plak alleen het antwoord van het AI-systeem.", "source_not_chosen": "Kies waar dit Google-antwoord vandaan komt: Google AI Overview of Gemini.", "source_conflict": "\"Geen AI Overview getoond\" is gekozen, maar er staat tekst in het veld.", "too_short": "Te kort voor een AI-antwoord.", "placeholder": "Dit is een invultekst, geen AI-antwoord.", "query_only": "Dit is alleen de vraag, niet het antwoord.", "context_contaminated": "Het antwoord noemt de werkwijze van ContentScale zelf, dus het kwam uit een chat die de opdracht kende. Stel de vraag in een nieuwe chat."}, intro: 'De brief in gewone woorden, per onderwerp, voor u en voor een schrijver of redacteur. Kopieer brief en Download hieronder geven de volledige brief, die ook een AI kan gebruiken.',
+  nl: { audience: 'Google toont pagina’s voor een ander publiek', audiencePage: 'Uw pagina is voor', audienceRanking: 'De pagina’s in Google zijn voor', audienceAdvice: 'Hun onderwerpen zijn geen advies voor uw pagina. Controleer de pagina met een zoekopdracht van uw eigen klanten.', betterQueries: 'Controleer uw pagina met een van deze zoekopdrachten', changes: 'Wat u op uw pagina aanpast', where: 'Op de pagina', changeWhy: 'Waarom', doneWhen: 'Klaar als', keep: 'Laat zoals het is', graaf: 'GRAAF ContentScore: los dit op de pagina op', aiNotUsed: "Antwoord ontvangen maar niet gebruikt", newPageCite: "Nieuwe pagina: nog niet gepubliceerd, dus nog niet te citeren.", citedOther: "Uw site wordt geciteerd, met een andere pagina", aiReasons: {"prompt_echo": "De geplakte tekst is de onderzoeksprompt, niet het antwoord. Plak alleen het antwoord van het AI-systeem.", "source_not_chosen": "Kies waar dit Google-antwoord vandaan komt: Google AI Overview of Gemini.", "source_conflict": "\"Geen AI Overview getoond\" is gekozen, maar er staat tekst in het veld.", "too_short": "Te kort voor een AI-antwoord.", "placeholder": "Dit is een invultekst, geen AI-antwoord.", "query_only": "Dit is alleen de vraag, niet het antwoord.", "context_contaminated": "Het antwoord noemt de werkwijze van ContentScale zelf, dus het kwam uit een chat die de opdracht kende. Stel de vraag in een nieuwe chat."}, intro: 'De brief in gewone woorden, per onderwerp, voor u en voor een schrijver of redacteur. Kopieer brief en Download hieronder geven de volledige brief, die ook een AI kan gebruiken.',
     decision: 'Wat te doen', create: 'Nieuwe pagina', expand: 'Bestaande pagina uitbreiden', page: 'Pagina', h1: 'H1 (hoofdkop)', title: 'SEO-titel', description: 'Metabeschrijving', slug: 'Adres',
     intent: 'Zoekintentie', opening: 'Begin de pagina met dit antwoord', takeaways: 'Belangrijkste punten', who: 'Voor wie', why: 'Waarom het ertoe doet', facts: 'Korte feiten',
     outline: 'Paginaplan: secties in deze volgorde', words: 'ca. § woorden', cover: 'Behandel', hook: 'Zin die AI-systemen kunnen citeren',
@@ -139,7 +139,7 @@ const readableTexts = {
     questions: 'Vragen die de pagina beantwoordt', faqIdeas: 'Meer FAQ-ideeën', eeat: 'Bewijs en vertrouwen (E-E-A-T)', trust: 'Vertrouwenssignalen', experience: 'Ervaring om op te nemen', leads: 'Bronnen uit AI-antwoorden: niet gecontroleerd, eerst nakijken',
     balance: 'Eerlijk beeld', limits: 'Beperkingen', notFor: 'Niet voor', compare: 'Vergelijkingen', useCases: 'Toepassingen', conclusion: 'Conclusie', recap: 'Samenvatting', outlook: 'Vooruitblik', recommendation: 'Aanbeveling',
     verify: 'Controleer dit voordat u het opschrijft', plan: 'Stappen', gain: 'Wat deze pagina toevoegt', gainOwner: 'uw praktijk', gainSingle: 'alleen § noemt dit', gainNone: 'staat in geen enkel AI-antwoord', gainUnder: 'onder', review: 'Controleer dit voordat u de brief gebruikt', overlap: 'Welke AI welke site citeert', overlapNote: 'Sites die door meer dan één AI worden geciteerd, zijn de sites om te verslaan (of van u, als er een van u bij zit).', checkedNumbers: 'Getallen gevonden op een bronpagina', foundOn: 'gevonden op', noOfficial: 'Er zijn minder dan 2 officiële bronnen gevonden. Voeg een officiële bron toe (overheid, norminstantie, officiële documentatie) voordat u een feit noemt dat er een nodig heeft.' },
-  es: { aiNotUsed: "Respuesta recibida pero no usada", newPageCite: "Página nueva: aún no publicada, así que todavía no se puede citar.", citedOther: "Su sitio se cita, con otra página", aiReasons: {"prompt_echo": "El texto pegado es el prompt de investigación, no la respuesta. Pegue solo la respuesta del sistema de IA.", "source_not_chosen": "Elija de dónde viene esta respuesta de Google: Google AI Overview o Gemini.", "source_conflict": "Está elegido \"No se mostró AI Overview\", pero hay texto en el campo.", "too_short": "Demasiado corto para ser una respuesta de IA.", "placeholder": "Es un texto de relleno, no una respuesta de IA.", "query_only": "Es solo la pregunta, no la respuesta.", "context_contaminated": "La respuesta menciona el flujo de trabajo de ContentScale, así que viene de un chat que conocía la tarea. Haga la pregunta en un chat nuevo."}, intro: 'El brief en palabras sencillas, un tema por bloque, para usted y para un redactor o editor. Copiar brief y Descargar abajo dan el brief completo, que también puede usar una IA.',
+  es: { audience: 'Google muestra páginas para otro público', audiencePage: 'Su página es para', audienceRanking: 'Las páginas de Google son para', audienceAdvice: 'Sus temas no son un consejo para su página. Compruebe la página con una búsqueda de sus propios clientes.', betterQueries: 'Compruebe su página con una de estas búsquedas', changes: 'Qué cambiar en su página', where: 'En la página', changeWhy: 'Por qué', doneWhen: 'Listo cuando', keep: 'Dejar como está', graaf: 'GRAAF ContentScore: corrija esto en la página', aiNotUsed: "Respuesta recibida pero no usada", newPageCite: "Página nueva: aún no publicada, así que todavía no se puede citar.", citedOther: "Su sitio se cita, con otra página", aiReasons: {"prompt_echo": "El texto pegado es el prompt de investigación, no la respuesta. Pegue solo la respuesta del sistema de IA.", "source_not_chosen": "Elija de dónde viene esta respuesta de Google: Google AI Overview o Gemini.", "source_conflict": "Está elegido \"No se mostró AI Overview\", pero hay texto en el campo.", "too_short": "Demasiado corto para ser una respuesta de IA.", "placeholder": "Es un texto de relleno, no una respuesta de IA.", "query_only": "Es solo la pregunta, no la respuesta.", "context_contaminated": "La respuesta menciona el flujo de trabajo de ContentScale, así que viene de un chat que conocía la tarea. Haga la pregunta en un chat nuevo."}, intro: 'El brief en palabras sencillas, un tema por bloque, para usted y para un redactor o editor. Copiar brief y Descargar abajo dan el brief completo, que también puede usar una IA.',
     decision: 'Qué hacer', create: 'Página nueva', expand: 'Ampliar la página existente', page: 'Página', h1: 'H1 (título principal)', title: 'Título SEO', description: 'Meta descripción', slug: 'Dirección',
     intent: 'Intención de búsqueda', opening: 'Empiece la página con esta respuesta', takeaways: 'Puntos clave', who: 'Para quién', why: 'Por qué importa', facts: 'Datos rápidos',
     outline: 'Plan de la página: secciones en este orden', words: 'unas § palabras', cover: 'Tratar', hook: 'Frase que los sistemas de IA pueden citar',
@@ -773,7 +773,7 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
         return res.status(202).json({ success: true });
       }
       const { rows: [quota] } = await db.query(`SELECT COUNT(*) FILTER (
-        WHERE created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC') AND ${COUNTS_TOWARD_DAILY})::int AS daily,
+        WHERE created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC') AND ${COUNTS_TOWARD_DAILY} AND to_jsonb(prewrite_briefs)->>'growth_check_id' IS NULL)::int AS daily,
         COUNT(*) FILTER (WHERE status='generating' AND created_at >= NOW() - INTERVAL '15 minutes')::int AS active
         FROM prewrite_briefs WHERE public_access_hash IS NOT NULL`);
       if ((!owner && quota.daily >= dailyLimit) || quota.active >= 2) {
@@ -846,7 +846,7 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
     const t = availabilityTexts[lang];
     try {
       const { rows: [quota] } = await pool.query(`SELECT COUNT(*) FILTER (
-        WHERE created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC') AND ${COUNTS_TOWARD_DAILY})::int AS daily,
+        WHERE created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC') AND ${COUNTS_TOWARD_DAILY} AND to_jsonb(prewrite_briefs)->>'growth_check_id' IS NULL)::int AS daily,
         COUNT(*) FILTER (WHERE status='generating' AND created_at >= NOW() - INTERVAL '15 minutes')::int AS active
         FROM prewrite_briefs WHERE public_access_hash IS NOT NULL`);
       const now = new Date();
@@ -1032,4 +1032,78 @@ async function recordWordPressApproval(pool,{id,key,snapshot,report}) {
   return result.rows[0] || null;
 }
 
-module.exports = { __test: { view, reportTexts: readableTexts, aiFieldsHtml: lang => aiFields(lang) }, aiChecked, briefLanguageOf, withPerplexityAnswer, cleanTopic, prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug, generatorResponse };
+// Free Growth: the complete brief for an existing page (owner 2026-12-16, "hetzelfde principe als de free pre write").
+// Same generator and same table as a free brief. The row carries its Growth check, so it does not count toward the free
+// Pre-Write daily total and it is opened with its own private key, from the Growth result.
+const growthColumn = new WeakMap();
+function ensureGrowthColumn(pool) {
+  if (!growthColumn.has(pool)) growthColumn.set(pool, pool.query('ALTER TABLE prewrite_briefs ADD COLUMN IF NOT EXISTS growth_check_id BIGINT')
+    .catch(error => { growthColumn.delete(pool); throw error; }));
+  return growthColumn.get(pool);
+}
+async function startGrowthBrief(pool, { generate, discover = defaultDiscover, checkId, url, keyword, language, region, aiEvidence, growthContext,
+  fetchAiAnswer = aiFetch.fetchAiAnswer, aiEnv = process.env }) {
+  if (typeof generate !== 'function') throw Object.assign(Error('No brief generator'), { code: 'UNAVAILABLE' });
+  await ensureGrowthColumn(pool);
+  const key = require('node:crypto').randomBytes(32).toString('hex');
+  const target = new URL(url);
+  const site = target.origin + '/';
+  const briefLanguage = Object.hasOwn(texts, language) ? language : 'en';
+  const briefRegion = /^[a-z]{2}$/i.test(String(region || '')) ? String(region).toLowerCase() : 'us';
+  const topic = cleanTopic(keyword).slice(0, 300);
+  const row = (await pool.query(`INSERT INTO prewrite_briefs (keyword,language,region,brief_json,status,public_site,public_access_hash,growth_check_id)
+    VALUES ($1,$2,$3,'{}','generating',$4,$5,$6) RETURNING id`, [topic, briefLanguage, briefRegion, site, hash(key), checkId])).rows[0];
+  const done = (async () => {
+    let lastStage = 'website', failure = null;
+    const evidence0 = manualEvidence(aiEvidence || {}) || manualEvidence({});
+    const checkedAi = aiChecked(evidence0, aiEnv);
+    const stage = name => { if (Object.hasOwn(STEP_OF, name)) lastStage = name; return saveProgress(pool, row.id, name, { ai: checkedAi }); };
+    try {
+      await stage('website');
+      const discovered = await discover(site);
+      // The page Growth checked is always among the pages of the site, also when the sitemap does not list it.
+      const urls = [...new Set([target.href, ...(discovered.urls || [])])];
+      const evidence = await withPerplexityAnswer(evidence0, { keyword: topic, region: briefRegion, language: briefLanguage, searchLanguage: '', env: aiEnv, fetchAiAnswer });
+      await generate({ id: row.id, site: discovered.site || site, researchOnly: false, urls, sitemapUrls: discovered.sitemap_urls || 0, keyword: topic,
+        language: briefLanguage, region: briefRegion, intentOverride: '', pricingSource: null, manualAiEvidence: evidence, stage, slug: '',
+        seedRevision: null, expertInput: null, targetUrl: target.href, growthContext });
+    } catch (error) {
+      failure = failureOf(error, lastStage);
+    } finally {
+      failure = failure || { stage: lastStage, reason: 'NO_RESULT' };
+      const failed = await pool.query(`UPDATE prewrite_briefs SET status='failed',
+        brief_json=COALESCE(brief_json,'{}'::jsonb)||jsonb_build_object('failure',$2::jsonb) WHERE id=$1 AND status='generating'`,
+        [row.id, JSON.stringify(failure)]).catch(() => null);
+      if (failed?.rowCount) console.warn('[free-growth-brief] failed brief=%s stage=%s reason=%s', row.id, failure.stage, failure.reason);
+    }
+  })();
+  return { id: row.id, key, done };
+}
+// The brief as the Growth result shows it: the readable brief, the writer instructions and the full brief to copy.
+async function growthBriefResult(pool, key) {
+  if (!/^[a-f0-9]{64}$/.test(String(key || ''))) return null;
+  await ensureProgress(pool).catch(() => {});
+  await pool.query(`UPDATE prewrite_briefs b SET status='failed', brief_json=COALESCE(b.brief_json,'{}'::jsonb)||jsonb_build_object('failure',
+      jsonb_build_object('stage',COALESCE((SELECT p.progress->>'stage' FROM free_prewrite_progress p WHERE p.brief_id=b.id),'website'),'reason','TIMEOUT'))
+    WHERE b.public_access_hash=$1 AND b.status='generating' AND b.created_at < NOW() - INTERVAL '15 minutes'`, [hash(key)]).catch(() => {});
+  const row = (await pool.query(`SELECT id,status,keyword,language,region,public_site,brief_json,published_url,created_at
+    FROM prewrite_briefs WHERE client_id IS NULL AND public_access_hash=$1`, [hash(key)])).rows[0];
+  if (!row) return null;
+  if (row.status === 'generating') return { status: 'generating', language: row.language, keyword: row.keyword, progress: await readProgress(pool, row) };
+  const v = view(row, publicBriefData);
+  const out = { status: row.status, language: row.language, keyword: row.keyword, region: row.region, website: row.public_site, target: v.target,
+    brief: v.brief, ...(v.not_passed ? { not_passed: v.not_passed } : {}), ...(v.failure ? { failure: v.failure } : {}), growth: true };
+  if (v.target) {
+    out.editor_brief = require('./prewrite-quality.cjs').writerBrief(v.brief);
+    try { out.instructions = editorInstructions(v.brief, row.public_site); } catch {}
+  }
+  return out;
+}
+// The texts the readable brief uses, for a page that shows a brief without the Pre-Write form (the Growth result).
+function readableEmbed(lang) {
+  const l = Object.hasOwn(texts, lang) ? lang : 'en';
+  return '<script>window.prewriteEmbedOnly=true;window.prewriteQuality=' + JSON.stringify(qualityTexts[l]) + ';window.prewriteOffers=' + JSON.stringify(offerTexts[l]) +
+    ';window.prewriteReadable=' + JSON.stringify(readableTexts[l]) + ';window.prewriteIntentTexts=' + JSON.stringify({ ...currentIntentTexts[l], labels: Object.fromEntries(intents.slice(1).map((value, index) => [value, intentLabels[l][index + 2]])) }) +
+    ';</script><script src="/free-prewrite.js?v=' + assetVersion('free-prewrite.js') + '" defer></script>';
+}
+module.exports = { __test: { view, reportTexts: readableTexts, aiFieldsHtml: lang => aiFields(lang) }, aiChecked, briefLanguageOf, withPerplexityAnswer, cleanTopic, prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug, generatorResponse, startGrowthBrief, growthBriefResult, readableEmbed };

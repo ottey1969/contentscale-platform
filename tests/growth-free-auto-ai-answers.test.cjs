@@ -24,3 +24,20 @@ test('missing provider key fails closed without invented AI coverage',async()=>{
  const out=await groundedGeminiAnswer({query:term,pageUrl:'https://example.org/page/',key:''});
  assert.equal(out.status,'NOT_CONFIGURED');
 });
+// Owner review 2026-12-16: the Gemini sources in a Growth brief were only vertexaisearch.cloud.google.com redirect links.
+test('Google grounding redirects become the pages they point to; unreadable redirects leave the sources',async()=>{
+ const R='https://vertexaisearch.cloud.google.com/grounding-api-redirect/';
+ const out=await groundedGeminiAnswer({query:term,pageUrl:'https://example.org/page/',key:'TEST-KEY',
+  fetchImpl:async(url,options)=>{
+   if(url===R+'AAA')return {status:302,headers:{get:()=>'https://developers.google.com/search/docs/essentials/spam-policies'}};
+   if(url===R+'BBB')return {status:302,headers:{get:()=>'https://yoast.com/scaling-content-creation/'}};
+   if(url.startsWith(R))return {status:404,headers:{get:()=>null}};
+   return {ok:true,json:async()=>({candidates:[{finishReason:'STOP',content:{parts:[{text:'Scale with briefs, a documented brand voice and human review before publishing; Google treats mass-produced pages without value as scaled content abuse.'}]},
+    groundingMetadata:{groundingChunks:[{web:{uri:R+'AAA'}},{web:{uri:R+'BBB'}},{web:{uri:R+'CCC'}}]}}]})};
+  }});
+ assert.equal(out.status,'SUCCESS');
+ const resources=out.raw.slice(out.raw.indexOf('RESOURCES:'));
+ assert.doesNotMatch(resources,/vertexaisearch/);
+ assert.match(resources,/developers\.google\.com\/search\/docs\/essentials\/spam-policies/);
+ assert.match(resources,/yoast\.com/);
+});
