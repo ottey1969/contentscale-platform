@@ -289,7 +289,7 @@
     const pairs = (rows, parent = box) => { const dl = document.createElement('dl'); for (const [k, v] of rows) if (k && v) { addText(dl, 'dt', k); addText(dl, 'dd', v); } if (dl.children.length) parent.append(dl); };
     const list = (items, ordered, parent = box) => { const el = document.createElement(ordered ? 'ol' : 'ul'); for (const item of items) if (item) addText(el, 'li', item); if (el.children.length) parent.append(el); return el; };
     const textOf = x => typeof x === 'string' ? x : (x && (x.name || x.text || x.value || x.title || x.url || x.question || x.q)) || '';
-    const create = String(b.content_decision?.recommended_treatment || '').toUpperCase() !== 'EXPAND_EXISTING_PAGE';
+    const create = !result.growth && String(b.content_decision?.recommended_treatment || '').toUpperCase() !== 'EXPAND_EXISTING_PAGE';
     section(t.decision);
     pairs([[create ? t.create : t.expand, result.target?.url || '']]);
     // What a reader would stumble over, right after the decision (owner 2026-12-14, "Kwaliteit + presentatie").
@@ -316,6 +316,58 @@
         warn.append(ul);
       }
       box.append(warn);
+    }
+    const strategy = b.growth_context?.strategy;
+    if (result.growth && strategy) {
+      const tr = (en,nl,es) => ({nl,es})[String(result.language || lang).slice(0,2)] || en;
+      const rows = arr(strategy.rows);
+      const levels = {low:tr('Low','Laag','Bajo'),medium:tr('Medium','Middel','Medio'),high:tr('High','Hoog','Alto')};
+      const states = {strong:tr('Keep','Behouden','Conservar'),weak:tr('Improve','Verbeteren','Mejorar'),
+        missing:tr('Check gap','Controleer lacune','Verificar carencia'),opportunity:tr('Opportunity','Kans','Oportunidad'),
+        unnecessary:tr('Review relevance','Toets relevantie','Revisar relevancia')};
+      const priorities = rows.filter(r=>r.action && r.status !== 'strong').slice(0,5);
+      if (priorities.length) {
+        section(tr('Priority edits','Belangrijkste verbeteringen','Mejoras prioritarias'));
+        list(priorities.map(r=>[r.where || r.topic,r.action].join(' — ')),true);
+      }
+      section(tr('Search intent and top 10','Zoekintentie en top 10','Intención y top 10'));
+      if (strategy.intent) addText(box,'p',strategy.intent);
+      addText(box,'p',tr('Organic results · comparable texts · AI answers','Organische resultaten · vergelijkbare teksten · AI-antwoorden','Resultados orgánicos · textos comparables · respuestas de IA')
+        + ' — ' + [strategy.observed,strategy.readable,strategy.answers].join(' · '));
+      addText(box,'p',tr('Positions read','Gelezen posities','Posiciones leídas')+' — '+(arr(strategy.positions).join(', ') || '—'));
+      addText(box,'p',tr('Counts show phrase matches in excerpts. A missing match does not prove a gap. Impact is an estimate.',
+        'De telling toont termen in fragmenten. Geen treffer bewijst niet dat iets ontbreekt. Impact is een inschatting.',
+        'Se cuentan términos en fragmentos. Sin coincidencia no implica ausencia. El impacto es estimado.')).className='note';
+      if (!strategy.ready || !rows.length) addText(box,'p',tr('Insufficient evidence for a prioritized comparison.','Onvoldoende bewijs voor een vergelijking met prioriteiten.','Faltan pruebas para priorizar mejoras.'));
+      if (rows.length) {
+        const scroll = document.createElement('div');
+        scroll.className='readable-table';
+        scroll.tabIndex=0;
+        const table=document.createElement('table'), head=table.insertRow();
+        for (const h of [tr('Topic','Onderwerp','Tema'),'Google',tr('Your excerpt','Jouw fragment','Tu fragmento'),'AI',tr('Assessment','Beoordeling','Evaluación')]) addText(head,'th',h);
+        const ratio=(n,total)=>total ? n+'/'+total : '—';
+        for (const r of rows) {
+          const line=table.insertRow();
+          for (const v of [r.topic,ratio(r.ranks.length,strategy.readable),r.present == null ? '—' : r.present ? tr('Found','Gevonden','Encontrado') : tr('No match','Geen treffer','Sin coincidencia'),ratio(r.systems.length,strategy.answers),states[r.status] || '—']) addText(line,'td',v);
+        }
+        scroll.append(table);
+        box.append(scroll);
+        for (const r of rows) {
+          const detail=document.createElement('details');
+          addText(detail,'summary',r.topic);
+          pairs([[tr('Terms','Termen','Términos'),r.terms.join(', ')],['Google',r.ranks.map(n=>'#'+n).join(', ')],['AI',r.systems.join(', ')],
+            [tr('Why','Waarom','Por qué'),r.why],[r.where || tr('Edit','Aanpassing','Cambio'),r.action],
+            [tr('Verify','Controleren','Verificar'),r.proof],
+            ...['Search','AI',tr('Sales','Verkoop','Ventas'),tr('Effort','Inspanning','Esfuerzo')].map((k,i)=>[k,levels[r.impact[i]]])],detail);
+          box.append(detail);
+        }
+      }
+      if (strategy.ready && strategy.gain) section(tr('From answer to sale','Van antwoord naar verkoop','De la respuesta a la venta'));
+      pairs([[tr('Original contribution','Eigen meerwaarde','Aporte original'),strategy.gain],
+        [tr('Suggested answer','Voorbeeldantwoord','Respuesta propuesta'),strategy.answer],
+        [tr('Evidence needed','Benodigd bewijs','Pruebas necesarias'),strategy.evidence],
+        [tr('Learn','Informatie','Información'),strategy.learn],[tr('Compare','Vergelijken','Comparación'),strategy.compare],
+        [tr('Next step','Vervolgstap','Próximo paso'),strategy.cta],[tr('Measure','Meten','Medición'),strategy.measure]]);
     }
     const aiAnchor = document.createComment('ai');
     box.append(aiAnchor);

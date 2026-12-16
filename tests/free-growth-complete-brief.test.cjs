@@ -85,3 +85,43 @@ test('AI sources: grounding redirects and the same page in other interface langu
   assert.match(ev.claude, /a\.example/);
   assert.equal(ev.ai_question, 'What is content at scale?');
 });
+
+{
+  const assert = require('node:assert/strict');
+  const { strategy } = require('../src/growth-free/complete-brief.cjs');
+  const pages = ['one','two','three','four','mine','one'].map((host,i)=>({rank:i+1,url:'https://'+host+'.org/'}));
+  const body = 'Editorial review and pricing. '.repeat(14);
+  const input = { pages, reads:[body,body,'','repricing '.repeat(35),body,body].map(text=>({text})),
+    own:body, answers:{chatgpt:'Pricing',gemini:'',claude:'Other'}, url:pages[4].url };
+  const plan = { intent:'Compare options', gaps:[{topic:'Pricing',terms:['pricing'],where:'Costs',action:'Explain scope',status:'weak',ranks:[99]}] };
+  test('counts observed phrases once per readable result and answer, excluding self, duplicates and partial words',()=>{
+    const s=strategy(plan,input,true);
+    assert.equal(s.readable,3);
+    assert.deepEqual(s.rows[0].ranks,[1,2]);
+    assert.deepEqual(s.rows[0].systems,['chatgpt']);
+    assert.equal(s.answers,2);
+    assert.equal(s.rows[0].present,true);
+    assert.equal(s.rows[0].action,'Explain scope');
+  });
+  test('unknown target or mismatched audience cannot trigger competitor edits',()=>{
+    for(const s of [strategy(plan,input,false),strategy(plan,{...input,own:''},true),strategy(plan,input,null)]){
+      assert.equal(s.rows[0].action,'');
+    }
+  });
+  test('ignore unsupported fields, URLs and numeric claims in generated advice',()=>{
+    const s=strategy({...plan,cta:'https://bad.org',gain:'Increase by 90%',secret:'hidden'},input,true);
+    assert.equal(s.cta,'');
+    assert.equal(s.gain,'');
+    assert.equal(s.secret,undefined);
+  });
+  test('Growth export includes measured evidence but not raw model fields or page bodies',()=>{
+    const { applyTarget, growthContext, promptBlock } = require('../src/growth-free/complete-brief.cjs');
+    const ctx = growthContext({url:input.url});
+    assert.match(promptBlock(ctx,body),/growth_strategy/);
+    const result = applyTarget({growth_strategy:plan,growth_audience_check:{same_audience:true}},ctx,input);
+    assert.equal(result.growth_strategy,undefined);
+    const writer = require('../src/prewrite-quality.cjs').writerBrief(result);
+    assert.deepEqual(writer.growth_context.strategy.rows[0].ranks,[1,2]);
+    assert.ok(!JSON.stringify(writer).includes(body));
+  });
+}
