@@ -687,3 +687,27 @@ test('shop stages require supporting evidence and exclude inactive controls',asy
     assert.deepEqual([s.model,s.intent,s.primary??s.check??null],[primary?'shop':'unknown',intent,primary],body);
   }
 });
+
+async function storeProfile(body) {
+  const {pages}=await audit('example.org',async url=>({final_url:url,html:'<main>'+body+'</main>'}));
+  return pages[0].strategy;
+}
+test('distinct quick add cards identify a collection',async()=>{
+  const s=await storeProfile(['a','b'].map(id=>'<article><a href="/products/'+id+'">€25</a><button>Quick add</button></article>').join(''));
+  assert.equal(s.intent,'catalog');
+  assert.ok(s.evidence.includes('quick'));
+});
+test('product with duplicated purchase buttons and recommendations keeps its variant step',async()=>{
+  const s=await storeProfile('<section data-section-type="main-product">$50 20% off Free shipping Final sale<aside><button aria-label="Select size 9"></button><button aria-label="Select color red"></button></aside><button>Add to cart</button><button>Add to cart</button></section><section class="related-products"><button>Add to cart</button></section>');
+  assert.deepEqual([s.intent,s.primary],['product','addCart']);
+  for(const key of ['sizeChoice','colorChoice','discount','freeShipping','restrictedReturns']) assert.ok(s.evidence.includes(key),key);
+});
+test('recommendations cannot sell an unavailable main item',async()=>{
+  const s=await storeProfile('<h1>Boot</h1>£45 Out of stock<button disabled>Add to cart</button><button>Notify me</button><section data-section-type="recommendations-carousel"><button>Add to cart</button><button>Add to cart</button></section>');
+  assert.deepEqual([s.intent,s.primary],['product','notify']);
+});
+test('mixed size availability is never interpreted as global sellout',async()=>{
+  const s=await storeProfile('€50<select name="size"><option disabled>38</option><option>39</option></select><button>In winkelwagen</button>');
+  assert.ok(s.evidence.includes('mixedOptions'));
+  assert.equal(s.primary,'addCart');
+});

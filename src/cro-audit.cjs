@@ -44,7 +44,8 @@ function shopControl(label) {
   return Object.keys(shopControls).find(key=>shopControls[key].test(label.trim()));
 }
 function strategySample() {
-  let addButtons=0;
+  let addButtons=0, quick=0, detail=false, grid=false;
+  const products=new Set(), availability=new Set();
   let copy='', title='';
   const signals=new Set();
   function observe(node,a) {
@@ -52,6 +53,27 @@ function strategySample() {
     if(node.nodeName==='#text' && copy.length<32000)
       copy+=' '+node.value.slice(0,32000-copy.length);
     if(tag==='h1' && !title) title=anchor(node,a);
+    const kind=a['data-section-type'];
+    if(kind==='main-product' || (tag==='main' && /\btemplate-product\b/.test(a.class))) detail=true;
+    if(kind==='collection-product-grid' || (tag==='main' && /\btemplate-collection\b/.test(a.class))) grid=true;
+    if(tag==='a' && products.size<3 && /\/(?:products?|productos|producten)\/[^/?#]+/i.test(a.href))
+      products.add(a.href.split(/[?#]/)[0]);
+    const disabled=a.disabled!==undefined || a['aria-disabled']==='true';
+    if(['button','select','input','a'].includes(tag)) {
+      const hint=[a['aria-label'],a.name,a.title].filter(Boolean).join(' ');
+      const size=/\b(size|maat|talla)\b/i.test(hint) && !/chart|guide|filter/i.test(hint);
+      const color=/\b(colou?r|kleur|swatch)\b/i.test(hint);
+      if(size) signals.add('sizeChoice');
+      if(color) signals.add('colorChoice');
+      if(size || color) {
+        if(tag==='select') {
+          for(const option of node.childNodes || []) {
+            if(option.tagName!=='option' || option.attrs.some(x=>x.name==='value' && !x.value)) continue;
+            availability.add(disabled || option.attrs.some(x=>x.name==='disabled'));
+          }
+        } else if(tag==='button' || a.type==='radio') availability.add(disabled);
+      }
+    }
     if(tag==='form' && a.role!=='search') signals.add('form');
     if(!['a','button','input'].includes(tag) ||
       (tag==='a' && !a.href) || (tag==='input' && !/^(submit|button)$/i.test(a.type))) return;
@@ -61,6 +83,8 @@ function strategySample() {
       if(control==='addButton' || control==='buyButton') signals.add('inactive');
       return;
     }
+    if(/^(quick add|snel toevoegen|añadir rápido)\b/i.test(label)) quick++;
+    if(/^(notify me|houd me op de hoogte|avísame)\b/i.test(label)) signals.add('notifyButton');
     if(control) signals.add(control);
     if(control==='addButton') addButtons++;
     if(trialAction.test(label)) signals.add('trialButton');
@@ -92,7 +116,8 @@ function strategySample() {
     const stock=/\b(in stock|out of stock|op voorraad|uitverkocht|en stock|agotado)\b/i.test(page);
     const basket=/^(?:(?:your|my|shopping|mi|tu|jouw|mijn) )?(?:cart|basket|winkelwagen|winkelmandje|carrito)\b/i.test(title);
     const payment=/^(?:checkout|check out|afrekenen|finalizar compra|pago)\b/i.test(title);
-    const product=price && (stock || has('addButton') || has('buyButton') || has('inactive'));
+    const collection=!detail && (grid || products.size>1) && (quick>1 || products.size>1);
+    const product=price && (collection || stock || has('addButton') || has('buyButton') || has('inactive'));
     const shop=(payment && has('orderButton')) || (basket && has('checkoutButton')) || product;
     const trial=has('software') && has('trialButton');
     const local=has('trade') && (has('phone') || has('estimate'));
@@ -104,12 +129,21 @@ function strategySample() {
       if(basket && has('checkoutButton')) return profile('shop','basket','beginCheckout');
       signals.add('price');
       if(stock) signals.add('stock');
-      if(addButtons>1) {
-        signals.add('multiple');
+      if(quick) signals.add('quick');
+      if(collection || (addButtons>1 && !detail && !grid && !has('sizeChoice') && !has('colorChoice'))) {
+        if(collection) signals.add('cards');
+        if(addButtons>1 || quick>1) signals.add('multiple');
         return profile('shop','catalog','choose');
       }
+      if(availability.size===2) signals.add('mixedOptions');
+      if(/free shipping|gratis verzending|envío gratis/i.test(page)) signals.add('freeShipping');
+      else if(/shipping costs?|verzendkosten|gastos de envío/i.test(page)) signals.add('shippingCosts');
+      if(/final sale|cannot be returned|niet retourneerbaar|no se admiten devoluciones/i.test(page)) signals.add('restrictedReturns');
+      if(/\d\s*%\s*(?:off|korting|de descuento)|-\d+\s*%/i.test(page)) signals.add('discount');
       if(has('addButton')) return profile('shop','product','addCart');
       if(has('buyButton')) return profile('shop','product','beginCheckout');
+      if(has('notifyButton') && /out of stock|sold out|uitverkocht|agotado/i.test(page))
+        return profile('shop','product','notify');
       return {...profile('shop','product',null),check:'checkButton'};
     }
     if(local) {
@@ -190,7 +224,7 @@ function inspect({ html, final_url, truncated }) {
   let hasMain=false;
   const stack = [[parse(html), -1, '', false, false]];
   while (stack.length) {
-    const [node, parentForm, parentRegion, skip, inMain] = stack.pop();
+    const [node, parentForm, parentRegion, skip, inMain, inProduct] = stack.pop();
     const a = Object.fromEntries(
       (node.attrs || []).map((x) => [x.name, x.value]),
     );
@@ -224,7 +258,10 @@ function inspect({ html, final_url, truncated }) {
       /width\s*=\s*device-width/i.test(a.content)
     )
       p.viewport = true;
-    const ignore=skip || ['head','footer','aside','nav','textarea','select'].includes(t) ||
+    const related=/\b(?:recommendations-carousel|product-recommendations|related-products|upsells|cross-sells)\b/i.test(
+      [t,a.class,a.id,a['data-section-type']].join(' '));
+    const inDetail=inProduct || a['data-section-type']==='main-product';
+    const ignore=skip || related || (t==='aside' && !inDetail) || ['head','footer','nav','textarea'].includes(t) ||
       a['aria-hidden']==='true' || a.inert!==undefined || /(?:display:\s*none|visibility:\s*hidden)/i.test(a.style||'');
     const main=inMain || t==='main' || a.role==='main';
     if(!ignore){
@@ -303,7 +340,7 @@ function inspect({ html, final_url, truncated }) {
       }
     }
     for (let i = (node.childNodes?.length || 0) - 1; i >= 0; i--)
-      stack.push([node.childNodes[i], form, region, ignore, main]);
+      stack.push([node.childNodes[i], form, region, ignore || t==='select', main, inDetail]);
   }
   p.strategy=(hasMain?mainSample:bodySample).strategy.result();
   p.landing=(hasMain?mainSample:bodySample).flags;
