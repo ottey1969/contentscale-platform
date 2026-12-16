@@ -465,3 +465,38 @@ test('terms below the action are not pre-action proof and hidden controls do not
   assert.equal(s.authority,false);
   assert.equal(s.actions,1);
 });
+
+test('CRO copy review keeps profile scoped, separates preview and AI, and checks evidence', async t=>{
+  const app=express(),key='a'.repeat(32),exp=String(Date.now()+60000);
+  const cookie='gf_admin='+exp+'.'+require('../src/owner-session.cjs').sign(key,exp);
+  const pool={query:async(sql,args)=>{
+    assert.deepEqual(args,['nl.contentscale.site','NL']);
+    return {rows:[{version:1,profile:{model:'Service',audience:'Teams',primary:'Demo',history:'private'}}]};
+  }};
+  require('../src/conversion-profile.cjs').register(app,pool,key);
+  register(app,key,async url=>({final_url:url,html:'<nav>private</nav><main><h1>Improve your workflow</h1><p>For small teams. Call team@example.org</p><button>Book demo</button><textarea>private</textarea></main>'}));
+  const send=(route,data)=>request(app).post('/api/owner/'+route).set('Cookie',cookie).set('sec-fetch-site','same-origin').set('x-cs-profile','1').send(data);
+  await request(app).post('/api/owner/cro-copy').send({}).expect(404);
+  await request(app).post('/api/owner/cro-copy').set('Cookie',cookie).send({}).expect(403);
+  const profile=(await send('cro-profile',{site:'nl.contentscale.site'}).expect(200)).body;
+  assert.deepEqual(profile,{model:'Service',audience:'Teams',primary:'Demo'});
+  const preview=await send('cro-copy',{url:'https://nl.contentscale.site/'}).expect(200);
+  assert.match(preview.body.copy,/Book demo/);
+  assert.doesNotMatch(preview.body.copy,/private|team@example/);
+  const old=global.fetch,oldKey=process.env.GEMINI_API_KEY;
+  t.after(()=>{global.fetch=old;if(oldKey===undefined)delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=oldKey});
+  process.env.GEMINI_API_KEY='fake';
+  const payload={...profile,copy:preview.body.copy,lang:'NL',review:true,history:'private'};
+  const suggestions=['headline','offer','cta','objection'].map(kind=>({kind,source:'Book demo',why:'Too vague',draft:'Plan een gesprek',verify:'Check availability'}));
+  global.fetch=async(url,options)=>{
+    assert.doesNotMatch(options.body,/private|fake|team@example/);
+    assert.match(options.body,/Teams/);
+    return {ok:true,json:async()=>({candidates:[{content:{parts:[{text:JSON.stringify({suggestions,secret:'private'})}]}}]})};
+  };
+  const out=await send('cro-copy',payload).expect(200);
+  assert.equal(out.body.suggestions.length,4);
+  assert.doesNotMatch(out.text,/private|fake/);
+  suggestions[0].source='made up';
+  suggestions[1].draft='Save 90%';
+  assert.equal((await send('cro-copy',payload).expect(200)).body.suggestions.length,2);
+});

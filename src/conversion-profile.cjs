@@ -49,12 +49,21 @@ async function read(pool,site,key){
   }catch(e){return e.code==='42P01'?{profile:{},version:0}:null}
 }
 function register(app,pool,key){
-  app.post('/api/owner/conversion-profile', (req,res,next)=>{
+  const guard=(req,res,next)=>{
     res.set('Cache-Control','private, no-store');
     if(!ownerSessionValid(req,key))return res.sendStatus(404);
     if(!req.is('application/json')||req.get('sec-fetch-site')!=='same-origin'||req.get('x-cs-profile')!=='1')return res.sendStatus(403);
     next();
-  },require('express').json({limit:'48kb'}),async(req,res)=>{
+  };
+  app.post('/api/owner/cro-profile',guard,require('express').json({limit:'2kb'}),async(req,res)=>{
+    const site=req.body?.site, project=projects().get(site);
+    if(!project)return res.json({});
+    const record=await read(pool,site,project.key);
+    if(!record)return res.sendStatus(503);
+    const {model,audience,primary}=record.profile||{};
+    res.json({model,audience,primary});
+  });
+  app.post('/api/owner/conversion-profile',guard,require('express').json({limit:'48kb'}),async(req,res)=>{
     const {site,version,profile}=req.body||{};
     const project=projects().get(site);
     const clean=validate(profile);
