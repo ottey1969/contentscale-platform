@@ -73,6 +73,19 @@ function siteKeyOf(host) {
   const keep = labels.length >= 3 && labels[labels.length - 1].length === 2 && /^(?:co|com|org|net|gov|ac|edu)$/.test(labels[labels.length - 2]) ? 3 : 2;
   return labels.slice(-keep).join('.');
 }
+// Is this Maps place the tracked business? (owner 2026-12-16: "kan ranktracker niet vinden wat wel gevonden wordt in gbp …
+// of in maps"). By its Business Profile website: the tracked host, or another host on the same domain (the profile links
+// contentscale.site, the dashboard tracks es.contentscale.site). A profile without a website: by the brand word in its
+// name. A place with the brand word but another website is someone else.
+function ownPlace(x, host) {
+  const h = hostOf(String(x && x.website || ''));
+  if (h && (h === host || h.endsWith('.' + host))) return { match_by: 'website', website_host: h };
+  if (h && siteKeyOf(h) === siteKeyOf(host)) return { match_by: 'domain', website_host: h };
+  if (h) return null;
+  const brand = siteKeyOf(host).split('.')[0];
+  const title = String(x && x.title || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '');
+  return brand.length >= 5 && /[a-z]/.test(brand) && title.includes(brand) ? { match_by: 'name', website_host: '' } : null;
+}
 // The site's best organic position for one keyword. `calls` is what the check cost (one per result page asked).
 async function checkRank({ keyword, host, gl, hl, key, location = null, fetchImpl = global.fetch, maxPages = MAX_PAGES, now = () => new Date() }) {
   if (!key) return { status: 'PROVIDER_NOT_CONFIGURED', calls: 0 };
@@ -200,9 +213,9 @@ async function checkMaps({ keyword, host, location, gl, hl, key, fetchImpl = glo
   // The country endings of the places' websites: a hint that the place lies in another country than the one tracked.
   const place_tlds = places.slice(0, 10).map(x => (hostOf(String(x && x.website || '')) || '').split('.').pop()).filter(Boolean);
   for (let i = 0; i < places.length; i++) {
-    const x = places[i] || {}, h = hostOf(String(x.website || ''));
-    if (h && (h === host || h.endsWith('.' + host))) {
-      return { status: 'FOUND', position: Number(x.position) || i + 1, title: String(x.title || '').slice(0, 160), address: String(x.address || '').slice(0, 200),
+    const x = places[i] || {}, own = ownPlace(x, host);
+    if (own) {
+      return { status: 'FOUND', position: Number(x.position) || i + 1, ...own, title: String(x.title || '').slice(0, 160), address: String(x.address || '').slice(0, 200),
         rating: Number.isFinite(Number(x.rating)) ? Number(x.rating) : null, rating_count: Number.isFinite(Number(x.ratingCount)) ? Number(x.ratingCount) : null,
         lat: coordOf(x, 'lat'), lng: coordOf(x, 'lng'),
         depth: places.length, top, place_tlds, calls: 1, query: q, location, checked_at: now().toISOString() };
@@ -237,8 +250,7 @@ async function checkMapsGrid({ keyword, host, center, gl, hl, key, fetchImpl = g
       if (!places) { pt.error = r.ok ? 'NO_PLACES' : 'HTTP_' + r.status; errors++; continue; }
       pt.depth = places.length; pt.position = null;
       for (let i = 0; i < places.length; i++) {
-        const h = hostOf(String(places[i] && places[i].website || ''));
-        if (h && (h === host || h.endsWith('.' + host))) { pt.position = Number(places[i].position) || i + 1; break; }
+        if (ownPlace(places[i], host)) { pt.position = Number(places[i].position) || i + 1; break; }
       }
     } catch (e) { pt.error = e && e.name === 'TimeoutError' ? 'TIMEOUT' : 'REQUEST_FAILED'; errors++; }
   }
@@ -277,4 +289,4 @@ function growthLink(growthUrl, { host, gl, hl }, keyword, last, rt = null) {
   return growthUrl + (growthUrl.includes('?') ? '&' : '?') + q.toString();
 }
 
-module.exports = { siteKeyOf, placesForKeyword, readRegion, searchLocationOf, US_STATES, readMapsLocations, locationsOf, MAX_MAPS_LOCATIONS, gridPoints, checkMapsGrid, GRID_SIZE, GRID_SPACING_KM, MAX_GRID_KEYWORDS, coordOf, readMapsLocation, mapsQuery, checkMaps, growthLink, readSite, readKeyword, readKeywords, readMarket, checkRank, changeOf, COUNTRIES, DEFAULT_LANGUAGE, GOOGLE_NOT_MAIN, MAX_PAGES, hostOf };
+module.exports = { ownPlace, siteKeyOf, placesForKeyword, readRegion, searchLocationOf, US_STATES, readMapsLocations, locationsOf, MAX_MAPS_LOCATIONS, gridPoints, checkMapsGrid, GRID_SIZE, GRID_SPACING_KM, MAX_GRID_KEYWORDS, coordOf, readMapsLocation, mapsQuery, checkMaps, growthLink, readSite, readKeyword, readKeywords, readMarket, checkRank, changeOf, COUNTRIES, DEFAULT_LANGUAGE, GOOGLE_NOT_MAIN, MAX_PAGES, hostOf };
