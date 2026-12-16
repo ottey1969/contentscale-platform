@@ -329,4 +329,25 @@ function followText(f, L) {
   return L.cWaiting(f.since, f.from, f.to, f.checks_since);
 }
 
-module.exports = { mapsLegendHtml, posColor, mapsList, mapsCell, gridText, gridTable, mapsText, plainFollow, followText, T, t, langOf, esc, positionText, changeText, verifyEmail, accessEmail, digestEmail };
+// Owner 2026-12-16 (es.contentscale.site dashboard): the owner's other site in the results, a brand word that means something
+// else in Google, Maps places in another country, and a short "not found" in the position column.
+Object.assign(T.en, { nf: 'not found', inShown: n => 'in the ' + n + ' results Google showed', sibling: (h, p) => 'Your other site ' + h + ' is at ' + p,
+  brandOther: hs => 'For this word Google mostly shows something else (' + hs + ')',
+  mapsOtherCountry: (place, tld, country) => 'The businesses Google Maps shows for ' + place + ' are mostly in another country (.' + tld + ') than the one you track (' + country + '). Choose a place in ' + country + ', or track the site for that country.',
+  mapsNoneFound: 'Not found in Google Maps for any keyword. Check that your Google Business Profile shows this website and that the place is where your customers are.' });
+Object.assign(T.nl, { nf: 'niet gevonden', inShown: n => 'in de ' + n + ' resultaten die Google toonde', sibling: (h, p) => 'Je andere site ' + h + ' staat op ' + p,
+  brandOther: hs => 'Google toont voor dit woord vooral iets anders (' + hs + ')',
+  mapsOtherCountry: (place, tld, country) => 'De bedrijven die Google Maps voor ' + place + ' toont, liggen vooral in een ander land (.' + tld + ') dan het land dat je volgt (' + country + '). Kies een plaats in ' + country + ', of volg de site van dat land.',
+  mapsNoneFound: 'Bij geen enkel zoekwoord gevonden in Google Maps. Controleer of je Google Bedrijfsprofiel deze website toont en of de plaats klopt met waar je klanten zitten.' });
+Object.assign(T.es, { nf: 'no encontrado', inShown: n => 'en los ' + n + ' resultados que mostró Google', sibling: (h, p) => 'Tu otro sitio ' + h + ' está en la posición ' + p,
+  brandOther: hs => 'Para esta palabra Google muestra sobre todo otra cosa (' + hs + ')',
+  mapsOtherCountry: (place, tld, country) => 'Los negocios que Google Maps muestra para ' + place + ' están sobre todo en otro país (.' + tld + ') que el que sigues (' + country + '). Elige un lugar en ' + country + ' o sigue el sitio de ese país.',
+  mapsNoneFound: 'No encontrado en Google Maps para ninguna palabra clave. Comprueba que tu Perfil de Empresa de Google muestra este sitio web y que el lugar es donde están tus clientes.' });
+// The position cell of the dashboard: a number, or a short "not found" with the depth in small print.
+function positionCell(r, L) {
+  if (!r || r.status === 'FOUND') return { miss: false, main: positionText(r, L), sub: '' };
+  if (r.status === 'NOT_IN_RESULTS' && r.depth === 0) return { miss: true, main: L.noResults, sub: '' };
+  if (r.status === 'NOT_IN_RESULTS' && (r.all_results_shown || (r.depth && r.depth < 30))) return { miss: true, main: L.nf, sub: L.inShown(r.depth) };
+  return { miss: r.status === 'NOT_IN_RESULTS', main: positionText(r, L), sub: '' };
+}
+module.exports = { positionCell, mapsLegendHtml, posColor, mapsList, mapsCell, gridText, gridTable, mapsText, plainFollow, followText, T, t, langOf, esc, positionText, changeText, verifyEmail, accessEmail, digestEmail };
