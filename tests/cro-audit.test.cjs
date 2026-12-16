@@ -440,3 +440,142 @@ test('English workspace terminology is independent of report language',async()=>
  assert.match(auditPage.text,/<option selected>EN<\/option>/);
  assert.match(auditPage.text,/Sitemap &amp; internal links/);
 });
+
+test('landing signals separate the opening, decision and follow-up without retaining copy',async()=>{
+  const result=await audit('example.org',async url=>({final_url:url,html:
+    '<nav>Reviews</nav><main><h1>Bespaar tijd</h1><p>Gecertificeerd team. Bekijk de kosten.</p>'+
+    '<button>Vraag een offerte aan</button><p>Je ontvangt een bevestiging. PrivateMarker</p>'+
+    '<p hidden>Reviews</p><script>reviews</script><div aria-hidden="true">testimonials</div></main>'}));
+  const s=result.pages[0].landing;
+  assert.equal(s.benefit,true);
+  assert.equal(s.authority,true);
+  assert.equal(s.terms,true);
+  assert.equal(s.proof,false);
+  assert.equal(s.outcome,true);
+  assert.equal(s.actions,1);
+  assert.doesNotMatch(JSON.stringify(s),/PrivateMarker|Bespaar/);
+});
+test('terms below the action are not pre-action proof and hidden controls do not count',async()=>{
+  const result=await audit('example.org',async url=>({final_url:url,truncated:true,html:
+    '<main><button>Comprar</button><button disabled>Comprar</button><p>Precio y garantía</p>'+
+    '<p>Opiniones de clientes</p><footer>Certificado</footer></main>'}));
+  const s=result.pages[0].landing;
+  assert.equal(s.terms,false);
+  assert.equal(s.proof,true);
+  assert.equal(s.authority,false);
+  assert.equal(s.actions,1);
+});
+
+test('CRO copy review keeps profile scoped, separates preview and AI, and checks evidence', async t=>{
+  const app=express(),key='a'.repeat(32),exp=String(Date.now()+60000);
+  const cookie='gf_admin='+exp+'.'+require('../src/owner-session.cjs').sign(key,exp);
+  const pool={query:async(sql,args)=>{
+    assert.deepEqual(args,['nl.contentscale.site','NL']);
+    return {rows:[{version:1,profile:{model:'Service',audience:'Teams',primary:'Demo',history:'private'}}]};
+  }};
+  require('../src/conversion-profile.cjs').register(app,pool,key);
+  register(app,key,async url=>({final_url:url,html:'<nav>private</nav><main><h1>Improve your workflow</h1><p>For small teams. Call team@example.org</p><button>Book demo</button><textarea>private</textarea></main>'}));
+  const send=(route,data)=>request(app).post('/api/owner/'+route).set('Cookie',cookie).set('sec-fetch-site','same-origin').set('x-cs-profile','1').send(data);
+  await request(app).post('/api/owner/cro-copy').send({}).expect(404);
+  await request(app).post('/api/owner/cro-copy').set('Cookie',cookie).send({}).expect(403);
+  const profile=(await send('cro-profile',{site:'nl.contentscale.site'}).expect(200)).body;
+  assert.deepEqual(profile,{model:'Service',audience:'Teams',primary:'Demo'});
+  const preview=await send('cro-copy',{url:'https://nl.contentscale.site/'}).expect(200);
+  assert.match(preview.body.copy,/Book demo/);
+  assert.doesNotMatch(preview.body.copy,/private|team@example/);
+  const old=global.fetch,oldKey=process.env.GEMINI_API_KEY;
+  t.after(()=>{global.fetch=old;if(oldKey===undefined)delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=oldKey});
+  process.env.GEMINI_API_KEY='fake';
+  const payload={...profile,copy:preview.body.copy,lang:'NL',review:true,history:'private'};
+  const suggestions=['headline','offer','cta','objection'].map(kind=>({kind,source:'Book demo',why:'Too vague',draft:'Plan een gesprek',verify:'Check availability'}));
+  global.fetch=async(url,options)=>{
+    assert.doesNotMatch(options.body,/private|fake|team@example/);
+    assert.match(options.body,/Teams/);
+    return {ok:true,json:async()=>({candidates:[{content:{parts:[{text:JSON.stringify({suggestions,secret:'private'})}]}}]})};
+  };
+  const out=await send('cro-copy',payload).expect(200);
+  assert.equal(out.body.suggestions.length,4);
+  assert.doesNotMatch(out.text,/private|fake/);
+  suggestions[0].source='made up';
+  suggestions[1].draft='Save 90%';
+  assert.equal((await send('cro-copy',payload).expect(200)).body.suggestions.length,2);
+});
+
+test('priorities separate evidence from drafts, respect scope and allow effort overrides',()=>{
+  const {rankTests}=require('../src/cro-closer.js');
+  const checks=Array.from({length:6},(_,i)=>[i!==1,'signal','test']);
+  const rows=checks.map(()=>({score:null,evidence:'',action:''}));
+  rows[0]={score:1,evidence:'Verified',action:'Name provider'};
+  const input={checks,rows,drafts:[{kind:'cta',draft:'Try now'}],overrides:{}};
+  const base=rankTests(input);
+  assert.deepEqual(base.map(r=>r.id),[1,4]);
+  assert.equal(base[1].confidence,1);
+  assert.equal(rankTests({...input,manual:true})[0].id,0);
+  const funnel=rankTests({...input,gap:4});
+  assert.equal(funnel[0].id,4);
+  assert.equal(rankTests({...input,gap:4,overrides:{4:{impact:1,effort:3}}})[0].id,1);
+  assert.deepEqual(rankTests({...input,partial:true}),[]);
+});
+test('priority counts require an enabled project, validate each page type and scope the period',async t=>{
+  const app=express(),key='x'.repeat(32),exp=String(Date.now()+60000);
+  const cookie='gf_admin='+exp+'.'+require('../src/owner-session.cjs').sign(key,exp);
+  const old=process.env.CS_SITE_CONVERSIONS;
+  t.after(()=>{if(old===undefined)delete process.env.CS_SITE_CONVERSIONS;else process.env.CS_SITE_CONVERSIONS=old});
+  const rows=[{page:'contact',starts:'20',attempts:'12',confirmed:'10'}];
+  require('../src/conversion-profile.cjs').register(app,{query:async(sql,args)=>{
+    assert.deepEqual(args,['nl.contentscale.site',30]);
+    assert.match(sql,/site=\$1/);
+    return {rows};
+  }},key);
+  const path='/api/owner/cro-priority';
+  const run=(days=30,site='nl.contentscale.site')=>request(app).post(path).set('Cookie',cookie).set('sec-fetch-site','same-origin').set('x-cs-profile','1').send({site,days});
+  await request(app).post(path).send({}).expect(404);
+  process.env.CS_SITE_CONVERSIONS='false';
+  assert.equal((await run()).body.state,'unavailable');
+  process.env.CS_SITE_CONVERSIONS='true';
+  await run(12).expect(400);
+  await run(30,'fake.example').expect(400);
+  assert.deepEqual((await run()).body,{state:'ok',counts:[20,12,10]});
+  rows.push({page:'home',starts:'0',attempts:'0',confirmed:'1'});
+  assert.equal((await run()).body.state,'invalid');
+});
+
+test('experiment comparisons distinguish relative lift, points, missing values and a zero baseline',()=>{
+  const {comparePeriods}=require('../src/cro-closer.js');
+  const data={from:'2026-01-01',to:'2026-01-07',start:'2026-01-08',end:'2026-01-14',
+    before:'100',baseGoals:'4',after:'200',testGoals:'12'};
+  const result=comparePeriods(data);
+  assert.equal(result.before,4);
+  assert.equal(result.after,6);
+  assert.equal(result.points,2);
+  assert.equal(result.lift,50);
+  assert.equal(comparePeriods({...data,baseGoals:'0'}).lift,null);
+  assert.equal(comparePeriods({...data,testGoals:'0'}).lift,-100);
+  assert.equal(comparePeriods({...data,testGoals:''}).state,'pending');
+  assert.equal(comparePeriods({...data,end:'2026-01-15'}).unequal,true);
+  for(const edit of [{before:'0'},{after:'2'},{testGoals:'-1'},{baseGoals:'0.2'},{start:data.to},{end:'2026-02-30'}])
+    assert.equal(comparePeriods({...data,...edit}).state,'invalid');
+});
+
+test('GA4 experiment periods use exact host and entry path, reject partial or thresholded imports',async()=>{
+  const {measure}=require('../src/cro-experiments.cjs');
+  const env={CS_CI_NL_GA4_PROPERTY:'123',CS_GA4_CLIENT_ID:'id',CS_GA4_CLIENT_SECRET:'secret',CS_GA4_REFRESH_TOKEN:'refresh'};
+  const page=new URL('https://nl.contentscale.site/advies/');
+  const periods={from:'2025-01-01',to:'2025-01-07',start:'2025-01-08',end:'2025-01-14'};
+  const calls=[];
+  let limited=false;
+  const read=async(url,opts)=>{
+    if(url.includes('oauth2'))return {ok:true,json:async()=>({access_token:'x'})};
+    const body=JSON.parse(opts.body);
+    calls.push(body);
+    return {ok:true,json:async()=>({metadata:{subjectToThresholding:limited},
+      rows:[{metricValues:[{value:'200'},{value:body.dateRanges[0].startDate===periods.from?'0':'0.06'}]}]})};
+  };
+  assert.deepEqual(await measure(page,'NL',periods,env,read),{before:'200',baseGoals:'0',after:'200',testGoals:'12'});
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls[0].dimensionFilter.andGroup.expressions.map(x=>x.filter.stringFilter.value),[page.hostname,page.pathname]);
+  assert.deepEqual(calls[1].dateRanges,[{startDate:periods.start,endDate:periods.end}]);
+  limited=true;
+  await assert.rejects(measure(page,'NL',periods,env,read));
+  await assert.rejects(measure(page,'NL',{...periods,to:periods.start},env,read));
+});

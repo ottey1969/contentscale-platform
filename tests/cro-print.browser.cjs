@@ -48,6 +48,13 @@ test('inventory scope, registration advice and A4 output in all report languages
   await page.waitForFunction(()=>document.querySelector('#selectedRun').textContent==='Audit selection');
   assert.equal(await page.$eval('#selectionProgress',p=>p.hidden),true);
   await page.evaluate(r=>window.show({...r,omit:[]}),result);
+  assert.equal((await page.$$('.landingChecks details')).length,6);
+  await page.setViewport({width:390,height:844});
+  await page.select('.landingChecks select','1');
+  assert.ok(await page.$eval('.landingChecks',el=>el.scrollWidth<=el.clientWidth+1));
+  await page.setViewport({width:800,height:600});
+  assert.equal(await page.$eval('.landingChecks select',s=>s.selectedIndex),1);
+  assert.equal(await page.$eval('.closer textarea',e=>e.value),'');
   assert.equal((await page.$$('.closer tbody tr')).length,6);
   await page.select('.closer select','0');
   assert.match(await page.$eval('.closer .clTotal',el=>el.textContent),/0 of 6/);
@@ -78,6 +85,11 @@ test('inventory scope, registration advice and A4 output in all report languages
   await page.emulateMediaType('print');
   for (const [lang,word] of [['EN','registration'],['ES','registro'],['NL','registratie']]) {
     await page.select('#lang',lang);
+    assert.equal(await page.$eval('.landingChecks',e=>e.lang),lang.toLowerCase());
+    await page.evaluate(()=>document.querySelector('.prepareReport').click());
+    assert.ok((await page.$eval('.clientPreview',el=>el.textContent)).includes({NL:'Managementsamenvatting',ES:'Resumen ejecutivo',EN:'Executive summary'}[lang]));
+    assert.equal(await page.$$eval('.clientPreview .clientPhase',rows=>rows.length),3);
+    assert.equal(await page.$eval('.landingChecks',e=>getComputedStyle(e).display),'none');
     const text = await page.$eval('#report',e=>e.innerText);
     assert.ok(text.includes('Explore services') && text.includes('HTML main'));
     assert.ok(text.includes(word) && text.includes('sign_up'));
@@ -337,4 +349,120 @@ test('CRO assessment separates route findings and keeps practice offline',async 
   assert.doesNotMatch(await page.$eval('#report',el=>el.textContent),/Evidence marker 765/);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert.equal(calls,0);
+});
+
+test('authenticated Quick Audit previews input and only sends reviewed copy on request',async t=>{
+  const app=require('express')(),key='t'.repeat(32),exp=String(Date.now()+120000);
+  const read=async url=>({final_url:url,html:'<main><h1>Improve your workflow for teams</h1><button>Book demo</button></main>'});
+  require('../src/cro-audit.cjs').register(app,key,read);
+  require('../src/conversion-profile.cjs').register(app,{query:async()=>({rows:[{version:1,profile:{model:'Software',audience:'Teams',primary:'Demo'}}]})},key);
+  const server=app.listen(0,'127.0.0.1');
+  t.after(()=>server.close());
+  const browser=await require('puppeteer').launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',args:['--no-sandbox']});
+  t.after(()=>browser.close());
+  const page=await browser.newPage(),origin='http://127.0.0.1:'+server.address().port;
+  await page.setViewport({width:390,height:840});
+  await page.setCookie({name:'gf_admin',value:exp+'.'+require('../src/owner-session.cjs').sign(key,exp),url:origin});
+  await page.goto(origin+'/owner/cro');
+  await page.evaluate(r=>window.show({...r,omit:[]}),await audit('nl.contentscale.site',read));
+  let sent,central;
+  await page.setRequestInterception(true);
+  page.on('request',req=>{
+    if(req.url().endsWith('/cro-experiments')){
+      const input=JSON.parse(req.postData());
+      if(input.op==='save')central=input.items;
+      const data=input.op==='measure'?{before:'100',baseGoals:'2',after:'200',testGoals:'10'}:
+        input.op==='save'?{version:1}:{items:central,version:1};
+      return req.respond({contentType:'application/json',body:JSON.stringify(data)});
+    }
+    if(req.url().endsWith('/cro-priority')){
+      return req.respond({contentType:'application/json',body:JSON.stringify({state:'ok',counts:[50,45,20]})});
+    }
+    if(req.url().endsWith('/cro-copy')&&JSON.parse(req.postData()).review){
+      sent=JSON.parse(req.postData());
+      return req.respond({contentType:'application/json',body:JSON.stringify({suggestions:[
+        {kind:'cta',source:'Book demo',why:'Explain the next step',draft:'Schedule a demo',verify:'Check delivery'}]})});
+    }
+    return req.continue();
+  });
+  await page.click('.landingChecks button');
+  await page.waitForSelector('.landingChecks textarea',{timeout:5000});
+  assert.equal(sent,undefined);
+  assert.equal(await page.$eval('.landingChecks input',e=>e.value),'Software');
+  await page.type('.landingChecks textarea','Updated ');
+  await page.click('.landingChecks button:not([hidden])');
+  await page.waitForSelector('.landingChecks article',{timeout:5000});
+  assert.match(sent.copy,/Updated/);
+  assert.match(await page.$eval('.croMatrix',e=>e.innerText),/Schedule a demo/);
+  await page.select('.croMatrix select','30');
+  await page.waitForFunction(()=>document.querySelector('.croMatrix').innerText.includes('50 → 45 → 20'),{timeout:4000});
+  const top=()=>page.$eval('.croMatrix strong',el=>el.innerText);
+  assert.doesNotMatch(await top(),/Result/);
+  await page.click('.croMatrix input:nth-of-type(1):not([disabled])');
+  await page.evaluate(()=>document.querySelectorAll('.croMatrix input')[1].click());
+  assert.match(await top(),/Result/);
+  await page.select('[data-choice="impact5"]','1');
+  assert.doesNotMatch(await top(),/Result/);
+  await page.select('.closer select','1');
+  await page.type('.closer textarea','Mobile evidence');
+  assert.match(await top(),/Credibility/);
+  await page.evaluate(()=>{const el=document.querySelector('.closer textarea');el.value='';el.dispatchEvent(new Event('input'))});
+  assert.match(await page.$eval('.landingChecks article',e=>e.textContent),/Schedule a demo/);
+  assert.ok(await page.$eval('.landingChecks',e=>e.scrollWidth<=e.clientWidth+1));
+  assert.equal(await page.$eval('.closer textarea',e=>e.value),'');
+  await page.click('.planExperiment');
+  const sample={hypothesis:'Increase conversion by reducing friction',metric:'Orders per visit',from:'2026-01-01',to:'2026-01-07',start:'2026-01-08',end:'2026-01-14',before:'100',baseGoals:'4',after:'200',testGoals:'12',stage:'2',decision:'1'};
+  await page.evaluate(values=>{
+    for(const [key,v] of Object.entries(values)){
+      const el=document.querySelector('.croExperiments [data-field="'+key+'"]');
+      el.value=v;
+      el.dispatchEvent(new Event('input'));
+    }
+  },sample);
+  assert.match(await page.$eval('.croExperiments',el=>el.innerText),/4% → 6%.*2 percentage points.*50%/);
+  assert.ok(await page.$eval('.croExperiments',el=>el.scrollWidth<=el.clientWidth+1));
+  await page.reload();
+  await page.evaluate(r=>window.show({...r,omit:[]}),await audit('example.org',read));
+  assert.equal(await page.$('.croExperiments button'),null);
+  await page.evaluate(r=>window.show({...r,omit:[]}),await audit('nl.contentscale.site',read));
+  assert.match(await page.$eval('.croExperiments button',el=>el.innerText),/Evaluated.*2 pp.*Keep/);
+  await page.click('.croExperiments button');
+  assert.equal(await page.$eval('[data-field="metric"]',el=>el.value),sample.metric);
+  await page.type('[data-field="notes"]','PRIVATE_EXPERIMENT_NOTE');
+  await page.click('.clientBuilder .prepareReport');
+  assert.equal(await page.$$('.clientPreview .clientResult').then(rows=>rows.length),0);
+  await page.click('.clientBuilder .includeResult');
+  const preview=await page.$eval('.clientPreview',el=>el.innerText);
+  assert.match(preview,/4% → 6%/);
+  assert.match(preview,/2 percentage points/);
+  assert.match(preview,/30.*60.*90/s);
+  assert.doesNotMatch(preview,/PRIVATE_EXPERIMENT_NOTE/);
+  await page.evaluate(()=>{window.print=()=>{}});
+  await page.click('.clientBuilder .printReport');
+  await page.emulateMediaType('print');
+  assert.equal(await page.$eval('body > main',el=>getComputedStyle(el).display),'none');
+  assert.match(await page.$eval('body > .croClientPrint',el=>el.innerText),/4% → 6%/);
+  assert.doesNotMatch(await page.$eval('body > .croClientPrint',el=>el.innerText),/PRIVATE_EXPERIMENT_NOTE/);
+  const clientPDF=await page.pdf({format:'A4',preferCSSPageSize:true});
+  assert.equal(Buffer.from(clientPDF).subarray(0,5).toString(),'%PDF-');
+  await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+  assert.equal(await page.$('body > .croClientPrint'),null);
+  await page.emulateMediaType('screen');
+  await page.type('[data-field="notes"]','edited');
+  assert.equal(await page.$('.clientPreview'),null);
+  page.on('dialog',d=>d.accept());
+  await page.click('.gaImport');
+  await page.waitForFunction(()=>document.querySelector('[data-field="baseGoals"]').value==='2',{timeout:5000});
+  assert.equal(await page.$eval('[data-field="decision"]',e=>e.value),'0');
+  await page.click('.croSync button');
+  await page.waitForFunction(()=>document.querySelector('.croSync').innerText.includes('1 ✓'),{timeout:5000});
+  assert.equal(central[0].testGoals,'10');
+  await page.evaluate(()=>localStorage.clear());
+  await page.reload();
+  await page.evaluate(r=>window.show({...r,omit:[]}),await audit('nl.contentscale.site',read));
+  await page.evaluate(()=>document.querySelectorAll('.croSync button')[1].click());
+  await page.waitForSelector('.croExperiments button',{timeout:5000});
+  assert.match(await page.$eval('.croExperiments button',el=>el.innerText),/3 pp/);
+  await page.emulateMediaType('print');
+  assert.equal(await page.$eval('.landingChecks',e=>getComputedStyle(e).display),'none');
 });

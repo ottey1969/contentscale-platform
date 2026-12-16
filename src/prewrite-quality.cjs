@@ -229,14 +229,31 @@ const GENERIC_BRANDS = new Set(['medium','blog','blogs','wiki','news','info','on
 // own tools or the site itself (owner 2026-11-29: Seobility, Semrush and DebugBear stayed in the reader text).
 const OFFICIAL_VENDORS = new Set(['google','bing','microsoft','apple','yandex','baidu','openai','chatgpt','perplexity','claude','anthropic','gemini','copilot','youtube','wikipedia']);
 const NAME_NOISE = new Set(['seo','free','gratis','best','top','online','website','web','tool','tools','checker','herramienta','herramientas','the','site','page','search','analyzer','audit']);
-function competitorBrands({ serpUrls = [], aiLeads = [], competitorTable = [], ownUrl = '', aiCompanies = [] } = {}) {
+// The words the research itself uses as ordinary language: lowercase words inside a sentence (not its first word), without
+// URLs or domains. Owner 2026-12-16: ranked.ai, progress.com, sanity.io and contentatscale.ai made "ranked", "track
+// progress", "sanity check" and "content at scale" competitor names, and 32 sentences of a brief were removed.
+function ordinaryLanguage(text) {
+  const plain = String(text || '').replace(/\bhttps?:\/\/\S+/gi, ' ').replace(/\S+\.[a-z]{2,}(?:\/\S*)?/gi, ' ');
+  return plain.split(/(?<=[.!?])\s+|\n+/u).map(sentence => {
+    const tokens = sentence.trim().split(/\s+/).slice(1);
+    return tokens.map(token => /^[\p{Ll}\p{N}'’-]+[,;:]?$/u.test(token) ? fold(token).replace(/[,;:]$/, '') : '|').join(' ');
+  }).join(' | ');
+}
+function competitorBrands({ serpUrls = [], aiLeads = [], competitorTable = [], ownUrl = '', aiCompanies = [], ordinaryText = '' } = {}) {
   const own = siteOf(ownUrl);
   const out = new Map();
+  const ordinary = ordinaryLanguage(ordinaryText);
   const add = (name, source) => {
     const key = fold(name).replace(/[^\p{L}\p{N}]+/gu, '');
     if (key.length < 4 || GENERIC_BRANDS.has(key) || out.has(key)) return;
     const letters = [...key].map(ch => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\-_.]?');
-    out.set(key, { name: key, source, re: new RegExp('(?<![\\p{L}\\p{N}])' + letters + '(?![\\p{L}\\p{N}])', 'u') });
+    const re = new RegExp('(?<![\\p{L}\\p{N}])' + letters + '(?![\\p{L}\\p{N}])', 'u');
+    // Used as an ordinary word in the research: only the written-out domain (ranked.ai) names the competitor.
+    if (ordinary && re.test(ordinary)) {
+      out.set(key, { name: key, source, ordinary_word: true, re: new RegExp('(?<![\\p{L}\\p{N}])' + key + '\\.[a-z]{2,}(?![\\p{L}\\p{N}])', 'u') });
+      return;
+    }
+    out.set(key, { name: key, source, re });
   };
   const fromUrl = (url, source) => {
     const value = typeof url === 'string' ? url : url && (url.url || url.link || url.exact_url);
@@ -271,7 +288,7 @@ const namedCompetitors = (text, brands) => {
   return (brands || []).filter(brand => brand.re.test(folded)).map(brand => brand.name);
 };
 const READER_FIELDS = ['opening_passage','ai_answer','page_blueprint','definitive_outline','quick_facts','use_cases','paa_questions',
-  'recommended_title_h1','meta_package','faq_questions','conclusion'];
+  'recommended_title_h1','meta_package','faq_questions','conclusion','action_plan'];
 function stringsOf(value, skipKeys = []) {
   if (typeof value === 'string') return [value];
   if (Array.isArray(value)) return value.flatMap(item => stringsOf(item, skipKeys));
@@ -303,6 +320,8 @@ function scrubCompetitorSentences(brief, brands) {
     return value;
   };
   for (const key of READER_FIELDS) if (brief && brief[key] != null) brief[key] = walk(brief[key], key);
+  // A step whose whole action named a competitor is gone, not an empty step (owner 2026-12-16).
+  if (brief && Array.isArray(brief.action_plan)) brief.action_plan = brief.action_plan.filter(step => !step || typeof step !== 'object' || String(step.action || '').trim());
   return removed;
 }
 // One H1 for the whole brief: the SEO package's H1 wins; otherwise the recommended title fills it.
@@ -586,7 +605,7 @@ function isQuestionField(path, value) {
     /(?:^|\.)(?:q|question|primary_question)$|(?:^|\.)(?:secondary_questions|questions|paa_questions)\[\d+\]$/.test(String(path || ''));
 }
 // "The provided context does not contain information about …" is the model saying it has no answer: not an answer.
-const placeholderAnswer = /\b(?:(?:the\s+)?(?:provided\s+)?context|(?:de\s+)?(?:aangeleverde\s+|gegeven\s+)?context|(?:el\s+)?contexto(?:\s+proporcionado)?)\b[^.]{0,40}\b(?:does\s+not|doesn't|did\s+not|bevat\s+geen|geeft\s+geen|no\s+(?:contiene|especifica|proporciona|ofrece))\b|\bthe context does not specify\b/i;
+const placeholderAnswer = /\b(?:(?:the\s+)?(?:provided\s+)?(?:context|information|brief)|(?:de\s+)?(?:aangeleverde\s+|gegeven\s+)?context|(?:el\s+)?contexto(?:\s+proporcionado)?)\b[^.]{0,40}\b(?:does\s+not|doesn't|did\s+not|bevat\s+geen|geeft\s+geen|no\s+(?:contiene|especifica|proporciona|ofrece))\b|\bthe context does not specify\b/i;
 function cleanPaa(list) {
   return (Array.isArray(list) ? list : []).filter(item => item && typeof item.q === 'string' && item.q.trim() &&
     !(typeof item.a === 'string' && placeholderAnswer.test(item.a)) && !(typeof item.a === 'string' && !item.a.trim()));
@@ -643,26 +662,53 @@ function marketOfUrl(value) {
 // A whole anchor: the heading up to its first ":" "|" or dash, and never ending on "y", "en", "the"… (owner 2026-11-29).
 function wholeAnchor(heading) {
   let text = String(heading || '').replace(/\s+/g, ' ').trim();
-  const head = text.split(/\s*(?::|\||—|–|\s-\s)\s*/)[0];
+  // Also at the end of a sentence (owner 2026-12-16: "Your AI Tool Writes in 2 Minutes. Google Ignores").
+  const head = text.split(/\s*(?::|\||—|–|\s-\s|(?<=[\p{L}\p{N}])[.!?](?=\s+\p{Lu}))\s*/u)[0];
   if (head && head.split(' ').length >= 2) text = head;
   let parts = text.split(' ');
   if (parts.length > 9) parts = parts.slice(0, 9);
   while (parts.length > 2 && dangling.has(parts[parts.length - 1].toLowerCase().replace(/[^\p{L}]/gu, ''))) parts.pop();
   return parts.join(' ').replace(/[,;:]+$/, '');
 }
+// A private address is never a link in a brief (owner 2026-12-16: a tracker link with its secret key was proposed): a path
+// segment that is a key (long hex or random string), the private views (/track/, /owner, /admin, /api/, /r/), or a key in
+// the query.
+function privateUrl(value) {
+  let url;
+  try { url = new URL(String(value)); } catch { return true; }
+  const segments = url.pathname.split('/').filter(Boolean);
+  if (segments.some(seg => /^[a-f0-9]{24,}$/i.test(seg) || (/^[A-Za-z0-9_-]{20,}$/.test(seg) && /\d/.test(seg) && /[A-Za-z]/.test(seg) && !/-/.test(seg)))) return true;
+  if (/^(?:track|owner|admin|api|r)$/i.test(segments[0] || '') || segments.includes('r') && segments.length > segments.indexOf('r') + 1) return true;
+  return [...url.searchParams.keys()].some(key => /^(?:k|key|token|access|secret|auth|sig|signature)$/i.test(key));
+}
+// Words nearly every page of the site has in its heading (the brand: "content" on contentscale.site) say nothing about a
+// shared topic (owner 2026-12-16: the Lead Crawler page "shared the topic: content").
+function siteWideStems(pages) {
+  const count = new Map();
+  for (const page of pages) for (const word of stems(page.heading)) count.set(word, (count.get(word) || 0) + 1);
+  // Only with enough pages to tell: on a handful of pages a shared word is still a real topic.
+  if (pages.length < 8) return new Set();
+  const limit = Math.ceil(pages.length * 0.5);
+  return new Set([...count].filter(([, n]) => n >= limit).map(([word]) => word));
+}
 function suggestInternalLinks(targets, pages, topic, target, { min = 3, max = 6, market } = {}) {
+  pages = (Array.isArray(pages) ? pages : []).filter(page => page && !privateUrl(page.url));
+  targets = (Array.isArray(targets) ? targets : []).filter(link => link && !privateUrl(link.link_to));
+  const common = siteWideStems(pages);
   // Content from another market is not linked (a Spanish page does not send readers to the Dutch homepage); the own tool may be.
   const targetMarket = typeof market === 'string' ? market : /^https?:/i.test(String(target || '')) ? marketOfUrl(target) : null;
   const typeOf = url => (pages.find(page => page.url === url) || {}).type;
   const sameMarket = (url, type) => targetMarket === null || type === 'interactive_tool' || marketOfUrl(url) === targetMarket;
   const chosen = relevantInternalLinks(Array.isArray(targets) ? targets : [], pages, topic, target).filter(link => sameMarket(link.link_to, typeOf(link.link_to)));
   const seen = new Set(chosen.map(link => link.link_to));
-  const want = stems(topic);
+  const want = new Set([...stems(topic)].filter(word => !common.has(word)));
   const wantsTool = /\b(?:check|checker|scan|scanner|tool|audit|comprobador|controle)\b/i.test(topic);
   const scored = pages.filter(page => page.url !== target && !seen.has(page.url) && sameMarket(page.url, page.type)).map(page => {
     const shared = [...stems(page.heading)].filter(word => want.has(word));
     const own = page.type !== 'content' && (wantsTool ? page.type === 'interactive_tool' : true) && shared.length > 0 ||
-      (wantsTool && page.type === 'interactive_tool' && stems(page.heading).size > 0 && /\b(?:seo|content|website|site|pagina|página)\b/i.test(page.heading));
+      (wantsTool && page.type === 'interactive_tool' && stems(page.heading).size > 0 &&
+        // A tool page for this search: an SEO, website or content check, not any app page whose heading has the brand word.
+        (/\b(?:seo|website|site|pagina|página)\b/i.test(page.heading) || /\bcontent\b/i.test(page.heading) && /\b(?:check(?:er)?|scan(?:ner)?|score|audit|analy[sz]er|quality)\b/i.test(page.heading)));
     return { page, shared, own };
   }).filter(item => item.own || item.shared.length > 0)
     .sort((a, b) => (b.own - a.own) || (b.shared.length - a.shared.length));
@@ -691,7 +737,7 @@ function linkResearch({ sitemapUrls = 0, pagesRead = 0, internal = [], external 
 const writerFields = new Set(['keyword','language','search_intent','content_decision','meta_package','gap_review','ai_answer','opening_passage',
   'definitive_outline','page_blueprint','fact_safety','internal_link_targets','external_link_targets','source_review','surgical_changes',
   'preserve_sections','action_plan','quick_facts','paa_questions','conclusion','first_party_offers','offer_research','seed_research','intent_plan','image_brief','schema_advice','missing_information','metadata_review','cannibalization_review',
-  'entity_strategy','ai_systems_analysis','aio_citation_gap','ai_overview_citation_strategy','link_research','brief_review','information_gain','expert_input']);
+  'entity_strategy','growth_context','growth_audience_check','ai_systems_analysis','aio_citation_gap','ai_overview_citation_strategy','link_research','brief_review','information_gain','expert_input']);
 // The placeholder for a competitor's name follows the brief language (owner 2026-12-12: "Describes a ranking page AI" in a
 // Spanish brief).
 const COMPETITOR_PLACEHOLDER = { es: 'una página del ranking', nl: 'een pagina uit de ranking', de: 'eine rankende Seite', fr: 'une page du classement', pt: 'uma página do ranking', it: 'una pagina in classifica' };
@@ -705,8 +751,10 @@ function writerBrief(brief) {
   const names = (brief.competitor_table || []).filter(entry => domains.some(domain => fold(entry.domain).endsWith(domain)))
     .map(entry => String(entry.company_or_publisher || '').trim()).filter(name => name.length >= 4);
   const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const mention = new RegExp('(?:' + [...domains, ...domains.map(domain => domain.replace(/\.[^.]+$/, '')).filter(stem => stem.length >= 4), ...names]
-    .map(escape).sort((a, b) => b.length - a.length).join('|') + ')', 'gi');
+  // With an article in front ("the Yoast SEO plugin") and a domain ending after it ("Ranked.ai"), so no "the a ranking page"
+  // or "a ranking page.ai" is left (owner 2026-12-16).
+  const mention = new RegExp('(?:\\b(?:the|het|el|la|los|las)\\s+)?(?:' + [...domains, ...domains.map(domain => domain.replace(/\.[^.]+$/, '')).filter(stem => stem.length >= 4), ...names]
+    .map(escape).sort((a, b) => b.length - a.length).join('|') + ')(?:\\.[a-z]{2,}(?![a-z]))?', 'gi');
   const competitorUrl = value => typeof value === 'string' && /^https?:\/\//i.test(value.trim()) && isCompetitorLink(value.trim(), sites);
   // Research stays useful for the writer: the competitor's name and links are taken out, the finding stays (owner 2026-11-28).
   // In the research itself, the summaries of what each AI answered, the names stay (owner 2026-12-14: "bol.com" became "een
@@ -781,7 +829,7 @@ function geminiUsage(model, response) {
     usage_reported: Boolean(response?.usageMetadata), billing_verified: false };
 }
 
-module.exports = { competitorPlaceholder, withoutAgeLimits, ownPageFromRead, metricRiskAnyLanguage, marketOfUrl, wholeAnchor, repairMetadata,
+module.exports = { privateUrl, stems, fold, siteWideStems, competitorPlaceholder, withoutAgeLimits, ownPageFromRead, metricRiskAnyLanguage, marketOfUrl, wholeAnchor, repairMetadata,
   serpFormats, websitePage, firstPartyOffers, offerResearch, seedResearch, intentPlan, imageBrief, publicDiscoveryUrl, readOwnPage, contentMatch, pricingEvidenceUrl, missingInformation, repairPricingDraft, alignOpening, overlappingPlan,
   prewritePublicationBlockers, metadataIssues, metadataRecommendations, gapReview, schemaAdvice, relevantInternalLinks, verifiedSourceTargets, sourceCaptureOrder, reviewSourceTargets, writerBrief, googleObservation, aiObservations,
   cutOff, isQuestionField, cleanPaa, sameSite, siteOf, suggestInternalLinks, linkResearch,

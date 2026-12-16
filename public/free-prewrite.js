@@ -14,6 +14,12 @@
   let downloadUrl;
   const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), value => value.toString(16).padStart(2, '0')).join('');
   const element = id => document.getElementById(id);
+  // The Free Growth result shows the same readable brief, without the Pre-Write form (owner 2026-12-16).
+  if (window.prewriteEmbedOnly) {
+    window.renderPrewriteReadable = (box, editor, result, options) => renderReadable(editor, result, box, options || {});
+    document.dispatchEvent(new Event('prewrite-readable-ready'));
+    return;
+  }
   // A different document URL makes each revision load its own brief and form state.
   const openRevision = revisionKey => location.replace(root + '/r?lang=' + lang + (new URLSearchParams(location.search).get('rl') === '1' ? '&rl=1' : '') + '&revision=' + Date.now() + '#' + revisionKey);
   // Switching language keeps the brief (its private key in the address) and the half-filled form (owner 2026-11-29).
@@ -271,24 +277,119 @@
     }
   }
   // The brief in plain words above the copy buttons: for the owner and for a human writer (owner 2026-11-29).
-  function renderReadable(editor, result) {
-    const box = element('brief-readable'), t = window.prewriteReadable;
+  function renderReadable(editor, result, target, options = {}) {
+    const box = target || element('brief-readable'), t = window.prewriteReadable;
     if (!box || !t) return;
     const b = Object.assign({}, editor || {}, result.brief || {});
     box.replaceChildren();
-    if (!result.growth_url) addText(box, 'p', t.intro).className = 'note';
+    if (!result.growth_url && !result.growth) addText(box, 'p', t.intro).className = 'note';
     const arr = value => Array.isArray(value) ? value.filter(x => x !== null && x !== undefined && x !== '') : [];
     const str = value => typeof value === 'string' ? value.trim() : '';
     const section = title => addText(box, 'h3', title);
     const pairs = (rows, parent = box) => { const dl = document.createElement('dl'); for (const [k, v] of rows) if (k && v) { addText(dl, 'dt', k); addText(dl, 'dd', v); } if (dl.children.length) parent.append(dl); };
     const list = (items, ordered, parent = box) => { const el = document.createElement(ordered ? 'ol' : 'ul'); for (const item of items) if (item) addText(el, 'li', item); if (el.children.length) parent.append(el); return el; };
     const textOf = x => typeof x === 'string' ? x : (x && (x.name || x.text || x.value || x.title || x.url || x.question || x.q)) || '';
-    const create = String(b.content_decision?.recommended_treatment || '').toUpperCase() !== 'EXPAND_EXISTING_PAGE';
+    const create = !result.growth && String(b.content_decision?.recommended_treatment || '').toUpperCase() !== 'EXPAND_EXISTING_PAGE';
     section(t.decision);
     pairs([[create ? t.create : t.expand, result.target?.url || '']]);
     // What a reader would stumble over, right after the decision (owner 2026-12-14, "Kwaliteit + presentatie").
     const flags = arr(b.brief_review?.flags).map(f => f && f.message).filter(Boolean);
     if (flags.length && t.review) { section(t.review); list(flags); }
+    // Free Growth: the ranking pages serve another audience than this page (owner 2026-12-16, "melden + betere zoekvraag").
+    const audience = b.growth_audience_check;
+    if (audience && audience.same_audience === false && t.audience) {
+      const warn = document.createElement('div'); warn.className = 'not-passed audience-check';
+      addText(warn, 'strong', t.audience);
+      if (str(audience.page_audience) || str(audience.ranking_audience)) pairs([[t.audiencePage, str(audience.page_audience)], [t.audienceRanking, str(audience.ranking_audience)]], warn);
+      if (str(audience.why)) addText(warn, 'p', audience.why);
+      addText(warn, 'p', t.audienceAdvice);
+      const queries = arr(audience.better_queries).map(textOf).filter(Boolean);
+      if (queries.length) {
+        addText(warn, 'p', t.betterQueries + ':');
+        const ul = document.createElement('ul');
+        for (const q of queries) {
+          const li = document.createElement('li');
+          const href = typeof options.questionLink === 'function' ? options.questionLink(q) : '';
+          if (href) { const a = addText(li, 'a', q); a.href = href; } else li.textContent = q;
+          ul.append(li);
+        }
+        warn.append(ul);
+      }
+      box.append(warn);
+    }
+    const strategy = b.growth_context?.strategy;
+    if (result.growth && strategy) {
+      const tr = (en,nl,es) => ({nl,es})[String(result.language || lang).slice(0,2)] || en;
+      const rows = arr(strategy.rows);
+      const levels = {low:tr('Low','Laag','Bajo'),medium:tr('Medium','Middel','Medio'),high:tr('High','Hoog','Alto')};
+      const states = {strong:tr('Keep','Behouden','Conservar'),weak:tr('Improve','Verbeteren','Mejorar'),
+        missing:tr('Check gap','Controleer lacune','Verificar carencia'),opportunity:tr('Opportunity','Kans','Oportunidad'),
+        unnecessary:tr('Review relevance','Toets relevantie','Revisar relevancia')};
+      const priorities = rows.filter(r=>r.action && r.status !== 'strong').slice(0,5);
+      if (priorities.length) {
+        section(tr('Priority edits','Belangrijkste verbeteringen','Mejoras prioritarias'));
+        list(priorities.map(r=>[r.where || r.topic,r.action].join(' — ')),true);
+      }
+      section(tr('Search intent and top 10','Zoekintentie en top 10','Intención y top 10'));
+      if (strategy.intent) addText(box,'p',strategy.intent);
+      addText(box,'p',tr('Organic results · comparable texts · AI answers','Organische resultaten · vergelijkbare teksten · AI-antwoorden','Resultados orgánicos · textos comparables · respuestas de IA')
+        + ' — ' + [strategy.observed,strategy.readable,strategy.answers].join(' · '));
+      addText(box,'p',tr('Positions read','Gelezen posities','Posiciones leídas')+' — '+(arr(strategy.positions).join(', ') || '—'));
+      addText(box,'p',tr('Counts show phrase matches in excerpts. A missing match does not prove a gap. Impact is an estimate.',
+        'De telling toont termen in fragmenten. Geen treffer bewijst niet dat iets ontbreekt. Impact is een inschatting.',
+        'Se cuentan términos en fragmentos. Sin coincidencia no implica ausencia. El impacto es estimado.')).className='note';
+      if (!strategy.ready || !rows.length) addText(box,'p',tr('Insufficient evidence for a prioritized comparison.','Onvoldoende bewijs voor een vergelijking met prioriteiten.','Faltan pruebas para priorizar mejoras.'));
+      if (rows.length) {
+        const scroll = document.createElement('div');
+        scroll.className='readable-table';
+        scroll.tabIndex=0;
+        const table=document.createElement('table'), head=table.insertRow();
+        for (const h of [tr('Topic','Onderwerp','Tema'),'Google',tr('Your excerpt','Jouw fragment','Tu fragmento'),'AI',tr('Assessment','Beoordeling','Evaluación')]) addText(head,'th',h);
+        const ratio=(n,total)=>total ? n+'/'+total : '—';
+        for (const r of rows) {
+          const line=table.insertRow();
+          for (const v of [r.topic,ratio(r.ranks.length,strategy.readable),r.present == null ? '—' : r.present ? tr('Found','Gevonden','Encontrado') : tr('No match','Geen treffer','Sin coincidencia'),ratio(r.systems.length,strategy.answers),states[r.status] || '—']) addText(line,'td',v);
+        }
+        scroll.append(table);
+        box.append(scroll);
+        for (const r of rows) {
+          const detail=document.createElement('details');
+          addText(detail,'summary',r.topic);
+          pairs([[tr('Terms','Termen','Términos'),r.terms.join(', ')],['Google',r.ranks.map(n=>'#'+n).join(', ')],['AI',r.systems.join(', ')],
+            [tr('Why','Waarom','Por qué'),r.why],[r.where || tr('Edit','Aanpassing','Cambio'),r.action],
+            [tr('Verify','Controleren','Verificar'),r.proof],
+            ...['Search','AI',tr('Sales','Verkoop','Ventas'),tr('Effort','Inspanning','Esfuerzo')].map((k,i)=>[k,levels[r.impact[i]]])],detail);
+          box.append(detail);
+        }
+      }
+      if (strategy.ready && strategy.gain) section(tr('From answer to sale','Van antwoord naar verkoop','De la respuesta a la venta'));
+      pairs([[tr('Original contribution','Eigen meerwaarde','Aporte original'),strategy.gain],
+        [tr('Suggested answer','Voorbeeldantwoord','Respuesta propuesta'),strategy.answer],
+        [tr('Evidence needed','Benodigd bewijs','Pruebas necesarias'),strategy.evidence],
+        [tr('Learn','Informatie','Información'),strategy.learn],[tr('Compare','Vergelijken','Comparación'),strategy.compare],
+        [tr('Next step','Vervolgstap','Próximo paso'),strategy.cta],[tr('Measure','Meten','Medición'),strategy.measure]]);
+    }
+    const aiAnchor = document.createComment('ai');
+    box.append(aiAnchor);
+    // An existing page: what stays and what changes where (an EXPAND or OPTIMIZE brief).
+    const changes = arr(b.surgical_changes).filter(x => x && str(x.change));
+    const keepSections = arr(b.preserve_sections).map(textOf).filter(Boolean);
+    if (!create && t.changes && (changes.length || keepSections.length)) {
+      section(t.changes);
+      changes.forEach((x, i) => {
+        addText(box, 'h4', (i + 1) + '. ' + (str(x.where) || t.where));
+        addText(box, 'p', x.change);
+        if (str(x.why)) addText(box, 'p', t.changeWhy + ': ' + x.why).className = 'note';
+        if (str(x.complete_when)) addText(box, 'p', t.doneWhen + ': ' + x.complete_when).className = 'note';
+      });
+      if (keepSections.length) { addText(box, 'h4', t.keep); list(keepSections); }
+    }
+    // The GRAAF ContentScore findings of the page, taken into the brief automatically (owner 2026-12-16).
+    const graaf = b.growth_context?.graaf;
+    if (graaf && arr(graaf.recommendations).length && t.graaf) {
+      section(t.graaf + (Number.isFinite(graaf.score) ? ' · ' + graaf.score + '/100' : ''));
+      list(arr(graaf.recommendations).map(r => [r.title, r.priority ? '(' + r.priority + ')' : '', r.action ? '— ' + r.action : ''].filter(Boolean).join(' ')));
+    }
     const m = b.meta_package || {};
     section(t.page);
     pairs([[t.h1, m.h1 || b.recommended_title_h1 || ''], [t.title, m.seo_title || ''], [t.description, m.meta_description || ''], [t.slug, m.url_slug || ''],
@@ -391,6 +492,7 @@
       str(typeof b.ai_overview_citation_strategy === 'string' ? b.ai_overview_citation_strategy : '')].filter(Boolean);
     const hostOf = u => { try { return new URL(String(u)).hostname.replace(/^www\./, '').toLowerCase(); } catch { return String(u || '').replace(/^https?:\/\//i, '').replace(/\/.*$/, '').replace(/^www\./, '').toLowerCase(); } };
     const own = result.website ? hostOf(result.website) : '';
+    const aiFrom = box.childNodes.length;
     if (ai || aioGap.length) {
       section(t.ai);
       const names = { google_aio: 'Google AI Overview / Gemini', chatgpt: 'ChatGPT Search', perplexity: 'Perplexity', claude: 'Claude', copilot: 'Microsoft Copilot' };
@@ -423,6 +525,9 @@
         if (needs.length) { addText(box, 'p', t.citedBy ? t.citedBy.replace('§', names[key].split(' /')[0]) : t.aiGap + ':').className = 'label'; list(needs); }
       }
     }
+    // Free Growth puts the AI citation gaps first, right after the decision (owner 2026-12-16: "met nadruk op ai en citation gaps").
+    if (result.growth) { const moved = Array.from(box.childNodes).slice(aiFrom); aiAnchor.after(...moved); }
+    aiAnchor.remove();
     const links = arr(b.internal_link_targets).filter(x => x && x.link_to);
     if (links.length) { section(t.links); list(links.map(x => (x.anchor_text ? x.anchor_text + ' → ' : '') + x.link_to + (str(x.why || x.reason) ? ' (' + str(x.why || x.reason) + ')' : ''))); }
     const external = arr(b.external_link_targets).filter(x => x && (x.exact_url || x.url));

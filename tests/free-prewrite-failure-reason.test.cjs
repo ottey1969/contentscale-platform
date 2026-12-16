@@ -113,13 +113,13 @@ test('a failed free brief stores, returns and shows the reason with a way to sta
       for (const [lang, words] of [['en', /does not let automated tools read/], ['nl', /laat geautomatiseerde tools/], ['es', /no permite que herramientas automáticas/]]) {
         const page = await browser.newPage();
         const errors = []; page.on('pageerror', e => errors.push(e.message));
-        await page.goto(origin + '/free-pre-write/r?lang=' + lang + '#' + blocked.key);
+        await page.goto(origin + '/free-pre-write/r?lang=' + lang + '&rl=1#' + blocked.key);
         await page.locator('#retry').waitFor({ state: 'visible', timeout: 10000 });
         const text = await page.locator('#status').innerText();
         assert.match(text, words);
         assert.match(text, /HTTP_403/);
         const href = await page.locator('#retry').getAttribute('href');
-        assert.match(href, new RegExp('^/free-pre-write\\?lang=' + lang + '&website=https%3A%2F%2Fblocked\\.example%2F&keyword=ai\\+character\\+chat$'));
+        assert.match(href, new RegExp('^/free-pre-write\\?lang=' + lang + '&website=https%3A%2F%2Fblocked\\.example%2F&keyword=ai\\+character\\+chat&again=1$'));
         assert.deepEqual(errors, []);
         await page.close();
       }

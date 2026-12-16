@@ -44,7 +44,70 @@ async function json(url,options){
   if(!res.ok)throw Error('provider');
   return res.json();
 }
-async function ga4(site,days,property,env){
+// A closed GA4 funnel counts ordered users. Daily site events cannot establish this sequence.
+const journeys={
+  lead:[
+    ['Entry','session_start'],
+    ['Enquiry','generate_lead','Compare the landing promise with the enquiry CTA. Test one clearer next step and monitor qualified enquiries per entrant.'],
+    ['Qualified','qualify_lead','Verify CRM qualification events. Check whether the offer states audience, budget and fit before the form.'],
+    ['Customer','close_convert_lead','Verify won deals in the CRM. Check follow-up delay and unresolved objections before testing a faster response.']
+  ],
+  shop:[
+    ['Entry','session_start'],
+    ['Product','view_item','Compare the entry message and product links. Test a direct route to the relevant product.'],
+    ['Cart','add_to_cart','Check stock, variants and total cost on mobile. Test clearer availability near the cart button.'],
+    ['Checkout','begin_checkout','Check unexpected shipping fees and account requirements. Test showing delivery costs earlier.'],
+    ['Purchase','purchase','Verify purchase events against orders. Check payment errors and mobile checkout before changing the offer.']
+  ]
+};
+async function journey(site,property,options,scope,mode,path){
+  const heading='<h3>Entry to sale · GA4</h3>';
+  if(!mode)return heading+'<p>Choose a lead or shop funnel in the site configuration after verifying the events.</p>';
+  if(!Object.hasOwn(journeys,mode) || (path && !/^[/][^?#\\\s]{0,500}$/.test(path)))
+    return heading+'<p>Check the funnel type and entry path configuration.</p>';
+  const route=journeys[mode];
+  const steps=route.map(([name,eventName],i)=>{
+    const event={funnelEventFilter:{eventName}};
+    const page={funnelFieldFilter:{fieldName:'pagePath',stringFilter:{matchType:'EXACT',caseSensitive:true,value:path}}};
+    return {name,filterExpression:i===0 && path?{andGroup:{expressions:[event,page]}}:event};
+  });
+  const intro=heading+'<p>'+escape(path||'All entry pages')+' · Active users in order, across sessions within the period. Only events on this host count. GA4 property time zone.</p>'+
+    '<details><summary>Verify event coverage</summary><p>'+route.map(r=>r[1]).join(' → ')+
+    '</p><p>Check consent, host names, CRM or order matching and sales delays. Missing tracking or later sales can look like drop-off.</p></details>';
+  try{
+    const {funnelTable:f}=await json('https://analyticsdata.googleapis.com/v1alpha/properties/'+property+':runFunnelReport',
+      {...options,body:JSON.stringify({...scope,funnel:{isOpenFunnel:false,steps}})});
+    if(!f?.rows?.length)return intro+'<p>No journey data returned. Verify entry events and the selected period.</p>';
+    const dim=f.dimensionHeaders.findIndex(h=>h.name==='funnelStepName');
+    const metric=f.metricHeaders.findIndex(h=>h.name==='activeUsers');
+    const counts=steps.map(({name},i)=>{
+      const matches=f.rows.filter(r=>r.dimensionValues[dim]?.value===(i+1)+'. '+name);
+      const raw=matches.length===1?matches[0].metricValues[metric]?.value:null;
+      return /^\d+$/.test(raw)?Number(raw):NaN;
+    });
+    if(counts.some((n,i)=>!Number.isSafeInteger(n)|| (i>0 && n>counts[i-1])))
+      return intro+'<p>Incomplete or inconsistent user counts. Verify all steps before estimating drop-off.</p>';
+    if(!counts[0])return intro+'<p>No measured entries.</p>';
+    const pct=(n,d)=>d?number(100*n/d)+'%':'—';
+    const end=counts.at(-1);
+    const sampled=f.metadata?.samplingMetadatas?.length;
+    const totals='<p><strong>Entry to '+(mode==='lead'?'customer':'purchase')+' · '+number(end)+' / '+number(counts[0])+' ('+pct(end,counts[0])+')</strong></p>';
+    let largest=0, index=0;
+    const rows=counts.map((n,i)=>{
+      const base=i?counts[i-1]:0, gap=i?base-n:0;
+      if(i && gap>largest){largest=gap;index=i}
+      return [route[i][0],number(n),pct(n,base),base?number(gap):'—',pct(gap,base)];
+    });
+    const report=intro+(sampled?'<p>Sampled GA4 data. Treat differences as estimates.</p>':'')+totals+
+      table(['Stage','Active users','Progression','User drop','Drop %'],rows);
+    if(!largest)return report+'<p>No measured user drop.</p>';
+    const finding='<h4>Largest user drop · '+route[index-1][0]+' → '+route[index][0]+'</h4><p>'+
+      number(largest)+' of '+number(counts[index-1])+' users did not reach the next step within the period.</p>';
+    if(!end)return report+finding+'<p>Check that each required event fires and matches the same users before testing changes.</p>';
+    return report+finding+'<p>Investigate first · '+route[index][2]+'</p><p>Compare the full entry-to-sale rate over equivalent periods with equal follow-up time.</p>';
+  }catch{return intro+'<p>Journey unavailable. Check GA4 funnel access and event configuration.</p>'}
+}
+async function ga4(site,days,property,env,prefix){
   const heading='<h2>Acquisition &amp; Engagement · GA4</h2>';
   if(!/^\d+$/.test(property||'') || !env.CS_GA4_CLIENT_ID || !env.CS_GA4_CLIENT_SECRET || !env.CS_GA4_REFRESH_TOKEN)
     return heading+'<p>Connect a GA4 property with read-only access.</p>';
@@ -52,17 +115,21 @@ async function ga4(site,days,property,env){
     const auth=await json('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({
       grant_type:'refresh_token',client_id:env.CS_GA4_CLIENT_ID,client_secret:env.CS_GA4_CLIENT_SECRET,refresh_token:env.CS_GA4_REFRESH_TOKEN})});
     if(!auth.access_token)throw Error('oauth');
-    const data=await json('https://analyticsdata.googleapis.com/v1beta/properties/'+property+':runReport',{
-      method:'POST',headers:{Authorization:'Bearer '+auth.access_token,'Content-Type':'application/json'},
-      body:JSON.stringify({dateRanges:[{startDate:(days-1)+'daysAgo',endDate:'today'}],
-        dimensions:[{name:'sessionDefaultChannelGroup'}],
-        dimensionFilter:{filter:{fieldName:'hostName',stringFilter:{matchType:'EXACT',value:site}}},
-        metrics:['sessions','engagedSessions','userEngagementDuration'].map(name=>({name}))})});
-    if(!data.rows?.length)return heading+'<p>No GA4 data for this domain and period.</p>';
+    const options={method:'POST',headers:{Authorization:'Bearer '+auth.access_token,'Content-Type':'application/json'}};
+    const scope={dateRanges:[{startDate:(days-1)+'daysAgo',endDate:'today'}],
+      dimensionFilter:{filter:{fieldName:'hostName',stringFilter:{matchType:'EXACT',value:site}}}};
+    const [data,analysis]=await Promise.all([
+      json('https://analyticsdata.googleapis.com/v1beta/properties/'+property+':runReport',{
+        ...options,body:JSON.stringify({...scope,dimensions:[{name:'sessionDefaultChannelGroup'}],
+          metrics:['sessions','engagedSessions','userEngagementDuration'].map(name=>({name}))})}).catch(()=>null),
+      journey(site,property,options,scope,env[prefix+'GA4_FUNNEL'],env[prefix+'GA4_ENTRY'])
+    ]);
+    if(!data)return heading+'<p>GA4 unavailable. Check property and access.</p>'+analysis;
+    if(!data.rows?.length)return heading+'<p>No GA4 data for this domain and period.</p>'+analysis;
     return heading+table(['Channel','Sessions','Engaged sessions','Engagement time per session (seconds)'],data.rows.map(r=>{
       const [sessions,engaged,duration]=r.metricValues.map(v=>Number(v.value));
       return [r.dimensionValues[0].value,number(sessions),number(engaged),sessions?number(duration/sessions):'—'];
-    }))+'<p>GA4 uses the property time zone. Engagement time is an indicator of attention.</p>';
+    }))+'<p>GA4 uses the property time zone. Engagement time is an indicator of attention.</p>'+analysis;
   }catch{return heading+'<p>GA4 unavailable. Check property and access.</p>'}
 }
 const cache=new Map();
@@ -96,7 +163,7 @@ async function report(pool,site,days,env=process.env){
   const prefix='CS_CI_'+project.key+'_';
   const fallback=project.goal||env[prefix+'GOAL']||'Define the main action and how to confirm it.';
   const [evidence,acquisition,behaviour,events,record]=await Promise.all([
-    tracker(pool,site,env[prefix+'TRACKER_ID']),ga4(site,days,env[prefix+'GA4_PROPERTY'],env),
+    tracker(pool,site,env[prefix+'TRACKER_ID']),ga4(site,days,env[prefix+'GA4_PROPERTY'],env,prefix),
     clarity(site,env[prefix+'CLARITY_TOKEN']),conversions.report(pool,days,undefined,site,env),
     profiles.read(pool,site,project.key)]);
   const goal=record?.profile?.primary||fallback;

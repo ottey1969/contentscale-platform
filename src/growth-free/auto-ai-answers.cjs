@@ -20,7 +20,11 @@ async function groundedGeminiAnswer({query,pageUrl,key=process.env.GEMINI_API_KE
   if(candidate?.finishReason==='MAX_TOKENS')return {status:'INCOMPLETE'};
   const answer=(candidate?.content?.parts||[]).map(p=>p.text||'').join('').trim();
   const chunks=candidate?.groundingMetadata?.groundingChunks||[];
-  const urls=[...new Set(chunks.map(x=>x?.web?.uri).filter(x=>typeof x==='string'&&URL_PATTERN.test(x)))].slice(0,16);
+  // Google's grounding redirects are read to the page they point to; a redirect that cannot be read is left out (owner
+  // review 2026-12-16: the Gemini sources were only vertexaisearch links).
+  const {resolveGrounding}=require('../prewrite-ai-fetch.cjs');
+  const raw0=[...new Set(chunks.map(x=>x?.web?.uri).filter(x=>typeof x==='string'&&URL_PATTERN.test(x)))].slice(0,16);
+  const urls=[...new Set((await Promise.all(raw0.map(u=>resolveGrounding(fetchImpl,u)))).filter(x=>typeof x==='string'&&URL_PATTERN.test(x)))];
   if(!answer||!urls.length)return {status:'NO_GROUNDED_ANSWER'};
   // URLs come solely from the provider's grounding metadata, not model-written text.
   const raw='ANSWER:\n'+answer+'\n\nRESOURCES:\n'+urls.join('\n');
