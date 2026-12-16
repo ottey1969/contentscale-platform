@@ -119,6 +119,8 @@ function applyTarget(brief, ctx, research) {
   brief.growth_context = { page_url: ctx.page_url, customer_question: ctx.customer_question, verified_topics: ctx.verified_topics,
     owner_facts: ctx.owner_facts, page_elements: ctx.page_elements, graaf: ctx.graaf };
   brief.growth_audience_check = audienceCheck(brief.growth_audience_check);
+  const fit = targetFit(brief, ctx.page_url, research && research.ownPages);
+  if (fit) brief.growth_context.target_fit = fit;
   if (research) {
     const generated = brief.growth_strategy;
     const fallback = { gaps: [
@@ -130,6 +132,55 @@ function applyTarget(brief, ctx, research) {
   }
   delete brief.growth_strategy;
   return brief;
+}
+// The surgical changes of a Growth brief: at least three, each with a place and an edit, together covering every topic
+// Growth verified (owner 2026-12-16: an "EXPAND" brief came back without one surgical change and without the four verified
+// topics). A topic is covered when most of its words are in one change.
+function surgicalCoverage(brief, ctx) {
+  const Q = require('../prewrite-quality.cjs');
+  const changes = (Array.isArray(brief && brief.surgical_changes) ? brief.surgical_changes : [])
+    .filter(c => c && typeof c === 'object' && text(c.where) && text(c.change));
+  const topics = (ctx && Array.isArray(ctx.verified_topics) ? ctx.verified_topics : []).map(t => text(t && t.title)).filter(Boolean);
+  const missing = topics.filter(title => {
+    const want = [...Q.stems(title)];
+    if (!want.length) return false;
+    return !changes.some(c => { const have = Q.stems([c.where, c.change, c.why].map(x => text(x, 2000)).join(' '));
+      return want.filter(w => have.has(w)).length >= Math.ceil(want.length * 0.6); });
+  });
+  return { ok: changes.length >= 3 && !missing.length, missing, changes };
+}
+// A specific question planned on the homepage (owner 2026-12-16: "what tool is best to fix my content at scale" became the
+// homepage H1). The homepage carries the brand and the main topic; own pages that fit the question better come first, the
+// ones an AI system already cites before the rest.
+const SYSTEM_NAMES = { google_aio: 'Google AI Overview', chatgpt: 'ChatGPT', perplexity: 'Perplexity', claude: 'Claude', copilot: 'Copilot' };
+const QUESTION_START = /^(?:what|how|which|why|when|where|who|is|are|can|does|do|should|wat|hoe|welke|waarom|wanneer|waar|wie|kan|moet|qu[eé]|c[oó]mo|cu[aá]l|cu[aá]ndo|d[oó]nde|por\s+qu[eé])\b/i;
+function targetFit(brief, pageUrl, ownPages) {
+  if (!isHome(pageUrl)) return null;
+  const Q = require('../prewrite-quality.cjs');
+  const keyword = text(brief && brief.keyword, 300);
+  const wordCount = (keyword.match(/[\p{L}\p{N}]+/gu) || []).length;
+  if (wordCount < 5 && !QUESTION_START.test(keyword)) return null;
+  const site = Q.siteOf(pageUrl);
+  const usable = url => { try { const u = new URL(url); return Q.siteOf(u.href) === site && !isHome(u.href) && !Q.privateUrl(u.href); } catch { return false; } };
+  const cited = new Map();
+  for (const [key, system] of Object.entries(brief && brief.ai_systems_analysis && typeof brief.ai_systems_analysis === 'object' ? brief.ai_systems_analysis : {})) {
+    for (const source of Array.isArray(system && system.citation_sources) ? system.citation_sources : []) {
+      const url = text(source && (source.exact_url || source.url), 500);
+      if (!usable(url)) continue;
+      const names = cited.get(url) || [];
+      if (!names.includes(SYSTEM_NAMES[key] || key)) names.push(SYSTEM_NAMES[key] || key);
+      cited.set(url, names);
+    }
+  }
+  const pages = (Array.isArray(ownPages) ? ownPages : []).filter(p => p && usable(p.url) && p.type !== 'interactive_tool');
+  const common = Q.siteWideStems(pages);
+  const want = new Set([...Q.stems(keyword)].filter(w => !common.has(w)));
+  const scored = pages.map(p => ({ url: p.url, heading: text(p.h1 || p.heading, 140), shared: [...Q.stems(p.h1 || p.heading)].filter(w => want.has(w)).length }))
+    .filter(p => p.shared >= 2 || cited.has(p.url));
+  const better = [...cited].map(([url, names]) => ({ url, heading: (scored.find(p => p.url === url) || {}).heading || '', cited_by: names }))
+    .concat(scored.filter(p => !cited.has(p.url)).sort((a, b) => b.shared - a.shared).map(p => ({ url: p.url, heading: p.heading, cited_by: [] })))
+    .slice(0, 3);
+  return { state: 'homepage_specific_question', page_url: pageUrl, better_pages: better };
 }
 function audienceCheck(raw) {
   if (!raw || typeof raw !== 'object' || typeof raw.same_audience !== 'boolean') return null;
@@ -171,4 +222,4 @@ function aiEvidence(rows, question) {
   return out;
 }
 
-module.exports = { strategy, growthContext, promptBlock, applyTarget, audienceCheck, cleanAnswer, aiEvidence, isHome, HOME_SCHEMA_NOISE };
+module.exports = { surgicalCoverage, targetFit, strategy, growthContext, promptBlock, applyTarget, audienceCheck, cleanAnswer, aiEvidence, isHome, HOME_SCHEMA_NOISE };

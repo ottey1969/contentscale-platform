@@ -61242,6 +61242,9 @@ function _pwbReadiness(b) {
   const critical=['meta_package','opening_passage','definitive_outline','ai_answer','quick_facts','entity_strategy','entity_relationships','evidence','evidence_research','evidence_quality','balance','use_cases','conclusion','paa_answers','action_plan'];
   if(_aiState.required>0)critical.push('ai_evidence_5of5');
   if(_internalState.required)critical.push('internal_destination');
+  // A Free Growth brief improves an existing page: it is ready only with surgical changes on that page that cover what Growth
+  // verified (owner 2026-12-16: an "EXPAND" brief had none).
+  if(b.growth_context&&b.growth_context.page_url){const _sc=require('./growth-free/complete-brief.cjs').surgicalCoverage(b,b.growth_context);checks.surgical_changes=_sc.ok;critical.push('surgical_changes');checks.surgical_missing_topics=_sc.missing;}
   const researchKeys=['evidence_research','internal_links','external_links'];
   checks.readiness_score = Math.round(critical.filter(k => checks[k]).length / critical.length * 100);
   checks.research_coverage_score = Math.round(researchKeys.filter(k => checks[k]).length / researchKeys.length * 100);
@@ -62984,8 +62987,11 @@ ${claimsBlock.slice(0,2400)}`;
     }
     // Named competitors in a reader-facing field: that field is repaired by the model with the names forbidden.
     try{const _pwbAiNamed=Object.values(brief.ai_systems_analysis&&typeof brief.ai_systems_analysis==='object'?brief.ai_systems_analysis:{}).flatMap(function(x){return x&&typeof x==='object'?[].concat(x.mentioned_companies||[],x.recommended_companies||[]):[];});_pwbBrands=_pwbQuality.competitorBrands({serpUrls,aiLeads:_pwbAiSourceLeads,competitorTable:brief.competitor_table||[],ownUrl:_pwbOwnOrigin,aiCompanies:_pwbAiNamed,ordinaryText:_pwbOrdinaryText});}catch(e){}
-    const _pwbCompetitorKeys=_pwbQuality.competitorFields(brief,_pwbBrands).filter(function(k){return ['opening_passage','page_blueprint','definitive_outline','ai_answer','quick_facts','use_cases','paa_questions'].includes(k);});
+    const _pwbCompetitorKeys=_pwbQuality.competitorFields(brief,_pwbBrands).filter(function(k){return ['opening_passage','page_blueprint','definitive_outline','ai_answer','quick_facts','use_cases','paa_questions','action_plan'].includes(k);});
     _pwbCompetitorKeys.forEach(function(k){if(!_pwbCanonicalNeeds.includes(k))_pwbCanonicalNeeds.push(k);});
+    // Free Growth: the surgical changes on the page, covering the verified topics, are made here when the model left them out.
+    const _pwbGrowthCtx=publicBrief&&publicBrief.growthContext&&publicBrief.growthContext.page_url?publicBrief.growthContext:null;
+    if(_pwbGrowthCtx&&!require('./growth-free/complete-brief.cjs').surgicalCoverage(brief,_pwbGrowthCtx).ok&&!_pwbCanonicalNeeds.includes('surgical_changes'))_pwbCanonicalNeeds.push('surgical_changes');
     const _pwbNoCompetitorRule=function(k){return _pwbCompetitorKeys.includes(k)
       ?'\nNEVER NAME THESE COMPANIES OR TOOLS (research only): '+_pwbBrands.map(function(b){return b.name;}).join(', ')+'. Rewrite without them; compare criteria, not named competitors.'
         +(_pwbOwnOffers.length?' Where the reader needs a tool or service, present the site\'s own offer: '+JSON.stringify(_pwbOwnOffers.map(function(o){return {url:o.url,heading:o.heading};}))+'.':''):'';};
@@ -62997,6 +63003,11 @@ ${claimsBlock.slice(0,2400)}`;
         definitive_outline:`Return exactly {"definitive_outline":[{"h2":"EXACT REQUIRED H2","purpose":"specific purpose","target_words":300,"cover":["specific subtopic","specific subtopic"],"citation_hook":"what supplied evidence should support this section"}]}. You MUST return every required H2 below exactly once, in exactly this order, with no extra H2s. Do not rename, merge, omit or reorder headings. Fill purpose, target_words, cover and citation_hook for each. Never invent URLs, statistics, client outcomes or experience. REQUIRED H2 ORDER:\n${_pwbRequiredOutlineHeadings.map(function(h,i){return (i+1)+'. '+h;}).join('\n')}`,
         ai_answer:'Return exactly {"ai_answer":{"primary_question":"...","secondary_questions":["...","...","...","..."],"direct_answer":"40-60 words","why_it_matters":"...","who_is_it_for":"...","key_takeaways":["...","...","..."]}}. Use a concise definitional answer supported by the supplied research. No unsupported metrics, guarantees or result claims.',
         quick_facts:'Return exactly {"quick_facts":[{"label":"...","value":"..."},{"label":"...","value":"..."},{"label":"...","value":"..."},{"label":"...","value":"..."}]}. Use 4 useful, topic-specific, non-numeric facts or definitions that are directly supported by the supplied research. Do not describe our research process.',
+        // The writer's steps, without naming competitors (owner 2026-12-16: "Surfer SEO", "Phrasly" in the action plan).
+        action_plan:'Return exactly {"action_plan":[{"step":1,"action":"...","priority":"high|medium|low"},{"step":2,"action":"...","priority":"high|medium|low"},{"step":3,"action":"...","priority":"high|medium|low"}]}. Keep every current step and its order; rewrite each action as a concrete edit on this page (which section, what to add). Refer to tool types or criteria, never to named tools or companies.',
+        surgical_changes:'Return exactly {"surgical_changes":[{"where":"the exact current H2 or place on the page","change":"what to add or change","why":"the evidence","complete_when":"observable result"}]}. Give at least 3 changes to the existing page '+(_pwbGrowthCtx?_pwbGrowthCtx.page_url:'')+'. Edit in place; never rewrite the whole page or change its H1. '
+          +(_pwbGrowthCtx&&(_pwbGrowthCtx.verified_topics||[]).length?'Cover each of these topics, verified on two ranking pages, in its own change, using its words: '+JSON.stringify((_pwbGrowthCtx.verified_topics||[]).map(function(t){return {topic:t.title,where:t.where};}))+'. ':'')
+          +'Current headings of the page: '+JSON.stringify(String((_pwbOwnPages.find(function(p){return _pwbGrowthCtx&&p.url===_pwbGrowthCtx.page_url;})||{}).heading||'').slice(0,1500))+'. Never name competitors or tools.',
         use_cases:'Return exactly {"use_cases":[{"audience":"...","scenario":"...","benefit":"..."},{"audience":"...","scenario":"...","benefit":"..."}]}. Use distinct reader situations and practical benefits. These are use scenarios, not client case studies; do not invent achieved results.',
         paa_questions:'Return exactly {"paa_questions":[{"q":"REAL QUESTION VERBATIM","a":"40-60 word answer"}]}. Include EVERY real Google People Also Ask question listed below, exactly once, in the same order. Copy each q verbatim. Answer each question directly in 40-60 words using only supplied research and conservative general definitions. Do not add questions, unsupported numbers, guarantees, client claims, URLs or invented experience.'
       };
@@ -63029,6 +63040,8 @@ ${claimsBlock.slice(0,2400)}`;
           if(_key==='ai_answer')brief.ai_answer=_pwbNormAiAnswer(_r.obj.ai_answer);
           if(_key==='quick_facts')brief.quick_facts=_pwbNormQuickFacts(_r.obj.quick_facts);
           if(_key==='use_cases')brief.use_cases=_pwbNormUseCases(_r.obj.use_cases);
+          if(_key==='surgical_changes'&&Array.isArray(_r.obj.surgical_changes))brief.surgical_changes=_r.obj.surgical_changes.map(function(c){return c&&typeof c==='object'?{where:String(c.where||'').trim(),change:String(c.change||'').trim(),why:String(c.why||'').trim(),complete_when:String(c.complete_when||'').trim()}:null;}).filter(function(c){return c&&c.where&&c.change;});
+          if(_key==='action_plan'&&Array.isArray(_r.obj.action_plan))brief.action_plan=_r.obj.action_plan.map(function(a,i){return a&&typeof a==='object'?{step:i+1,action:String(a.action||'').trim(),priority:/^(?:high|medium|low)$/.test(String(a.priority||''))?a.priority:'medium'}:null;}).filter(function(a){return a&&a.action;});
           if(_key==='paa_questions')brief.paa_questions=_pwbAlignPaaQuestions(_r.obj.paa_questions);
           console.log('[prewrite-brief] canonical quality repaired: '+_key);
         }else{
@@ -63484,6 +63497,7 @@ ${sourceText}`;
     if(publicBrief&&publicBrief.targetUrl&&publicBrief.growthContext)require('./growth-free/complete-brief.cjs').applyTarget(brief,publicBrief.growthContext,{
       pages:top10, reads:compScrapes, organic:serpUrls.slice(0,10), url:publicBrief.targetUrl,
       own:_pwbOwnPages.find(p=>p.url===publicBrief.targetUrl)?.text,
+      ownPages:_pwbOwnPages.map(p=>({url:p.url,heading:p.heading,h1:p.h1,type:p.type})),
       answers:{..._manualAi,perplexity:_perplexityEvidenceText}
     });
     _prewriteExistingPage.applyExistingPageDecision(brief,_pwbSameIntent);
@@ -63679,6 +63693,9 @@ ${sourceText}`;
           }else console.warn('[prewrite-brief] paa_answers fill failed:',String(_rr&&(_rr.errorMessage||_rr.status)||'').slice(0,200));
         }
       }catch(_pe){console.warn('[prewrite-brief] paa_answers fill error:',String(_pe&&_pe.message||_pe).slice(0,200))}
+      // The fill answers "using only the Brief context" and sometimes says so ("The context does not list…"): out again
+      // (owner 2026-12-16).
+      brief.paa_questions=_pwbQuality.cleanPaa(brief.paa_questions);
       _pwbFinalPublicationPass(brief);
       brief.ai_quality_check=_pwbReadiness(brief);
     }
