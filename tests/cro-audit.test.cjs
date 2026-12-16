@@ -661,3 +661,29 @@ test('local intent separates contact choices, planned work and urgent service', 
     if(intent==='mixed') assert.deepEqual([s.secondary,s.routes],[null,['call','quote']]);
   }
 });
+
+test('shop stages require supporting evidence and exclude inactive controls',async()=>{
+  for(const [body,intent,primary] of [
+    ['<h1>Shoes</h1>£45<button>Add to basket</button>','product','addCart'],
+    ['€35<button>In winkelwagen</button>','product','addCart'],
+    ['25 €<input type="submit" value="Añadir al carrito">','product','addCart'],
+    ['€20<button>Buy now</button>','product','beginCheckout'],
+    ['£20<button>Add to basket</button>£35<button>Add to basket</button>','catalog','choose'],
+    ['<h1>Mi carrito</h1><button>Finalizar compra</button>','basket','beginCheckout'],
+    ['<h1>Winkelwagen</h1><a href="/checkout">Afrekenen</a>','basket','beginCheckout'],
+    ['<h1>Checkout</h1><button>Place order</button>','payment','purchase'],
+    ['<h1>Afrekenen</h1><button>Bestelling plaatsen</button>','payment','purchase'],
+    ['<h1>Finalizar compra</h1><button>Realizar pedido</button>','payment','purchase'],
+    ['£10 In stock','product','checkButton'],
+    ['£10<button disabled>Add to cart</button>','product','checkButton'],
+    ['€12<button aria-disabled="true">Comprar ahora</button>','product','checkButton'],
+    ['<nav><button>Add to cart</button></nav>£30','unknown',null],
+    ['<h1>Pricing</h1>€10<p>How to add to cart</p>','unknown',null],
+    ['<h1>Your cart</h1>Empty','unknown',null],
+  ]){
+    const {pages}=await audit('example.org',async url=>({final_url:url,html:'<main>'+body+'</main>'}));
+    const s=pages[0].strategy;
+    if(primary==='checkButton') assert.equal(s.primary,null);
+    assert.deepEqual([s.model,s.intent,s.primary??s.check??null],[primary?'shop':'unknown',intent,primary],body);
+  }
+});
