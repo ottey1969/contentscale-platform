@@ -7,7 +7,7 @@ const {audit} = require('../src/cro-audit.cjs');
 test('inventory scope, registration advice and A4 output in all report languages', async t => {
   const result = await audit('example.org', async url => ({
     final_url: url,
-    html: url.endsWith('/blog/guide')?'<main><a href="/services">Explore services</a></main>':
+    html: url.endsWith('/blog/guide')?'<main><h1>Consultor GEO</h1><a href="#brief">Brief gratuito</a><a href="/services">Explore services</a></main>':
       '<a href="/blog/guide">Guide</a><h1>Example</h1><main><a href="https://join.example.org/' + 'a'.repeat(300) +
       '">Sign up</a><a href="https://scanner.example.org/">Scan een pagina gratis →</a><a href="/contact">Contact</a></main>' +
       (url.endsWith('contact') ? '<form><input type=email required></form>' :
@@ -92,6 +92,7 @@ test('inventory scope, registration advice and A4 output in all report languages
     assert.equal(await page.$eval('.landingChecks',e=>getComputedStyle(e).display),'none');
     const text = await page.$eval('#report',e=>e.innerText);
     assert.ok(text.includes({NL:'taal van de scanner',EN:'scanner language',ES:'idioma del escáner'}[lang]));
+    assert.ok(text.includes({NL:'Gratis brief aanvragen',EN:'Request a free brief',ES:'Solicitar un brief gratuito'}[lang]));
     assert.ok(text.includes('Explore services') && text.includes('HTML main'));
     assert.ok(text.includes(word) && text.includes('sign_up'));
     assert.ok(!text.includes('a'.repeat(100)));

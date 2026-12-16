@@ -610,3 +610,37 @@ test('quantified adoption is a proof signal, a bare traffic count is not', async
     assert.equal(result.pages[0].landing.proof,expected);
   }
 });
+
+test('page strategy distinguishes customer goals from navigation, references and incidental words', async () => {
+  for (const [html,model,intent,primary,secondary] of [
+    ['<h1>Analytics software</h1><a href="/register">Start free trial</a><a href="/demo">View demo</a>', 'saas','trial','activation','demo'],
+    ['<h1>24/7 emergency roof repair</h1><a href="tel:123">Call</a><h2>Free estimate</h2><form><input required></form>', 'local','urgent','call','quote'],
+    ['<h1>Dakdekker</h1><a href="/offerte">Vraag een offerte aan</a>', 'local','compare','quote',null],
+    ['<h1>Consultor GEO</h1><a href="#brief">Brief gratuito</a><a href="https://wa.me/123">WhatsApp</a><form><input required></form>', 'consulting','compare','brief','chat'],
+    ['<h1>How to choose software</h1><footer><a href="/register">Start free trial</a></footer>', 'unknown','learn','read',null],
+    ['<nav>Consultor GEO</nav><p>Private phrase</p>', 'unknown','unknown',null,null],
+  ]) {
+    const page=(await audit('example.org',async url=>({final_url:url,html:'<main>'+html+'</main>'}))).pages[0];
+    assert.ok(page.strategy);
+    assert.deepEqual([page.strategy.model,page.strategy.intent,page.strategy.primary,page.strategy.secondary],[model,intent,primary,secondary]);
+    assert.ok(!JSON.stringify(page.strategy).includes('Private phrase'));
+  }
+});
+test('self links, cited sources and license checks are not lead destinations', async () => {
+  const page=(await audit('example.org/contact',async url=>({final_url:url,html:
+    '<a href="#content">Skip to content</a><a href="https://other.org/precios-consultor">Source</a>'+
+    '<a href="https://other.org/registration">License Registration Verification</a><a href="/citas-ia/">Caso de estudio</a>'}))).pages[0];
+  assert.deepEqual(page.actions,[]);
+});
+
+test('Spanish appointment stays actionable alongside research links', async () => {
+  const {pages}=await audit('example.org',async url=>({final_url:url,html:
+    '<a href="/research">Consultar el caso de estudio</a><a href="/tool">Comprobación de citas</a>'+
+    '<a href="/appointment">Pedir cita</a>'}));
+  assert.deepEqual(pages[0].actions.map(a=>a.label),['Pedir cita']);
+});
+test('conflicting offers leave the primary goal open', async () => {
+  const {pages}=await audit('example.org',async url=>({final_url:url,html:
+    '<h1>Consultant software</h1><button>Start free trial</button><button>Free consultation</button>'}));
+  assert.equal(pages[0].strategy.primary,null);
+});
