@@ -35,8 +35,10 @@ test('Free Growth: the result is one complete brief, made for the checked page, 
     ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'open', ADD COLUMN IF NOT EXISTS published_url TEXT`);
   const generated = [];
   // TEST generator: saves a brief the way the real generator does for a free brief, after the Growth target is applied.
+  let failNext = null;
   const generate = async context => {
     generated.push(context);
+    if (failNext) { const f = failNext; failNext = null; await context.stage('serp'); throw Object.assign(Error('TEST refusal'), f); }
     const brief = completeBrief.applyTarget({
       keyword: context.keyword, language: context.language,
       content_decision: { recommended_treatment: 'CREATE_NEW_PAGE', closest_existing_url: 'none', reason: 'TEST' },
@@ -121,6 +123,20 @@ test('Free Growth: the result is one complete brief, made for the checked page, 
       assert.equal(await p.locator(id).count(), 0, id + ' is gone');
     // Make again: allowed, and counted (3 per check).
     assert.match(await p.locator('#cbAgainNote').innerText(), /left for this check: 2/);
+    assert.deepEqual(errors, []);
+
+    // Owner 2026-12-16: "copy brief en download werken niet". A brief that could not be made says why, and shows no
+    // Copy or Download buttons (they were visible but did nothing: the CSS overrode their hidden attribute).
+    failNext = { stage: 'serp', reason: 'HTTP_502' };
+    await p.click('#cbAgain');
+    await p.locator('#cbStatus', { hasText: 'HTTP_502' }).waitFor({ timeout: 30000 });
+    const why = await p.locator('#cbStatus').innerText();
+    assert.match(why, /The complete brief could not be made\./);
+    assert.match(why, /step 2/);
+    assert.equal(await p.locator('#cbCopy').isVisible(), false, 'no Copy without a brief');
+    assert.equal(await p.locator('#cbDownload').isVisible(), false, 'no Download without a brief');
+    assert.equal(await p.locator('#cbReadable').isVisible(), false, 'the previous brief is not shown as if it were this one');
+    assert.equal(await p.locator('#cbAgain').isVisible(), true, 'make the brief again stays possible');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); srv.close(); await service.idle?.(); await pool.end(); }
 });
