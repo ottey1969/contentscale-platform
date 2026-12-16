@@ -35,7 +35,159 @@ const croCloser=(()=>{
     });
     return ranked.sort((a,b)=>b.priority-a.priority||b.confidence-a.confidence||a.id-b.id);
   }
+  function comparePeriods(data){
+    const dates=['from','to','start','end'].map(k=>data[k]||'');
+    const counts=['before','baseGoals','after','testGoals'].map(k=>data[k]??'');
+    const invalid={state:'invalid'};
+    for(const date of dates){
+      if(date && (!/^\d{4}-\d\d-\d\d$/.test(date)||!Number.isFinite(Date.parse(date))||
+        new Date(date).toISOString().slice(0,10)!==date))return invalid;
+    }
+    const [from,to,start,end]=dates;
+    if((from&&to&&from>to)||(start&&end&&start>end)||(to&&start&&to>=start))return invalid;
+    if(counts.some((n,i)=>n!=='' && (!/^\d{1,12}$/.test(n)||(i%2===0 && Number(n)===0))))return invalid;
+    for(const i of [0,2])if(counts[i]!==''&&Number(counts[i+1])>Number(counts[i]))return invalid;
+    if([...dates,...counts].includes(''))return {state:'pending'};
+    const [a,b,c,d]=counts.map(Number);
+    const before=100*b/a,after=100*d/c;
+    return {state:'ready',before,after,points:after-before,lift:before?100*(after-before)/before:null,
+      unequal:Date.parse(to)-Date.parse(from)!==Date.parse(end)-Date.parse(start)};
+  }
+
+  function experiments(page,index,tr){
+    const box=node('section'),list=node('div'),note=node('p'),editor=node('div');
+    box.className='croExperiments';
+    box.style.cssText='margin-top:16px;overflow-wrap:anywhere;min-width:0';
+    note.setAttribute('role','status');
+    const title=tr('Experiments','Experimenten','Experimentos');
+    box.append(node('h3',title),node('small',page.url),
+      node('p',tr('Manual counts. Saved automatically in this browser for this page only. Exclude personal data.',
+        'Handmatige tellingen. Automatisch opgeslagen in deze browser voor deze pagina. Vul geen persoonsgegevens in.',
+        'Recuentos manuales. Se guardan en este navegador para esta página. Evita datos personales.')),note,list,editor);
+    const key='cs.cro.experiments.v1:'+page.url;
+    const stages=tr(['Planned','Running','Evaluated'],['Gepland','Lopend','Geëvalueerd'],['Planificado','En curso','Evaluado']);
+    const decisions=tr(['Undecided','Keep','Retest','Roll back'],['Nog open','Behouden','Opnieuw testen','Terugdraaien'],['Sin decidir','Mantener','Repetir','Revertir']);
+    const format=n=>n.toLocaleString(['en','nl','es'][index],{maximumFractionDigits:2});
+    const button=(label,fn)=>{
+      const b=node('button',label);
+      b.type='button';
+      b.style.cssText='white-space:normal;overflow-wrap:anywhere;max-width:100%;margin:4px 0';
+      b.onclick=fn;
+      return b;
+    };
+    let items=[],snapshot,blocked=false;
+    const failure=tr('Not saved. Check browser storage or reload after copying your notes.',
+      'Niet opgeslagen. Controleer browseropslag of kopieer je notities en herlaad.',
+      'No se guardó. Revisa el almacenamiento o copia las notas y recarga.');
+    try{
+      snapshot=localStorage.getItem(key);
+      const records=JSON.parse(snapshot||'[]');
+      if(!Array.isArray(records)||!records.every(x=>x && typeof x.change==='string' && Number.isInteger(x.criterion) && criteria[x.criterion]))throw Error();
+      items=records;
+    }catch{blocked=true;note.textContent=failure}
+    function persist(){
+      try{
+        if(blocked||localStorage.getItem(key)!==snapshot)throw Error();
+        const next=JSON.stringify(items);
+        localStorage.setItem(key,next);
+        snapshot=next;
+        note.textContent=tr('Saved locally','Lokaal opgeslagen','Guardado localmente');
+      }catch{note.textContent=failure}
+      overview();
+    }
+    function overview(){
+      list.replaceChildren();
+      if(!items.length)list.append(node('p',tr('Choose a test in the matrix.','Kies een test in de matrix.','Elige una prueba en la matriz.')));
+      items.forEach(x=>{
+        const result=comparePeriods(x);
+        const caption=[stages[x.stage],criteria[x.criterion][index],x.change.slice(0,65),x.start,
+          result.state==='ready'?format(result.points)+' pp':'',decisions[x.decision]].filter(Boolean).join(' · ');
+        const b=button(caption,()=>edit(x));
+        b.style.display='block';
+        list.append(b);
+      });
+    }
+    function edit(x){
+      editor.replaceChildren();
+      const outcome=node('p'),warning=node('p');
+      outcome.setAttribute('role','status');
+      const controls={};
+      function update(){
+        const r=comparePeriods(x);
+        if(r.state==='ready'){
+          outcome.textContent=format(r.before)+'% → '+format(r.after)+'% · '+format(r.points)+
+            tr(' percentage points',' procentpunt',' puntos porcentuales')+' · '+tr('relative','relatief','relativo')+' '+
+            (r.lift===null?tr('undefined at a zero baseline','niet berekenbaar bij nulmeting van 0%','sin definir con base cero'):format(r.lift)+'%');
+          warning.textContent=(r.unequal?tr('Unequal periods. ','Ongelijke periodes. ','Periodos desiguales. '):'')+
+            tr('Check traffic mix, seasonality and lead quality. A change alone does not establish causality.',
+              'Controleer verkeersmix, seizoen en leadkwaliteit. Een verschil bewijst geen oorzakelijk verband.',
+              'Revisa tráfico, temporada y calidad. El cambio no demuestra causalidad.');
+        }else{
+          outcome.textContent=r.state==='pending'?tr('Complete both periods for a comparison.','Vul beide periodes in voor een vergelijking.','Completa ambos periodos para comparar.'):
+            tr('Check dates, overlap and counts. Conversions cannot exceed eligible visits.',
+            'Controleer datums, overlap en aantallen. Conversies mogen niet hoger zijn dan bezoeken.',
+            'Comprueba fechas, solapamiento y recuentos. Las conversiones no pueden superar las visitas.');
+          warning.textContent='';
+        }
+        const complete=r.state==='ready'&&x.hypothesis?.trim()&&x.metric?.trim()&&x.change.trim();
+        controls.stage.options[2].disabled=!complete;
+        if(!complete && x.stage==='2')controls.stage.value=x.stage='1';
+      }
+      function field(k,label,type='text',options){
+        const wrap=node('label',label);
+        const el=controls[k]=node(options?'select':type==='textarea'?'textarea':'input');
+        if(options)options.forEach((v,i)=>el.add(new Option(v,String(i))));
+        else if(type!=='textarea'){
+          el.type=type;
+          if(type==='number'){el.min='0';el.step='1'}
+        }
+        el.dataset.field=k;
+        el.autocomplete='off';
+        el.maxLength=1200;
+        el.style.cssText='display:block;box-sizing:border-box;width:100%;min-width:0;margin:4px 0 10px;'+(type==='textarea'?'height:5rem':'');
+        el.value=x[k]??'';
+        el.oninput=()=>{x[k]=el.value;update();persist()};
+        wrap.append(el);
+        editor.append(wrap);
+      }
+      editor.append(node('h4',criteria[x.criterion][index]+' · '+tr('Initial priority','Beginprioriteit','Prioridad inicial')+' '+format(x.priority)));
+      field('stage',tr('Status','Status','Estado'),null,stages);
+      editor.append(node('small',tr('To mark as evaluated, complete the change, hypothesis, goal and both periods.',
+        'Vul de wijziging, hypothese, het doel en beide meetperiodes in om de test als geëvalueerd te markeren.',
+        'Para marcar la prueba como evaluada, completa el cambio, la hipótesis, el objetivo y ambos periodos.')));
+      field('change',tr('Change to test','Te testen wijziging','Cambio a probar'),'textarea');
+      field('hypothesis',tr('Hypothesis and success threshold','Hypothese en succescriterium','Hipótesis y criterio de éxito'),'textarea');
+      field('metric',tr('Goal and measurement source','Doel en meetbron','Objetivo y fuente'));
+      for(const [label,a,b,c,d] of [[tr('Before','Voormeting','Antes'),'from','to','before','baseGoals'],[tr('After','Nameting','Después'),'start','end','after','testGoals']]){
+        editor.append(node('h4',label));
+        field(a,tr('From','Van','Desde'),'date');
+        field(b,tr('Through','Tot en met','Hasta'),'date');
+        field(c,tr('Eligible visits','Relevante bezoeken','Visitas aptas'),'number');
+        field(d,tr('Visits with conversion','Bezoeken met conversie','Visitas con conversión'),'number');
+      }
+      editor.append(outcome,warning);
+      outcome.style.cssText='padding:12px;background:#e5f5ef;color:#103347;font-weight:650';
+      field('decision',tr('Decision','Besluit','Decisión'),null,decisions);
+      field('notes',tr('Reason and next step','Reden en vervolgstap','Motivo y siguiente paso'),'textarea');
+      editor.append(button(tr('Remove experiment','Experiment verwijderen','Eliminar experimento'),()=>{
+        if(!window.confirm(tr('Remove this experiment?','Dit experiment verwijderen?','¿Eliminar este experimento?')))return;
+        items=items.filter(record=>record!==x);
+        editor.replaceChildren();
+        persist();
+      }));
+      update();
+      controls.change.focus();
+    }
+    overview();
+    return {box,plan:(r,change)=>{
+      const x={criterion:r.id,priority:r.priority,stage:'0',decision:'0',change};
+      items.unshift(x);
+      persist();
+      edit(x);
+    }};
+  }
   function matrix(p,index,tr,checks,rows){
+    const log=experiments(p,index,tr);
     const box=node('section'),list=node('div'),summary=node('p'),period=node('select');
     box.className='croMatrix';
     box.style.cssText='min-width:0;overflow-wrap:anywhere;padding:12px;background:#f0f7f6;color:#133747';
@@ -102,6 +254,16 @@ const croCloser=(()=>{
           wrap.append(control);
           card.append(wrap);
         }
+        const plan=(title,change)=>{
+          const b=node('button',title);
+          b.type='button';
+          b.className='planExperiment';
+          b.style.cssText='display:block;max-width:100%;white-space:normal;margin:8px 0';
+          b.onclick=()=>log.plan(r,change);
+          card.append(b);
+        };
+        plan(tr('Plan experiment','Experiment plannen','Planificar experimento'),r.advice);
+        r.variants.forEach((v,j)=>plan(tr('Test AI variant','AI-variant testen','Probar variante IA')+' '+(j+1),v.draft));
         list.append(card);
       });
     }
@@ -132,7 +294,7 @@ const croCloser=(()=>{
     };
     manual.onchange=use.onchange=render;
     render();
-    return {box,refresh:()=>{if(manual.checked)render()},setDrafts:items=>{drafts=items;render()}};
+    return {box,log:log.box,refresh:()=>{if(manual.checked)render()},setDrafts:items=>{drafts=items;render()}};
   }
   function copyReview(page,index,tr,setDrafts){
     const box=node('div'),start=node('button',tr('Prepare AI review','AI-analyse voorbereiden','Preparar análisis de IA'));
@@ -257,7 +419,7 @@ const croCloser=(()=>{
         detail.append(summary,node('p',what+' · '+(found?tr('Detected','Gevonden','Detectado'):tr('Not detected in sample','Niet herkend in fragment','No detectado en la muestra'))),node('p',advice));
         body.append(detail);
       });
-      body.append(copyReview(p,index,tr,priorities.setDrafts),priorities.box);
+      body.append(copyReview(p,index,tr,priorities.setDrafts),priorities.box,priorities.log);
     }
     select.onchange=draw;
     draw();
@@ -343,6 +505,6 @@ const croCloser=(()=>{
     }
     return {el,report};
   }
-  return {valid,create,rankTests};
+  return {valid,create,rankTests,comparePeriods};
 })();
 if(typeof module!=='undefined')module.exports=croCloser;

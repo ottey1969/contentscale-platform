@@ -539,3 +539,20 @@ test('priority counts require an enabled project, validate each page type and sc
   rows.push({page:'home',starts:'0',attempts:'0',confirmed:'1'});
   assert.equal((await run()).body.state,'invalid');
 });
+
+test('experiment comparisons distinguish relative lift, points, missing values and a zero baseline',()=>{
+  const {comparePeriods}=require('../src/cro-closer.js');
+  const data={from:'2026-01-01',to:'2026-01-07',start:'2026-01-08',end:'2026-01-14',
+    before:'100',baseGoals:'4',after:'200',testGoals:'12'};
+  const result=comparePeriods(data);
+  assert.equal(result.before,4);
+  assert.equal(result.after,6);
+  assert.equal(result.points,2);
+  assert.equal(result.lift,50);
+  assert.equal(comparePeriods({...data,baseGoals:'0'}).lift,null);
+  assert.equal(comparePeriods({...data,testGoals:'0'}).lift,-100);
+  assert.equal(comparePeriods({...data,testGoals:''}).state,'pending');
+  assert.equal(comparePeriods({...data,end:'2026-01-15'}).unequal,true);
+  for(const edit of [{before:'0'},{after:'2'},{testGoals:'-1'},{baseGoals:'0.2'},{start:data.to},{end:'2026-02-30'}])
+    assert.equal(comparePeriods({...data,...edit}).state,'invalid');
+});
