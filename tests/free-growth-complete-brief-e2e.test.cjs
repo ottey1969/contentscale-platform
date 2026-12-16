@@ -35,9 +35,10 @@ test('Free Growth: the result is one complete brief, made for the checked page, 
     ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'open', ADD COLUMN IF NOT EXISTS published_url TEXT`);
   const generated = [];
   // TEST generator: saves a brief the way the real generator does for a free brief, after the Growth target is applied.
-  let failNext = null;
+  let failNext = null, holdNext = null;
   const generate = async context => {
     generated.push(context);
+    if (holdNext) { const h = holdNext; holdNext = null; await context.stage('serp'); await h.promise; }
     if (failNext) { const f = failNext; failNext = null; await context.stage('serp'); throw Object.assign(Error('TEST refusal'), f); }
     const brief = completeBrief.applyTarget({
       keyword: context.keyword, language: context.language,
@@ -125,6 +126,22 @@ test('Free Growth: the result is one complete brief, made for the checked page, 
     assert.match(await p.locator('#cbAgainNote').innerText(), /left for this check: 2/);
     assert.deepEqual(errors, []);
 
+    // Owner 2026-12-16: "wat zijn de dots … geen animatie after make the brief again". While the brief is made the page
+    // says which step it is on (like Free Pre-Write), and hides Copy, Download and the earlier brief.
+    let release; holdNext = { promise: new Promise(resolve => { release = resolve; }) };
+    await p.click('#cbAgain');
+    await p.locator('#cbStepLine', { hasText: 'Step 2 of 5' }).waitFor({ timeout: 30000 });
+    assert.match(await p.locator('#cbStepLine').innerText(), /Step 2 of 5 · Checking Google results/);
+    assert.match(await p.locator('#cbSteps').innerText(), /Reading your website[\s\S]*Checking Google results[\s\S]*Checking facts/);
+    assert.equal(await p.locator('#cbSteps li.done').count(), 1);
+    assert.ok(await p.locator('#cbBar').evaluate(el => parseFloat(el.style.width) > 0), 'the bar shows progress');
+    assert.equal(await p.locator('#completeBrief .pulse span').first().evaluate(el => getComputedStyle(el).animationName !== 'none'), true, 'the dots move');
+    assert.equal(await p.locator('#cbCopy').isVisible(), false, 'no Copy of the earlier brief while a new one is made');
+    assert.equal(await p.locator('#cbReadable').isVisible(), false);
+    release();
+    await p.locator('#cbReadable h3').first().waitFor({ timeout: 60000 });
+    assert.equal(await p.locator('#cbCopy').isVisible(), true, 'Copy is back with the new brief');
+
     // Owner 2026-12-16: "copy brief en download werken niet". A brief that could not be made says why, and shows no
     // Copy or Download buttons (they were visible but did nothing: the CSS overrode their hidden attribute).
     failNext = { stage: 'serp', reason: 'HTTP_502' };
@@ -136,7 +153,9 @@ test('Free Growth: the result is one complete brief, made for the checked page, 
     assert.equal(await p.locator('#cbCopy').isVisible(), false, 'no Copy without a brief');
     assert.equal(await p.locator('#cbDownload').isVisible(), false, 'no Download without a brief');
     assert.equal(await p.locator('#cbReadable').isVisible(), false, 'the previous brief is not shown as if it were this one');
-    assert.equal(await p.locator('#cbAgain').isVisible(), true, 'make the brief again stays possible');
+    // That was the third brief of this check (3 per check): no brief left, so no button to make another one.
+    assert.match(await p.locator('#cbAgainNote').innerText(), /left for this check: 0/);
+    assert.equal(await p.locator('#cbAgain').isVisible(), false, 'no brief left for this check');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); srv.close(); await service.idle?.(); await pool.end(); }
 });
