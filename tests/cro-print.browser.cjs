@@ -86,6 +86,9 @@ test('inventory scope, registration advice and A4 output in all report languages
   for (const [lang,word] of [['EN','registration'],['ES','registro'],['NL','registratie']]) {
     await page.select('#lang',lang);
     assert.equal(await page.$eval('.landingChecks',e=>e.lang),lang.toLowerCase());
+    await page.evaluate(()=>document.querySelector('.prepareReport').click());
+    assert.ok((await page.$eval('.clientPreview',el=>el.textContent)).includes({NL:'Managementsamenvatting',ES:'Resumen ejecutivo',EN:'Executive summary'}[lang]));
+    assert.equal(await page.$$eval('.clientPreview .clientPhase',rows=>rows.length),3);
     assert.equal(await page.$eval('.landingChecks',e=>getComputedStyle(e).display),'none');
     const text = await page.$eval('#report',e=>e.innerText);
     assert.ok(text.includes('Explore services') && text.includes('HTML main'));
@@ -425,6 +428,28 @@ test('authenticated Quick Audit previews input and only sends reviewed copy on r
   assert.match(await page.$eval('.croExperiments button',el=>el.innerText),/Evaluated.*2 pp.*Keep/);
   await page.click('.croExperiments button');
   assert.equal(await page.$eval('[data-field="metric"]',el=>el.value),sample.metric);
+  await page.type('[data-field="notes"]','PRIVATE_EXPERIMENT_NOTE');
+  await page.click('.clientBuilder .prepareReport');
+  assert.equal(await page.$$('.clientPreview .clientResult').then(rows=>rows.length),0);
+  await page.click('.clientBuilder .includeResult');
+  const preview=await page.$eval('.clientPreview',el=>el.innerText);
+  assert.match(preview,/4% → 6%/);
+  assert.match(preview,/2 percentage points/);
+  assert.match(preview,/30.*60.*90/s);
+  assert.doesNotMatch(preview,/PRIVATE_EXPERIMENT_NOTE/);
+  await page.evaluate(()=>{window.print=()=>{}});
+  await page.click('.clientBuilder .printReport');
+  await page.emulateMediaType('print');
+  assert.equal(await page.$eval('body > main',el=>getComputedStyle(el).display),'none');
+  assert.match(await page.$eval('body > .croClientPrint',el=>el.innerText),/4% → 6%/);
+  assert.doesNotMatch(await page.$eval('body > .croClientPrint',el=>el.innerText),/PRIVATE_EXPERIMENT_NOTE/);
+  const clientPDF=await page.pdf({format:'A4',preferCSSPageSize:true});
+  assert.equal(Buffer.from(clientPDF).subarray(0,5).toString(),'%PDF-');
+  await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+  assert.equal(await page.$('body > .croClientPrint'),null);
+  await page.emulateMediaType('screen');
+  await page.type('[data-field="notes"]','edited');
+  assert.equal(await page.$('.clientPreview'),null);
   page.on('dialog',d=>d.accept());
   await page.click('.gaImport');
   await page.waitForFunction(()=>document.querySelector('[data-field="baseGoals"]').value==='2',{timeout:5000});

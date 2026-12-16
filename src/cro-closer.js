@@ -162,6 +162,7 @@ const croCloser=(()=>{
       overview();
     }
     function overview(){
+      box.dispatchEvent(new Event('experimentschanged'));
       list.replaceChildren();
       if(!items.length)list.append(node('p',tr('Choose a test in the matrix.','Kies een test in de matrix.','Elige una prueba en la matriz.')));
       items.forEach(x=>{
@@ -283,15 +284,179 @@ const croCloser=(()=>{
       controls.change.focus();
     }
     overview();
-    return {box,sync,plan:(r,change)=>{
+    return {box,sync,decisions,results:()=>items.filter(x=>x.stage==='2' && comparePeriods(x).state==='ready' && x.metric?.trim() && x.change.trim()),plan:(r,change)=>{
       const x={criterion:r.id,priority:r.priority,stage:'0',decision:'0',change};
       items.unshift(x);
       persist();
       edit(x);
     }};
   }
+  function clientBuilder(page,index,tr,log,getPriorities){
+    const box=node('section'),controls=node('div');
+    box.className='clientBuilder';
+    const prepare=node('button',tr('Prepare client report','Klantrapport voorbereiden','Preparar informe'));
+    prepare.className='prepareReport';
+    prepare.type='button';
+    const style=node('style',`
+      .clientBuilder label{display:block;margin:10px 0;overflow-wrap:anywhere}
+      .clientBuilder input[type=checkbox]{width:auto;margin-right:8px}
+      .clientBuilder button{max-width:100%;white-space:normal}
+      body>.croClientPrint{display:none}
+      .clientBrief{background:white;color:#15354a;line-height:1.45;font-size:15px;overflow-wrap:anywhere;padding:18px;border:1px solid #d6e4e7;margin:18px 0}
+      .clientBrief h2{font-size:1.6em;margin:6px 0;line-height:1.15}
+      .clientBrief h3{margin:1.2em 0 .5em;color:#00665b;break-after:avoid}
+      .clientBrief p{margin:5px 0}
+      .clientBrief .clientBand{border-top:5px solid #007363;padding:14px 0;break-inside:avoid}
+      .clientBrief .clientRow{border-top:1px solid #bed6d5;padding:10px 0;break-inside:avoid}
+      .clientBrief .clientPlan{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;break-inside:avoid}
+      .clientBrief .clientPhase{border-left:3px solid #007363;padding-left:10px}
+      .clientBrief small{color:#405d6f;font-size:.88em}
+      @media screen and (max-width:680px){.clientBrief .clientPlan{grid-template-columns:1fr}.clientBrief{padding:10px}}
+      @media print{
+        body.croPrinting> *:not(.croClientPrint){display:none!important}
+        body.croPrinting>.croClientPrint{display:block!important;border:none;padding:0;margin:0;font-size:10pt}
+        .clientBrief h2,.clientBrief h3{break-after:avoid}
+      }`);
+    box.append(style,node('h3',tr('Client report','Klantrapport','Informe para el cliente')),prepare,controls);
+    const format=n=>n.toLocaleString(['en','nl','es'][index],{maximumFractionDigits:2});
+    const invalidate=()=>controls.replaceChildren();
+    log.box.addEventListener('experimentschanged',invalidate);
+    prepare.onclick=()=>{
+      invalidate();
+      const priorities=getPriorities(),results=log.results();
+      const preview=node('div'),print=node('button',tr('Print or save as PDF','Afdrukken of opslaan als PDF','Imprimir o guardar en PDF'));
+      print.type='button';
+      print.className='printReport';
+      preview.className='clientPreview clientBrief';
+      const goal=node('input');
+      goal.maxLength=180;
+      goal.style.cssText='display:block;width:100%;box-sizing:border-box';
+      const label=node('label',tr('Client goal or KPI','Klantdoel of KPI','Objetivo o KPI'));
+      label.append(goal);
+      controls.append(label,node('p',tr('Check the preview before printing. Choose up to three priorities. Only checked results appear.',
+        'Controleer het voorbeeld voor je afdrukt. Kies maximaal drie prioriteiten. Alleen aangevinkte resultaten verschijnen.',
+        'Revisa la vista previa. Selecciona hasta tres prioridades. Solo aparecen los resultados marcados.')));
+      function choice(text,cls,checked){
+        const wrap=node('label'),input=node('input');
+        input.type='checkbox';
+        input.className=cls;
+        input.checked=checked;
+        input.onchange=draw;
+        wrap.append(input,text);
+        controls.append(wrap);
+        return input;
+      }
+      const selected=priorities.map((r,i)=>choice(criteria[r.id][index]+' · '+r.advice,'includePriority',i<3&&!r.observed));
+      if(results.length)controls.append(node('h4',tr('Evaluated experiments','Geëvalueerde experimenten','Experimentos evaluados')));
+      const included=results.map(x=>choice(x.change+' · '+x.end,'includeResult',false));
+      controls.append(preview,print);
+      goal.oninput=draw;
+      function draw(){
+        const experiments=results.filter((_,i)=>included[i].checked).sort((a,b)=>b.end.localeCompare(a.end));
+        const completed=priorities.map(r=>experiments.some(x=>x.criterion===r.id && x.change.trim()===r.advice.trim() && ['1','3'].includes(x.decision)));
+        selected.forEach((el,i)=>{if(completed[i])el.checked=false});
+        const top=priorities.filter((_,i)=>selected[i].checked);
+        selected.forEach((el,i)=>el.disabled=completed[i]||(!el.checked&&top.length>=3));
+        const first=top[0];
+        preview.replaceChildren();
+        const head=node('div');
+        head.className='clientBand';
+        head.append(node('small','ContentScale  /  CRO     ·     '+new Date().toISOString().slice(0,10)),
+          node('h2',tr('Conversion action plan','Conversieplan','Plan de conversión')),node('p',page.url));
+        if(goal.value.trim())head.append(node('strong',goal.value.trim()));
+        preview.append(head,node('h3',tr('Executive summary','Managementsamenvatting','Resumen ejecutivo')));
+        const focus=page.partial?tr('The page sample was incomplete. Check the full page before prioritizing.',
+          'Het paginafragment was onvolledig. Controleer eerst de hele pagina.',
+          'La muestra era parcial. Revisa primero la página completa.'):
+          first?tr('First test','Eerste test','Primera prueba')+' · '+first.advice:
+          tr('Verify the conversion path before choosing a change.','Controleer de conversieroute voordat je een wijziging kiest.','Verifica el recorrido antes de elegir un cambio.');
+        if(experiments.length){
+          const last=experiments[0],r=comparePeriods(last);
+          preview.append(node('p',tr('Latest comparison','Laatste vergelijking','Última comparación')+' · '+last.metric+
+            ' · '+format(r.before)+'% → '+format(r.after)+'% · '+log.decisions[last.decision]));
+        }
+        preview.append(node('p',focus));
+        if(top.length){
+          preview.append(node('h3',tr('Priorities and proposed changes','Prioriteiten en verbeteracties','Prioridades y mejoras')));
+          top.forEach((r,i)=>{
+            const row=node('div');
+            row.className='clientRow';
+            const reason=r.linked?tr('Check the step with the largest form event gap.','Controleer de stap met het grootste verschil in formuliergebeurtenissen.','Verifica la mayor diferencia de eventos del formulario.'):
+              r.observed?tr('Flagged in the manual review.','Aandachtspunt uit de handmatige beoordeling.','Señal de la revisión manual.'):
+              !r.found?tr('Not detected in the HTML sample','Niet herkend in de HTML','No detectado en la muestra')+' · '+r.signal:
+              tr('Test an alternative.','Onderzoek een alternatief.','Prueba una alternativa.');
+            row.append(node('strong',String(i+1).padStart(2,'0')+'   '+criteria[r.id][index]),
+              node('p',reason),node('p',r.advice),node('small',tr('Impact / evidence / effort','Impact / bewijskracht / inspanning','Impacto / evidencia / esfuerzo')+
+                ' · '+[r.impact,r.confidence,r.effort].join(' / ')+tr(' on a scale of 1–3',' op een schaal van 1–3',' en una escala de 1–3')));
+            preview.append(row);
+          });
+          preview.append(node('small',tr('The order reflects estimates, not a forecast of additional sales.',
+            'De volgorde is gebaseerd op inschattingen. De extra verkoop is nog onbekend.',
+            'El orden refleja estimaciones. Las ventas adicionales se desconocen.')));
+        }
+        preview.append(node('h3',tr('Experiment results','Experimentresultaten','Resultados de experimentos')));
+        if(!experiments.length)preview.append(node('p',tr('No evaluated results included.','Geen geëvalueerde resultaten opgenomen.','No se incluyen resultados evaluados.')));
+        for(const x of experiments){
+          const r=comparePeriods(x),row=node('div');
+          row.className='clientResult clientRow';
+          const compare=format(r.before)+'% → '+format(r.after)+'%  ·  '+format(r.points)+tr(' percentage points',' procentpunt',' puntos porcentuales');
+          row.append(node('strong',x.change),node('p',x.metric),node('p',compare),
+            node('small',x.from+' – '+x.to+'  ·  '+x.baseGoals+' / '+x.before+'   →   '+x.start+' – '+x.end+'  ·  '+x.testGoals+' / '+x.after),
+            node('p',tr('Decision','Besluit','Decisión')+' · '+log.decisions[x.decision]));
+          if(r.unequal)row.append(node('small',tr('Periods differ in length.','Meetperiodes verschillen in lengte.','Periodos de distinta duración.')));
+          preview.append(row);
+        }
+        if(experiments.length)preview.append(node('small',tr('Before and after rates alone cannot establish the cause. Check traffic mix and lead quality.',
+          'Een verschil tussen voor- en nameting bewijst geen oorzaak. Controleer verkeersmix en leadkwaliteit.',
+          'La diferencia no demuestra causalidad. Revisa la composición del tráfico y la calidad de los contactos.')));
+        const plan=node('div');
+        plan.className='clientPlan';
+        const metrics=tr(
+          ['qualified enquiries per visit','visits reaching the main action','completed requests per start','qualified leads per visit','attempts per form start','confirmations per attempt'],
+          ['gekwalificeerde aanvragen per bezoek','bezoeken die de hoofdactie bereiken','voltooide aanvragen per start','gekwalificeerde leads per bezoek','verzendpogingen per formulierstart','bevestigingen per verzendpoging'],
+          ['consultas cualificadas por visita','visitas que alcanzan la acción principal','solicitudes completadas por inicio','contactos cualificados por visita','intentos por inicio','confirmaciones por intento']);
+        const metric=goal.value.trim()||(first?metrics[first.id]:tr('completed goals per visit','voltooide doelen per bezoek','objetivos por visita'));
+        const phases=[
+          [30,tr('Baseline','Nulmeting','Referencia'),tr('Check tracking and record the baseline for','Controleer de meting en bepaal de uitgangswaarde voor','Verifica la medición y registra la referencia de')+' '+metric+'.'],
+          [60,tr('Test','Test','Prueba'),first?tr('Compare the current version with one change to','Vergelijk de huidige versie met één wijziging voor','Compara la versión actual con un cambio en')+' '+criteria[first.id][index]+'.':
+          tr('Choose one change after verifying the page.','Kies één wijziging na de paginacontrole.','Elige un cambio tras verificar la página.')],
+          [90,tr('Decision','Besluit','Decisión'),tr('Compare equivalent periods. Keep or revise the change after checking lead quality.',
+            'Vergelijk gelijkwaardige periodes. Controleer leadkwaliteit en behoud of herzie de wijziging.',
+            'Compara periodos equivalentes. Verifica la calidad y mantén o revisa el cambio.')]];
+        for(const [day,name,task] of phases){
+          const phase=node('div');
+          phase.className='clientPhase';
+          phase.append(node('strong',tr('Day','Dag','Día')+' '+day+' · '+name),node('p',task));
+          plan.append(phase);
+        }
+        const timeline=node('div');
+        timeline.style.breakInside='avoid';
+        timeline.append(node('h3',tr('Next 90 days','De komende 90 dagen','Próximos 90 días')),plan);
+        preview.append(timeline);
+      }
+      print.onclick=()=>{
+        if(document.body.classList.contains('croPrinting'))return;
+        const copy=preview.cloneNode(true);
+        copy.className='clientBrief croClientPrint';
+        copy.lang=['en','nl','es'][index];
+        document.body.append(copy);
+        document.body.classList.add('croPrinting');
+        function cleanup(){
+          document.body.classList.remove('croPrinting');
+          copy.remove();
+          window.removeEventListener('afterprint',cleanup);
+        }
+        window.addEventListener('afterprint',cleanup);
+        try{window.print()}catch{cleanup()}
+      };
+      draw();
+    };
+    return {box,invalidate};
+  }
   function matrix(p,index,tr,checks,rows){
     const log=experiments(p,index,tr);
+    let current=[];
+    const builder=clientBuilder(p,index,tr,log,()=>current);
     const box=node('section'),list=node('div'),summary=node('p'),period=node('select');
     box.className='croMatrix';
     box.style.cssText='min-width:0;overflow-wrap:anywhere;padding:12px;background:#f0f7f6;color:#133747';
@@ -319,6 +484,8 @@ const croCloser=(()=>{
     const overrides={};
     function render(){
       const ranked=rankTests({checks,rows,drafts,overrides,manual:manual.checked,gap:use.checked?gap:null,partial:p.partial});
+      current=ranked;
+      builder.invalidate();
       for(const item of ranked){
         if(!item.linked || (item.observed && rows[item.id].action.trim()))continue;
         item.advice=item.id===4?
@@ -398,7 +565,7 @@ const croCloser=(()=>{
     };
     manual.onchange=use.onchange=render;
     render();
-    return {box,log:log.box,sync:log.sync,refresh:()=>{if(manual.checked)render()},setDrafts:items=>{drafts=items;render()}};
+    return {box,log:log.box,sync:log.sync,builder:builder.box,refresh:()=>{if(manual.checked)render()},setDrafts:items=>{drafts=items;render()}};
   }
   function copyReview(page,index,tr,setDrafts){
     const box=node('div'),start=node('button',tr('Prepare AI review','AI-analyse voorbereiden','Preparar análisis de IA'));
@@ -523,7 +690,7 @@ const croCloser=(()=>{
         detail.append(summary,node('p',what+' · '+(found?tr('Detected','Gevonden','Detectado'):tr('Not detected in sample','Niet herkend in fragment','No detectado en la muestra'))),node('p',advice));
         body.append(detail);
       });
-      body.append(copyReview(p,index,tr,priorities.setDrafts),priorities.box,priorities.log,priorities.sync);
+      body.append(copyReview(p,index,tr,priorities.setDrafts),priorities.box,priorities.log,priorities.sync,priorities.builder);
     }
     select.onchange=draw;
     draw();
