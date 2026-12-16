@@ -932,6 +932,23 @@
       summaries.push([tr('Mogelijke impact|Potential impact|Impacto potencial'),tr('Uitval en omzetverlies zijn niet vastgesteld.|Drop-off and lost revenue are unverified.|No se han confirmado abandonos ni pérdidas de ingresos.'),access]);
       // Group identical recommendations, retaining the page references in print.
       const profiles = {
+        shop:'Webshop|Online store|Tienda online',
+        product:'Product beoordelen|Evaluate a product|Evaluar un producto',
+        catalog:'Producten vergelijken|Compare products|Comparar productos',
+        basket:'Winkelwagen controleren|Review cart|Revisar el carrito',
+        payment:'Bestelling afronden|Complete order|Completar el pedido',
+        choose:'Product kiezen|Choose a product|Elegir producto',
+        addCart:'Toevoegen aan winkelwagen|Add to cart|Añadir al carrito',
+        beginCheckout:'Afrekenen starten|Begin checkout|Iniciar el pago',
+        purchase:'Bevestigde aankoop|Confirmed purchase|Compra confirmada',
+        price:'Prijs vermeld|Price shown|Precio indicado',
+        stock:'Voorraadtekst|Stock information|Información de stock',
+        inactive:'Koopknop uitgeschakeld|Disabled purchase button|Botón de compra desactivado',
+        multiple:'Meerdere toevoegknoppen|Multiple add buttons|Varios botones para añadir',
+        addButton:'Toevoegknop|Add button|Botón para añadir',
+        buyButton:'Directe koopknop|Buy now button|Botón de compra directa',
+        checkoutButton:'Afrekenknop|Checkout button|Botón de pago',
+        orderButton:'Bestelknop|Order button|Botón de pedido',
         saas:'SaaS|SaaS|SaaS',
         local:'Lokale diensten|Local services|Servicios locales',
         consulting:'Adviesdiensten|Consulting|Consultoría',
@@ -967,6 +984,11 @@
         question:'Vraag in H1|Question in H1|Pregunta en H1'
       };
       const experiments = {
+        choose:'Test vergelijkbare prijzen en varianten per artikel. Meet productkeuzes.|Test consistent prices and variants on cards. Track product selections.|Prueba precios y variantes comparables por artículo. Mide selecciones.',
+        addCart:'Toon levertijd en retourvoorwaarden bij de knop. Meet toevoegingen per productweergave.|Show delivery times and returns by the button. Track adds per product view.|Muestra entrega y devoluciones junto al botón. Mide adiciones por vista de producto.',
+        beginCheckout:'Toon de totaalprijs inclusief verzending vóór het afrekenen. Meet gestarte betaalprocessen.|Show totals with shipping before checkout. Track checkout starts.|Muestra el total con envío antes de pagar. Mide inicios de pago.',
+        purchase:'Test foutmeldingen en betaalopties op mobiel. Tel elke bevestigde bestelling één keer.|Test errors and payment options on mobile. Count each confirmed order once.|Prueba errores y métodos de pago en móvil. Cuenta cada pedido confirmado una vez.',
+        checkButton:'Geen actieve koopknop herkend. Controleer voorraad, variantkeuze en de geladen pagina.|No active purchase button detected. Check stock, variant selection and the rendered page.|No se detectó un botón de compra activo. Revisa stock, variantes y la página cargada.',
         activation:'Test een kortere start en meet het eerste productgebruik.|Test a shorter signup and measure first product use.|Prueba un registro más corto y mide el primer uso.',
         call:'Test een zichtbare belknop en meet beantwoorde relevante gesprekken.|Test a prominent call button and count relevant calls answered.|Prueba un botón de llamada destacado y mide las llamadas relevantes atendidas.',
         quote:'Test een kort formulier en meet ontvangen offerteaanvragen.|Test a short form and count quote requests received.|Prueba un formulario breve y mide las solicitudes recibidas.',
@@ -995,7 +1017,7 @@
            s.intent==='mixed' && s.routes.map(label).join(' / '),
            s.intent==='mixed'
              ? tr('Toon bellen bij spoed naast een offerteknop. Meet beantwoorde spoedoproepen en ontvangen aanvragen apart.|Show emergency calling beside a quote button. Track answered emergency calls and received requests separately.|Muestra llamada urgente y presupuesto juntos. Mide por separado las llamadas atendidas y las solicitudes recibidas.')
-             : tr(experiments[s.primary]||'Controleer zoekopdrachten en bepaal het doel.|Review search queries and define the goal.|Revisa las consultas y define el objetivo.')
+             : tr(experiments[s.primary || s.check]||'Controleer zoekopdrachten en bepaal het doel.|Review search queries and define the goal.|Revisa las consultas y define el objetivo.')
           ].filter(Boolean).join(' — '),review
         ]);
       }
