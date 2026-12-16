@@ -662,7 +662,8 @@ function marketOfUrl(value) {
 // A whole anchor: the heading up to its first ":" "|" or dash, and never ending on "y", "en", "the"… (owner 2026-11-29).
 function wholeAnchor(heading) {
   let text = String(heading || '').replace(/\s+/g, ' ').trim();
-  const head = text.split(/\s*(?::|\||—|–|\s-\s)\s*/)[0];
+  // Also at the end of a sentence (owner 2026-12-16: "Your AI Tool Writes in 2 Minutes. Google Ignores").
+  const head = text.split(/\s*(?::|\||—|–|\s-\s|(?<=[\p{L}\p{N}])[.!?](?=\s+\p{Lu}))\s*/u)[0];
   if (head && head.split(' ').length >= 2) text = head;
   let parts = text.split(' ');
   if (parts.length > 9) parts = parts.slice(0, 9);
@@ -750,8 +751,10 @@ function writerBrief(brief) {
   const names = (brief.competitor_table || []).filter(entry => domains.some(domain => fold(entry.domain).endsWith(domain)))
     .map(entry => String(entry.company_or_publisher || '').trim()).filter(name => name.length >= 4);
   const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const mention = new RegExp('(?:' + [...domains, ...domains.map(domain => domain.replace(/\.[^.]+$/, '')).filter(stem => stem.length >= 4), ...names]
-    .map(escape).sort((a, b) => b.length - a.length).join('|') + ')', 'gi');
+  // With an article in front ("the Yoast SEO plugin") and a domain ending after it ("Ranked.ai"), so no "the a ranking page"
+  // or "a ranking page.ai" is left (owner 2026-12-16).
+  const mention = new RegExp('(?:\\b(?:the|het|el|la|los|las)\\s+)?(?:' + [...domains, ...domains.map(domain => domain.replace(/\.[^.]+$/, '')).filter(stem => stem.length >= 4), ...names]
+    .map(escape).sort((a, b) => b.length - a.length).join('|') + ')(?:\\.[a-z]{2,}(?![a-z]))?', 'gi');
   const competitorUrl = value => typeof value === 'string' && /^https?:\/\//i.test(value.trim()) && isCompetitorLink(value.trim(), sites);
   // Research stays useful for the writer: the competitor's name and links are taken out, the finding stays (owner 2026-11-28).
   // In the research itself, the summaries of what each AI answered, the names stay (owner 2026-12-14: "bol.com" became "een
