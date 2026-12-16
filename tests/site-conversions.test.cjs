@@ -166,3 +166,27 @@ test('owner intake rejects foreign writes, invalid metrics and stale versions',a
   await send(data).expect(200);
   await send({...data,version:1}).expect(409);
 });
+
+const formReport=(counts,other=[])=>report({query:async()=>({rows:[
+  ...['start','submit','sent'].map((event,i)=>({site:'contentscale.site',page:'contact',event,hits:counts[i]})),
+  ...other
+]})},30,true,'contentscale.site');
+test('form analysis ranks absolute gaps, with separate denominators and downstream scenario',async()=>{
+  const html=await formReport([100,60,30],[{site:'nl.contentscale.site',page:'contact',event:'start',hits:400}]);
+  assert.match(html,/Investigate first · Start → attempt/);
+  assert.match(html,/40%/);
+  assert.match(html,/50%/);
+  assert.match(html,/data-gap="40" data-yield="0.5"/);
+  assert.match(html,/Contact · 100 → 60 → 30/);
+  assert.match(await formReport([90,80,20]),/data-gap="60" data-yield="1"/);
+});
+test('inconsistent page types suppress advice even if totals look valid',async()=>{
+  const html=await formReport([100,60,30],[{site:'contentscale.site',page:'home',event:'sent',hits:2}]);
+  assert.match(html,/Incomplete sequence/);
+  assert.doesNotMatch(html,/data-gap|Investigate first/);
+});
+test('no arithmetic on empty denominators, no opportunity invented',async()=>{
+  for(const counts of [[0,0,0],[20,0,0],[10,10,10],[0,2,1]]){
+    assert.doesNotMatch(await formReport(counts),/NaN|Infinity|data-gap/);
+  }
+});

@@ -52,3 +52,9 @@ Leg per website de primaire actie vast en kies een passende noemer. Noteer één
 Kies de website in het eigenaarsdashboard en open stap 01. Leg per markt het aanbod, de doelgroep, de belangrijkste conversie en de bevestiging vast. Beschrijf de route met één stap per regel. Vermeld bij cijfers de meetperiode, bron en gebruikte noemer. Lege velden blijven onbekend. Gebruik geen persoonsgegevens of inloggegevens.
 
 Het profiel wordt in PostgreSQL opgeslagen per domein en projectsleutel. De eerste opslag maakt cs_conversion_profiles aan. De laatst opgeslagen intake is beschikbaar bij de volgende sessie. Bij gelijktijdige bewerking voorkomt een versiecontrole overschrijven. Het primaire doel vervangt de geconfigureerde standaard in het werkblad. Een lege doelwaarde herstelt de standaard. De opgegeven route dient voor analyse en activeert geen tracking. De losse werkbladnotities blijven lokaal en moeten apart worden gedownload.
+
+## Automatic form analysis
+
+In Conversion & Drop-off, each site uses its own consented Contact Form 7 counts for the selected UTC period. The table divides each difference by the preceding count. A dash indicates no denominator. The first investigation targets the largest absolute difference, breaking ties toward confirmation. Page types are checked independently before aggregation. An impossible sequence pauses recommendations. Missing events can still look like real gaps, so verify tracking before making changes.
+
+For a selected site, the optional scenario multiplies the gap by the assumed recovery percentage. For the first transition it then applies observed confirmations per attempt. With no observed downstream yield, that scenario is unavailable. Additional confirmations times the assumed close rate times profile customer value gives hypothetical additional customer value. This assumes unchanged lead quality and excludes costs. Scenarios stay in the browser. A confirmed submission is neither a unique lead nor a sale.
