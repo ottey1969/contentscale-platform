@@ -500,3 +500,42 @@ test('CRO copy review keeps profile scoped, separates preview and AI, and checks
   suggestions[1].draft='Save 90%';
   assert.equal((await send('cro-copy',payload).expect(200)).body.suggestions.length,2);
 });
+
+test('priorities separate evidence from drafts, respect scope and allow effort overrides',()=>{
+  const {rankTests}=require('../src/cro-closer.js');
+  const checks=Array.from({length:6},(_,i)=>[i!==1,'signal','test']);
+  const rows=checks.map(()=>({score:null,evidence:'',action:''}));
+  rows[0]={score:1,evidence:'Verified',action:'Name provider'};
+  const input={checks,rows,drafts:[{kind:'cta',draft:'Try now'}],overrides:{}};
+  const base=rankTests(input);
+  assert.deepEqual(base.map(r=>r.id),[1,4]);
+  assert.equal(base[1].confidence,1);
+  assert.equal(rankTests({...input,manual:true})[0].id,0);
+  const funnel=rankTests({...input,gap:4});
+  assert.equal(funnel[0].id,4);
+  assert.equal(rankTests({...input,gap:4,overrides:{4:{impact:1,effort:3}}})[0].id,1);
+  assert.deepEqual(rankTests({...input,partial:true}),[]);
+});
+test('priority counts require an enabled project, validate each page type and scope the period',async t=>{
+  const app=express(),key='x'.repeat(32),exp=String(Date.now()+60000);
+  const cookie='gf_admin='+exp+'.'+require('../src/owner-session.cjs').sign(key,exp);
+  const old=process.env.CS_SITE_CONVERSIONS;
+  t.after(()=>{if(old===undefined)delete process.env.CS_SITE_CONVERSIONS;else process.env.CS_SITE_CONVERSIONS=old});
+  const rows=[{page:'contact',starts:'20',attempts:'12',confirmed:'10'}];
+  require('../src/conversion-profile.cjs').register(app,{query:async(sql,args)=>{
+    assert.deepEqual(args,['nl.contentscale.site',30]);
+    assert.match(sql,/site=\$1/);
+    return {rows};
+  }},key);
+  const path='/api/owner/cro-priority';
+  const run=(days=30,site='nl.contentscale.site')=>request(app).post(path).set('Cookie',cookie).set('sec-fetch-site','same-origin').set('x-cs-profile','1').send({site,days});
+  await request(app).post(path).send({}).expect(404);
+  process.env.CS_SITE_CONVERSIONS='false';
+  assert.equal((await run()).body.state,'unavailable');
+  process.env.CS_SITE_CONVERSIONS='true';
+  await run(12).expect(400);
+  await run(30,'fake.example').expect(400);
+  assert.deepEqual((await run()).body,{state:'ok',counts:[20,12,10]});
+  rows.push({page:'home',starts:'0',attempts:'0',confirmed:'1'});
+  assert.equal((await run()).body.state,'invalid');
+});
