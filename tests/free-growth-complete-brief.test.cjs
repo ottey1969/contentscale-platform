@@ -1,0 +1,127 @@
+'use strict';
+// Free Growth gives one complete brief, made like the Free Pre-Write brief (owner 2026-12-16: "een pagina met alles erin,
+// welke competitors, betere ai recommendations", "met nadruk op ai en citation gaps", "de recommendations voor de graaf
+// contentscore die automatisch moeten worden meegenomen"). Case: contentscale.site for "content scaling".
+const test = require('node:test'), assert = require('node:assert/strict');
+const cb = require('../src/growth-free/complete-brief.cjs');
+
+const priorities = { items: [
+  { kind: 'TOPIC', title: 'How do you use a content calendar to plan and manage scaled content?', where: 'After your section “What is content at scale?”', instruction: 'Add a section…', signals: { passed_evidence_check: true } },
+  { kind: 'TOPIC', title: 'Automate Your Publishing Schedule', where: 'After your section “The AI Citations Tracker”', instruction: 'Extend…', signals: { passed_evidence_check: false } },
+  { kind: 'PAGE_ELEMENT', title: 'Structured data: BreadcrumbList', where: 'On the page', instruction: 'Add…', signals: {} },
+  { kind: 'PAGE_ELEMENT', title: 'Structured data: ReadAction', where: 'On the page', instruction: 'Add…', signals: {} },
+  { kind: 'PAGE_ELEMENT', title: 'Structured data: EntryPoint', where: 'On the page', instruction: 'Add…', signals: {} },
+  { kind: 'PAGE_ELEMENT', title: 'Structured data: FAQPage', where: 'On the page', instruction: 'Add…', signals: {} }
+], keep: [{ heading: 'What is content at scale?' }] };
+const scan = { score: 71, scanned_at: '2026-12-16T03:00:00Z', recommendations: [{ title: 'Add a direct answer under the H1', priority: 'high', action: 'Answer the question in 40–60 words.' }] };
+
+test('only checked topics are advice; one-page observations stay observations', () => {
+  const ctx = cb.growthContext({ url: 'https://contentscale.site/', customerQuestion: 'What is content at scale?', priorities, scan });
+  assert.deepEqual(ctx.verified_topics.map(t => t.title), ['How do you use a content calendar to plan and manage scaled content?']);
+  assert.deepEqual(ctx.unconfirmed_topics, ['Automate Your Publishing Schedule']);
+});
+
+test('a homepage gets no breadcrumb or site-search markup advice; other markup stays', () => {
+  const home = cb.growthContext({ url: 'https://contentscale.site/', priorities, scan });
+  assert.deepEqual(home.page_elements.map(e => e.title), ['Structured data: FAQPage']);
+  const inner = cb.growthContext({ url: 'https://contentscale.site/blog/content-at-scale/', priorities, scan });
+  assert.equal(inner.page_elements.length, 4);
+});
+
+test('the GRAAF ContentScore findings go into the brief automatically', () => {
+  const ctx = cb.growthContext({ url: 'https://contentscale.site/', priorities, scan });
+  assert.equal(ctx.graaf.score, 71);
+  assert.equal(ctx.graaf.recommendations[0].title, 'Add a direct answer under the H1');
+  const prompt = cb.promptBlock(ctx);
+  assert.match(prompt, /GRAAF ContentScore of this page \(71\/100\)/);
+  assert.match(prompt, /Add a direct answer under the H1 — Answer the question in 40–60 words\./);
+  assert.match(prompt, /EXPAND_EXISTING_PAGE/);
+  assert.match(prompt, /https:\/\/contentscale\.site\//);
+  assert.match(prompt, /AI citation gaps first/);
+  assert.match(prompt, /growth_audience_check/);
+  const brief = cb.applyTarget({ content_decision: { recommended_treatment: 'EXPAND_EXISTING_PAGE', closest_existing_url: 'https://contentscale.site/' } }, ctx);
+  assert.equal(brief.growth_context.graaf.recommendations.length, 1);
+});
+
+test('the brief is always for the Growth page, never a new page', () => {
+  const ctx = cb.growthContext({ url: 'https://contentscale.site/', priorities, scan });
+  const brief = cb.applyTarget({ content_decision: { recommended_treatment: 'CREATE_NEW_PAGE', closest_existing_url: 'none' }, meta_package: { url_slug: 'content-scaling' }, hub_spoke_plan: {} }, ctx);
+  assert.equal(brief.content_decision.recommended_treatment, 'EXPAND_EXISTING_PAGE');
+  assert.equal(brief.content_decision.closest_existing_url, 'https://contentscale.site/');
+  assert.equal(brief.meta_package.url_slug, '/');
+  assert.equal(brief.hub_spoke_plan, undefined);
+  const optimize = cb.applyTarget({ content_decision: { recommended_treatment: 'OPTIMIZE_EXISTING_PAGE', closest_existing_url: 'https://contentscale.site/' } }, ctx);
+  assert.equal(optimize.content_decision.recommended_treatment, 'OPTIMIZE_EXISTING_PAGE');
+});
+
+test('another audience in Google is said, with better searches', () => {
+  const ctx = cb.growthContext({ url: 'https://contentscale.site/', priorities, scan });
+  const brief = cb.applyTarget({ content_decision: {}, growth_audience_check: { same_audience: false, page_audience: 'Businesses that buy SEO content',
+    ranking_audience: 'Social media creators', why: 'Two of three ranking pages sell creator tools.',
+    better_queries: ['content at scale for SEO', 'content at scale for SEO', 'scale SEO content without losing quality', 'x', 'AI content at scale agency', 'fourth'] } }, ctx);
+  assert.equal(brief.growth_audience_check.same_audience, false);
+  assert.deepEqual(brief.growth_audience_check.better_queries, ['content at scale for SEO', 'scale SEO content without losing quality', 'AI content at scale agency']);
+  assert.equal(cb.audienceCheck({ same_audience: 'no' }), null);
+});
+
+test('AI sources: grounding redirects and the same page in other interface languages leave the evidence', () => {
+  const raw = 'ANSWER:\nScaled content abuse is a spam policy. See https://developers.google.com/search/docs/essentials/spam-policies in the text.\n\nRESOURCES:\n' +
+    'https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQGQ\n' +
+    'https://developers.google.com/search/docs/fundamentals/using-gen-ai-content?hl=he\n' +
+    'https://developers.google.com/search/docs/fundamentals/using-gen-ai-content?hl=cs\n' +
+    'https\\://developers.google.com/search/docs/fundamentals/creating-helpful-content\n' +
+    '[https://yoast.com/scaling-content-creation/](https://yoast.com/scaling-content-creation/)';
+  const out = cb.cleanAnswer(raw);
+  assert.doesNotMatch(out, /vertexaisearch/);
+  assert.equal((out.match(/using-gen-ai-content/g) || []).length, 1);
+  assert.match(out, /creating-helpful-content/);
+  assert.match(out, /yoast\.com/);
+  assert.match(out, /See https:\/\/developers\.google\.com\/search\/docs\/essentials\/spam-policies in the text\./);
+  const ev = cb.aiEvidence([{ engine: 'google_aio', raw_text: raw, parsed: { source: 'GEMINI_GOOGLE_SEARCH_GROUNDING_NOT_AIO' } },
+    { engine: 'claude', raw_text: 'ANSWER:\nA\n\nRESOURCES:\nhttps://a.example/', parsed: {} },
+    { engine: 'copilot', raw_text: 'bad', parsed: { validation_status: 'invalid' } }], 'What is content at scale?');
+  assert.equal(ev.google_source, 'gemini');
+  assert.equal(ev.copilot, '');
+  assert.match(ev.claude, /a\.example/);
+  assert.equal(ev.ai_question, 'What is content at scale?');
+});
+
+{
+  const assert = require('node:assert/strict');
+  const { strategy } = require('../src/growth-free/complete-brief.cjs');
+  const pages = ['one','two','three','four','mine','one'].map((host,i)=>({rank:i+1,url:'https://'+host+'.org/'}));
+  const body = 'Editorial review and pricing. '.repeat(14);
+  const input = { pages, reads:[body,body,'','repricing '.repeat(35),body,body].map(text=>({text})),
+    own:body, answers:{chatgpt:'Pricing',gemini:'',claude:'Other'}, url:pages[4].url };
+  const plan = { intent:'Compare options', gaps:[{topic:'Pricing',terms:['pricing'],where:'Costs',action:'Explain scope',status:'weak',ranks:[99]}] };
+  test('counts observed phrases once per readable result and answer, excluding self, duplicates and partial words',()=>{
+    const s=strategy(plan,input,true);
+    assert.equal(s.readable,3);
+    assert.deepEqual(s.rows[0].ranks,[1,2]);
+    assert.deepEqual(s.rows[0].systems,['chatgpt']);
+    assert.equal(s.answers,2);
+    assert.equal(s.rows[0].present,true);
+    assert.equal(s.rows[0].action,'Explain scope');
+  });
+  test('unknown target or mismatched audience cannot trigger competitor edits',()=>{
+    for(const s of [strategy(plan,input,false),strategy(plan,{...input,own:''},true),strategy(plan,input,null)]){
+      assert.equal(s.rows[0].action,'');
+    }
+  });
+  test('ignore unsupported fields, URLs and numeric claims in generated advice',()=>{
+    const s=strategy({...plan,cta:'https://bad.org',gain:'Increase by 90%',secret:'hidden'},input,true);
+    assert.equal(s.cta,'');
+    assert.equal(s.gain,'');
+    assert.equal(s.secret,undefined);
+  });
+  test('Growth export includes measured evidence but not raw model fields or page bodies',()=>{
+    const { applyTarget, growthContext, promptBlock } = require('../src/growth-free/complete-brief.cjs');
+    const ctx = growthContext({url:input.url});
+    assert.match(promptBlock(ctx,body),/growth_strategy/);
+    const result = applyTarget({growth_strategy:plan,growth_audience_check:{same_audience:true}},ctx,input);
+    assert.equal(result.growth_strategy,undefined);
+    const writer = require('../src/prewrite-quality.cjs').writerBrief(result);
+    assert.deepEqual(writer.growth_context.strategy.rows[0].ranks,[1,2]);
+    assert.ok(!JSON.stringify(writer).includes(body));
+  });
+}

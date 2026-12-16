@@ -172,4 +172,4 @@ async function fetchAiAnswer(engine,question,{env=process.env,fetchImpl=global.f
   return {engine,...out};
  }catch(e){return {engine,status:'PROVIDER_UNAVAILABLE',code:e&&e.provider||(e&&e.name==='TimeoutError'?'TIMEOUT':'FAILED'),detail:e&&e.detail||''}}
 }
-module.exports={ENGINES,configuredEngines,fetchAiAnswer,answerPart,blocksText};
+module.exports={ENGINES,configuredEngines,fetchAiAnswer,answerPart,blocksText,resolveGrounding};

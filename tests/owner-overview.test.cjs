@@ -36,3 +36,10 @@ test('signed in: every admin area is linked, with today\'s numbers; a missing ta
  assert.deepEqual(by('firecrawl').counts.map(c=>[c.label,c.value]),[['Primary credits',12],['Backup credits (active)',880],['Requests today',4]]);
  assert.equal(AREAS.length,d.areas.length);
 });
+
+test('one owner entry opens the shared live CRO workspace',async()=>{
+ const page=await request(app({})).get('/owner').set('Cookie',cookie()).expect(200);
+ assert.equal((page.text.match(/href="\/owner\/cro\/dashboard"/g)||[]).length,1);
+ assert.match(page.text,/CRO &amp; Conversion Intelligence/);
+ assert.doesNotMatch(page.text,/href="\/owner\/(metrics|cro)"/);
+});

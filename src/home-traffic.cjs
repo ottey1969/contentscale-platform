@@ -102,7 +102,7 @@ function scanSummary(groups, lastDay) {
 }
 
 async function report(pool, days, on = enabled()) {
-  if (!on) return '<p>Verkeersmeting op app-homepages is uitgeschakeld. Voor activering stel je CS_HOME_TRAFFIC=true in op de app-service en herstart je deze na controle van de cookiemelding.</p>';
+  if (!on) return '<p>App homepage tracking is disabled.</p>';
   try {
     const { rows } = await pool.query(
       `SELECT lang,source,event,SUM(hits) AS hits,to_char(MAX(day), 'YYYY-MM-DD') AS last_day FROM cs_home_counts WHERE day BETWEEN ${today}-($1::int-1) AND ${today} GROUP BY lang,source,event ORDER BY lang,source`,
@@ -123,9 +123,9 @@ async function report(pool, days, on = enabled()) {
       groups.get(id).set(row.event, Number(row.hits));
     }
     return (
-      '<h2>App-homepages · ' +
+      '<h2>App homepages · ' +
       days +
-      ' kalenderdagen (UTC)</h2><p>Alleen met toestemming. Per paginalading telt elke knopgroep maximaal één keer. Direct omvat ook onbekende herkomst. Bij de bovenste scanner telt elke stap één keer per paginalading. Een verzoek betekent dat de browser de scan aanroept. Alleen een succesvol weergegeven resultaat telt als getoond. Verschillen kunnen ook ontstaan door herladen, ingetrokken toestemming of gemiste metingen.</p>' +
+      ' calendar days (UTC)</h2><p>Only consented events count. Each action counts once per page load. Direct includes unknown sources. A scan request and a displayed result are separate steps. Reloads, consent withdrawal and missed events can affect totals.</p>' +
       scanSummary(groups, lastDay) + '<main>' +
       ([...groups]
         .map(
@@ -138,10 +138,10 @@ async function report(pool, days, on = enabled()) {
                 (e, i) =>
                   '<div>' +
                   [
-                    'Paginaweergaven',
-                    'Scanknop bovenaan',
-                    'Scanverzoek gestart',
-                    'Resultaat getoond',
+                    'Page views',
+                    'Top scan button',
+                    'Scan requested',
+                    'Result displayed',
                     'Free Growth',
                     'Pre-Write',
                     'Rank Tracker',
@@ -154,13 +154,13 @@ async function report(pool, days, on = enabled()) {
               .join('') +
             '</section>',
         )
-        .join('') || 'Nog geen metingen.') +
+        .join('') || 'No data yet.') +
       '</main>'
     );
   } catch (e) {
     return e.code === '42P01'
-      ? '<p>Nog geen verkeersgegevens.</p>'
-      : '<p>Verkeersgegevens niet beschikbaar.</p>';
+      ? '<p>No traffic data yet.</p>'
+      : '<p>Traffic data unavailable.</p>';
   }
 }
 module.exports = { register, report };

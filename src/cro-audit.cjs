@@ -1,4 +1,5 @@
 'use strict';
+const {anchor,attachPaths}=require('./cro-paths.cjs');
 const { parse } = require('parse5');
 const {
   fetchPublicGrowthHtml,
@@ -6,7 +7,7 @@ const {
 } = require('./growth-public-html-reader.cjs');
 const { ownerSessionValid } = require('./owner-session.cjs');
 const action =
-  /contact|offerte|quote|estimate|afspraak|book|reserv|buy|koop|comprar|presupuesto|aanvrag|request|sign up|registr|scan starten|start scan|demo|checkout|cita|consult|pricing|prijzen|precios/i;
+  /contact|offerte|quote|estimate|afspraak|\bbook(?:ing)?\b|reserv|buy|koop|comprar|presupuesto|aanvrag|request|sign[ -]?up|open an account|registr|scan starten|start scan|demo|checkout|cita|consult|pricing|prijzen|precios/i;
 
 function target(raw) {
   if (
@@ -23,6 +24,32 @@ function target(raw) {
   if (url.search || !url.hostname.includes('.')) throw Error('URL');
   return url.href;
 }
+// Only derived flags leave the reader. DOM order is not visual placement.
+function landingSample(){
+  const flags={benefit:false,authority:false,terms:false,proof:false,outcome:false,actions:0};
+  let opening=650;
+  function observe(node,a){
+    const t=node.tagName;
+    if(a.disabled===undefined && ((t==='a' && a.href) || t==='button' || (t==='input' && /^(submit|button)$/i.test(a.type)))){
+      const label=t==='input' ? a.value||'' : anchor(node,a);
+      if(action.test(label) || /add to cart|winkelwagen|carrito|send|submit|verstuur|verzend|enviar|aanvragen|solicitar|plan een|start gratis/i.test(label) ||
+        (t==='input' && a.type.toLowerCase()==='submit') || (t==='button' && a.type==='submit') ||
+        (t==='a' && /^(tel:|mailto:)/i.test(a.href))) flags.actions++;
+    }
+    if(node.nodeName!=='#text')return;
+    const text=node.value.replace(/\s+/g,' ').trim();
+    if(!text)return;
+    if(!flags.actions){
+      if(opening>0)flags.benefit ||= /\b(save|reduce|improve|increase|avoid|get|bespaar|verminder|verbeter|verhoog|voorkom|krijg|ahorra|reduce|mejora|aumenta|evita|consigue)\b/i.test(text.slice(0,opening));
+      flags.terms ||= /\b(costs?|fees?|pricing|prices?|privacy|cancel\w*|no obligation|free|kosten|prijzen?|prijs|vrijblijvend|gratis|opzeggen|precios?|tarifas?|privacidad|sin compromiso)\b/i.test(text);
+      opening=Math.max(0,opening-text.length);
+    }
+    flags.authority ||= /\b(certified|accredited|licensed|registered|gecertificeerd\w*|erkend\w*|kvk|certificad[oa]s?|acreditad[oa]s?)\b/i.test(text);
+    flags.proof ||= /\b(reviews?|testimonials?|case stud(?:y|ies)|klantervaringen|klantverhalen|ervaringen|reseñas|opiniones|testimonios|casos de éxito)\b/i.test(text);
+    flags.outcome ||= /\b(you(?: will|’ll|'ll) receive|confirmation|next steps?|bevestiging|je ontvangt|u ontvangt|vervolgstap|recibirás|confirmación|siguientes pasos)\b/i.test(text);
+  }
+  return {observe,flags};
+}
 function inspect({ html, final_url, truncated }) {
   const url = new URL(final_url);
   url.search = url.hash = '';
@@ -32,11 +59,16 @@ function inspect({ html, final_url, truncated }) {
     h1: 0,
     viewport: false,
     forms: [],
+    requiredTypes: [],
     buttons: 0,
     tel: 0,
     email: 0,
     chat: 0,
     actions: [],
+    discovery: new Map(),
+    linkLabels: new Map(),
+    linkRegions: new Map(),
+    excludedForms:new Set(),
     tags: [],
     trust: false,
     consent: false,
@@ -45,13 +77,16 @@ function inspect({ html, final_url, truncated }) {
   const signals = new Set();
   let base = url,
     seenBase = false;
-  const stack = [[parse(html), -1]];
+  const bodySample=landingSample(),mainSample=landingSample();
+  let hasMain=false;
+  const stack = [[parse(html), -1, '', false, false]];
   while (stack.length) {
-    const [node, parentForm] = stack.pop();
+    const [node, parentForm, parentRegion, skip, inMain] = stack.pop();
     const a = Object.fromEntries(
       (node.attrs || []).map((x) => [x.name, x.value]),
     );
     const t = node.tagName;
+    const region = ['header','nav','main','footer','aside'].includes(t) ? t : parentRegion;
     let form = parentForm;
     if (t === 'base' && !seenBase && a.href) {
       seenBase = true;
@@ -80,9 +115,21 @@ function inspect({ html, final_url, truncated }) {
       /width\s*=\s*device-width/i.test(a.content)
     )
       p.viewport = true;
+    const ignore=skip || ['head','footer','aside','nav','textarea','select'].includes(t) ||
+      a['aria-hidden']==='true' || a.inert!==undefined || /(?:display:\s*none|visibility:\s*hidden)/i.test(a.style||'');
+    const main=inMain || t==='main' || a.role==='main';
+    if(!ignore){
+      if(main)hasMain=true;
+      (main?mainSample:bodySample).observe(node,a);
+    }
     if (t === 'h1') p.h1++;
     if (t === 'nav') p.nav++;
-    if (t === 'form') form = p.forms.push(0) - 1;
+    if (t === 'form') {
+      p.requiredTypes.push([]);
+      form = p.forms.push(0) - 1;
+      if (/search|zoek|buscar|login|newsletter/i.test([a.role,a.id,a.action,a.name].join(' '))) p.excludedForms.add(form);
+    }
+    if(form>=0 && t==='input' && /^(search|password)$/i.test(a.type))p.excludedForms.add(form);
     if (
       form >= 0 &&
       ['input', 'select', 'textarea'].includes(t) &&
@@ -90,7 +137,12 @@ function inspect({ html, final_url, truncated }) {
       a.disabled === undefined &&
       !/^(hidden|button|submit|reset|image)$/i.test(a.type)
     )
+    {
       p.forms[form]++;
+      const kind = t === 'input' ? (a.type || 'text').toLowerCase() : t;
+      if (p.requiredTypes[form].length < 20)
+        p.requiredTypes[form].push(/^(text|email|tel|number|date|select|textarea|checkbox|radio|file|password|url|search)$/.test(kind) ? kind : 'input');
+    }
     if (t === 'button' || (t === 'input' && /^(submit|button)$/i.test(a.type)))
       p.buttons++;
     if (
@@ -104,13 +156,8 @@ function inspect({ html, final_url, truncated }) {
       if (/^tel:/i.test(a.href)) p.tel++;
       else if (/^mailto:/i.test(a.href)) p.email++;
       else if (/wa\.me\/|whatsapp\.com\//i.test(a.href)) p.chat++;
-      else if (p.actions.length < 12) {
-        const label = (
-          a['aria-label'] || node.childNodes.map((c) => c.value || '').join(' ')
-        )
-          .trim()
-          .replace(/\s+/g, ' ')
-          .slice(0, 80);
+      else if (p.discovery.size < 250) {
+        const label = anchor(node,a);
         try {
           const link = new URL(a.href, base);
           if (
@@ -118,12 +165,25 @@ function inspect({ html, final_url, truncated }) {
             !link.username &&
             !link.password &&
             !link.search &&
-            action.test(label + ' ' + link.pathname)
+            !link.port && link.href.length <= 600 &&
+            !/\.(pdf|png|jpe?g|webp|svg|zip|xlsx?|docx?|mp4|css|js)$/i.test(link.pathname) &&
+            !/(logout|delete|remove|unsubscribe|signout|log-out|wp-admin|wp-login|login|cart|reset|confirm|activate|token|\/api\/)/i.test(decodeURIComponent(link.pathname))
           ) {
             link.hash = '';
-            if (!p.actions.some((x) => x.href === link.href))
+            const text = label + ' ' + link.pathname;
+            const active = action.test(text) && !/(^|\.)(facebook|instagram|linkedin|twitter|youtube|x)\.com$/i.test(link.hostname);
+            if (link.origin === url.origin && link.href !== url.href) {
+              const priority = active ? 3 : /service|product|dienst|producto|invest|fund|account|plan|tarief|fees/i.test(text) ? 2 : 1;
+              p.discovery.set(link.href, Math.max(priority,p.discovery.get(link.href)||0));
+              if(!p.linkLabels.has(link.href) || (region==='main' && p.linkRegions.get(link.href)!=='main') ||
+                 (!p.linkLabels.get(link.href) && label)){
+                p.linkLabels.set(link.href,label);
+                p.linkRegions.set(link.href,region);
+              }
+            }
+            if (active && p.actions.length < 40 && !p.actions.some((x) => x.href === link.href))
               p.actions.push({
-                label,
+                label, region,
                 href: link.href,
                 internal: link.origin === url.origin,
               });
@@ -132,41 +192,62 @@ function inspect({ html, final_url, truncated }) {
       }
     }
     for (let i = (node.childNodes?.length || 0) - 1; i >= 0; i--)
-      stack.push([node.childNodes[i], form]);
+      stack.push([node.childNodes[i], form, region, ignore, main]);
   }
+  p.landing=(hasMain?mainSample:bodySample).flags;
+  p.linksLimited=p.discovery.size>=250;
   p.tags = [...signals];
   return p;
 }
-async function audit(raw, read = fetchPublicGrowthHtml) {
+async function audit(raw, read = fetchPublicGrowthHtml, limit = 4, scope = '') {
+  if (typeof scope !== 'string' || !/^(?:[a-z]{2}|-)?$/.test(scope)) throw Error('LANGUAGE_SCOPE');
+  function matches(url) {
+    if (!scope) return true;
+    const dir = new URL(url).pathname.split('/')[1].toLowerCase();
+    return (/^([a-z]{2})(?:-[a-z]{2})?$/.exec(dir)?.[1] || '-') === scope;
+  }
+  if (![4, 10, 20, 30].includes(limit)) throw Error('URL_LIMIT');
   const start = target(raw);
-  const get = async (url) =>
-    inspect(await read(url, { limit: 1500000, timeout: 5500, redirects: 3 }));
+  const deadline = Date.now() + 40000;
+  const get = async url => inspect(await read(url, {limit:1500000, timeout:4500, redirects:3}));
+  if (!matches(start)) throw Error('LANGUAGE_SCOPE');
   const first = await get(start);
-  const links = first.actions
-    .filter(
-      (x) =>
-        x.internal &&
-        x.href !== first.url &&
-        !/logout|delete|remove|unsubscribe|cart\/add|signout/i.test(x.href),
-    )
-    .slice(0, 3);
-  const pages = [first],
-    failed = [];
-  const results = await Promise.allSettled(
-    links.map(async (x) => get(target(x.href))),
-  );
-  results.forEach((r, i) => {
-    if (
-      r.status === 'rejected' ||
-      new URL(r.value.url).origin !== new URL(first.url).origin
-    )
-      failed.push({
-        url: links[i].href,
-        status: /^HTTP_\d{3}$/.test(r.reason?.code) ? r.reason.code : '?',
-      });
-    else if (!pages.some((p) => p.url === r.value.url)) pages.push(r.value);
-  });
-  return { start, at: new Date().toISOString(), pages, failed };
+  if (!matches(first.url)) throw Error('LANGUAGE_SCOPE');
+  const origin = new URL(first.url).origin;
+  const aliases=[[start,first.url]];
+  const pages = [], failed = [], queue = new Map(), seen = new Set([start, first.url]);
+  function include(page) {
+    const links = page.discovery;
+    delete page.discovery;
+    pages.push(page);
+    seen.add(page.url);
+    queue.delete(page.url);
+    for (const [href, priority] of links) {
+      if (!matches(href) || seen.has(href) || queue.size >= 1000) continue;
+      queue.set(href, Math.max(priority, queue.get(href) || 0));
+    }
+  }
+  include(first);
+  let attempts = 1;
+  while (queue.size && attempts < limit && Date.now() < deadline) {
+    const batch = [...queue].sort((a,b)=>b[1]-a[1]).slice(0,Math.min(3,limit-attempts));
+    for (const [url] of batch) { queue.delete(url); seen.add(url); }
+    attempts += batch.length;
+    const results = await Promise.allSettled(batch.map(async ([url])=>get(target(url))));
+    results.forEach((r,i)=>{
+      if (r.status==='rejected' || new URL(r.value.url).origin!==origin) {
+        failed.push({url:batch[i][0],status:require('./cro-paths.cjs').failureStatus(r.reason?.code)});
+      } else {
+        if (!matches(r.value.url)) {
+          failed.push({url:batch[i][0],status:'LANGUAGE_SCOPE'});
+          return;
+        }
+        aliases.push([batch[i][0],r.value.url]);
+        if(!pages.some(p=>p.url===r.value.url)) include(r.value);
+      }
+    });
+  }
+  return attachPaths({start,at:new Date().toISOString(),pages,failed,limit,attempts,remaining:queue.size,aliases});
 }
 function register(app, key, read) {
   const guard = (req, res, next) => {
@@ -175,15 +256,16 @@ function register(app, key, read) {
       'X-Robots-Tag': 'noindex',
       'Referrer-Policy': 'no-referrer',
       'Content-Security-Policy':
-        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+        "default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
     });
     if (!ownerSessionValid(req, key)) return res.sendStatus(404);
     next();
   };
-  app.get('/owner/cro', guard, (_, res) =>
-    res.sendFile(__dirname + '/cro-audit.html', { cacheControl: false }),
-  );
+  require('./cro-copy.cjs').registerCopy(app,guard,read||fetchPublicGrowthHtml,target);
+  app.get('/owner/cro-closer.js',guard,(_req,res)=>res.sendFile(__dirname+'/cro-closer.js',{cacheControl:false}));
+  require('./cro-workspace.cjs').register(app,guard);
   let busy = false;
+  const running=require('./cro-discovery.cjs').registerJobs(app,{guard,read,inspect,target,busy:()=>busy});
   app.post(
     '/api/owner/cro',
     guard,
@@ -194,15 +276,17 @@ function register(app, key, read) {
         req.get('sec-fetch-site') === 'cross-site'
       )
         return res.sendStatus(403);
-      if (busy) return res.sendStatus(429);
+      if (busy || running()) return res.sendStatus(429);
       busy = true;
       try {
-        res.json(await audit(req.body?.url, read));
+        res.json(await audit(req.body?.url, read, req.body?.limit,req.body?.scope));
       } catch (e) {
         res
           .status(422)
           .json({
-            error: /^HTTP_\d{3}$/.test(e.code)
+            error: e.message==='LANGUAGE_SCOPE'
+              ? 'The starting URL does not match the language folder. Change the URL or use Sitemap and internal links.'
+              : /^HTTP_\d{3}$/.test(e.code)
               ? e.code
               : 'Check public HTTPS URL without query parameters or site availability.',
           });
