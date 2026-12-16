@@ -45,6 +45,48 @@ function register(app,pool,on=enabled(),env=process.env){
     }catch{return res.sendStatus(503)}
   });
 }
+const pageNames=['Homepage','Informational','Services','Contact','Other'];
+function formAnalysis(data,selected){
+  const counts=set=>['start','submit','sent'].map(event=>set.reduce((n,r)=>n+(r.event===event?Number(r.hits):0),0));
+  const [a,b,c]=counts(data);
+  const groups=pages.map((page,i)=>({label:pageNames[i],values:counts(data.filter(r=>r.page===page))}))
+    .filter(g=>g.values.some(n=>n!==0));
+  const heading='<h3>Drop-off · Contact Form 7</h3>';
+  if(!groups.length)return heading+'<p>No form starts recorded. Check the Contact Form 7 integration.</p>';
+  const invalid=([x,y,z])=>![x,y,z].every(Number.isSafeInteger)||x<y||y<z||z<0;
+  const summary=heading+'<p>Started '+a+' → attempted '+b+' → confirmed '+c+'.</p>'+
+    '<small>Each action counts once per page load. These are event counts, not linked journeys or unique leads. Consent, repeat visits and tracking gaps can affect the differences.</small>'+
+    '<details><summary>Check counts by page type</summary><ul>'+groups.map(({label,values})=>
+      '<li>'+label+' · '+values.join(' → ')+(invalid(values)?' · Check tracking':'')+'</li>').join('')+'</ul></details>';
+  if(invalid([a,b,c])||groups.some(g=>invalid(g.values)))return summary+
+    '<p>Incomplete sequence. Check tracking. Trace a test enquiry on the flagged page type and verify consent, attempt and confirmation events before comparing steps.</p>';
+  const pct=(n,d)=>d?(100*n/d).toLocaleString('en-GB',{maximumFractionDigits:1})+'%':'—';
+  const steps=[['Start → attempt',a,b],['Attempt → confirmation',b,c]];
+  const table='<article><table><thead><tr><th>Step</th><th>Next / base</th><th>Progression</th><th>Gap</th><th>Gap %</th></tr></thead><tbody>'+
+    steps.map(([name,x,y])=>'<tr><th>'+name+'</th><td>'+y+' / '+x+'</td><td>'+pct(y,x)+'</td><td>'+(x?x-y:'—')+'</td><td>'+pct(x-y,x)+'</td></tr>').join('')+
+    '</tbody></table></article><p>Confirmations per start · '+c+' / '+a+' ('+pct(c,a)+')</p>';
+  if(a===c)return summary+table+'<p>No count difference. Verify lead quality in the CRM.</p>';
+  // Ties favour the step closest to confirmation.
+  const first=a-b>b-c, gap=first?a-b:b-c, yieldRate=first?(b?c/b:0):1;
+  const advice=first
+    ? 'Unclear or excessive fields may cause friction. Check validation errors on mobile. Test removing one optional field and compare attempts per start.'
+    : 'Delivery or confirmation tracking may fail. Send a test enquiry, compare the receipt with the CRM and verify the confirmation event. After fixing any issue, compare confirmations per attempt.';
+  const focus=groups.slice().sort((x,y)=>{
+    const difference=({values:[s,t,u]})=>first?s-t:t-u;
+    return difference(y)-difference(x);
+  })[0];
+  const finding='<h4>Investigate first · '+steps[first?0:1][0]+'</h4><p>Largest absolute gap · '+gap+
+    (a-b===b-c?' (tie, checking confirmation first)':'')+'. Start with '+focus.label+'. '+advice+
+    ' Compare equivalent periods and check qualified leads per start.</p>';
+  const scenario=selected && yieldRate>0 ?
+    '<details id="form-scenario" data-gap="'+gap+'" data-yield="'+yieldRate+'"><summary>Estimate potential customer value</summary>'+
+    '<p>Scenario for this period only. Enter your own assumptions. Nothing is saved.</p>'+
+    '<label>Share of gap recovered (%) <input type="number" min="0" max="100" step="any" required></label> '+
+    '<label>Confirmed enquiries becoming customers (%) <input type="number" min="0" max="100" step="any" required></label>'+
+    '<p>Uses average customer value and currency from the business profile. '+(first?'Recovered attempts use the observed confirmation rate of '+pct(c,b)+'. ':'')+'This is a scenario, not measured lost revenue.</p>'+
+    '<output aria-live="polite"></output></details>':'';
+  return summary+table+finding+scenario;
+}
 async function report(pool,days,on=enabled(),selected,env=process.env){
   if(!on)return '<p>Site tracking disabled. Enable tracking in the app and connect your website. Analytics consent is required.</p>';
   try{
@@ -60,18 +102,9 @@ async function report(pool,days,on=enabled(),selected,env=process.env){
       const table='<article><table><thead><tr><th>Page type</th>'+events.map(k=>'<th>'+labels[k]+'</th>').join('')+'</tr></thead><tbody>'+
         pages.map((p,i)=>{
           const set=data.filter(r=>r.page===p);
-          return set.length?'<tr><th>'+['Homepage','Informational','Services','Contact','Other'][i]+'</th>'+cells(set,events)+'</tr>':'';
+          return set.length?'<tr><th>'+pageNames[i]+'</th>'+cells(set,events)+'</tr>':'';
         }).join('')+'</tbody></table></article>';
-      const funnel=['start','submit','sent'].map(k=>sum(k));
-      let outcome='No form starts recorded. Check the Contact Form 7 integration.';
-      if(funnel[0]){
-        const [a,b,c]=funnel;
-        outcome='Started '+a+' → attempted '+b+' → confirmed '+c+'. ';
-        outcome+=a>=b && b>=c?'Difference between steps '+(a-b)+' and '+(b-c)+'.':'Incomplete sequence. Check tracking.';
-      }
-      if(funnel[0]>funnel[1] && funnel[1]>=funnel[2])outcome+=' Test required fields and error messages on mobile.';
-      if(funnel[1]>funnel[2])outcome+=' Submit a test enquiry and check delivery and confirmation.';
-      return heading+table+'<h3>Drop-off · Contact Form 7</h3><p>'+outcome+'</p><small>Each action counts once per page load. Consent and tracking gaps can affect the counts. Confirmation does not establish lead quality.</small>';
+      return heading+table+formAnalysis(data,selected);
     }).join('');
   }catch(e){return e.code==='42P01'?'<p>No data yet.</p>':'<p>Website metrics unavailable.</p>'}
 }

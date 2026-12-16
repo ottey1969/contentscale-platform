@@ -166,3 +166,72 @@ test('owner intake rejects foreign writes, invalid metrics and stale versions',a
   await send(data).expect(200);
   await send({...data,version:1}).expect(409);
 });
+
+const formReport=(counts,other=[])=>report({query:async()=>({rows:[
+  ...['start','submit','sent'].map((event,i)=>({site:'contentscale.site',page:'contact',event,hits:counts[i]})),
+  ...other
+]})},30,true,'contentscale.site');
+test('form analysis ranks absolute gaps, with separate denominators and downstream scenario',async()=>{
+  const html=await formReport([100,60,30],[{site:'nl.contentscale.site',page:'contact',event:'start',hits:400}]);
+  assert.match(html,/Investigate first · Start → attempt/);
+  assert.match(html,/40%/);
+  assert.match(html,/50%/);
+  assert.match(html,/data-gap="40" data-yield="0.5"/);
+  assert.match(html,/Contact · 100 → 60 → 30/);
+  assert.match(await formReport([90,80,20]),/data-gap="60" data-yield="1"/);
+});
+test('inconsistent page types suppress advice even if totals look valid',async()=>{
+  const html=await formReport([100,60,30],[{site:'contentscale.site',page:'home',event:'sent',hits:2}]);
+  assert.match(html,/Incomplete sequence/);
+  assert.doesNotMatch(html,/data-gap|Investigate first/);
+});
+test('no arithmetic on empty denominators, no opportunity invented',async()=>{
+  for(const counts of [[0,0,0],[20,0,0],[10,10,10],[0,2,1]]){
+    assert.doesNotMatch(await formReport(counts),/NaN|Infinity|data-gap/);
+  }
+});
+
+test('GA4 journey uses ordered users on the selected host, isolated from channel and form counts',async t=>{
+  const dashboard=require('../src/conversion-intelligence.cjs').report;
+  const env={CS_CI_NL_GA4_PROPERTY:'123',CS_CI_NL_GA4_FUNNEL:'lead',CS_CI_NL_GA4_ENTRY:'/advies',
+    CS_GA4_CLIENT_ID:'id',CS_GA4_CLIENT_SECRET:'secret',CS_GA4_REFRESH_TOKEN:'secret'};
+  const original=global.fetch;
+  t.after(()=>{global.fetch=original});
+  let body,counts=[100,20,12,4],sampled=false;
+  global.fetch=async(url,options)=>{
+    if(url.includes('oauth2'))return {ok:true,json:async()=>({access_token:'token'})};
+    if(url.endsWith(':runReport'))return {ok:true,json:async()=>({rows:[]})};
+    assert.equal(url,'https://analyticsdata.googleapis.com/v1alpha/properties/123:runFunnelReport');
+    body=JSON.parse(options.body);
+    return {ok:true,json:async()=>({funnelTable:{
+      dimensionHeaders:[{name:'funnelStepName'}],metricHeaders:[{name:'activeUsers'}],
+      metadata:{samplingMetadatas:sampled?[{}]:[]},
+      rows:counts.map((n,i)=>({dimensionValues:[{value:(i+1)+'. '+body.funnel.steps[i].name}],metricValues:[{value:String(n)}]})).reverse()
+    }})};
+  };
+  const run=()=>dashboard({},'nl.contentscale.site',30,env);
+  const html=await run();
+  assert.match(html,/Entry to customer · 4 \/ 100 \(4%\)/);
+  assert.match(html,/Largest user drop · Entry → Enquiry/);
+  assert.equal(body.funnel.isOpenFunnel,false);
+  assert.equal(body.dimensionFilter.filter.stringFilter.value,'nl.contentscale.site');
+  assert.equal(body.dateRanges[0].startDate,'29daysAgo');
+  assert.equal(body.funnel.steps[0].filterExpression.andGroup.expressions[1].funnelFieldFilter.stringFilter.value,'/advies');
+  assert.equal(body.funnel.steps.at(-1).filterExpression.funnelEventFilter.eventName,'close_convert_lead');
+  for(const values of [[100,10,15,4],[100,20],[0,0,0,0]]){
+    counts=values;
+    assert.doesNotMatch(await run(),/Largest user drop|NaN|Infinity/);
+  }
+  env.CS_CI_NL_GA4_FUNNEL='shop';
+  counts=[100,85,80,25,10];
+  assert.match(await run(),/Largest user drop · Cart → Checkout/);
+  assert.equal(body.funnel.steps.at(-1).filterExpression.funnelEventFilter.eventName,'purchase');
+  sampled=true;
+  assert.match(await run(),/Sampled/);
+  global.fetch=async url=>({ok:true,json:async()=>url.includes('oauth2')?{access_token:'token'}:url.endsWith(':runReport')?
+    {rows:[{dimensionValues:[{value:'Organic Search'}],metricValues:[{value:'9'},{value:'4'},{value:'90'}]}]}:Promise.reject(Error('private'))});
+  const failed=await run();
+  assert.match(failed,/Organic Search/);
+  assert.match(failed,/Journey unavailable/);
+  assert.doesNotMatch(failed,/private/);
+});
