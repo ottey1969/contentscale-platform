@@ -9,7 +9,7 @@ test('inventory scope, registration advice and A4 output in all report languages
     final_url: url,
     html: url.endsWith('/blog/guide')?'<main><a href="/services">Explore services</a></main>':
       '<a href="/blog/guide">Guide</a><h1>Example</h1><main><a href="https://join.example.org/' + 'a'.repeat(300) +
-      '">Sign up</a><a href="/contact">Contact</a></main>' +
+      '">Sign up</a><a href="https://scanner.example.org/">Scan een pagina gratis →</a><a href="/contact">Contact</a></main>' +
       (url.endsWith('contact') ? '<form><input type=email required></form>' :
         Array.from({length:22}, (_,i)=>'<a href="/product-long-name-example-'+i+'">Product</a>').join('')),
   }), 30);
@@ -91,6 +91,7 @@ test('inventory scope, registration advice and A4 output in all report languages
     assert.equal(await page.$$eval('.clientPreview .clientPhase',rows=>rows.length),3);
     assert.equal(await page.$eval('.landingChecks',e=>getComputedStyle(e).display),'none');
     const text = await page.$eval('#report',e=>e.innerText);
+    assert.ok(text.includes({NL:'taal van de scanner',EN:'scanner language',ES:'idioma del escáner'}[lang]));
     assert.ok(text.includes('Explore services') && text.includes('HTML main'));
     assert.ok(text.includes(word) && text.includes('sign_up'));
     assert.ok(!text.includes('a'.repeat(100)));

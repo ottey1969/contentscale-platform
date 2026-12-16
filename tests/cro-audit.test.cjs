@@ -579,3 +579,34 @@ test('GA4 experiment periods use exact host and entry path, reject partial or th
   await assert.rejects(measure(page,'NL',periods,env,read));
   await assert.rejects(measure(page,'NL',{...periods,to:periods.start},env,read));
 });
+
+test('scan CTAs count placements but deduplicate destinations without following them', async () => {
+  const labels = ['Analyseer mijn site', 'Scan een pagina gratis →', 'Gratis ContentScore-scan',
+    'Scan nu gratis', 'Scan a Page', 'Free SEO Scan', 'Escanea tu página gratis'];
+  const calls = [];
+  const result = await audit('example.org', async url => {
+    calls.push(url);
+    return {final_url:url, html:[...labels, 'AI Citation Tracker', 'AI-citaties', 'Scan history']
+      .map((label,i)=>`<a href="https://app.example.org/${i===1?0:i}">${label}</a>`).join('')};
+  });
+  assert.deepEqual(calls,['https://example.org/']);
+  const page=result.pages[0];
+  assert.equal(page.landing.actions, labels.length);
+  assert.deepEqual(page.actions.map(a=>a.label),labels.filter((_,i)=>i!==1));
+  assert.ok(page.actions.every(a=>a.scan && !a.internal));
+});
+
+test('trial links and quantified customer proof are visible without treating trial articles as actions', async () => {
+  const result = await audit('example.org',async url=>({final_url:url,html:
+    '<p>Over 12,000 paying customers trust us.</p><a href="/register">Start free trial</a>' +
+    '<a href="/blog">Free trial tips</a>'}));
+  assert.deepEqual(result.pages[0].actions.map(a=>a.label),['Start free trial']);
+  assert.equal(result.pages[0].landing.proof,true);
+});
+
+test('quantified adoption is a proof signal, a bare traffic count is not', async () => {
+  for (const [copy,expected] of [['Trusted by 20,000+ websites',true],['20,000 websites scanned',false]]) {
+    const result=await audit('example.org',async url=>({final_url:url,html:'<main><h2>'+copy+'</h2></main>'}));
+    assert.equal(result.pages[0].landing.proof,expected);
+  }
+});

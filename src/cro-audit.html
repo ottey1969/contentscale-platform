@@ -811,7 +811,9 @@
           'P1',
           journey,
           handoff + ' × ' + external.length,
-          tr(
+          external.some(a=>a.scan)
+            ? tr('Controleer de taal van de scanner. Meet per bron de klik, de scanstart en het getoonde resultaat.|Check the scanner language. Track clicks, scan starts and displayed results by source.|Comprueba el idioma del escáner. Mide los clics, los análisis iniciados y los resultados mostrados por fuente.')
+            : tr(
             'Bepaal welke link naar registratie leidt. Controleer of bron en bevestiging meetbaar blijven na de overstap.|Identify registration links. Verify source attribution and confirmation after the handoff.|Identifica los enlaces de registro. Verifica la atribución y la confirmación tras el cambio.',
           ),
           mid,
