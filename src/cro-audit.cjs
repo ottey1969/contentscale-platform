@@ -24,6 +24,32 @@ function target(raw) {
   if (url.search || !url.hostname.includes('.')) throw Error('URL');
   return url.href;
 }
+// Only derived flags leave the reader. DOM order is not visual placement.
+function landingSample(){
+  const flags={benefit:false,authority:false,terms:false,proof:false,outcome:false,actions:0};
+  let opening=650;
+  function observe(node,a){
+    const t=node.tagName;
+    if(a.disabled===undefined && ((t==='a' && a.href) || t==='button' || (t==='input' && /^(submit|button)$/i.test(a.type)))){
+      const label=t==='input' ? a.value||'' : anchor(node,a);
+      if(action.test(label) || /add to cart|winkelwagen|carrito|send|submit|verstuur|verzend|enviar|aanvragen|solicitar|plan een|start gratis/i.test(label) ||
+        (t==='input' && a.type.toLowerCase()==='submit') || (t==='button' && a.type==='submit') ||
+        (t==='a' && /^(tel:|mailto:)/i.test(a.href))) flags.actions++;
+    }
+    if(node.nodeName!=='#text')return;
+    const text=node.value.replace(/\s+/g,' ').trim();
+    if(!text)return;
+    if(!flags.actions){
+      if(opening>0)flags.benefit ||= /\b(save|reduce|improve|increase|avoid|get|bespaar|verminder|verbeter|verhoog|voorkom|krijg|ahorra|reduce|mejora|aumenta|evita|consigue)\b/i.test(text.slice(0,opening));
+      flags.terms ||= /\b(costs?|fees?|pricing|prices?|privacy|cancel\w*|no obligation|free|kosten|prijzen?|prijs|vrijblijvend|gratis|opzeggen|precios?|tarifas?|privacidad|sin compromiso)\b/i.test(text);
+      opening=Math.max(0,opening-text.length);
+    }
+    flags.authority ||= /\b(certified|accredited|licensed|registered|gecertificeerd\w*|erkend\w*|kvk|certificad[oa]s?|acreditad[oa]s?)\b/i.test(text);
+    flags.proof ||= /\b(reviews?|testimonials?|case stud(?:y|ies)|klantervaringen|klantverhalen|ervaringen|reseñas|opiniones|testimonios|casos de éxito)\b/i.test(text);
+    flags.outcome ||= /\b(you(?: will|’ll|'ll) receive|confirmation|next steps?|bevestiging|je ontvangt|u ontvangt|vervolgstap|recibirás|confirmación|siguientes pasos)\b/i.test(text);
+  }
+  return {observe,flags};
+}
 function inspect({ html, final_url, truncated }) {
   const url = new URL(final_url);
   url.search = url.hash = '';
@@ -51,9 +77,11 @@ function inspect({ html, final_url, truncated }) {
   const signals = new Set();
   let base = url,
     seenBase = false;
-  const stack = [[parse(html), -1, '']];
+  const bodySample=landingSample(),mainSample=landingSample();
+  let hasMain=false;
+  const stack = [[parse(html), -1, '', false, false]];
   while (stack.length) {
-    const [node, parentForm, parentRegion] = stack.pop();
+    const [node, parentForm, parentRegion, skip, inMain] = stack.pop();
     const a = Object.fromEntries(
       (node.attrs || []).map((x) => [x.name, x.value]),
     );
@@ -87,6 +115,13 @@ function inspect({ html, final_url, truncated }) {
       /width\s*=\s*device-width/i.test(a.content)
     )
       p.viewport = true;
+    const ignore=skip || ['head','footer','aside','nav','textarea','select'].includes(t) ||
+      a['aria-hidden']==='true' || a.inert!==undefined || /(?:display:\s*none|visibility:\s*hidden)/i.test(a.style||'');
+    const main=inMain || t==='main' || a.role==='main';
+    if(!ignore){
+      if(main)hasMain=true;
+      (main?mainSample:bodySample).observe(node,a);
+    }
     if (t === 'h1') p.h1++;
     if (t === 'nav') p.nav++;
     if (t === 'form') {
@@ -157,8 +192,9 @@ function inspect({ html, final_url, truncated }) {
       }
     }
     for (let i = (node.childNodes?.length || 0) - 1; i >= 0; i--)
-      stack.push([node.childNodes[i], form, region]);
+      stack.push([node.childNodes[i], form, region, ignore, main]);
   }
+  p.landing=(hasMain?mainSample:bodySample).flags;
   p.linksLimited=p.discovery.size>=250;
   p.tags = [...signals];
   return p;
@@ -220,11 +256,12 @@ function register(app, key, read) {
       'X-Robots-Tag': 'noindex',
       'Referrer-Policy': 'no-referrer',
       'Content-Security-Policy':
-        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+        "default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
     });
     if (!ownerSessionValid(req, key)) return res.sendStatus(404);
     next();
   };
+  require('./cro-copy.cjs').registerCopy(app,guard,read||fetchPublicGrowthHtml,target);
   app.get('/owner/cro-closer.js',guard,(_req,res)=>res.sendFile(__dirname+'/cro-closer.js',{cacheControl:false}));
   require('./cro-workspace.cjs').register(app,guard);
   let busy = false;
