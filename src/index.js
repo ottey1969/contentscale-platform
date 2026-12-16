@@ -62120,7 +62120,7 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
     }
 
     _pwbStage='competitor_scrape';_pwbReport();
-    const top10 = serpUrls
+    const top10 = (publicBrief?.growthContext ? serpUrls.slice(0,10) : serpUrls)
       .filter(r => !/youtube\.com|reddit\.com|facebook\.com|linkedin\.com|twitter\.com|x\.com|pinterest\.|quora\.com|instagram\.com|tiktok\.com/i.test(r.url))
       .slice(0, _pwbNetworkFastLane ? 5 : 10);
     const compScrapes = await Promise.all(top10.map(e => readResearchPage(e.url, 6000)));
@@ -62326,7 +62326,7 @@ Return ONLY valid JSON, no markdown, no preamble.
       + '\n\nWEBSITE AND DECISION EVIDENCE: ' + JSON.stringify(_pwbDecisionEvidence)
       + _pwbExpert.promptBlock(_pwbExpertInput)
       // Free Growth (owner 2026-12-16): the brief is for the checked page, with what Growth checked and the GRAAF findings.
-      + (publicBrief&&publicBrief.growthContext?require('./growth-free/complete-brief.cjs').promptBlock(publicBrief.growthContext):'')
+      + (publicBrief&&publicBrief.growthContext?require('./growth-free/complete-brief.cjs').promptBlock(publicBrief.growthContext, _pwbOwnPages.find(p=>p.url===publicBrief.targetUrl)?.text):'')
       + _pwbPlacement.serpFormatPrompt(_observedFormats)
       + (()=>{try{_pwbBrands=_pwbQuality.competitorBrands({serpUrls,aiLeads:_pwbAiSourceLeads,competitorTable:[],ownUrl:_pwbOwnOrigin});}catch(e){_pwbBrands=[];}
           return '\n\nNEVER NAME THESE COMPANIES OR TOOLS in opening_passage, ai_answer, page_blueprint, definitive_outline, quick_facts, use_cases, paa_questions answers, faq, titles or meta: '
@@ -63478,7 +63478,11 @@ ${sourceText}`;
       brief.preserve_sections=[];brief.surgical_changes=[];
     }
     // Free Growth (owner 2026-12-16): the brief is for the page Growth checked; the URL check below then leaves it alone.
-    if(publicBrief&&publicBrief.targetUrl&&publicBrief.growthContext)require('./growth-free/complete-brief.cjs').applyTarget(brief,publicBrief.growthContext);
+    if(publicBrief&&publicBrief.targetUrl&&publicBrief.growthContext)require('./growth-free/complete-brief.cjs').applyTarget(brief,publicBrief.growthContext,{
+      pages:top10, reads:compScrapes, organic:serpUrls.slice(0,10), url:publicBrief.targetUrl,
+      own:_pwbOwnPages.find(p=>p.url===publicBrief.targetUrl)?.text,
+      answers:{..._manualAi,perplexity:_perplexityEvidenceText}
+    });
     _prewriteExistingPage.applyExistingPageDecision(brief,_pwbSameIntent);
     const _finalTreatment=String(brief.content_decision.recommended_treatment||'').toUpperCase();
     brief.intent_plan=_pwbQuality.intentPlan(_chosenIntent,_observedFormats,_pwbOwnOffers,_finalTreatment);
