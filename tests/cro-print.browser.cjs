@@ -7,7 +7,7 @@ const {audit} = require('../src/cro-audit.cjs');
 test('inventory scope, registration advice and A4 output in all report languages', async t => {
   const result = await audit('example.org', async url => ({
     final_url: url,
-    html: url.endsWith('/product-long-name-example-0')?'<main>€30<button>Add to cart</button></main>':
+    html: url.endsWith('/product-long-name-example-0')?'<main>€30 Final sale<button>Add to cart</button></main>':
       url.endsWith('/blog/guide')?'<main><h1>Consultor GEO</h1><a href="#brief">Brief gratuito</a><a href="/services">Explore services</a></main>':
       '<a href="/blog/guide">Guide</a><h1>Example</h1><main><a href="https://join.example.org/' + 'a'.repeat(300) +
       '">Sign up</a><a href="https://scanner.example.org/">Scan een pagina gratis →</a><a href="/contact">Contact</a>' +
@@ -93,6 +93,7 @@ test('inventory scope, registration advice and A4 output in all report languages
     assert.equal(await page.$eval('.landingChecks',e=>getComputedStyle(e).display),'none');
     const text = await page.$eval('#report',e=>e.innerText);
     assert.ok(text.includes({NL:'taal van de scanner',EN:'scanner language',ES:'idioma del escáner'}[lang]));
+    assert.ok(text.includes({NL:'Toon retourbeperkingen',EN:'Show return restrictions',ES:'Muestra las restricciones'}[lang]));
     assert.ok(text.includes({NL:'Toevoegen aan winkelwagen',EN:'Add to cart',ES:'Añadir al carrito'}[lang]));
     assert.ok(text.includes({NL:'Spoed en gepland werk',EN:'Emergency and planned work',ES:'Urgencias y trabajos programados'}[lang]));
     assert.ok(text.includes({NL:'Gratis brief aanvragen',EN:'Request a free brief',ES:'Solicitar un brief gratuito'}[lang]));

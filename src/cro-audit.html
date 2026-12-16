@@ -932,6 +932,17 @@
       summaries.push([tr('Mogelijke impact|Potential impact|Impacto potencial'),tr('Uitval en omzetverlies zijn niet vastgesteld.|Drop-off and lost revenue are unverified.|No se han confirmado abandonos ni pérdidas de ingresos.'),access]);
       // Group identical recommendations, retaining the page references in print.
       const profiles = {
+        quick:'Snel toevoegen|Quick add|Añadir rápido',
+        cards:'Productoverzicht|Product grid|Cuadrícula de productos',
+        sizeChoice:'Maatkeuze|Size selector|Selector de talla',
+        colorChoice:'Kleurkeuze|Color selector|Selector de color',
+        mixedOptions:'Beschikbare en uitgeschakelde opties|Enabled and disabled options|Opciones activas e inactivas',
+        discount:'Kortingspercentage|Percentage discount|Porcentaje de descuento',
+        freeShipping:'Gratis verzending genoemd|Free shipping mentioned|Mención de envío gratis',
+        shippingCosts:'Verzendkosten genoemd|Shipping costs mentioned|Mención de gastos de envío',
+        restrictedReturns:'Retourbeperking|Return restriction|Restricción de devoluciones',
+        notifyButton:'Meldingsknop|Notification button|Botón de aviso',
+        notify:'Voorraadmelding aanvragen|Request restock alert|Solicitar aviso de reposición',
         shop:'Webshop|Online store|Tienda online',
         product:'Product beoordelen|Evaluate a product|Evaluar un producto',
         catalog:'Producten vergelijken|Compare products|Comparar productos',
@@ -984,6 +995,7 @@
         question:'Vraag in H1|Question in H1|Pregunta en H1'
       };
       const experiments = {
+        notify:'Test een voorraadmelding per variant en meet bevestigde aanmeldingen.|Test restock alerts by variant and count confirmed subscriptions.|Prueba avisos por variante y mide suscripciones confirmadas.',
         choose:'Test vergelijkbare prijzen en varianten per artikel. Meet productkeuzes.|Test consistent prices and variants on cards. Track product selections.|Prueba precios y variantes comparables por artículo. Mide selecciones.',
         addCart:'Toon levertijd en retourvoorwaarden bij de knop. Meet toevoegingen per productweergave.|Show delivery times and returns by the button. Track adds per product view.|Muestra entrega y devoluciones junto al botón. Mide adiciones por vista de producto.',
         beginCheckout:'Toon de totaalprijs inclusief verzending vóór het afrekenen. Meet gestarte betaalprocessen.|Show totals with shipping before checkout. Track checkout starts.|Muestra el total con envío antes de pagar. Mide inicios de pago.',
@@ -1008,6 +1020,16 @@
       for(const {s,refs} of groups.values()){
         const label=k=>tr(profiles[k]||profiles.unknown);
         const goals=[s.primary,s.secondary].filter(Boolean).map(label);
+        const checks=[];
+        if(s.intent==='product'){
+          const has=k=>s.evidence.includes(k);
+          if(has('sizeChoice') || has('colorChoice'))
+            checks.push(tr('Controleer per variant welke keuzes beschikbaar zijn en wanneer de koopknop werkt.|Check availability and button state for each variant.|Comprueba la disponibilidad y el botón de compra de cada variante.'));
+          if(has('restrictedReturns'))
+            checks.push(tr('Toon retourbeperkingen vóór de aankoop.|Show return restrictions before purchase.|Muestra las restricciones de devolución antes de comprar.'));
+          if(has('freeShipping') || has('shippingCosts'))
+            checks.push(tr('Controleer verzendkosten en eventuele drempels bij de prijs.|Check shipping costs and thresholds beside the price.|Comprueba los costes y umbrales de envío junto al precio.'));
+        }
         const evidence=s.evidence.map(label).join(', ');
         summaries.push([
           tr('Hypothese over zoekintentie|Search intent hypothesis|Hipótesis de intención de búsqueda')+' '+refs.join(', '),
@@ -1017,7 +1039,7 @@
            s.intent==='mixed' && s.routes.map(label).join(' / '),
            s.intent==='mixed'
              ? tr('Toon bellen bij spoed naast een offerteknop. Meet beantwoorde spoedoproepen en ontvangen aanvragen apart.|Show emergency calling beside a quote button. Track answered emergency calls and received requests separately.|Muestra llamada urgente y presupuesto juntos. Mide por separado las llamadas atendidas y las solicitudes recibidas.')
-             : tr(experiments[s.primary || s.check]||'Controleer zoekopdrachten en bepaal het doel.|Review search queries and define the goal.|Revisa las consultas y define el objetivo.')
+             : tr(experiments[s.primary || s.check]||'Controleer zoekopdrachten en bepaal het doel.|Review search queries and define the goal.|Revisa las consultas y define el objetivo.'),...checks
           ].filter(Boolean).join(' — '),review
         ]);
       }
