@@ -58,3 +58,18 @@ Het profiel wordt in PostgreSQL opgeslagen per domein en projectsleutel. De eers
 In Conversion & Drop-off, each site uses its own consented Contact Form 7 counts for the selected UTC period. The table divides each difference by the preceding count. A dash indicates no denominator. The first investigation targets the largest absolute difference, breaking ties toward confirmation. Page types are checked independently before aggregation. An impossible sequence pauses recommendations. Missing events can still look like real gaps, so verify tracking before making changes.
 
 For a selected site, the optional scenario multiplies the gap by the assumed recovery percentage. For the first transition it then applies observed confirmations per attempt. With no observed downstream yield, that scenario is unavailable. Additional confirmations times the assumed close rate times profile customer value gives hypothetical additional customer value. This assumes unchanged lead quality and excludes costs. Scenarios stay in the browser. A confirmed submission is neither a unique lead nor a sale.
+
+## Van binnenkomst tot verkoop in GA4
+
+In het eigenaarsdashboard onder Acquisition & Engagement verschijnt de route bij een gekoppelde GA4-property. De server gebruikt het bestaande leesaccount voor één extra Analytics Data API-aanvraag per geopend websiteoverzicht. Laat de instelling leeg om deze aanvraag uit te schakelen.
+
+Kies de sleutel van de website. Voor het Nederlandse project zijn er twee opties.
+
+- `CS_CI_NL_GA4_FUNNEL=lead` volgt session_start → generate_lead → qualify_lead → close_convert_lead.
+- `CS_CI_NL_GA4_FUNNEL=shop` volgt session_start → view_item → add_to_cart → begin_checkout → purchase.
+
+Optioneel beperkt `CS_CI_NL_GA4_ENTRY=/advies/` de eerste stap tot dat exacte pad, inclusief hoofdletters en afsluitende slash. Gebruik geen queryparameters of persoonsgegevens.
+
+Controleer eerst de events in GA4 en vergelijk bevestigde verkopen met het CRM of de webshop. De koppeling verzendt zelf geen events. Elke stap vereist dezelfde hostnaam en een door GA4 herkende gebruiker. Externe betaalpagina’s en CRM-events zonder passende host of koppeling kunnen buiten beeld vallen.
+
+De gesloten funnel gebruikt actieve gebruikers in volgorde binnen 7, 30 of 90 kalenderdagen volgens de tijdzone van de property. Tussenstappen en latere sessies zijn toegestaan. De uitkomst telt gebruikers die de route voltooien. Eén gebruiker kan meerdere bestellingen plaatsen. Vergelijk alleen perioden met een vergelijkbare opvolgtijd. De grootste absolute daling is het eerste onderzoekspunt. Bij gelijke dalingen verschijnt de vroegste stap.
