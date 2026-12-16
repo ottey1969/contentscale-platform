@@ -947,7 +947,11 @@
         brief:'Gratis brief aanvragen|Request a free brief|Solicitar un brief gratuito',
         request:'Gratis aanvraag|Free offer request|Solicitud gratuita',
         briefOffer:'Gratis brief|Free brief|Brief gratuito',
-        urgency:'Spoedaanbod|Emergency service|Servicio de urgencia',
+        urgency:'Spoed genoemd|Urgency mentioned|Mención de urgencias',
+        urgentHeading:'Spoed in hoofdkop|Emergency in heading|Urgencias en el título',
+        urgentOpening:'Spoed en 24/7 in intro|Emergency and 24/7 in opening|Urgencias y 24/7 en la introducción',
+        contactHeading:'Contact in hoofdkop|Contact heading|Título de contacto',
+        mixed:'Spoed en gepland werk|Emergency and planned work|Urgencias y trabajos programados',
         trialButton:'Proefknop|Trial button|Botón de prueba',
         demoButton:'Demoknop|Demo button|Botón de demo',
         chat:'WhatsApp|WhatsApp|WhatsApp',
@@ -988,7 +992,10 @@
           [label(s.model),label(s.intent),evidence && '('+evidence+')',
            goals.length && tr('Hoofddoel|Primary goal|Objetivo principal')+' · '+goals[0],
            goals[1] && tr('Tweede doel|Secondary goal|Objetivo secundario')+' · '+goals[1],
-           tr(experiments[s.primary]||'Controleer zoekopdrachten en bepaal het doel.|Review search queries and define the goal.|Revisa las consultas y define el objetivo.')
+           s.intent==='mixed' && s.routes.map(label).join(' / '),
+           s.intent==='mixed'
+             ? tr('Toon bellen bij spoed naast een offerteknop. Meet beantwoorde spoedoproepen en ontvangen aanvragen apart.|Show emergency calling beside a quote button. Track answered emergency calls and received requests separately.|Muestra llamada urgente y presupuesto juntos. Mide por separado las llamadas atendidas y las solicitudes recibidas.')
+             : tr(experiments[s.primary]||'Controleer zoekopdrachten en bepaal het doel.|Review search queries and define the goal.|Revisa las consultas y define el objetivo.')
           ].filter(Boolean).join(' — '),review
         ]);
       }

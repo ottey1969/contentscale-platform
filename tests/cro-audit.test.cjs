@@ -644,3 +644,20 @@ test('conflicting offers leave the primary goal open', async () => {
     '<h1>Consultant software</h1><button>Start free trial</button><button>Free consultation</button>'}));
   assert.equal(pages[0].strategy.primary,null);
 });
+
+test('local intent separates contact choices, planned work and urgent service', async () => {
+  for (const [heading,body,intent,primary] of [
+    ['Roofing contact','24/7 emergency repair','mixed',null],
+    ['Contact loodgieter','Spoed of gepland werk','mixed',null],
+    ['Contacto fontanero','Urgencias y proyectos','mixed',null],
+    ['Dakdekker offerte','Ook voor spoed','compare','quote'],
+    ['Fontanero de urgencias','Contacto','urgent','call'],
+    ['Roofing','We offer 24/7 emergency repairs','urgent','call'],
+    ['Roofing','No emergency service','compare','quote'],
+  ]) {
+    const html='<main><h1>'+heading+'</h1><p>'+body+'</p><a href="tel:123">Call</a><a href="/quote">Free estimate</a></main>';
+    const {strategy:s}=(await audit('example.org',async url=>({final_url:url,html}))).pages[0];
+    assert.deepEqual([s.intent,s.primary],[intent,primary],heading);
+    if(intent==='mixed') assert.deepEqual([s.secondary,s.routes],[null,['call','quote']]);
+  }
+});

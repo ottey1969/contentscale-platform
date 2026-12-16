@@ -61,7 +61,15 @@ function strategySample() {
     if(/\b(software|saas|analytics|dashboard|platform|plataforma)\b/i.test(page)) signals.add('software');
     if(/\b(consultor(?:a|ía)?|consultant|consultancy|adviesbureau|adviseur|consulting)\b/i.test(page)) signals.add('expert');
     if(/\b(roofing|roof repair|roofers?|dakdekker|dakreparatie|reparación de tejados|plumber|loodgieter|fontanero|locksmith|slotenmaker|cerrajero)\b/i.test(page)) signals.add('trade');
-    if(/\b(emergency|spoed|urgencias?|emergencia|nooddienst)\b/i.test(page)) signals.add('urgency');
+    const emergency=/\b(emergency|spoed(?:dienst|hulp|reparatie)?|urgencias?|emergencias?|nooddienst)\b/i;
+    const positive=text=>text.replace(/\b(?:no|geen|sin|non)[ -]+(?:24\/7 )?(?:emergency|spoed\w*|urgencias?|emergencias?|nooddienst)\b/gi,'');
+    const opening=positive(page.slice(0,600));
+    const urgentTitle=emergency.test(positive(title));
+    const contactTitle=/\b(contact(?:o|eer)?|contáctanos|get in touch)\b/i.test(title);
+    const roundClock=/\b(?:24\/7|24 horas|24 uur|24 hours?)\b/i.test(opening);
+    if(urgentTitle) signals.add('urgentHeading');
+    else if(emergency.test(opening) && roundClock) signals.add('urgentOpening');
+    else if(emergency.test(positive(page))) signals.add('urgency');
     if(has('form') && /free (estimate|quote)|gratis offerte|presupuesto gratis/i.test(page)) signals.add('estimate');
     const trial=has('software') && has('trialButton');
     const local=has('trade') && (has('phone') || has('estimate'));
@@ -69,7 +77,12 @@ function strategySample() {
     const expert=has('expert') && (offer || has('whatsapp'));
     if([trial,local,expert].filter(Boolean).length>1) return profile('unknown','unknown',null);
     if(local) {
-      if(has('urgency') && has('phone')) return profile('local','urgent','call',has('estimate')?'quote':null);
+      if(has('phone') && (urgentTitle || (!contactTitle && has('urgentOpening'))))
+        return profile('local','urgent','call',has('estimate')?'quote':null);
+      if(contactTitle && has('phone') && has('estimate') && (has('urgency') || has('urgentOpening'))) {
+        signals.add('contactHeading');
+        return {...profile('local','mixed',null),routes:['call','quote']};
+      }
       return profile('local','compare',has('estimate')?'quote':'call',has('estimate') && has('phone')?'call':null);
     }
     if(trial) return profile('saas','trial','activation',has('demoButton')?'demo':null);
