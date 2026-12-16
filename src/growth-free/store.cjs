@@ -66,6 +66,9 @@ function ensureTables(pool){
   await addColumn('reminder_base','TEXT');
   // Up to five addresses entered for the check (the first is `email`, which the daily limits count).
   await addColumn('emails','JSONB');
+  // The complete brief (owner 2026-12-16): the private key of its Pre-Write brief and how often it was made.
+  await addColumn('brief_key','TEXT');
+  await addColumn('brief_requests','INTEGER NOT NULL DEFAULT 0');
   // Minimal contact metadata retained when an owner removes research, not the report or access token.
   await pool.query(`CREATE TABLE IF NOT EXISTS growth_free_retained_contacts(
     email TEXT PRIMARY KEY, tips BOOLEAN NOT NULL DEFAULT FALSE,
@@ -187,7 +190,7 @@ async function setStatus(pool,id,fields){
 
 async function getCheck(pool,publicId,key){
  const row=(await pool.query(`SELECT id,public_id,access_key,url,query,status,decision,summary,report,error_code,cached_from,created_at,finished_at,access_label
-   ,invite_id,written,selected_item_ids,write_count,market,email,emails,published_on::text AS published_on,published_note,publication_history,reminder_due_at,reminder_sent_at,reminder_opt_out_at,ui_lang,topic_texts,implementation,contentscore_history,prewrite_brief_id FROM growth_free_checks WHERE public_id=$1 LIMIT 1`,[String(publicId||'').slice(0,40)])).rows[0];
+   ,invite_id,written,selected_item_ids,write_count,market,email,emails,published_on::text AS published_on,published_note,publication_history,reminder_due_at,reminder_sent_at,reminder_opt_out_at,ui_lang,topic_texts,implementation,contentscore_history,prewrite_brief_id,brief_key,brief_requests FROM growth_free_checks WHERE public_id=$1 LIMIT 1`,[String(publicId||'').slice(0,40)])).rows[0];
  if(!row||!sameKey(row.access_key,key))return null;
  if(!await require('./gsc-audit-handoff.cjs').auditResearchAvailable(pool,row))return null;
  // A check interrupted by a restart never stays "running" forever.
@@ -197,6 +200,14 @@ async function getCheck(pool,publicId,key){
  return row;
 }
 
+async function getCheckById(pool,id){
+ return (await pool.query(`SELECT id,public_id,access_key,url,query,status,decision,summary,report,market,ui_lang,invite_id,access_label,contentscore_history,brief_key,brief_requests
+   FROM growth_free_checks WHERE id=$1`,[id])).rows[0]||null;
+}
+async function setBrief(pool,{checkId,key,max=3}){
+ const r=await pool.query(`UPDATE growth_free_checks SET brief_key=$2,brief_requests=brief_requests+1 WHERE id=$1 AND brief_requests<$3 RETURNING brief_requests`,[checkId,key,max]);
+ return r.rowCount>0;
+}
 // Selection IDs are checked against the saved research by the route, not trusted from the browser.
 async function saveSelection(pool,{checkId,itemIds}){
  const row=(await pool.query("UPDATE growth_free_checks SET selected_item_ids=$2::jsonb WHERE id=$1 AND status='DONE' RETURNING selected_item_ids",[checkId,JSON.stringify(itemIds)])).rows[0];
@@ -455,4 +466,4 @@ async function recordNoRewriteLinkCheck(pool,id,entry){
    RETURNING summary#>'{no_rewrite,link_checks}' AS checks`,[id,JSON.stringify([entry])]);
  return r.rows[0]?r.rows[0].checks:null;
 }
-module.exports={recordNoRewriteLinkCheck,recordNoRewriteTextCheck,recordImplementationReport,recordPublicationVerification,appendContentScore,treatedQuestions,saveImplementation,latestDoneFor,answerUsedForOtherQuery,importAiAnswersFromCheck,writesToday,saveSelection,setPublication,dueReminders,claimReminder,markReminder,optOutReminder,saveGscUpload,listGscUploads,claimWriting,releaseWriting,recordWriting,saveAiAnswer,listAiAnswers,listAiAnswerObservations,createInvite,getInvite,consumeInvite,refundInvite,listInvites,revokeInvite,inviteStatus,ensureTables,usage,recentResult,createCheck,setStatus,getCheck,createHireRequest,listLeads,forgetEmail,hashIp,sameKey};
+module.exports={getCheckById,setBrief,recordNoRewriteLinkCheck,recordNoRewriteTextCheck,recordImplementationReport,recordPublicationVerification,appendContentScore,treatedQuestions,saveImplementation,latestDoneFor,answerUsedForOtherQuery,importAiAnswersFromCheck,writesToday,saveSelection,setPublication,dueReminders,claimReminder,markReminder,optOutReminder,saveGscUpload,listGscUploads,claimWriting,releaseWriting,recordWriting,saveAiAnswer,listAiAnswers,listAiAnswerObservations,createInvite,getInvite,consumeInvite,refundInvite,listInvites,revokeInvite,inviteStatus,ensureTables,usage,recentResult,createCheck,setStatus,getCheck,createHireRequest,listLeads,forgetEmail,hashIp,sameKey};

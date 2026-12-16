@@ -4024,7 +4024,7 @@ async function _trackerCaseStudyReadonlySchema(spec={}) {
 }
 require('./tracker-growth-cockpit.cjs').registerGrowthCockpit(app,pool);
 // Free public Growth check: separate module, own tables and GROWTH_FREE_* settings (off with GROWTH_FREE_ENABLED=false).
-require('./growth-free/routes.cjs').registerFreeGrowth(app,pool,{rankHandoff:require('./rank-free/handoff.cjs').pgRankHandoff(pool),ensureTrackerCaseSchema:_ensureCaseStudySchema});
+require('./growth-free/routes.cjs').registerFreeGrowth(app,pool,{completeBrief:{generate:context=>_freeBriefGenerate(context)},rankHandoff:require('./rank-free/handoff.cjs').pgRankHandoff(pool),ensureTrackerCaseSchema:_ensureCaseStudySchema});
 // Search Console reports (owner 2026-11-20): any site's export → the order of pages to work on, sent as a private link.
 require('./gsc-report/routes.cjs').registerGscReport(app,pool);
 // Free public rank tracker: own module and tables, weekly Google positions per keyword (off with RANK_FREE_ENABLED=false).
@@ -61861,7 +61861,7 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
     // The site's sister subdomains (the scanner on app.) are read from their start page too, so a tool question finds the
     // site's own tool (owner 2026-11-28).
     const _pwbSisterRoots=[...new Set(clientSitemapUrls.map(url=>{try{const u=new URL(url);return u.origin!==new URL(_pwbOwnOrigin).origin?u.origin+'/':null}catch{return null}}).filter(Boolean))].slice(0,4);
-    const _pwbOwnCandidates=[...new Set([_pwbPricingUrl,..._pwbAuthorizedPageMatches,..._pwbSameIntent.map(x=>x.url),
+    const _pwbOwnCandidates=[...new Set([publicBrief&&publicBrief.targetUrl,_pwbPricingUrl,..._pwbAuthorizedPageMatches,..._pwbSameIntent.map(x=>x.url),
       ...clientSitemapUrls.filter(url=>{try{return new URL(url).origin!==_pwbOwnOrigin}catch{return false}}).slice(0,6),
       ..._pwbSisterRoots,
       ...clientSitemapUrls.filter(url=>{try{return /\/(?:[^/]*(?:seo|scan|checker|diensten|services|servicios)[^/]*)/i.test(new URL(url).pathname)}catch{return false}}),
@@ -62325,6 +62325,8 @@ Return ONLY valid JSON, no markdown, no preamble.
     const finalPrompt = prompt + '\n\nPRE-PUBLICATION AI WRITING RESEARCH:\n' + _pwbAiWritingPrompt + '\n\nFINAL TREATMENT CONTRACT (supersedes the narrower enum in the JSON example): content_decision.recommended_treatment MUST be one of OPTIMIZE_EXISTING_PAGE, EXPAND_EXISTING_PAGE or CREATE_NEW_PAGE. For OPTIMIZE_EXISTING_PAGE also return preserve_sections and surgical_changes [{"where":"exact current location","change":"focused change","why":"evidence","complete_when":"observable result"}]. For EXPAND_EXISTING_PAGE return preserve_sections and use page_blueprint only for justified additions. Never turn either existing-page mode into a full rewrite.' + '\n\nACTUAL GOOGLE SERP REQUEST SCOPE: '+JSON.stringify({country:_pwbSerpMarket.gl,language:_pwbSerpMarket.hl,requested_location:_pwbSerpLocation||null,location_applied:!!_pwbSerpLocation})+'; observed SERP URLs are from this request, not verified rankings for every city. Do not claim a different locale was searched.'
       + '\n\nWEBSITE AND DECISION EVIDENCE: ' + JSON.stringify(_pwbDecisionEvidence)
       + _pwbExpert.promptBlock(_pwbExpertInput)
+      // Free Growth (owner 2026-12-16): the brief is for the checked page, with what Growth checked and the GRAAF findings.
+      + (publicBrief&&publicBrief.growthContext?require('./growth-free/complete-brief.cjs').promptBlock(publicBrief.growthContext):'')
       + _pwbPlacement.serpFormatPrompt(_observedFormats)
       + (()=>{try{_pwbBrands=_pwbQuality.competitorBrands({serpUrls,aiLeads:_pwbAiSourceLeads,competitorTable:[],ownUrl:_pwbOwnOrigin});}catch(e){_pwbBrands=[];}
           return '\n\nNEVER NAME THESE COMPANIES OR TOOLS in opening_passage, ai_answer, page_blueprint, definitive_outline, quick_facts, use_cases, paa_questions answers, faq, titles or meta: '
@@ -63475,6 +63477,8 @@ ${sourceText}`;
           ||'Research only: no website was given, so existing pages, internal links and your own offer were not checked. Check your site for a page on this topic before creating a new one.'};
       brief.preserve_sections=[];brief.surgical_changes=[];
     }
+    // Free Growth (owner 2026-12-16): the brief is for the page Growth checked; the URL check below then leaves it alone.
+    if(publicBrief&&publicBrief.targetUrl&&publicBrief.growthContext)require('./growth-free/complete-brief.cjs').applyTarget(brief,publicBrief.growthContext);
     _prewriteExistingPage.applyExistingPageDecision(brief,_pwbSameIntent);
     const _finalTreatment=String(brief.content_decision.recommended_treatment||'').toUpperCase();
     brief.intent_plan=_pwbQuality.intentPlan(_chosenIntent,_observedFormats,_pwbOwnOffers,_finalTreatment);
@@ -63778,14 +63782,16 @@ require('./wp-plugin-accounts.cjs').registerWpPluginAccounts(app, pool);
 require('./wp-insights.cjs').registerWpInsights(app, pool, { pageTracker: pageTrackerApi });
 // Free internal link audit, the public entry to WP Connect (owner 2026-12-03).
 require('./free-link-audit.cjs').registerFreeLinkAudit(app, pool);
+// One generator for the free brief and for the Free Growth complete brief (owner 2026-12-16).
+async function _freeBriefGenerate(context) {
+  const { keyword, language, region, manualAiEvidence, intentOverride, pricingSource, slug, expertInput } = context;
+  // Owner 2026-12-10: a refusal of the generator (no Google results, Gemini parse, ...) is raised with its step, not dropped.
+  const res = require('./free-prewrite.cjs').generatorResponse();
+  await _handlePrewriteBriefGeneration({ params: {}, query: {}, body: { keyword, language, region, manualAiEvidence, intentOverride, pricingSource, desiredSlug: slug || '', expertInput } }, res, context);
+  res.check();
+}
 require('./free-prewrite.cjs').registerFreePrewrite(app, pool, {
-  generate: async context => {
-    const { keyword, language, region, manualAiEvidence, intentOverride, pricingSource, slug, expertInput } = context;
-    // Owner 2026-12-10: a refusal of the generator (no Google results, Gemini parse, ...) is raised with its step, not dropped.
-    const res = require('./free-prewrite.cjs').generatorResponse();
-    await _handlePrewriteBriefGeneration({ params: {}, query: {}, body: { keyword, language, region, manualAiEvidence, intentOverride, pricingSource, desiredSlug: slug || '', expertInput } }, res, context);
-    res.check();
-  },
+  generate: _freeBriefGenerate,
   dailyLimit: /^\d+$/.test(process.env.FREE_PREWRITE_DAILY_LIMIT || '') ? Number(process.env.FREE_PREWRITE_DAILY_LIMIT) : 5
 });
 
