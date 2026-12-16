@@ -104,6 +104,14 @@ function promptBlock(ctx, own) {
 }
 
 const TREATMENTS = ['EXPAND_EXISTING_PAGE', 'OPTIMIZE_EXISTING_PAGE'];
+const GROWTH_TEXT = {
+  en: { why: 'Two ranking pages cover this topic and this page does not (checked by Growth).', done: t => 'The page answers “' + t + '” in its own words.',
+    anywhere: 'Where it answers the customer question best', answer: t => 'Add a clear answer about “' + t + '” in your own words.' },
+  nl: { why: 'Twee pagina’s die scoren behandelen dit onderwerp en deze pagina niet (gecontroleerd door Growth).', done: t => 'De pagina beantwoordt “' + t + '” in eigen woorden.',
+    anywhere: 'Waar het de klantvraag het best beantwoordt', answer: t => 'Voeg een helder antwoord over “' + t + '” toe, in uw eigen woorden.' },
+  es: { why: 'Dos páginas que posicionan tratan este tema y esta página no (comprobado por Growth).', done: t => 'La página responde a “' + t + '” con sus propias palabras.',
+    anywhere: 'Donde mejor responda a la pregunta del cliente', answer: t => 'Añada una respuesta clara sobre “' + t + '” con sus propias palabras.' }
+};
 // After generation: the brief is for the Growth page, whatever the model chose, and carries what Growth checked.
 function applyTarget(brief, ctx, research) {
   if (!brief || typeof brief !== 'object' || !ctx || !ctx.page_url) return brief;
@@ -121,6 +129,29 @@ function applyTarget(brief, ctx, research) {
   brief.growth_audience_check = audienceCheck(brief.growth_audience_check);
   const fit = targetFit(brief, ctx.page_url, research && research.ownPages);
   if (fit) brief.growth_context.target_fit = fit;
+  // What Growth verified becomes a surgical change when the model left it out (owner 2026-12-16: still no surgical change
+  // after the AI repair). The edit and its place are Growth's own checked instruction; nothing new is invented.
+  const lang = ['nl', 'es'].includes(String(brief.language || '').slice(0, 2)) ? String(brief.language).slice(0, 2) : 'en';
+  const cov = surgicalCoverage(brief, ctx);
+  if (cov.missing.length) {
+    const added = (ctx.verified_topics || []).filter(t => cov.missing.includes(text(t && t.title))).map(t => ({
+      where: text(t.where, 300) || GROWTH_TEXT[lang].anywhere, change: text(t.instruction, 600) || GROWTH_TEXT[lang].answer(text(t.title)),
+      why: GROWTH_TEXT[lang].why, complete_when: GROWTH_TEXT[lang].done(text(t.title)), source: 'growth_verified' }));
+    brief.surgical_changes = [...cov.changes, ...added];
+  }
+  if (!Array.isArray(brief.preserve_sections) || !brief.preserve_sections.length) brief.preserve_sections = (ctx.keep_sections || []).slice(0, 8);
+  // The homepage keeps its H1: it carries the brand and the main topic (owner 2026-12-16: the question became the homepage H1).
+  if (isHome(ctx.page_url)) {
+    const own = (research && Array.isArray(research.ownPages) ? research.ownPages : []).find(p => p && p.url === ctx.page_url);
+    const current = text(own && (own.h1 || own.heading), 200);
+    brief.meta_package = brief.meta_package && typeof brief.meta_package === 'object' ? brief.meta_package : {};
+    const proposed = text(brief.meta_package.h1 || brief.recommended_title_h1, 200);
+    if (current && proposed && proposed.toLowerCase() !== current.toLowerCase()) {
+      brief.meta_package.proposed_h1_not_used = proposed;
+      brief.meta_package.h1 = current;
+      brief.recommended_title_h1 = current;
+    }
+  }
   if (research) {
     const generated = brief.growth_strategy;
     const fallback = { gaps: [
