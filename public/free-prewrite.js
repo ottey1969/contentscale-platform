@@ -546,7 +546,7 @@
         box.append(details);
       }
       if (arr(a.key_takeaways).length) { addText(box, 'h4', t.takeaways); list(arr(a.key_takeaways).map(textOf)); }
-      if(result.growth) pairs([[t.who, str(a.who_is_it_for)], [t.why, str(a.why_it_matters)]]);
+      if(result.growth || !basis) pairs([[t.who, str(a.who_is_it_for)], [t.why, str(a.why_it_matters)]]);
     }
     const offerText = window.prewriteOffers;
     // Research only: no website was given, so there are no offers of a site to show (owner 2026-12-12).
@@ -587,9 +587,11 @@
     }
     function foldResearch(start){
       if(result.growth || box.childNodes.length===start) return;
+      const nodes=Array.from(box.childNodes).slice(start);
+      if(nodes.reduce((n,node)=>n+node.textContent.length,0) < 1800) return;
       const details=document.createElement('details');
       addText(details,'summary',tr('Research and sources','Onderzoek en bronnen','Investigación y fuentes'));
-      details.append(...Array.from(box.childNodes).slice(start));
+      details.append(...nodes);
       box.append(details);
     }
     const competitors = arr(b.competitor_table).filter(c => c && (c.what_they_have || c.the_gap || c.what_to_add));
