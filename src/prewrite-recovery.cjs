@@ -55,14 +55,28 @@ module.exports = { retrySearch, recoverExtraction, coverage, mergeAnswers };
 async function extendStats(candidates, corpus, attempted, search, read) {
   const count = () => [...candidates].filter(u => corpus.has(u)).length;
   if (candidates.size < 8 || count() >= 8) return;
-  const fresh = await search().catch(() => []);
-  const pool = [...new Set([...fresh,...candidates])].filter(u => !attempted.has(u) && !corpus.has(u));
-  const pages = await Promise.all(pool.slice(0,4).map(u => read(u).catch(() => null)));
-  for (const page of pages) {
-    if (!page || !pool.includes(page.url) || corpus.has(page.url)) continue;
-    candidates.add(page.url);
-    corpus.set(page.url,page);
-    if (count() >= 8) break;
+  // A failed batch must not exhaust the remaining candidates. Keep network fan-out bounded.
+  let attempts = 0;
+  for (let round = 0; round < 2 && count() < 8 && attempts < 12; round++) {
+    const fresh = await search(round).catch(() => []);
+    const pool = [...new Set([...fresh,...candidates])].filter(u => !attempted.has(u) && !corpus.has(u));
+    while (pool.length && count() < 8 && attempts < 12) {
+      const batch = pool.splice(0, Math.min(4,12-attempts));
+      batch.forEach(u => attempted.add(u));
+      attempts += batch.length;
+      const pages = await Promise.all(batch.map(async url => {
+        try {
+          const page = await read(url);
+          return page?.url === url ? page : null;
+        } catch { return null; }
+      }));
+      for (const page of pages) {
+        if (!page || corpus.has(page.url)) continue;
+        candidates.add(page.url);
+        corpus.set(page.url,page);
+        if (count() >= 8) break;
+      }
+    }
   }
 }
 
@@ -87,14 +101,14 @@ async function questionSources(questions, search, read) {
     const names = q.split(/\s+/).slice(1).filter(w=>/^\p{Lu}/u.test(w))
       .map(w=>w.toLowerCase().replace(/[^\p{L}]/gu,'')).filter(w=>w.length>=3);
     const matches = text => names.filter(name=>text.toLowerCase().includes(name)).length;
-    for (const url of valid.slice(0,2)) {
+    for (const url of valid.slice(0,safety(q) ? 4 : 2)) {
       if (!cache.has(url)) cache.set(url,read(url).catch(()=>null));
       const page = await cache.get(url);
       if (!page?.text || page.url !== url) continue;
       const words = q.toLowerCase().match(/[\p{L}]{4,}/gu) || [];
       const body = page.text.replace(/\s+/g,' ');
       const chunks = body.match(/.{1,650}/gu) || [];
-      const score = s => (compare && /\b(music|culture|hiking|trails|beaches|watersports|muziek|cultuur|wandelen|stranden|música|cultura|senderismo|playas)\b/i.test(s) ? 4 : 0) + 3*matches(s) + words.filter(w=>s.toLowerCase().includes(w)).length;
+      const score = s => (safety(q) && /\b(pickpocketing|theft|robbery|muggings|zakkenrollers|berovingen|robos|hurtos)\b/i.test(s) ? 3 : 0) + (compare && /\b(music|culture|hiking|trails|beaches|watersports|muziek|cultuur|wandelen|stranden|música|cultura|senderismo|playas)\b/i.test(s) ? 4 : 0) + 3*matches(s) + words.filter(w=>s.toLowerCase().includes(w)).length;
       // Keep the place and its attraction together even across a chunk boundary.
       const feature = compare && /\b(music|hiking|trails|beaches|water sports|muziek|wandelen|stranden|música|senderismo|playas)\b/i.exec(body);
       const start = feature ? Math.max(0,feature.index-430) : 0;
@@ -149,3 +163,40 @@ function comparison(q, choices, source, lang) {
   return {q,a:answers[lang]||answers.en,references};
 }
 module.exports.preference = preference;
+
+// Only use precautions explicitly present in the fetched government advisory.
+// A guessed URL, a search snippet or a country name in navigation is never evidence.
+async function travelPrecautions(q, language, read) {
+  if (language !== 'en') return null;
+  const match = /^(?:what should (?:i|we) (?:be careful of|watch out for)|what to watch out for) in ([a-z]+(?:[ -][a-z]+){0,4})\??$/i.exec(q.trim());
+  if (!match) return null;
+  const country = match[1].toLowerCase();
+  const url = 'https://www.gov.uk/foreign-travel-advice/'+country.replace(/ /g,'-')+'/safety-and-security';
+  const page = await read(url).catch(()=>null);
+  if (page?.url !== url || !page.text) return null;
+  const body = page.text.replace(/\s+/g,' ');
+  const sentence = body.match(/(?:the crime rate in |crime in )[^.!?]{1,320}[.!?]/gi)?.find(line =>
+    ['the crime rate in ','crime in '].some(prefix=>
+      [' is ',' can ',' includes ', ','].some(ending=>line.toLowerCase().startsWith(prefix+country+ending))) &&
+    /\b(?:can include|includes|such as)\b/i.test(line) &&
+    !/\b(no|not|never|without)\b/i.test(line));
+  if (!sentence) return null;
+  const risks = sentence.match(/\b(?:pickpocketing|bag snatching|muggings|burglary)\b/gi);
+  if (!risks?.length) return null;
+  const start = body.indexOf(sentence);
+  const section = body.slice(start,start+900);
+  const actions = [
+    ['keeping your belongings in sight at bars and restaurants','Keep your belongings in sight at bars and restaurants.'],
+    ['avoiding unlit and isolated areas after dark','Avoid unlit and isolated areas after dark.'],
+    ['leaving valuables somewhere secure','Store valuables somewhere secure.']
+  ];
+  const action = actions.find(([phrase])=>{
+    const at = section.toLowerCase().indexOf(phrase);
+    return at >= sentence.length && !/\b(?:not|never|avoid|stop)\s*$/i.test(section.slice(0,at));
+  });
+  if (!action) return null;
+  const end = section.toLowerCase().indexOf(action[0])+action[0].length;
+  return {q, url, excerpt:section.slice(0,end),
+    a:'Watch out for '+risks.slice(0,2).join(' and ').toLowerCase()+'. '+action[1]};
+}
+module.exports.travelPrecautions = travelPrecautions;
