@@ -121,3 +121,22 @@ test('a second statistics query can complete a short batch without rereading fai
   assert.deepEqual(calls,[0,1]);
   assert.equal(corpus.size,8);
 });
+test('verified precautions survive a second answer and its completion log',async()=>{
+  const fs=require('node:fs');
+  const src=fs.readFileSync(__dirname+'/../src/index.js','utf8');
+  const start=src.indexOf('const _pk=',src.indexOf('// Try verified travel precautions'));
+  const block=src.slice(start,src.indexOf('}catch(_pe)',start));
+  const brief={people_also_ask:[questions[0],'When?'],opening_passage:{direct_answer:'The market opens on Monday.'}};
+  const text='Crime in Cape Verde can include pickpocketing. Protect yourself by leaving valuables somewhere secure.';
+  const reply={paa_questions:[{id:1,a:'On Monday.',support:'The market opens on Monday.'}]};
+  const env={
+    brief,recovery:require('../src/prewrite-recovery.cjs'),keyword:'Mindelo',language:'English',geminiKey:'test',
+    _pwbQuality:{cleanPaa:rows=>rows||[],softenPromise:a=>a},_pwbSerpMarket:{hl:'en'},_pwbCorpusMap:new Map(),
+    _pwbMetaForUrl:()=>({}),_pwbFetchEvidencePage:async url=>({url,text}),recoverySearch:async()=>[],
+    _langPrefix:()=>'',_pwbSkipForBudget:()=>false,_pwbRecordUsage:()=>{},extractJsonFromText:JSON.parse,
+    callGeminiWithFallback:async()=>({ok:true,data:{candidates:[{content:{parts:[{text:JSON.stringify(reply)}]}}]}})
+  };
+  await Function(...Object.keys(env),'return (async()=>{'+block+'})()')(...Object.values(env));
+  assert.deepEqual(brief.paa_questions.map(x=>x.q),brief.people_also_ask);
+  assert.ok(text.includes(brief.paa_source_review[0].excerpt));
+});
