@@ -586,7 +586,7 @@
       });
     }
     function foldResearch(start){
-      if(result.growth || box.childNodes.length===start) return;
+      if(result.growth || !b.answer_basis || box.childNodes.length===start) return;
       const nodes=Array.from(box.childNodes).slice(start);
       if(nodes.reduce((n,node)=>n+node.textContent.length,0) < 1800) return;
       const details=document.createElement('details');
