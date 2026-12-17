@@ -35,3 +35,37 @@ test('one evidence notice and the precise unanswered question in three languages
     assert.match(result[1],/When\?/);
   }
 });
+const { extendStats, questionSources }=require('../src/prewrite-recovery.cjs');
+const questions=['What should I be careful of in Cape Verde?','How safe is Mindelo Cape Verde?','Which is the nicest Cape Verde island?'];
+test('Mindelo 7/8: read a new page before counting it, never count failed or duplicate URLs',async()=>{
+  const urls=new Set(Array.from({length:8},(_,i)=>'https://example.org/'+i));
+  const corpus=new Map([...urls].slice(0,7).map(url=>[url,{url}]));
+  const search=async()=>[...urls,'https://example.org/8','https://example.org/9'];
+  await extendStats(urls,corpus,new Set(urls),search,async url=>url.endsWith('/9')?{url}:null);
+  assert.equal(corpus.size,8);
+  assert.ok(urls.has('https://example.org/9'));
+  await extendStats(urls,corpus,new Set(),()=>assert.fail(),()=>assert.fail());
+});
+test('Mindelo: safety requires official text, shared pages read once, no answer based on a snippet',async()=>{
+  const gov='https://www.gov.uk/travel', blog='https://blog.example/safe';
+  let reads=0;
+  const pages=await questionSources(questions,async()=>[blog,gov],async url=>{
+    reads++; return url===gov?{url,text:'Mindelo Cape Verde safety advice for visitors.'}:null;
+  });
+  assert.equal(reads,2);
+  assert.equal(pages[0].url,gov);
+  assert.equal(pages[1].url,gov);
+  const rows=[{id:1,a:'A claim',support:'A generic description'},{id:2,a:'Check the advice.',support:'Mindelo Cape Verde safety advice'}];
+  assert.deepEqual(mergeAnswers([],questions,rows,'A generic description',pages).map(x=>x.q),[questions[1]]);
+});
+test('country advice alone cannot justify a city-level safety claim',()=>{
+  const support='Cape Verde has national guidance for visitors.';
+  const rows=[{id:1,a:'Mindelo is safe.',support}];
+  const pages={0:{url:'https://www.gov.uk/travel',text:support}};
+  assert.deepEqual(mergeAnswers([],[questions[1]],rows,'',pages),[]);
+});
+test('prefer local guidance over the first nationwide result for Mindelo',async()=>{
+  const national='https://www.gov.uk/travel',local='https://travel.gc.ca/destinations/cabo-verde';
+  const pages=await questionSources([questions[1]],async()=>[national,local],async url=>({url,text:url===national?'Cape Verde travel guidance':'Mindelo markets in Cape Verde'}));
+  assert.equal(pages[0].url,local);
+});
