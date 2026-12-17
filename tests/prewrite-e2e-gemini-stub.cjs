@@ -33,7 +33,7 @@ globalThis.fetch = async function (url, init) {
     // The small "answer the People Also Ask questions" call: answer exactly the questions it was given (TEST text).
     const prompt = (() => { try { return JSON.parse(String(init && init.body || '{}')).contents[0].parts[0].text; } catch (e) { return ''; } })();
     const paa = /Answer each People Also Ask question/.test(prompt) ? (() => { try { return JSON.parse(prompt.split('QUESTIONS:\n')[1].split('\n\nBRIEF CONTEXT')[0]); } catch (e) { return []; } })() : null;
-    const text = paa ? JSON.stringify({ paa_questions: paa.map(q => ({ q, a: 'TEST answer from the Brief for: ' + q })) }) : JSON.stringify(TEST_BRIEF);
+    const text = paa ? JSON.stringify({ paa_questions: paa.map(({id,q}) => ({ id, support: TEST_BRIEF.opening_passage.direct_answer, a: 'TEST answer from the Brief for: ' + q })) }) : JSON.stringify(TEST_BRIEF);
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 } }), { status: 200, headers: { 'content-type': 'application/json' } });
   }
   if (/^https:\/\/google\.serper\.dev\/search/.test(u)) {
