@@ -187,3 +187,21 @@ test('readiness first attempts all answers and then only exempts a secondary pre
   b.people_also_ask.push(questions[1]);
   assert.deepEqual(gate(b,'things to do in Mindelo').unanswered_questions,[questions[1]]);
 });
+test('city safety uses a contiguous local advisory, never a distant mention',async()=>{
+ const {travelPrecautions}=require('../src/prewrite-recovery.cjs');
+ const text='Petty crime, such as pickpocketing and bag snatching, occurs frequently. Theft notably occurs in crowded public areas such as: festivals and street fairs beaches outdoor markets, especially: on the island of São Vicente, including in Mindelo on the island of Santiago, including in Praia During your trip: keep your personal belongings, including your passport and other travel documents, in a secure place';
+ const get=t=>travelPrecautions(questions[1],'en',async url=>({url,text:t}));
+ const answer=await get(text);
+ assert.match(answer.a,/Mindelo/);
+ assert.ok(text.includes(answer.excerpt));
+ assert.match(answer.excerpt,/including in Mindelo/);
+ assert.equal(await get(text.replace('Mindelo','Porto Novo')+' Medical facilities in Mindelo'),null);
+});
+test('things to do is planning unless explicit commercial signals prevail',()=>{
+ const {activityIntent}=require('../src/prewrite-recovery.cjs');
+ const intent={primary:'commercial',evidence:[]};
+ const kw='mindelo cape verde things to do';
+ assert.equal(activityIntent(kw,intent,{}).primary,'informational');
+ assert.equal(activityIntent(kw+' tickets',intent,{}).primary,'commercial');
+ assert.equal(activityIntent(kw,intent,{shop_count:5,rows_seen:8}).primary,'commercial');
+});

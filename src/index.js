@@ -62167,7 +62167,9 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
     const _aioForIntent = aioManualText ? { answer: aioManualText } : null;
     const _observedFormats=_pwbQuality.serpFormats(serpUrls);
     const _pwbPlacement=require('./prewrite-research-only.cjs');
-    const _autoIntent = detectSearchIntent(keyword, serpUrls, peopleAlsoAsk, _aioForIntent, top10);
+    let _autoIntent = detectSearchIntent(keyword, serpUrls, peopleAlsoAsk, _aioForIntent, top10);
+    if(publicBrief && !publicBrief.growthContext)
+      _autoIntent=require('./prewrite-recovery.cjs').activityIntent(keyword,_autoIntent,_observedFormats);
     if(_observedFormats.primary==='interactive_tool'&&_observedFormats.evidence.filter(row=>row.format==='interactive_tool').length>=2){
       _autoIntent.primary='transactional';
       _autoIntent.query_format='interactive_tool';
@@ -62763,6 +62765,8 @@ ${claimsBlock.slice(0,2400)}`;
       }catch(_re){console.warn('[prewrite-brief] parse retry failed:',String(_re&&_re.message||_re).slice(0,160));}
     }
     brief=_pwbParsed.obj;
+    const openingDiagnostic={};
+    if(brief) delete brief.opening_review_reason;
     let proposedBasis=brief?.answer_basis;
     if(brief) delete brief.opening_review_needed;
     if(brief) delete brief.answer_basis;
@@ -62959,9 +62963,9 @@ ${claimsBlock.slice(0,2400)}`;
       const observations=_pwbAiResearch?.observations;
       if(answerGuide.generic.test(answer) || !answerGuide.resolve(proposedBasis,answer,top10,compScrapes,observations)){
         proposedBasis=null;
-        const fixed=await answerGuide.recover({keyword,answer,pages:top10,scrapes:compScrapes,observations},async prompt=>{
+        const fixed=await answerGuide.recover({keyword,answer,pages:top10,scrapes:compScrapes,observations,diagnostic:openingDiagnostic},async prompt=>{
           const label='opening_evidence';
-          if(!geminiKey || _pwbSkipForBudget(label))return null;
+          if(!geminiKey || _pwbSkipForBudget(label)){openingDiagnostic.reason='skipped';return null;}
           const text=_langPrefix(language)+_pwbLanguage.contract(language)+prompt;
           const start=Date.now();
           _pwbUsage.attempted_calls+=1;
@@ -63846,7 +63850,10 @@ ${sourceText}`;
     if(answerGuide){
       const basis=answerGuide.resolve(proposedBasis,brief.opening_passage?.direct_answer,top10,compScrapes,_pwbAiResearch?.observations);
       if(basis) brief.answer_basis=basis;
-      else brief.opening_review_needed=true;
+      else {
+        brief.opening_review_needed=true;
+        brief.opening_review_reason=openingDiagnostic.reason || 'changed';
+      }
     }
     delete brief.click_review;
     if(clickReview) brief.click_review=clickReview.report(_schemaTarget?.url,brief);
