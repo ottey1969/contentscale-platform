@@ -528,8 +528,25 @@
     if (opening || arr(a.key_takeaways).length) {
       section(t.opening);
       if (opening) addText(box, 'p', opening);
+      const basis=b.answer_basis;
+      if (!result.growth && str(basis?.addition) && opening.replace(/\s+/g,' ').includes(basis.addition)) {
+        const details=document.createElement('details');
+        const kind=basis.kind==='potential' ? tr('Possible gap','Mogelijke lacune','Posible carencia') : tr('Editorial suggestion','Redactioneel voorstel','Propuesta editorial');
+        addText(details,'summary',kind+' · '+tr('Why this helps','Waarom dit helpt','Por qué ayuda'));
+        addText(details,'strong',basis.addition);
+        addText(details,'p',basis.why);
+        addText(details,'small',tr('Research excerpts only. Check the interpretation.','Onderzoeksfragmenten. Controleer de interpretatie.','Fragmentos de investigación. Verifica la interpretación.'));
+        for(const ref of arr(basis.sources)){
+          if(/^https?:[/][/]/i.test(ref.url)){
+            const link=addText(details,'a','Google #'+ref.rank+' ↗');
+            link.href=ref.url; link.target='_blank'; link.rel='noopener noreferrer';
+          } else addText(details,'p',ref.engine);
+          addText(details,'blockquote',ref.excerpt);
+        }
+        box.append(details);
+      }
       if (arr(a.key_takeaways).length) { addText(box, 'h4', t.takeaways); list(arr(a.key_takeaways).map(textOf)); }
-      pairs([[t.who, str(a.who_is_it_for)], [t.why, str(a.why_it_matters)]]);
+      if(result.growth || !basis) pairs([[t.who, str(a.who_is_it_for)], [t.why, str(a.why_it_matters)]]);
     }
     const offerText = window.prewriteOffers;
     // Research only: no website was given, so there are no offers of a site to show (owner 2026-12-12).
@@ -568,7 +585,17 @@
         if (str(x.citation_hook)) addText(box, 'p', t.hook + ': ' + x.citation_hook);
       });
     }
+    function foldResearch(start){
+      if(result.growth || box.childNodes.length===start) return;
+      const nodes=Array.from(box.childNodes).slice(start);
+      if(nodes.reduce((n,node)=>n+node.textContent.length,0) < 1800) return;
+      const details=document.createElement('details');
+      addText(details,'summary',tr('Research and sources','Onderzoek en bronnen','Investigación y fuentes'));
+      details.append(...nodes);
+      box.append(details);
+    }
     const competitors = arr(b.competitor_table).filter(c => c && (c.what_they_have || c.the_gap || c.what_to_add));
+    const comparisonsStart=box.childNodes.length;
     if (competitors.length) {
       section(ranked?tr('Content comparison by position','Inhoud vergelijken per positie','Comparación de contenido por posición'):t.competitors);
       if(ranked){
@@ -643,7 +670,7 @@
         addText(box, 'h4', names[key] + (checked || extra.length ? '' : ' · ' + (notUsed ? t.aiNotUsed : t.notChecked)));
         if (notUsed) addText(box, 'p', t.aiNotUsed + ': ' + ((t.aiReasons || {})[o.error_reason] || o.error_message || o.error_reason));
         if (checked) {
-          if (str(x.answer_summary)) addText(box, 'p', x.answer_summary);
+          if (str(x.answer_summary)) addText(box, 'p', x.answer_summary.replace(/!?\[[^\]]*\]\(https?:\/\/images\.openai\.com\/[^)]*(?:\)|$)/gi,''));
           if(review){
             const signals=arr(review.systems?.[key]);
             if(review.own) pairs([[tr('In the current headings and the AI answer','In de huidige koppen én het AI-antwoord','En los encabezados actuales y en la respuesta de IA'),namesOf(signals.filter(k=>arr(review.current).includes(k)))]]);
@@ -656,7 +683,7 @@
           const cited = !!own && [...arr(x.domain_citations), ...arr(x.exact_page_citations)].some(d => hostOf(d) === own);
           if (own && !newPage) addText(box, 'p', t.ownCited + ': ' + (cited ? t.yes : t.no));
           else if (own && newPage) addText(box, 'p', cited ? t.citedOther : t.newPageCite);
-          const sources = arr(x.citation_sources).map(s => [s.source_name, s.exact_url].filter(Boolean).join(' · ')).filter(Boolean);
+          const sources = arr(x.citation_sources).filter(s=>hostOf(s.exact_url)!=="images.openai.com").map(s => [s.source_name, s.exact_url].filter(Boolean).join(' · ')).filter(Boolean);
           if (sources.length) { addText(box, 'p', t.sources + ':'); list(sources); }
         }
         const needs = [...(checked ? arr(x.citation_needs).map(textOf) : []), ...extra].filter(Boolean);
@@ -665,6 +692,7 @@
       }
     }
     // Free Growth puts the AI citation gaps first, right after the decision (owner 2026-12-16: "met nadruk op ai en citation gaps").
+    foldResearch(competitors.length === 1 ? aiFrom : comparisonsStart);
     if (result.growth) { const moved = Array.from(box.childNodes).slice(aiFrom); aiAnchor.after(...moved); }
     aiAnchor.remove();
     const links = arr(b.internal_link_targets).filter(x => x && x.link_to);
@@ -679,7 +707,7 @@
       if (rels.length) { addText(box, 'h4', t.relations); list(rels.map(r => r.subject + ' → ' + (r.relation || '') + ' → ' + r.object)); }
     }
     const paa = arr(b.paa_questions).filter(x => x && x.q);
-    const ideas = [...new Set([...arr(b.faq_questions).map(textOf), ...arr(a.secondary_questions).map(textOf)].filter(q => q && !paa.some(p => p.q === q)))];
+    const ideas = [...new Set([...arr(b.faq_questions).map(textOf), ...arr(a.secondary_questions).map(textOf)].filter(q => q && !arr(b.ai_quality_check?.optional_questions).includes(q) && !paa.some(p => p.q === q)))];
     if (paa.length || ideas.length) {
       section(t.questions);
       paa.forEach(x => {
@@ -702,8 +730,9 @@
         'Er is geen onderbouwde aanbeveling gevonden. Je kunt deze vragen weglaten.',
         'No se encontró una recomendación fundamentada. Puedes omitir estas preguntas.')).className='note';
     }
+    const evidenceStart=box.childNodes.length;
     const ev = b.evidence || {};
-    const leads = arr(b.ai_source_leads).map(x => typeof x === 'string' ? x : x && x.url).filter(u => /^https:[/][/]/i.test(String(u || '')));
+    const leads = arr(b.ai_source_leads).filter(s=>hostOf(s.url||s)!=="images.openai.com").map(x => typeof x === 'string' ? x : x && x.url).filter(u => /^https:[/][/]/i.test(String(u || '')));
     if (arr(ev.trust_signals).length || str(ev.experience_to_include) || leads.length) {
       section(t.eeat);
       if (arr(ev.trust_signals).length) { addText(box, 'h4', t.trust); list(arr(ev.trust_signals).map(textOf)); }
@@ -731,8 +760,9 @@
         return x.point + ' (' + from + (str(x.use_in) ? ' · ' + t.gainUnder + ': ' + x.use_in : '') + ')';
       }));
     }
+    foldResearch(evidenceStart);
     // Which AI cites which site; without a website: is one of these yours?
-    const overlap = arr(b.citation_overlap).filter(e => e && e.domain && arr(e.system_names).length);
+    const overlap = arr(b.citation_overlap).filter(e => e && e.domain && e.domain!=="images.openai.com" && arr(e.system_names).length);
     if (overlap.length && t.overlap) {
       section(t.overlap);
       list(overlap.map(e => e.domain + ' · ' + e.system_names.join(', ')));
