@@ -138,3 +138,14 @@ test('optional questions outside the main topic stay visible, apart from the FAQ
   assert.deepEqual(v.optionalQuestions, ['Which is the nicest Cape Verde island?'], 'a question already in the FAQ is not repeated');
   assert.match(view.text(v), /Optional questions outside the main topic:\n- Which is the nicest Cape Verde island\?/);
 });
+
+test('the action plan stays in "What to do": max five steps, competitor names removed, also in the copied text', () => {
+  const b = JSON.parse(JSON.stringify(BRIEF));
+  b.action_plan = [{ step: 1, action: 'Create the page.' }, { step: 2, action: 'Add the walking route.' }, { action: '' },
+    { step: 3, action: 'a' }, { step: 4, action: 'b' }, { step: 5, action: 'c' }, { step: 6, action: 'd' }];
+  const v = view.build(b, { language: 'en' });
+  assert.deepEqual(v.decision.steps, ['Create the page.', 'Add the walking route.', 'a', 'b', 'c']);
+  const txt = view.text(v);
+  assert.ok(txt.indexOf('1. Create the page.') > txt.indexOf('# What to do') && txt.indexOf('1. Create the page.') < txt.indexOf('# Title'));
+  assert.deepEqual(view.build(BRIEF, { language: 'en' }).decision.steps, []);
+});

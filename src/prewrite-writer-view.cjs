@@ -128,7 +128,8 @@ function build(brief, options = {}) {
   const decision = {
     action: options.researchOnly ? t.research : create ? t.create : t.expand,
     url: options.targetUrl || (create ? m.url_slug || '' : b.content_decision?.closest_existing_url || ''),
-    conclusions
+    conclusions,
+    steps: arr(b.action_plan).map(x => plain(typeof x === 'string' ? x : x?.action)).filter(Boolean).slice(0, 5)
   };
 
   // 2. Metadata, with what the click research shows next to it.
@@ -269,6 +270,7 @@ function text(v) {
   const src = list => arr(list).map(r => '  - ' + r.label + (r.url ? ' (' + r.url + (r.research ? ', ' + t.researchNote.replace(/[.:].*$/, '') : '') + ')' : '') + (r.excerpt ? ': “' + r.excerpt + '”' : '')).join('\n');
   out.push('# ' + t.decision, v.decision.action + (v.decision.url ? ': ' + v.decision.url : ''));
   for (const c of v.decision.conclusions) out.push('- ' + c.label + ': ' + c.text + st(c.status));
+  arr(v.decision.steps).forEach((x, i) => out.push((i + 1) + '. ' + x));
   out.push('', '# ' + t.meta, t.title + ': ' + v.meta.title, t.description + ': ' + v.meta.description, t.h1 + ': ' + v.meta.h1);
   if (v.meta.slug) out.push(t.slug + ': ' + v.meta.slug);
   if (v.meta.leader) out.push(t.leader + ': ' + v.meta.leader.title);
