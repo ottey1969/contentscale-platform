@@ -301,6 +301,9 @@
     const ul = document.createElement('ul');
     for (const c of v.decision.conclusions) { const li = addText(ul, 'li', ''); addText(li, 'strong', c.label + ': '); li.append(c.text); badge(li, c.status); }
     if (ul.children.length) box.append(ul);
+    const steps = document.createElement('ol');
+    for (const x of v.decision.steps || []) addText(steps, 'li', x);
+    if (steps.children.length) box.append(steps);
     head(t.meta);
     pairs([[t.title, v.meta.title], [t.description, v.meta.description], [t.h1, v.meta.h1], [t.slug, v.meta.slug],
       [t.leader, v.meta.leader?.title || ''], [t.common, v.meta.common.join(', ')]]);

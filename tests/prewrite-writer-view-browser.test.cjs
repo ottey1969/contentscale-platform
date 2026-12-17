@@ -53,7 +53,8 @@ test('the writer brief first, in writing order; the research folded; much shorte
     for (const s of ['Things to Do in Mindelo, Cape Verde – 1-Day Itinerary', 'With one day, combine the markets', 'How to spend one day in Mindelo',
       'A day in Mindelo can combine the markets, Laginha Beach and live morna music.', 'Not in our plan yet', '“Morna is the soul of Cape Verde.” — Cesária Évora',
       'Is Mindelo safe?', 'Google PAA', 'Article', 'A one-day walking route']) assert.ok(text.includes(s), s);
-    for (const s of ['Stay one night.', 'Has six hours in port.', 'Local guide quotes.', 'Write the page.']) assert.ok(!text.includes(s), 'folded: ' + s);
+    for (const s of ['Stay one night.', 'Has six hours in port.', 'Local guide quotes.']) assert.ok(!text.includes(s), 'folded: ' + s);
+    assert.ok(text.includes('Write the page.'), 'the action plan stays under What to do');
     assert.ok(text.includes('Observed') && text.includes('Potential gap') && text.includes('Verified') && text.includes('Needs verification'), 'statuses are shown');
 
     // The evidence behind a section opens on click, with the passage and a link to inspect (research only).
