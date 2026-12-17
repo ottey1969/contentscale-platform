@@ -9,7 +9,7 @@
   const intake = document.getElementById('intake');
   const validKey = value => /^[a-f0-9]{64}$/.test(value);
   let key = location.hash.slice(1);
-  // The owner opens a brief from /owner/pre-write by id, read-only (owner 2026-12-11). The server checks the owner session.
+  // The owner opens a brief from /owner/pre-write by id. The server checks the owner session.
   const ownerId = (/^\d{1,12}$/.exec(new URLSearchParams(location.search).get('owner_id') || '') || [])[0] || '';
   let downloadUrl;
   const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), value => value.toString(16).padStart(2, '0')).join('');
@@ -26,6 +26,7 @@
   document.querySelectorAll('[data-lang-switch]').forEach(link => link.addEventListener('click', () => {
     // The reader's own choice wins over the language of the brief (see render): rl=1 stays in the link.
     const chosen = new URLSearchParams(link.search); if (/\/r$/.test(link.pathname)) chosen.set('rl', '1');
+    if(ownerId && !validKey(key) && /\/r$/.test(link.pathname))chosen.set('owner_id',ownerId);
     link.href = link.pathname + '?' + chosen + (/^#[a-f0-9]{64}$/.test(location.hash) ? location.hash : '');
   }));
   // Every button shows it is working while its request runs (owner 2026-11-28: "generate brief en alle andere knoppen
@@ -34,7 +35,7 @@
   async function call(path, body) {
     const byOwner = ownerId && !validKey(key);
     const headers = byOwner ? {} : { Authorization: 'Bearer ' + key };
-    // Read-only: besides the brief itself the owner view asks nothing (no history, approval or publication).
+    // Owner edits use their own session-only endpoint. No approval or publication by id.
     if (byOwner && path !== '/result') return { history: [] };
     if (byOwner) path += (path.includes('?') ? '&' : '?') + 'owner_id=' + ownerId;
     const options = { headers, cache: 'no-store' };
@@ -845,6 +846,84 @@
       });
     }
   }
+  function ownerEditor(result,card) {
+    const edit = result.owner_edit;
+    const t = (en,nl,es)=>({nl,es})[lang]||en;
+    if (!edit) {
+      addText(card,'p',t('This version is locked.','Deze versie is vergrendeld.','Esta versión está bloqueada.'));
+      return;
+    }
+    document.body.classList.add('owner-can-edit');
+    const panel=addText(card,'details','');
+    panel.id='owner-edit';
+    panel.open=new URLSearchParams(location.search).get('edit')==='1';
+    const toggle=addText(panel,'summary',t('Edit brief','Brief bewerken','Editar informe'));
+    toggle.className='button-link';
+    const form=addText(panel,'form','');
+    addText(form,'p',t('Save changes to this brief for everyone with its link. The original quality check stays in place.',
+      'Je wijzigingen zijn zichtbaar voor iedereen met de link. De oorspronkelijke kwaliteitscontrole blijft staan.',
+      'Los cambios se verán en el enlace del informe. Se conserva la evaluación original.')).className='note';
+    const labels={
+      seo_title:t('SEO title','SEO-titel','Título SEO'),meta_description:t('Meta description','Metabeschrijving','Metadescripción'),
+      h1:'H1',h2:'H2',purpose:t('Section purpose','Doel van dit onderdeel','Objetivo de la sección'),
+      opening_passage:t('Opening answer','Openingsantwoord','Respuesta inicial'),ai_answer:t('Short answer','Kort antwoord','Respuesta breve')
+    };
+    const correction=addText(form,'a',t('Change topic, intent or AI input in a new version','Onderwerp, zoekintentie of AI-invoer aanpassen in een nieuwe versie','Cambiar tema, intención o datos de IA en una nueva versión'));
+    correction.href='#intent-adjust';
+    const inputs=edit.fields.map(f=>{
+      const label=addText(form,'label',f.question || (labels[f.key]||labels[f.group])+(f.index===null?'':' '+(f.index+1)));
+      const input=addText(label,f.limit>350?'textarea':'input','');
+      input.name=f.name;
+      input.value=f.value;
+      input.maxLength=f.limit;
+      input.rows=f.limit>1000?4:2;
+      return input;
+    });
+    const save=addText(form,'button',t('Save changes','Wijzigingen opslaan','Guardar cambios'));
+    save.type='submit';
+    const cancel=addText(form,'button',t('Cancel','Annuleren','Cancelar'));
+    cancel.type='button';
+    const note=addText(form,'p','');
+    note.setAttribute('role','status');
+    save.disabled=true;
+    const changes=()=>Object.fromEntries(inputs.filter((el,i)=>el.value!==edit.fields[i].value).map(el=>[el.name,el.value]));
+    form.oninput=()=>{save.disabled=!Object.keys(changes()).length;note.textContent='';};
+    cancel.onclick=()=>{
+      inputs.forEach((el,i)=>{el.value=edit.fields[i].value;});
+      form.oninput();panel.open=false;toggle.focus();
+    };
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      const updates=changes();
+      if(!Object.keys(updates).length)return;
+      busy(save,true);cancel.disabled=true;
+      inputs.forEach(el=>{el.readOnly=true;});
+      try {
+        const response=await fetch(api+'/owner/briefs/'+ownerId+'/edit',{
+          method:'POST',headers:{'Content-Type':'application/json','X-Owner-Edit':'1'},
+          body:JSON.stringify({version:edit.version,changes:updates})
+        });
+        if(response.ok && (await response.json()).success){
+          const url=new URL(location.href);
+          url.searchParams.delete('edit');
+          url.searchParams.set('saved','1');
+          location.replace(url.href);
+          return;
+        }
+        note.textContent=response.status===409?t('This version changed. Copy your edits before reloading.','De versie is gewijzigd. Kopieer je tekst voor je herlaadt.','La versión cambió. Copia tus cambios antes de recargar.'):
+          response.status===400?t('Use plain text without links. Changed fields cannot be empty.','Gebruik platte tekst zonder links. Gewijzigde velden mogen niet leeg zijn.','Usa texto sin enlaces. No dejes campos modificados vacíos.'):
+          t('Save failed. Check your owner login.','Opslaan mislukt. Controleer je eigenaarslogin.','Error al guardar. Comprueba tu sesión.');
+      }catch{note.textContent=t('Save failed. Try again.','Opslaan mislukt. Probeer opnieuw.','No se guardó. Inténtalo de nuevo.');}
+      busy(save,false);cancel.disabled=false;
+      inputs.forEach(el=>{el.readOnly=false;});
+    };
+    const url=new URL(location.href);
+    if(url.searchParams.has('saved')){
+      addText(card,'p',t('Changes saved.','Wijzigingen opgeslagen.','Cambios guardados.')).setAttribute('role','status');
+      url.searchParams.delete('saved');history.replaceState(null,'',url.href);
+    }
+  }
+
   async function render() {
     const result = await call('/result');
     // The report speaks the language of the brief (owner 2026-12-13: a Dutch brief opened with ?lang=en showed
@@ -880,6 +959,7 @@
     const card = element('decision');
     card.replaceChildren();
     addText(card, 'h2', result.target.mode + ' · ' + result.target.url);
+    if(result.owner_view)ownerEditor(result,card);
     if (['EXPAND','OPTIMIZE'].includes(result.target.mode) && ['open','approved'].includes(result.status) && !result.not_passed) {
       const sourceKey = key;
       // The WordPress preview lives in WP Connect (owner 2026-12-03); the owner gets one link that takes this brief along.
@@ -916,7 +996,7 @@
     if (pricing?.state === 'needs_input') addText(card, 'p', window.prewritePricingHelp);
     const adjust = element('intent-adjust');
     adjust.hidden = result.status === 'published';
-    if (!adjust.__updatePrompt) { adjust.__draft = remember(adjust, 'cs-free-prewrite:adjust:' + key); wirePrompt(adjust, () => result.keyword || '', () => result.region || '', () => result.language || ''); wireFetch(adjust, () => result.keyword || '', () => result.region || '', () => result.language || ''); }
+    if (!adjust.__updatePrompt) { adjust.__draft = remember(adjust, 'cs-free-prewrite:adjust:' + (key || 'owner:'+ownerId)); wirePrompt(adjust, () => result.keyword || '', () => result.region || '', () => result.language || ''); wireFetch(adjust, () => result.keyword || '', () => result.region || '', () => result.language || ''); }
     const seedField = adjust.elements['refined-seed'];
     if (!seedField.value) seedField.value = result.keyword || '';
     const seedResearch = result.brief.seed_research;
@@ -991,7 +1071,7 @@
           slug: result.target && result.target.mode === 'RESEARCH' ? result.target.url
             : result.target && result.target.mode === 'CREATE' ? (() => { try { return new URL(result.target.url).pathname; } catch { return ''; } })() : '',
           // A correction of this brief, not a new one: it does not use the weekly free brief.
-          revisionOf: previousKey });
+          ...(result.owner_view ? {ownerRevisionId:ownerId} : {revisionOf: previousKey}) });
         if (adjust.__draft) adjust.__draft.clear();
         openRevision(key);
       } catch (error) {
@@ -1004,7 +1084,7 @@
     element('research').textContent = research;
     element('history').hidden = false;
     // Research only (no website, owner 2026-12-10): the brief to read, copy and download; no approval or publication steps.
-    if (result.research_only) {
+    if (result.research_only || (result.owner_view && !result.growth_url)) {
       if (result.research_note) addText(card, 'p', result.research_note).className = 'note';
       element('implementation').hidden = true;
       element('handoff').hidden = false;
