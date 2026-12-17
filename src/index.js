@@ -63777,7 +63777,7 @@ ${sourceText}`;
                 .map(ref=>({question:x.q,...ref}))));
             brief.paa_questions=_pwbQuality.cleanPaa(brief.paa_questions).filter(x=>_have.has(_pk(x.q)))
               .concat(additions.map(x=>({q:x.q,a:_pwbQuality.softenPromise(x.a)})));
-            console.log('[prewrite-brief] paa_answers filled from the Brief: '+brief.paa_questions.length+'/'+_all.length);
+            console.log('[prewrite-brief] paa_answers filled from the Brief: '+brief.paa_questions.length+'/'+brief.people_also_ask.length);
           }else console.warn('[prewrite-brief] paa_answers fill failed:',String(_rr&&(_rr.errorMessage||_rr.status)||'').slice(0,200));
         }
       }catch(_pe){console.warn('[prewrite-brief] paa_answers fill error:',String(_pe&&_pe.message||_pe).slice(0,200))}
