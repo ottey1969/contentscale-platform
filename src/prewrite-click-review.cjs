@@ -86,7 +86,16 @@ function createReview(performance=null){
       (performance?.clicks===0?' Verified impressions with zero clicks. Test intent and differentiation. Visibility and result layout are alternative explanations.':'');
   }
   function report(url,b){
-    const m=b.meta_package||{},source=pages.get(url)||null;
+    return buildReview(b,rows,pages.get(url)||null,performance);
+  }
+  return {own,search,prompt,report};
+}
+function refreshReview(b){
+  const {rows,own,performance}=b.click_review;
+  return {...b.click_review,...buildReview(b,rows,own,performance)};
+}
+function buildReview(b,rows,source,performance){
+    const m=b.meta_package||{};
     const draft=[m.h1,b.opening_passage?.direct_answer,b.ai_answer?.direct_answer,
       ...[b.definitive_outline,b.page_blueprint].flatMap(list=>Array.isArray(list)?list.map(x=>x?.h2):[])].join(' ');
     const systems={};
@@ -103,7 +112,5 @@ function createReview(performance=null){
       promise:topics([m.seo_title,m.meta_description].join(' ')),
       patterns:Object.keys(angles).map(key=>({key,ranks:rows.filter(r=>!r.own && angles[key].test(r.title+' '+r.snippet)).map(r=>r.rank)})),
       titleMatches:matches(m.seo_title,'title','title'),descriptionMatches:matches(m.meta_description,'description','snippet')};
-  }
-  return {own,search,prompt,report};
 }
-module.exports={createReview,verifiedPerformance};
+module.exports={createReview,verifiedPerformance,refreshReview};
