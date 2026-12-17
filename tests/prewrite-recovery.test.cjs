@@ -140,3 +140,50 @@ test('verified precautions survive a second answer and its completion log',async
   assert.deepEqual(brief.paa_questions.map(x=>x.q),brief.people_also_ask);
   assert.ok(text.includes(brief.paa_source_review[0].excerpt));
 });
+test('a single supported preference is a useful conditional answer without a universal ranking',()=>{
+  const support='São Vicente is a place filled with history, great music, and unforgettable natural beauty';
+  const page={url:'https://example.org/travel',text:support};
+  const choices=[{name:'São Vicente',interest:'music',support}];
+  const answer=mergeAnswers([],[questions[2]],[{id:1,choices}],'',{0:page})[0];
+  assert.match(answer.a,/music.*São Vicente|São Vicente.*music/);
+  assert.equal(answer.references[0].excerpt,support);
+  choices[0].interest='diving';
+  assert.deepEqual(mergeAnswers([],[questions[2]],[{id:1,choices}],'',{0:page}),[]);
+});
+test('Mindelo: only incidental destination preferences become optional after recovery',()=>{
+  const {classifyQuestions}=require('../src/prewrite-recovery.cjs');
+  const seed='mindelo cape verde things to do',q=questions[2];
+  const required=[...questions.slice(0,2),'Which is the nicest Cape Verde island for safety?','How much is the ferry?'];
+  const result=classifyQuestions([...required,q],seed,{});
+  assert.deepEqual(result.required,required);
+  assert.deepEqual(result.optional,[q]);
+  for(const term of [q,'best Cape Verde island','', 'things to do on the nicest island']){
+    assert.deepEqual(classifyQuestions([q],term,{}).required,[q]);
+  }
+  assert.deepEqual(classifyQuestions([q],seed,{customer_question:{text:q}}).required,[q]);
+});
+test('travel recommendation uses only a verified official passage and skips qualified questions',async()=>{
+  const {islandAdvice}=require('../src/prewrite-recovery.cjs');
+  const text='São Vicente is a place filled with history, great music, and unforgettable natural beauty';
+  const answer=await islandAdvice(questions[2],'en',async url=>({url,text}));
+  assert.match(answer.a,/music.*São Vicente/);
+  assert.ok(text.includes(answer.excerpt));
+  assert.equal(await islandAdvice(questions[2],'en',async url=>({url,text:'Music in an unrelated place.'})),null);
+  assert.equal(await islandAdvice('Which is the nicest Cape Verde island for beaches?','en',async()=>assert.fail()),null);
+});
+test('readiness first attempts all answers and then only exempts a secondary preference',()=>{
+  const src=require('node:fs').readFileSync(__dirname+'/../src/index.js','utf8');
+  const start=src.indexOf('function _pwbReadiness(');
+  const gate=Function('require','_pwbAiEvidenceStateV506','_pwbInternalDestinationStateV506',
+    'return '+src.slice(start,src.indexOf('\n}',start)+2))(require('node:module').createRequire(__dirname+'/../src/index.js'),
+    ()=>({required:0,missing:[],complete:true}),()=>({required:false,complete:true}));
+  const b={people_also_ask:[questions[2]],paa_questions:[]};
+  assert.equal(gate(b,null).paa_answers,false);
+  const result=gate(b,'mindelo cape verde things to do');
+  assert.ok(!result.missing.includes('paa_answers'));
+  assert.ok(result.missing.includes('evidence_research'));
+  assert.deepEqual(result.optional_questions,[questions[2]]);
+  assert.ok(gate(b,'Which Cape Verde island is best?').missing.includes('paa_answers'));
+  b.people_also_ask.push(questions[1]);
+  assert.deepEqual(gate(b,'things to do in Mindelo').unanswered_questions,[questions[1]]);
+});
