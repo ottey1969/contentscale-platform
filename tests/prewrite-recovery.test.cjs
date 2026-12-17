@@ -69,3 +69,17 @@ test('prefer local guidance over the first nationwide result for Mindelo',async(
   const pages=await questionSources([questions[1]],async()=>[national,local],async url=>({url,text:url===national?'Cape Verde travel guidance':'Mindelo markets in Cape Verde'}));
   assert.equal(pages[0].url,local);
 });
+test('Mindelo preference keeps two options with separate source passages and rejects mismatched support',async()=>{
+  const q=questions[2], urls=['https://example.org/a','https://example.org/b'];
+  const texts=['São Vicente in Cape Verde is known for music.','Santo Antão is a Cape Verde island for hiking.'];
+  const sources=await questionSources([q],async()=>urls,async url=>({url,text:texts[urls.indexOf(url)]}));
+  const choices=[{name:'São Vicente',interest:'music',support:texts[0]},{name:'Santo Antão',interest:'hiking',support:texts[1]}];
+  const answer=()=>mergeAnswers([],[q],[{id:1,choices}],'',sources);
+  assert.match(answer()[0].a,/São Vicente.*music.*Santo Antão.*hiking/);
+  assert.deepEqual(answer()[0].references.map(r=>r.url),urls);
+  choices[1].support=texts[0];
+  assert.deepEqual(answer(),[]);
+  choices[1].support=texts[1];
+  assert.deepEqual(mergeAnswers([],['Which is the safest island?'],[{id:1,choices}],'',sources),[]);
+  assert.deepEqual(mergeAnswers([],[q],[{id:1,a:'Sal is the nicest island.',support:texts[0]}],'',sources),[]);
+});
