@@ -681,7 +681,16 @@
     const ideas = [...new Set([...arr(b.faq_questions).map(textOf), ...arr(a.secondary_questions).map(textOf)].filter(q => q && !paa.some(p => p.q === q)))];
     if (paa.length || ideas.length) {
       section(t.questions);
-      paa.forEach(x => { addText(box, 'h4', x.q); if (str(x.a)) addText(box, 'p', x.a); });
+      paa.forEach(x => {
+        addText(box, 'h4', x.q);
+        if (!str(x.a)) return;
+        addText(box, 'p', x.a);
+        const evidence = arr(b.paa_source_review).find(item => item?.question === x.q);
+        if (evidence?.excerpt && /^https:[/][/]/i.test(evidence.url)) {
+          addText(box,'p',tr('Source for review','Bron ter controle','Fuente para revisar') + ' — ' + evidence.url).className='url';
+          addText(box,'p',evidence.excerpt).className='note';
+        }
+      });
       if (ideas.length) { addText(box, 'h4', t.faqIdeas); list(ideas); }
     }
     const ev = b.evidence || {};
