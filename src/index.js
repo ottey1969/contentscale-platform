@@ -63155,7 +63155,9 @@ ${claimsBlock.slice(0,2400)}`;
       const _pwbQuoteBf=await _pwbBf.backfillEvidencePages({candidates:_pwbQuoteCandidateUrls,corpus:_pwbCorpusMap,required:10,maxAttempts:10,fetchPage:_pwbFetchFor,attempted:_pwbInitialUrls});
       if(_pwbEvidenceSearch.statistics.successful && _pwbStatBf.read<8){
         await recovery.extendStats(_pwbStatCandidateUrls,_pwbCorpusMap,attempted,
-          ()=>recoverySearch(keyword+' official statistics data annual report (site:gov OR site:edu OR site:org)'),_pwbFetchFor);
+          round=>recoverySearch(keyword+(round===0
+            ? ' official statistics data annual report (site:gov OR site:edu OR site:org)'
+            : ' statistical bulletin open data indicators')), _pwbFetchFor);
       }
       _pwbEvidenceSearch.coverage_backfill={statistics:_pwbStatBf,expert_quotes:_pwbQuoteBf};
     }catch(_e){}
@@ -63726,19 +63728,35 @@ ${sourceText}`;
     // Deliberately not asked of the model: a self-scored checklist just echoes the
     // booleans that were in the schema. This one can only be true if the field is filled.
     brief.ai_quality_check = _pwbReadiness(brief);
-    // Live 2026-11-09: a Brief with 94/100 readiness and 100/100 publication QA was NOT PASSED only because the People
-    // Also Ask questions had no answers (paa_answers). Those answers are written here with one small call that reuses
-    // the Brief itself (no new research, no new facts), before the gate decides. Other missing parts still fail the gate.
+    // Try verified travel precautions independently of the optional model call.
+    // Recheck every remaining question after publication safety and deduplication.
     if(!brief.ai_quality_check.ready_for_generation&&(brief.ai_quality_check.missing||[]).includes('paa_answers')){
       try{
         const _pk=v=>String(v||'').toLowerCase().replace(/[?!.:,;"'()\[\]{}]/g,' ').replace(/\s+/g,' ').trim();
         const _have=new Map((Array.isArray(brief.paa_questions)?brief.paa_questions:[]).map(x=>[_pk(x&&x.q),String(x&&x.a||'').trim()]).filter(x=>x[0]&&x[1]&&!/^insufficient_data$/i.test(x[1])));
-        const _open=(Array.isArray(brief.people_also_ask)?brief.people_also_ask:[]).map(x=>typeof x==='string'?x:(x&&x.question)||'').map(x=>String(x).trim()).filter(x=>x&&!_have.has(_pk(x))).slice(0,10);
+        const pendingQuestions=(Array.isArray(brief.people_also_ask)?brief.people_also_ask:[]).map(x=>typeof x==='string'?x:(x&&x.question)||'').map(x=>String(x).trim()).filter(x=>x&&!_have.has(_pk(x))).slice(0,10);
+        const readCache=new Map();
+        const readForAnswer=async url=>{
+          if(!readCache.has(url))readCache.set(url,_pwbCorpusMap.get(url)||_pwbFetchEvidencePage(url,_pwbMetaForUrl(url)));
+          return readCache.get(url);
+        };
+        const direct=(await Promise.all(pendingQuestions.slice(0,3).map(q=>
+          recovery.travelPrecautions(q,_pwbSerpMarket.hl,readForAnswer)))).filter(Boolean);
+        if(direct.length){
+          brief.paa_questions=_pwbQuality.cleanPaa(brief.paa_questions).filter(x=>_have.has(_pk(x.q)));
+          brief.paa_source_review=[];
+          for(const {q,a,url,excerpt} of direct){
+            if(_have.has(_pk(q)))continue;
+            brief.paa_questions.push({q,a});
+            brief.paa_source_review.push({question:q,url,excerpt});
+            _have.set(_pk(q),a);
+          }
+        }
+        const _open=pendingQuestions.filter(q=>!_have.has(_pk(q)));
         if(_open.length&&geminiKey&&!_pwbSkipForBudget('paa_answers_fill')){
           const _ctx={keyword:keyword,opening_passage:brief.opening_passage&&brief.opening_passage.direct_answer||'',ai_answer:brief.ai_answer||{},quick_facts:brief.quick_facts||[],
             outline:(Array.isArray(brief.definitive_outline)?brief.definitive_outline:[]).map(x=>({h2:x&&x.h2,cover:x&&x.cover,citation_hook:x&&x.citation_hook})),conclusion:brief.conclusion||{},limitations:brief.balance&&brief.balance.limitations||[]};
-          const sources=await recovery.questionSources(_open,recoverySearch,async url=>
-            _pwbCorpusMap.get(url)||_pwbFetchEvidencePage(url,_pwbMetaForUrl(url)));
+          const sources=await recovery.questionSources(_open,recoverySearch,readForAnswer);
           const context=JSON.stringify(_ctx).slice(0,9700);
           const passages=Object.entries(sources).flatMap(([index,page])=>
             [page,...(page.others||[])].map(p=>({id:Number(index)+1,text:p.text})));
@@ -63754,12 +63772,12 @@ ${sourceText}`;
             const _raw=((_rr.data.candidates||[])[0]&&((_rr.data.candidates[0].content||{}).parts||[]).map(x=>x&&x.text||'').join(''))||'';
             const _obj=extractJsonFromText(_raw)||{};
             const additions=recovery.mergeAnswers([],_open,_obj.paa_questions,context,sources,_pwbSerpMarket.hl);
-            brief.paa_source_review=additions.flatMap(x=>
+            brief.paa_source_review=(direct.length?brief.paa_source_review:[]).concat(additions.flatMap(x=>
               (x.references || (x.source_url?[{url:x.source_url,excerpt:x.source_excerpt}]:[]))
-                .map(ref=>({question:x.q,...ref})));
+                .map(ref=>({question:x.q,...ref}))));
             brief.paa_questions=_pwbQuality.cleanPaa(brief.paa_questions).filter(x=>_have.has(_pk(x.q)))
               .concat(additions.map(x=>({q:x.q,a:_pwbQuality.softenPromise(x.a)})));
-            console.log('[prewrite-brief] paa_answers filled from the Brief: '+brief.paa_questions.length+'/'+_all.length);
+            console.log('[prewrite-brief] paa_answers filled from the Brief: '+brief.paa_questions.length+'/'+brief.people_also_ask.length);
           }else console.warn('[prewrite-brief] paa_answers fill failed:',String(_rr&&(_rr.errorMessage||_rr.status)||'').slice(0,200));
         }
       }catch(_pe){console.warn('[prewrite-brief] paa_answers fill error:',String(_pe&&_pe.message||_pe).slice(0,200))}

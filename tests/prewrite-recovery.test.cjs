@@ -83,3 +83,60 @@ test('Mindelo preference keeps two options with separate source passages and rej
   assert.deepEqual(mergeAnswers([],['Which is the safest island?'],[{id:1,choices}],'',sources),[]);
   assert.deepEqual(mergeAnswers([],[q],[{id:1,a:'Sal is the nicest island.',support:texts[0]}],'',sources),[]);
 });
+test('4/8: continue beyond four blocked URLs, without counting them or repeating attempts',async()=>{
+  const original=Array.from({length:8},(_,i)=>'https://example.org/'+i);
+  const candidates=new Set(original), attempted=new Set(original);
+  const corpus=new Map(original.slice(0,4).map(url=>[url,{url}]));
+  const extra=original.map(url=>url+'-extra');
+  const seen=[];
+  await extendStats(candidates,corpus,attempted,async()=>extra,async url=>{
+    seen.push(url);
+    return extra.indexOf(url)>=4 ? {url} : null;
+  });
+  assert.equal(corpus.size,8);
+  assert.deepEqual(seen,extra);
+});
+test('official safety passage supports precautions even when the answer call is skipped',async()=>{
+  const {travelPrecautions}=require('../src/prewrite-recovery.cjs');
+  const url='https://www.gov.uk/foreign-travel-advice/cape-verde/safety-and-security';
+  const text='The crime rate in Cape Verde is generally low, but can include pickpocketing, bag snatching, burglary and muggings. You can protect yourself by keeping your belongings in sight at bars and restaurants.';
+  const answer=await travelPrecautions(questions[0],'en',async u=>({url:u,text}));
+  assert.equal(answer.url,url);
+  assert.match(answer.a,/pickpocketing/);
+  assert.match(answer.a,/belongings/);
+  assert.ok(text.includes(answer.excerpt));
+  for(const invalid of [null,{url,text:'No recent cases of pickpocketing in Cape Verde.'},{url,text:text.replace('Cape Verde','Greece')},{url:'https://example.org',text}]){
+    assert.equal(await travelPrecautions(questions[0],'en',async()=>invalid),null);
+  }
+  assert.equal(await travelPrecautions(questions[1],'en',async()=>({url,text})),null);
+});
+test('a second statistics query can complete a short batch without rereading failed URLs',async()=>{
+  const urls=Array.from({length:8},(_,i)=>'https://example.org/'+i);
+  const candidates=new Set(urls), tried=new Set(urls), corpus=new Map(urls.slice(0,4).map(url=>[url,{url}]));
+  const calls=[];
+  await extendStats(candidates,corpus,tried,async round=>{
+    calls.push(round);
+    return round===0?['https://example.org/blocked']:urls.map(url=>url+'/stats');
+  },async url=>url.endsWith('/stats')?{url}:null);
+  assert.deepEqual(calls,[0,1]);
+  assert.equal(corpus.size,8);
+});
+test('verified precautions survive a second answer and its completion log',async()=>{
+  const fs=require('node:fs');
+  const src=fs.readFileSync(__dirname+'/../src/index.js','utf8');
+  const start=src.indexOf('const _pk=',src.indexOf('// Try verified travel precautions'));
+  const block=src.slice(start,src.indexOf('}catch(_pe)',start));
+  const brief={people_also_ask:[questions[0],'When?'],opening_passage:{direct_answer:'The market opens on Monday.'}};
+  const text='Crime in Cape Verde can include pickpocketing. Protect yourself by leaving valuables somewhere secure.';
+  const reply={paa_questions:[{id:1,a:'On Monday.',support:'The market opens on Monday.'}]};
+  const env={
+    brief,recovery:require('../src/prewrite-recovery.cjs'),keyword:'Mindelo',language:'English',geminiKey:'test',
+    _pwbQuality:{cleanPaa:rows=>rows||[],softenPromise:a=>a},_pwbSerpMarket:{hl:'en'},_pwbCorpusMap:new Map(),
+    _pwbMetaForUrl:()=>({}),_pwbFetchEvidencePage:async url=>({url,text}),recoverySearch:async()=>[],
+    _langPrefix:()=>'',_pwbSkipForBudget:()=>false,_pwbRecordUsage:()=>{},extractJsonFromText:JSON.parse,
+    callGeminiWithFallback:async()=>({ok:true,data:{candidates:[{content:{parts:[{text:JSON.stringify(reply)}]}}]}})
+  };
+  await Function(...Object.keys(env),'return (async()=>{'+block+'})()')(...Object.values(env));
+  assert.deepEqual(brief.paa_questions.map(x=>x.q),brief.people_also_ask);
+  assert.ok(text.includes(brief.paa_source_review[0].excerpt));
+});
