@@ -62357,7 +62357,9 @@ Return ONLY valid JSON, no markdown, no preamble.
     const _pwbDecisionEvidence={serp_formats:_observedFormats,first_party_offers:_pwbOwnOffers,
       existing_page:_pwbSameContent?.url||null,missing_information:_pwbMissingInfo,overlapping_create:_pwbOverlappingPlan};
     const clickPrompt=clickReview ? clickReview.prompt(publicBrief.targetUrl || _pwbSameContent?.url) : '';
-    const finalPrompt = prompt + '\n\nPRE-PUBLICATION AI WRITING RESEARCH:\n' + _pwbAiWritingPrompt + '\n\nFINAL TREATMENT CONTRACT (supersedes the narrower enum in the JSON example): content_decision.recommended_treatment MUST be one of OPTIMIZE_EXISTING_PAGE, EXPAND_EXISTING_PAGE or CREATE_NEW_PAGE. For OPTIMIZE_EXISTING_PAGE also return preserve_sections and surgical_changes [{"where":"exact current location","change":"focused change","why":"evidence","complete_when":"observable result"}]. For EXPAND_EXISTING_PAGE return preserve_sections and use page_blueprint only for justified additions. Never turn either existing-page mode into a full rewrite.' + '\n\nACTUAL GOOGLE SERP REQUEST SCOPE: '+JSON.stringify({country:_pwbSerpMarket.gl,language:_pwbSerpMarket.hl,requested_location:_pwbSerpLocation||null,location_applied:!!_pwbSerpLocation})+'; observed SERP URLs are from this request, not verified rankings for every city. Do not claim a different locale was searched.'
+    const answerGuide=publicBrief && !publicBrief.growthContext ? require('./prewrite-answer-basis.cjs') : null;
+    const answerRules=answerGuide?.instructions || '';
+    const finalPrompt = prompt + answerRules + '\n\nPRE-PUBLICATION AI WRITING RESEARCH:\n' + _pwbAiWritingPrompt + '\n\nFINAL TREATMENT CONTRACT (supersedes the narrower enum in the JSON example): content_decision.recommended_treatment MUST be one of OPTIMIZE_EXISTING_PAGE, EXPAND_EXISTING_PAGE or CREATE_NEW_PAGE. For OPTIMIZE_EXISTING_PAGE also return preserve_sections and surgical_changes [{"where":"exact current location","change":"focused change","why":"evidence","complete_when":"observable result"}]. For EXPAND_EXISTING_PAGE return preserve_sections and use page_blueprint only for justified additions. Never turn either existing-page mode into a full rewrite.' + '\n\nACTUAL GOOGLE SERP REQUEST SCOPE: '+JSON.stringify({country:_pwbSerpMarket.gl,language:_pwbSerpMarket.hl,requested_location:_pwbSerpLocation||null,location_applied:!!_pwbSerpLocation})+'; observed SERP URLs are from this request, not verified rankings for every city. Do not claim a different locale was searched.'
       + '\n\nWEBSITE AND DECISION EVIDENCE: ' + JSON.stringify(_pwbDecisionEvidence)
       + clickPrompt
       + _pwbExpert.promptBlock(_pwbExpertInput)
@@ -62543,7 +62545,7 @@ Rules: direct answers 40-60 words. Answer EVERY REAL PAA supplied above as {q,a}
         });
         delete _part2.obj.competitor_insights;
       }
-      const _part3=(_part1.ok&&_part2.ok) ? await _compactCall('part3_implementation',_implementationPrompt+clickPlan+(clickReview?'\nPrioritize the original gain over #1: '+JSON.stringify(_part2.obj.beat_number1_instructions||[]).slice(0,900):''),5200,['meta_package','opening_passage','page_blueprint','action_plan']) : {ok:false,error:'not run because an earlier part failed',status:0,attempts:0,model:''};
+      const _part3=(_part1.ok&&_part2.ok) ? await _compactCall('part3_implementation',_implementationPrompt+answerRules+clickPlan+(clickReview?'\nPrioritize the original gain over #1: '+JSON.stringify(_part2.obj.beat_number1_instructions||[]).slice(0,900):''),5200,['meta_package','opening_passage','page_blueprint','action_plan']) : {ok:false,error:'not run because an earlier part failed',status:0,attempts:0,model:''};
       _pwbGeminiAttempts=(_part1.attempts||0)+(_part2.attempts||0)+(_part3.attempts||0);
       _pwbGeminiTimedOut=!!(_part1.timed_out||_part2.timed_out||_part3.timed_out);
       _pwbGeminiNetworkFailure=!_part1.ok||!_part2.ok||!_part3.ok;
@@ -62761,6 +62763,8 @@ ${claimsBlock.slice(0,2400)}`;
       }catch(_re){console.warn('[prewrite-brief] parse retry failed:',String(_re&&_re.message||_re).slice(0,160));}
     }
     brief=_pwbParsed.obj;
+    const proposedBasis=brief?.answer_basis;
+    if(brief) delete brief.answer_basis;
     if(brief&&_pwbParsed.how&&_pwbParsed.how!=='as_is')console.log('[prewrite-brief] JSON recovered: '+_pwbParsed.how+' | finish='+_pwbFinish);
     if (!brief) return res.status(502).json({
       success:false,
@@ -63813,6 +63817,10 @@ ${sourceText}`;
      status:serpUrls.length?'SERP_RESULTS_RECEIVED':'NO_READABLE_SERP_RESULTS',
      note:'This is the location requested from Serper, not independent proof of rankings across an entire state.'};
     Object.assign(brief.generation_usage,_pwbUsageSnapshot());
+    if(answerGuide){
+      const basis=answerGuide.resolve(proposedBasis,brief.opening_passage?.direct_answer,top10,compScrapes,_pwbAiResearch?.observations);
+      if(basis) brief.answer_basis=basis;
+    }
     delete brief.click_review;
     if(clickReview) brief.click_review=clickReview.report(_schemaTarget?.url,brief);
     if(!brief.ai_quality_check.ready_for_generation){
