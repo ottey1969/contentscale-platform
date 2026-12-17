@@ -83,3 +83,41 @@ test('Mindelo preference keeps two options with separate source passages and rej
   assert.deepEqual(mergeAnswers([],['Which is the safest island?'],[{id:1,choices}],'',sources),[]);
   assert.deepEqual(mergeAnswers([],[q],[{id:1,a:'Sal is the nicest island.',support:texts[0]}],'',sources),[]);
 });
+test('4/8: continue beyond four blocked URLs, without counting them or repeating attempts',async()=>{
+  const original=Array.from({length:8},(_,i)=>'https://example.org/'+i);
+  const candidates=new Set(original), attempted=new Set(original);
+  const corpus=new Map(original.slice(0,4).map(url=>[url,{url}]));
+  const extra=original.map(url=>url+'-extra');
+  const seen=[];
+  await extendStats(candidates,corpus,attempted,async()=>extra,async url=>{
+    seen.push(url);
+    return extra.indexOf(url)>=4 ? {url} : null;
+  });
+  assert.equal(corpus.size,8);
+  assert.deepEqual(seen,extra);
+});
+test('official safety passage supports precautions even when the answer call is skipped',async()=>{
+  const {travelPrecautions}=require('../src/prewrite-recovery.cjs');
+  const url='https://www.gov.uk/foreign-travel-advice/cape-verde/safety-and-security';
+  const text='The crime rate in Cape Verde is generally low, but can include pickpocketing, bag snatching, burglary and muggings. You can protect yourself by keeping your belongings in sight at bars and restaurants.';
+  const answer=await travelPrecautions(questions[0],'en',async u=>({url:u,text}));
+  assert.equal(answer.url,url);
+  assert.match(answer.a,/pickpocketing/);
+  assert.match(answer.a,/belongings/);
+  assert.ok(text.includes(answer.excerpt));
+  for(const invalid of [null,{url,text:'No recent cases of pickpocketing in Cape Verde.'},{url,text:text.replace('Cape Verde','Greece')},{url:'https://example.org',text}]){
+    assert.equal(await travelPrecautions(questions[0],'en',async()=>invalid),null);
+  }
+  assert.equal(await travelPrecautions(questions[1],'en',async()=>({url,text})),null);
+});
+test('a second statistics query can complete a short batch without rereading failed URLs',async()=>{
+  const urls=Array.from({length:8},(_,i)=>'https://example.org/'+i);
+  const candidates=new Set(urls), tried=new Set(urls), corpus=new Map(urls.slice(0,4).map(url=>[url,{url}]));
+  const calls=[];
+  await extendStats(candidates,corpus,tried,async round=>{
+    calls.push(round);
+    return round===0?['https://example.org/blocked']:urls.map(url=>url+'/stats');
+  },async url=>url.endsWith('/stats')?{url}:null);
+  assert.deepEqual(calls,[0,1]);
+  assert.equal(corpus.size,8);
+});
