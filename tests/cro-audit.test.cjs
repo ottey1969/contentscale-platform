@@ -756,3 +756,36 @@ test('an unavailable browser keeps static price evidence and an explicit limitat
   assert.equal(s.pricing.low,10.5);
   assert.equal(s.primary,null);
 });
+
+test('shop choices use enabled options and a labelled range without assigning prices to packs',async()=>{
+  const s=await storeProfile('Precio habitual €13,75 – €49,00<select><option>250 g</option><option>1 kg</option></select>'+
+    '<select><option>Grano</option><option>Molido Espresso</option><option>Molido Moka</option><option disabled>Molido V60</option></select><button>Agregar al carrito</button>');
+  assert.deepEqual(s.weights,[250,1000]);
+  assert.equal(s.grinds,3);
+  assert.deepEqual(s.displayRange,{low:13.75,high:49,currency:'EUR'});
+});
+test('shipping boundaries preserve geographic scope and inclusive versus strict language',async()=>{
+  for(const [phrase,amount,strict,peninsula] of [
+    ['Envíos nacionales gratis (península) por cualquier compra de café superior a 30€',30,true,true],
+    ['Gratis verzending vanaf € 49,95',49.95,false,false],
+    ['Free shipping on orders over £25',25,true,false],
+  ]){
+    const s=await storeProfile(phrase+' €10<button>Add to cart</button>€20<button>Add to cart</button>');
+    assert.equal(s.shipping.amount,amount);
+    assert.equal(s.shipping.strict,strict);
+    assert.equal(s.shipping.peninsula,peninsula);
+    assert.equal(s.shipping.coffeeOnly,phrase.includes("café"));
+  }
+});
+test('no thresholds from unrelated offers, no prices from ambiguous currency or disabled choices',async()=>{
+  const s=await storeProfile('Free shipping. Discounts over €50. €20 – £30<select><option>1 kg</option><option disabled>2 kg</option></select><button>Buy now</button>');
+  assert.equal(s.shipping,undefined);
+  assert.equal(s.weights,undefined);
+  assert.equal(s.displayRange,undefined);
+});
+test('compare unit prices only for explicitly priced pack options in one currency',async()=>{
+  const s=await storeProfile('€10<select><option>250 g - €10</option><option>1 kg - €32</option></select><button>Buy now</button>');
+  assert.deepEqual(s.unitPrices,{currency:'EUR',perKg:[40,32]});
+  const unrelated=await storeProfile('€10 Free shipping and discounts over €50 <button>Buy now</button>');
+  assert.equal(unrelated.shipping,undefined);
+});
