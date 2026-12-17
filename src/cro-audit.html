@@ -932,6 +932,11 @@
       summaries.push([tr('Mogelijke impact|Potential impact|Impacto potencial'),tr('Uitval en omzetverlies zijn niet vastgesteld.|Drop-off and lost revenue are unverified.|No se han confirmado abandonos ni pérdidas de ingresos.'),access]);
       // Group identical recommendations, retaining the page references in print.
       const profiles = {
+        itemList:'Gestructureerde lijst|Structured list|Lista estructurada',
+        variants:'Productvarianten|Product variants|Variantes del producto',
+        productSchema:'Productgegevens in JSON-LD|JSON-LD product data|Datos de producto en JSON-LD',
+        renderedAction:'Koopoptie in geladen HTML|Purchase option in rendered HTML|Opción de compra en HTML renderizado',
+        renderUnconfirmed:'Browsercontrole zonder bevestigde actie|Browser check inconclusive|Comprobación del navegador no concluyente',
         quick:'Snel toevoegen|Quick add|Añadir rápido',
         cards:'Productoverzicht|Product grid|Cuadrícula de productos',
         sizeChoice:'Maatkeuze|Size selector|Selector de talla',
@@ -1023,14 +1028,23 @@
         const checks=[];
         if(s.intent==='product'){
           const has=k=>s.evidence.includes(k);
-          if(has('sizeChoice') || has('colorChoice'))
+          if(has('sizeChoice') || has('colorChoice') || has('variants'))
             checks.push(tr('Controleer per variant welke keuzes beschikbaar zijn en wanneer de koopknop werkt.|Check availability and button state for each variant.|Comprueba la disponibilidad y el botón de compra de cada variante.'));
           if(has('restrictedReturns'))
             checks.push(tr('Toon retourbeperkingen vóór de aankoop.|Show return restrictions before purchase.|Muestra las restricciones de devolución antes de comprar.'));
           if(has('freeShipping') || has('shippingCosts'))
             checks.push(tr('Controleer verzendkosten en eventuele drempels bij de prijs.|Check shipping costs and thresholds beside the price.|Comprueba los costes y umbrales de envío junto al precio.'));
         }
-        const evidence=s.evidence.map(label).join(', ');
+        const signals=s.evidence.map(label);
+        if(s.pricing){
+          const {low,high,currency}=s.pricing;
+          if(Number.isFinite(low) && Number.isFinite(high) && /^[A-Z]{3}$/.test(currency)){
+            const money=new Intl.NumberFormat(['nl-NL','en-US','es-ES'][$('lang').selectedIndex],
+              {style:'currency',currency,maximumFractionDigits:6});
+            signals.push('JSON-LD · '+money.format(low)+(high===low?'':' – '+money.format(high)));
+          }
+        }
+        const evidence=signals.join(', ');
         summaries.push([
           tr('Hypothese over zoekintentie|Search intent hypothesis|Hipótesis de intención de búsqueda')+' '+refs.join(', '),
           [label(s.model),label(s.intent),evidence && '('+evidence+')',

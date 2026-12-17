@@ -193,7 +193,81 @@ function landingSample(){
   }
   return {observe,flags,strategy};
 }
+// Retain only numeric offer bounds and currency, never raw schema or product names.
+function offerBounds(offers) {
+  const rows=Array.isArray(offers)?offers:[offers];
+  if(!rows.length || rows.length>100) return;
+  let low=Infinity, high=0, currency;
+  for(const row of rows){
+    if(!row || typeof row!=='object') return;
+    const a=row.lowPrice ?? row.lowprice ?? row.price;
+    const b=row.highPrice ?? row.highprice ?? row.price;
+    const amount=x=>x?.sales?.value ?? x;
+    const unit=x=>x?.sales?.currency ?? row.priceCurrency;
+    const valid=x=>['number','string'].includes(typeof x) && /^\d{1,12}(?:\.\d{1,6})?$/.test(String(x));
+    if(!valid(amount(a)) || !valid(amount(b)) || +amount(a)>+amount(b)) return;
+    currency ??= unit(a);
+    if(typeof currency!=='string' || !/^[A-Z]{3}$/.test(currency) ||
+      unit(a)!==currency || unit(b)!==currency) return;
+    low=Math.min(low,+amount(a));
+    high=Math.max(high,+amount(b));
+  }
+  return {low,high,currency};
+}
+function shopMetadata(){
+  let budget=500000, count=0, pricing, list=false, productList=false, variants=false, tiles=0, grid=false;
+  const typed=(obj,name)=>[obj?.['@type']].flat().some(t=>t===name || t==='https://schema.org/'+name);
+  function schema(raw){
+    if(!raw || raw.length>budget) return;
+    budget-=raw.length;
+    let root;
+    try { root=JSON.parse(raw); } catch { return; }
+    for(const item of [root].flat().slice(0,100)){
+      const nodes=Array.isArray(item?.['@graph'])?item['@graph'].slice(0,100):[item];
+      for(const node of nodes){
+        if(typed(node,'Product') || typed(node,'ProductGroup')){
+          count++;
+          if(count===1) pricing=offerBounds(node.offers);
+          variants ||= typed(node,'ProductGroup') || !!node.hasVariant;
+        }
+        if(typed(node,'ItemList') && Array.isArray(node.itemListElement) && node.itemListElement.length>1){
+          list=true;
+          productList ||= node.itemListElement.slice(0,2).every(x=>typed(x?.item??x,'Product'));
+        }
+      }
+    }
+  }
+  function component(tag){
+    if(!tag?.includes('-')) return;
+    if(/(?:^|-)product-(tile|card)$/.test(tag)) tiles++;
+    if(/(?:^|-)product-(grid|list)$/.test(tag)) grid=true;
+    if(/(?:^|-)variant-(selector|picker|radios)$/.test(tag)) variants=true;
+  }
+  function apply(s){
+    if(!['unknown','shop'].includes(s.model) || ['basket','payment'].includes(s.intent)) return;
+    const catalog=productList || (tiles>=2 && (list || grid)) || (list && count>1);
+    const product=count===1 && !catalog;
+    if(!catalog && !product && !variants) return;
+    const add=k=>{if(!s.evidence.includes(k)) s.evidence.push(k);};
+    if(list) add('itemList');
+    if(tiles>=2) add('cards');
+    if(variants) add('variants');
+    if(catalog){
+      Object.assign(s,{model:'shop',intent:'catalog',primary:'choose',secondary:null});
+      delete s.check;
+    } else if(product){
+      add('productSchema');
+      if(pricing) s.pricing=pricing;
+      const primary=s.evidence.includes('addButton')?'addCart':s.evidence.includes('buyButton')?'beginCheckout':
+        s.primary==='notify'?'notify':null;
+      Object.assign(s,{model:'shop',intent:'product',primary,secondary:null});
+      if(!primary) s.check='checkButton';
+    }
+  }
+  return {schema,component,apply};
+}
 function inspect({ html, final_url, truncated }) {
+  const metadata=shopMetadata();
   const url = new URL(final_url);
   url.search = url.hash = '';
   const p = {
@@ -238,6 +312,10 @@ function inspect({ html, final_url, truncated }) {
       } catch {}
     }
     if (t === 'script') {
+      if(/^application\/ld\+json\b/i.test(a.type)){
+        metadata.schema(node.childNodes[0]?.value);
+        continue;
+      }
       const s = (a.src || '') + ' ' + (node.childNodes[0]?.value || '');
       if (/\bG-[A-Z0-9]{6,}\b/.test(s)) signals.add('GA4');
       if (/GTM-[A-Z0-9]+/.test(s)) signals.add('GTM');
@@ -265,6 +343,7 @@ function inspect({ html, final_url, truncated }) {
       a['aria-hidden']==='true' || a.inert!==undefined || /(?:display:\s*none|visibility:\s*hidden)/i.test(a.style||'');
     const main=inMain || t==='main' || a.role==='main';
     if(!ignore){
+      metadata.component(t);
       if(main)hasMain=true;
       (main?mainSample:bodySample).observe(node,a);
     }
@@ -343,12 +422,13 @@ function inspect({ html, final_url, truncated }) {
       stack.push([node.childNodes[i], form, region, ignore || t==='select', main, inDetail]);
   }
   p.strategy=(hasMain?mainSample:bodySample).strategy.result();
+  metadata.apply(p.strategy);
   p.landing=(hasMain?mainSample:bodySample).flags;
   p.linksLimited=p.discovery.size>=250;
   p.tags = [...signals];
   return p;
 }
-async function audit(raw, read = fetchPublicGrowthHtml, limit = 4, scope = '') {
+async function audit(raw, read = fetchPublicGrowthHtml, limit = 4, scope = '', render) {
   if (typeof scope !== 'string' || !/^(?:[a-z]{2}|-)?$/.test(scope)) throw Error('LANGUAGE_SCOPE');
   function matches(url) {
     if (!scope) return true;
@@ -362,6 +442,27 @@ async function audit(raw, read = fetchPublicGrowthHtml, limit = 4, scope = '') {
   if (!matches(start)) throw Error('LANGUAGE_SCOPE');
   const first = await get(start);
   if (!matches(first.url)) throw Error('LANGUAGE_SCOPE');
+  // One verified browser read at most, only for the selected starting document.
+  const s=first.strategy;
+  const renderer=render ?? (read===fetchPublicGrowthHtml ? require('./growth-safe-browser-renderer.cjs').renderPublicGrowthPage : null);
+  if(renderer && first.url===start && !s.primary && (s.check==='checkButton' || s.evidence.includes('variants'))){
+    let verified=false;
+    try {
+      const result=await renderer(start,{verifyDocument:true,timeoutMs:7000});
+      if(result?.status==='BROWSER_RENDERED_SAME_ORIGIN' && result.live?.final_url===start){
+        const rendered=inspect(result.live).strategy;
+        if(rendered.intent==='product' && rendered.primary){
+          s.model='shop';
+          s.intent='product';
+          s.primary=rendered.primary;
+          delete s.check;
+          s.evidence=[...new Set([...s.evidence,...rendered.evidence])];
+          verified=true;
+        }
+      }
+    } catch { /* Keep static findings if the browser is unavailable. */ }
+    s.evidence.push(verified?'renderedAction':'renderUnconfirmed');
+  }
   const origin = new URL(first.url).origin;
   const aliases=[[start,first.url]];
   const pages = [], failed = [], queue = new Map(), seen = new Set([start, first.url]);
