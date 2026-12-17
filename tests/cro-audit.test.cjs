@@ -711,3 +711,48 @@ test('mixed size availability is never interpreted as global sellout',async()=>{
   assert.ok(s.evidence.includes('mixedOptions'));
   assert.equal(s.primary,'addCart');
 });
+
+const schemaBlock=value=>'<script type="application/ld+json">'+JSON.stringify(value)+'</script>';
+const coffeeSchema=schemaBlock({'@graph':[{'@type':['Product'],name:'private product',offers:{
+  '@type':'AggregateOffer',lowprice:{sales:{value:10.5,currency:'EUR'}},highprice:{sales:{value:42,currency:'EUR'}}}}]});
+test('metadata supports variants and price ranges without inventing an active button',async()=>{
+  const s=await storeProfile(coffeeSchema+'<wp-variant-selector></wp-variant-selector>');
+  assert.deepEqual([s.model,s.intent,s.primary,s.check],['shop','product',null,'checkButton']);
+  assert.deepEqual(s.pricing,{low:10.5,high:42,currency:'EUR'});
+  assert.ok(s.evidence.includes('variants'));
+  assert.ok(!JSON.stringify(s).includes('private product'));
+});
+test('product tiles corroborate generic lists but article lists are not shops',async()=>{
+  const list=schemaBlock({'@type':'ItemList',itemListElement:[{url:'/a'},{url:'/b'}]});
+  assert.equal((await storeProfile(list)).model,'unknown');
+  const s=await storeProfile(list+'<wp-product-grid><wp-product-tile></wp-product-tile><wp-product-tile></wp-product-tile></wp-product-grid>');
+  assert.equal(s.intent,'catalog');
+  assert.ok(s.evidence.includes('itemList'));
+});
+test('malformed metadata, reversed prices and mixed currencies do not leak into reports',async()=>{
+  for(const offers of [{lowPrice:'42',highPrice:'10',priceCurrency:'EUR'},[{price:12,priceCurrency:'USD'},{price:20,priceCurrency:'EUR'}]]){
+    const s=await storeProfile('<script type="application/ld+json">{</script>'+schemaBlock({'@type':'Product',offers}));
+    assert.equal(s.pricing,undefined);
+  }
+});
+test('verified rendering can supply an action but cannot switch pages',async()=>{
+  for(const same of [true,false]){
+    let calls=0;
+    const r=await audit('example.org',async url=>({final_url:url,html:coffeeSchema}),4,'',async (url,options)=>{
+      calls++;
+      assert.equal(options.verifyDocument,true);
+      return {status:'BROWSER_RENDERED_SAME_ORIGIN',live:{final_url:same?url:url+'other',html:'<main>€10<button>In winkelwagen</button></main>'}};
+    });
+    assert.equal(calls,1);
+    assert.equal(r.pages[0].strategy.primary,same?'addCart':null);
+    assert.equal(r.pages[0].strategy.pricing.high,42);
+  }
+});
+
+test('an unavailable browser keeps static price evidence and an explicit limitation',async()=>{
+  const r=await audit('example.org',async url=>({final_url:url,html:coffeeSchema}),4,'',async()=>{throw Error('offline');});
+  const s=r.pages[0].strategy;
+  assert.ok(s.evidence.includes('renderUnconfirmed'));
+  assert.equal(s.pricing.low,10.5);
+  assert.equal(s.primary,null);
+});
