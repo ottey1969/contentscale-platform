@@ -722,6 +722,38 @@
   // The waiting page: the real research step from the server, with a moving bar so the visitor sees it works.
   // Research without a website shows only its own steps (owner 2026-12-10: "Reading your website / Checking facts, links
   // and quality" must not be shown): Google, the ranking pages and writing, numbered 1 to 3. Server step 2..4 → 1..3.
+  function qualityNotices(result, np, language) {
+    const tr = (en,nl,es) => ({nl,es})[String(language).slice(0,2)] || en;
+    const b = result.brief || {}, research = b.evidence_research || {};
+    const messages = new Set(), missing = result.not_passed.missing || [];
+    for (const code of missing) {
+      const label = np.names?.[code] || np.other;
+      if (code === 'evidence_quality' && missing.includes('evidence_research')) continue;
+      if (code === 'evidence_research' || code === 'evidence_quality') {
+        const details = [];
+        if (research.extraction?.ok === false) details.push(tr('Source analysis incomplete','Bronanalyse onvolledig','Análisis de fuentes incompleto'));
+        for (const [key,name] of [['statistics',tr('Statistics','Statistieken','Estadísticas')],['expert_quotes',tr('Expert sources','Expertbronnen','Fuentes expertas')]]) {
+          const data = research[key], n = research.remaining?.[key];
+          if (!data) continue;
+          if (data.searched === false || ['search_failed','not_searched'].includes(data.status)) {
+            details.push(name + tr(' — search incomplete',' — zoekopdracht onvolledig',' — búsqueda incompleta'));
+          } else if (n > 0) {
+            const count = data.source_pages_checked;
+            details.push(name + tr(' — pages checked: '+count+', more needed: '+n,' — gecontroleerde pagina’s: '+count+', nog nodig: '+n,' — páginas revisadas: '+count+', se necesitan '+n+' más'));
+          } else if (['source_verification_failed','verification_incomplete'].includes(data.status)) {
+            details.push(name + tr(' — verification incomplete',' — controle onvolledig',' — verificación incompleta'));
+          }
+        }
+        if (details.length) { messages.add(details.join(' · ')); continue; }
+      }
+      const questions = b.ai_quality_check?.unanswered_questions;
+      if (code === 'paa_answers' && Array.isArray(questions) && questions.length) {
+        for (const question of questions) messages.add(tr('Unanswered','Onbeantwoord','Sin respuesta') + ' — ' + question);
+      } else messages.add(label);
+    }
+    return [...messages];
+  }
+
   function plan(result) {
     const all = window.prewriteSteps || [];
     // The Google step names the AI systems that are really checked, and only when there are any (owner 2026-12-11).
@@ -847,7 +879,7 @@
       notPassedBox.hidden = !(result.not_passed && np);
       if (result.not_passed && np) {
         addText(notPassedBox, 'strong', np.title);
-        const names = [...new Set((result.not_passed.missing || []).map(code => (np.names && np.names[code]) || np.other))];
+        const names = qualityNotices(result, np, result.language || lang);
         if (names.length) { addText(notPassedBox, 'p', np.missing + ':'); const ul = document.createElement('ul'); names.forEach(n => addText(ul, 'li', n)); notPassedBox.append(ul); }
         addText(notPassedBox, 'p', np.next);
       }
