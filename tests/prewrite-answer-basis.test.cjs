@@ -33,3 +33,11 @@ test('no fabricated evidence or unnecessary calls',async()=>{
  assert.equal(calls,0);
  assert.equal(await recover(request,async()=>{throw Error('unavailable')}),null);
 });
+test('retrieve beyond navigation, explain failed recovery without model data',async()=>{
+ const later={...request,scrapes:[{text:'Newsletter navigation. '.repeat(100)+sample}]};
+ const result=await recover(later,async()=>reply);
+ assert.equal(result.basis.sources[0].excerpt,sample);
+ const diagnostic={};
+ await recover({...later,diagnostic},async()=>({...reply,ids:['missing']}));
+ assert.equal(diagnostic.reason,'source');
+});
