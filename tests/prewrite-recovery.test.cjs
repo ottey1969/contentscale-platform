@@ -64,3 +64,8 @@ test('country advice alone cannot justify a city-level safety claim',()=>{
   const pages={0:{url:'https://www.gov.uk/travel',text:support}};
   assert.deepEqual(mergeAnswers([],[questions[1]],rows,'',pages),[]);
 });
+test('prefer local guidance over the first nationwide result for Mindelo',async()=>{
+  const national='https://www.gov.uk/travel',local='https://travel.gc.ca/destinations/cabo-verde';
+  const pages=await questionSources([questions[1]],async()=>[national,local],async url=>({url,text:url===national?'Cape Verde travel guidance':'Mindelo markets in Cape Verde'}));
+  assert.equal(pages[0].url,local);
+});
