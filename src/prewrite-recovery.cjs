@@ -75,17 +75,20 @@ async function questionSources(questions, search, read) {
         return link.protocol==='https:' && (!safety(q) || government(link.hostname));
       } catch { return false; }
     });
+    const names = q.split(/\s+/).slice(1).filter(w=>/^\p{Lu}/u.test(w))
+      .map(w=>w.toLowerCase().replace(/[^\p{L}]/gu,'')).filter(w=>w.length>=3);
+    const matches = text => names.filter(name=>text.toLowerCase().includes(name)).length;
     for (const url of valid.slice(0,2)) {
       if (!cache.has(url)) cache.set(url,read(url).catch(()=>null));
       const page = await cache.get(url);
       if (!page?.text || page.url !== url) continue;
       const words = q.toLowerCase().match(/[\p{L}]{4,}/gu) || [];
       const chunks = page.text.replace(/\s+/g,' ').match(/.{1,650}/gu) || [];
-      const score = s => words.filter(w=>s.toLowerCase().includes(w)).length;
+      const score = s => 3*matches(s) + words.filter(w=>s.toLowerCase().includes(w)).length;
       const text = chunks.sort((a,b)=>score(b)-score(a)).slice(0,2).join('\n');
       if (!score(text)) continue;
-      sources[i]={url,text};
-      break;
+      if (!sources[i] || matches(text)>matches(sources[i].text)) sources[i]={url,text};
+      if (!safety(q) || matches(text)===names.length) break;
     }
   }));
   return sources;
