@@ -61881,8 +61881,15 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
         // Owner 2026-11-28: a sister subdomain (the scanner on app.) is the own site too.
         try{return _pwbQuality.publicDiscoveryUrl(new URL(url),_pwbOwnOrigin)}catch{return false}
       }).slice(0,16);
+    const clickReview=publicBrief ? require('./prewrite-click-review.cjs').createReview(publicBrief.growthContext?.performance) : null;
     const _pwbReadOwnPages=async urls=>(await Promise.all(urls.map(async url=>{
       try{
+        if(clickReview){
+          const read=await _pwbFallbackReader(url,{timeout:8000,redirects:3,limit:require('./growth-public-html-reader.cjs').RESEARCH_HTML_LIMIT});
+          const own=_pwbQuality.ownPageFromRead(url,read,require('./gsc-report/site-audit.cjs').isBotCheck);
+          if(own) clickReview.own(own.url,read.html);
+          return own;
+        }
         return await _pwbQuality.readOwnPage(url,_pwbFallbackReader,require('./gsc-report/site-audit.cjs').isBotCheck);
       }catch{return null}
     }))).filter(Boolean);
@@ -62132,10 +62139,11 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
     }
 
     _pwbStage='competitor_scrape';_pwbReport();
-    const top10 = (publicBrief?.growthContext ? serpUrls.slice(0,10) : serpUrls)
+    const top10 = (publicBrief ? serpUrls.filter(r=>r.rank>=1 && r.rank<=10).slice(0,10) : serpUrls)
       .filter(r => !/youtube\.com|reddit\.com|facebook\.com|linkedin\.com|twitter\.com|x\.com|pinterest\.|quora\.com|instagram\.com|tiktok\.com/i.test(r.url))
       .slice(0, _pwbNetworkFastLane ? 5 : 10);
     const compScrapes = await Promise.all(top10.map(e => readResearchPage(e.url, 6000)));
+    if(clickReview) clickReview.search(serpUrls,top10,compScrapes,_pwbOwnOrigin);
     const _detectSchema = h => Array.from(new Set(((h || '').match(/"@type"\s*:\s*"([^"]+)"/g) || []).map(x => x.replace(/.*"([^"]+)"$/, '$1')))).slice(0, 6);
     const compSummary = top10.map((e, i) => {
       const sc = compScrapes[i] || {};
@@ -62337,8 +62345,10 @@ Return ONLY valid JSON, no markdown, no preamble.
 
     const _pwbDecisionEvidence={serp_formats:_observedFormats,first_party_offers:_pwbOwnOffers,
       existing_page:_pwbSameContent?.url||null,missing_information:_pwbMissingInfo,overlapping_create:_pwbOverlappingPlan};
+    const clickPrompt=clickReview ? clickReview.prompt(publicBrief.targetUrl || _pwbSameContent?.url) : '';
     const finalPrompt = prompt + '\n\nPRE-PUBLICATION AI WRITING RESEARCH:\n' + _pwbAiWritingPrompt + '\n\nFINAL TREATMENT CONTRACT (supersedes the narrower enum in the JSON example): content_decision.recommended_treatment MUST be one of OPTIMIZE_EXISTING_PAGE, EXPAND_EXISTING_PAGE or CREATE_NEW_PAGE. For OPTIMIZE_EXISTING_PAGE also return preserve_sections and surgical_changes [{"where":"exact current location","change":"focused change","why":"evidence","complete_when":"observable result"}]. For EXPAND_EXISTING_PAGE return preserve_sections and use page_blueprint only for justified additions. Never turn either existing-page mode into a full rewrite.' + '\n\nACTUAL GOOGLE SERP REQUEST SCOPE: '+JSON.stringify({country:_pwbSerpMarket.gl,language:_pwbSerpMarket.hl,requested_location:_pwbSerpLocation||null,location_applied:!!_pwbSerpLocation})+'; observed SERP URLs are from this request, not verified rankings for every city. Do not claim a different locale was searched.'
       + '\n\nWEBSITE AND DECISION EVIDENCE: ' + JSON.stringify(_pwbDecisionEvidence)
+      + clickPrompt
       + _pwbExpert.promptBlock(_pwbExpertInput)
       // Free Growth (owner 2026-12-16): the brief is for the checked page, with what Growth checked and the GRAAF findings.
       + (publicBrief&&publicBrief.growthContext?require('./growth-free/complete-brief.cjs').promptBlock(publicBrief.growthContext, _pwbOwnPages.find(p=>p.url===publicBrief.targetUrl)?.text):'')
@@ -62437,6 +62447,7 @@ Return ONLY valid JSON, no markdown, no preamble.
         const primary=_compactModels[0];
         const fallback=_compactModels[1]||primary;
         const _fullPrompt=_langPrefix(language)+compactPrompt+'\n\nWEBSITE AND DECISION EVIDENCE: '+JSON.stringify(_pwbDecisionEvidence)
+          + (/^part[123]|meta|competitor|quality_core/i.test(label) ? clickPrompt : '')
           +'\nUse only verified first-party capabilities. Competitors are research only. Preserve observed pricing policy and require review when evidence is missing.';
         const body={contents:[{parts:[{text:_fullPrompt}]}],generationConfig:{temperature:0.18,maxOutputTokens:maxTokens,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}};
         const started=Date.now();
@@ -62510,7 +62521,8 @@ Return these implementation fields when supported: meta_package, opening_passage
 Rules: direct answers 40-60 words. Answer EVERY REAL PAA supplied above as {q,a}; if Google supplied fewer than 5, do not invent fake PAA questions. faq_questions may add natural non-PAA FAQs when useful. quick_facts should contain 4-8 useful non-invented facts derived from supplied research. action_plan should contain at least 3 concrete non-empty actions. Never invent facts, URLs, statistics or credentials. For OPTIMIZE/EXPAND keep changes surgical. If a field cannot be completed cleanly in this response, omit it rather than inventing filler; the server quality-completion stage will repair missing fields separately.`;
 
       const _part1=await _compactCall('part1_decision_strategy',_decisionPrompt,3200,['content_decision','top10_gap','recommended_title_h1','recommended_structure','must_cover_entities','entity_strategy','evidence','balance','use_cases','conclusion','confidence']);
-      const _part2=_part1.ok ? await _compactCall('part2_evidence',_evidencePrompt,3400,['ai_overview_status','ai_systems_analysis','competitor_insights','citation_targets','beat_number1_instructions','fact_safety']) : {ok:false,error:'not run because part 1 failed',status:0,attempts:0,model:''};
+      const clickPlan=clickReview && _part1.ok ? '\nOUR PROPOSED H1 AND PLAN (not published): '+JSON.stringify([_part1.obj.recommended_title_h1,_part1.obj.recommended_structure]).slice(0,1800) : '';
+      const _part2=_part1.ok ? await _compactCall('part2_evidence',_evidencePrompt+clickPlan,3400,['ai_overview_status','ai_systems_analysis','competitor_insights','citation_targets','beat_number1_instructions','fact_safety']) : {ok:false,error:'not run because part 1 failed',status:0,attempts:0,model:''};
       if(_part2.ok){
         const _ins=Array.isArray(_part2.obj.competitor_insights)?_part2.obj.competitor_insights:[];
         const _byRank=new Map(_ins.map(function(x){return [Number(x&&x.rank||0),x||{}];}));
@@ -62520,7 +62532,7 @@ Rules: direct answers 40-60 words. Answer EVERY REAL PAA supplied above as {q,a}
         });
         delete _part2.obj.competitor_insights;
       }
-      const _part3=(_part1.ok&&_part2.ok) ? await _compactCall('part3_implementation',_implementationPrompt,5200,['meta_package','opening_passage','page_blueprint','action_plan']) : {ok:false,error:'not run because an earlier part failed',status:0,attempts:0,model:''};
+      const _part3=(_part1.ok&&_part2.ok) ? await _compactCall('part3_implementation',_implementationPrompt+clickPlan+(clickReview?'\nPrioritize the original gain over #1: '+JSON.stringify(_part2.obj.beat_number1_instructions||[]).slice(0,900):''),5200,['meta_package','opening_passage','page_blueprint','action_plan']) : {ok:false,error:'not run because an earlier part failed',status:0,attempts:0,model:''};
       _pwbGeminiAttempts=(_part1.attempts||0)+(_part2.attempts||0)+(_part3.attempts||0);
       _pwbGeminiTimedOut=!!(_part1.timed_out||_part2.timed_out||_part3.timed_out);
       _pwbGeminiNetworkFailure=!_part1.ok||!_part2.ok||!_part3.ok;
@@ -63726,6 +63738,8 @@ ${sourceText}`;
      status:serpUrls.length?'SERP_RESULTS_RECEIVED':'NO_READABLE_SERP_RESULTS',
      note:'This is the location requested from Serper, not independent proof of rankings across an entire state.'};
     Object.assign(brief.generation_usage,_pwbUsageSnapshot());
+    delete brief.click_review;
+    if(clickReview) brief.click_review=clickReview.report(_schemaTarget?.url,brief);
     if(!brief.ai_quality_check.ready_for_generation){
       const _missingFinal=Array.isArray(brief.ai_quality_check.missing)?brief.ai_quality_check.missing:[];
       const _outlineWhy=brief.ai_quality_check&&brief.ai_quality_check.details&&brief.ai_quality_check.details.definitive_outline;
