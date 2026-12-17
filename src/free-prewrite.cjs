@@ -406,7 +406,20 @@ const ownerBriefId = req => { const v = String(req.query?.owner_id || ''); retur
 const escHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Plain status for the owner list (owner 2026-12-11: "waarom op open en sommigen op finished"): "open" is a finished brief;
 // with a website it still waits for approval, research only has nothing left to do.
+// Reassess archived research-only results on read, without opening any approval or publication path.
+function researchQuestions(row) {
+  const b=row.brief_json,check=b?.ai_quality_check;
+  if(row.status!=='failed'||row.public_site!==null||!b?.content_decision||check?.ready_for_generation!==false||
+     !Array.isArray(check.missing)||!check.missing.includes('paa_answers')||
+     !Array.isArray(check.unanswered_questions)||!check.unanswered_questions.length)return null;
+  const {required,optional}=require('./prewrite-recovery.cjs').classifyQuestions(check.unanswered_questions,row.keyword,b);
+  if(!optional.length)return null;
+  const missing=check.missing.filter(key=>key!=='paa_answers'||required.length);
+  return {...check,missing,unanswered_questions:required,optional_questions:[...new Set([...(check.optional_questions||[]),...optional])],
+    paa_answers:required.length===0,ready_for_generation:!missing.length,...(!missing.length?{readiness_score:100}:{})};
+}
 function ownerStatus(row) {
+  if(researchQuestions(row)?.ready_for_generation)return ['done','Done'];
   if (row.status === 'generating') return ['running', 'Running'];
   if (row.status === 'open') return row.public_site ? ['ready', 'Ready to approve'] : ['done', 'Done'];
   if (row.status === 'approved') return ['approved', 'Approved'];
@@ -522,16 +535,18 @@ function view(row, strip) {
   // Rules, reasons and intent labels in the brief's language (owner 2026-12-14: English warnings in a Dutch report).
   require('./prewrite-research-only.cjs').localizeReport(brief);
   let target, instructions, growth_url;
-  let quality = row.status === 'failed' ? notPassed(row.brief_json) : null;
+  const revised=researchQuestions(row);
+  if(revised)brief.ai_quality_check=revised;
+  let quality = row.status === 'failed' ? notPassed(brief) : null;
   if (!row.public_site) {
     // Research only: readable whenever a brief was made (open, or made but not passed); otherwise the failure is shown.
-    const made = ['open', 'approved', 'published'].includes(row.status) || quality;
+    const made = ['open', 'approved', 'published'].includes(row.status) || quality || revised?.ready_for_generation;
     if (made) {
       const lang = Object.hasOwn(researchTexts, row.language) ? row.language : 'en';
       target = { mode: 'RESEARCH', url: researchPath(brief, row.keyword) };
       instructions = require('./prewrite-research-only.cjs').researchInstructions(brief, researchTexts[lang].instructions);
     }
-    return { status: row.status, language: row.language, research_only: true, target, instructions, brief, website: null, keyword: row.keyword, region: row.region,
+    return { status: revised?.ready_for_generation ? 'open' : row.status, language: row.language, research_only: true, target, instructions, brief, website: null, keyword: row.keyword, region: row.region,
       ...(made ? { editor_brief: require('./prewrite-quality.cjs').writerBrief(brief), research_note: researchTexts[Object.hasOwn(researchTexts, row.language) ? row.language : 'en'].note } : {}),
       ...(made && quality ? { not_passed: quality } : {}),
       ...(row.status === 'failed' && !made ? { failure: publicFailure(storedFailure) } : {}) };
@@ -876,10 +891,14 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
   async function ownerBriefs() {
     const { rows } = await pool.query(`SELECT id,created_at,keyword,language,region,public_site,status,published_url,
       CASE WHEN status='failed' THEN brief_json->'ai_quality_check' END AS ai_quality_check,
+      CASE WHEN status='failed' THEN brief_json->'customer_question' END AS customer_question,
+      CASE WHEN status='failed' THEN brief_json#>>'{prewrite_ai_answer_research,ai_question,text}' END AS ai_question_text,
+      CASE WHEN status='failed' THEN brief_json#>>'{ai_system_evidence,ai_question}' END AS evidence_question,
       CASE WHEN status='failed' THEN brief_json->'content_decision' END AS content_decision
       FROM prewrite_briefs WHERE public_access_hash IS NOT NULL AND client_id IS NULL ORDER BY created_at DESC LIMIT 500`);
     return rows.map(row => {
-      const [state, label] = ownerStatus({ ...row, brief_json: { ai_quality_check: row.ai_quality_check, content_decision: row.content_decision } });
+      const [state, label] = ownerStatus({ ...row, brief_json: { ai_quality_check: row.ai_quality_check, content_decision: row.content_decision,
+        customer_question:row.customer_question,prewrite_ai_answer_research:{ai_question:{text:row.ai_question_text}},ai_system_evidence:{ai_question:row.evidence_question} } });
       return { id: Number(row.id), created_at: new Date(row.created_at).toISOString(), keyword: row.keyword, language: row.language,
         region: row.region, website: row.public_site || null, status: row.status, status_label: label, state, published_url: row.published_url || null, open_url: ownerOpenUrl(row) };
     });
