@@ -2422,6 +2422,8 @@ function registerFreeGrowth(app,pool,{completeBrief=null,config=freeGrowthConfig
   if(!scans.length){try{const scan=await (engineDeps.contentScan||defaultContentScan)(row.url);if(scan&&Array.isArray(scan.recommendations)){scans=[scan];await storage.appendContentScore(pool,{checkId:row.id,result:scan}).catch(()=>{})}}catch(e){}}
   const ctx=completeBriefMod.growthContext({url:row.url,searchTerm:searchTermOf(row),customerQuestion:cq,aiQuestion:aq&&aq.text,priorities,scan:scans[scans.length-1]||null});
   const keyword=cq||searchTermOf(row);
+  const latest=await gscFor(row).then(g=>g.latest).catch(()=>null);
+  ctx.performance=require('../prewrite-click-review.cjs').verifiedPerformance(latest,keyword);
   const started=await require('../free-prewrite.cjs').startGrowthBrief(pool,{generate:completeBrief.generate,...(completeBrief.discover?{discover:completeBrief.discover}:{}),
    ...(completeBrief.fetchAiAnswer?{fetchAiAnswer:completeBrief.fetchAiAnswer,aiEnv:completeBrief.aiEnv||{}}:{}),
    checkId:row.id,url:row.url,keyword,language:briefLangOf(row),region:briefRegionOf(row),
