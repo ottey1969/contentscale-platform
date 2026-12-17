@@ -592,8 +592,8 @@
       details.append(...Array.from(box.childNodes).slice(start));
       box.append(details);
     }
-    const comparisonsStart=box.childNodes.length;
     const competitors = arr(b.competitor_table).filter(c => c && (c.what_they_have || c.the_gap || c.what_to_add));
+    const comparisonsStart=box.childNodes.length;
     if (competitors.length) {
       section(ranked?tr('Content comparison by position','Inhoud vergelijken per positie','Comparación de contenido por posición'):t.competitors);
       if(ranked){
@@ -690,7 +690,7 @@
       }
     }
     // Free Growth puts the AI citation gaps first, right after the decision (owner 2026-12-16: "met nadruk op ai en citation gaps").
-    foldResearch(comparisonsStart);
+    foldResearch(competitors.length === 1 ? aiFrom : comparisonsStart);
     if (result.growth) { const moved = Array.from(box.childNodes).slice(aiFrom); aiAnchor.after(...moved); }
     aiAnchor.remove();
     const links = arr(b.internal_link_targets).filter(x => x && x.link_to);
