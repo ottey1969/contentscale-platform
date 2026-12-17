@@ -685,8 +685,8 @@
         addText(box, 'h4', x.q);
         if (!str(x.a)) return;
         addText(box, 'p', x.a);
-        const evidence = arr(b.paa_source_review).find(item => item?.question === x.q);
-        if (evidence?.excerpt && /^https:[/][/]/i.test(evidence.url)) {
+        for (const evidence of arr(b.paa_source_review).filter(item => item?.question === x.q).slice(0,2)) {
+          if (!evidence.excerpt || !/^https:[/][/]/i.test(evidence.url)) continue;
           addText(box,'p',tr('Source for review','Bron ter controle','Fuente para revisar') + ' — ' + evidence.url).className='url';
           addText(box,'p',evidence.excerpt).className='note';
         }

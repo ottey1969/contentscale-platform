@@ -19,13 +19,18 @@ function coverage(meta, candidates, checked, limit, verified) {
 }
 
 // IDs belong to the submitted questions. Never let a generated rewrite replace a question or an earlier answer.
-function mergeAnswers(existing, questions, rows, context, sources = {}) {
+function mergeAnswers(existing, questions, rows, context, sources = {}, lang = "en") {
   const result = Array.isArray(existing) ? existing.slice() : [];
   const used = new Set();
   const numbers = s => s.match(/\d+(?:[.,]\d+)*%?/g) || [];
   for (const row of Array.isArray(rows) ? rows : []) {
     const id = row?.id;
     if (!Number.isInteger(id) || !questions[id-1] || used.has(id)) continue;
+    if (preference(questions[id-1])) {
+      const pair = comparison(questions[id-1],row.choices,sources[id-1],lang);
+      if (pair) { result.push(pair); used.add(id); }
+      continue;
+    }
     if (typeof row.a !== 'string' || typeof row.support !== 'string') continue;
     const a = row.a.trim(), support = row.support.trim();
     if (!a || /^insufficient_data$/i.test(a) || support.length < 8) continue;
@@ -68,7 +73,11 @@ async function questionSources(questions, search, read) {
   const selected = questions.map((q,i)=>({q,i})).sort((a,b)=>Number(safety(b.q))-Number(safety(a.q))).slice(0,3);
   const sources = {};
   await Promise.all(selected.map(async ({q,i}) => {
-    const urls = await search(q,safety(q)).catch(()=>[]);
+    const compare = preference(q);
+    const suffix = /mooiste|leukste|fijnste/i.test(q) ? 'toerisme activiteiten' :
+      /más /i.test(q) ? 'turismo oficial actividades' : 'official tourism activities';
+    const query = compare ? q.replace(preferenceWords,'') + ' ' + suffix : q;
+    const urls = await search(query,safety(q)).catch(()=>[]);
     const valid = [...new Set(urls)].filter(u=>{
       try {
         const link = new URL(u);
@@ -83,10 +92,20 @@ async function questionSources(questions, search, read) {
       const page = await cache.get(url);
       if (!page?.text || page.url !== url) continue;
       const words = q.toLowerCase().match(/[\p{L}]{4,}/gu) || [];
-      const chunks = page.text.replace(/\s+/g,' ').match(/.{1,650}/gu) || [];
-      const score = s => 3*matches(s) + words.filter(w=>s.toLowerCase().includes(w)).length;
-      const text = chunks.sort((a,b)=>score(b)-score(a)).slice(0,2).join('\n');
+      const body = page.text.replace(/\s+/g,' ');
+      const chunks = body.match(/.{1,650}/gu) || [];
+      const score = s => (compare && /\b(music|culture|hiking|trails|beaches|watersports|muziek|cultuur|wandelen|stranden|música|cultura|senderismo|playas)\b/i.test(s) ? 4 : 0) + 3*matches(s) + words.filter(w=>s.toLowerCase().includes(w)).length;
+      // Keep the place and its attraction together even across a chunk boundary.
+      const feature = compare && /\b(music|hiking|trails|beaches|water sports|muziek|wandelen|stranden|música|senderismo|playas)\b/i.exec(body);
+      const start = feature ? Math.max(0,feature.index-430) : 0;
+      const text = feature ? body.slice(start,start+1300) :
+        chunks.sort((a,b)=>score(b)-score(a)).slice(0,2).join('\n');
       if (!score(text)) continue;
+      if (compare) {
+        if (!sources[i]) sources[i]={url,text,others:[]};
+        else sources[i].others.push({url,text});
+        continue;
+      }
       if (!sources[i] || matches(text)>matches(sources[i].text)) sources[i]={url,text};
       if (!safety(q) || matches(text)===names.length) break;
     }
@@ -95,3 +114,38 @@ async function questionSources(questions, search, read) {
 }
 module.exports.extendStats = extendStats;
 module.exports.questionSources = questionSources;
+// Preference comparisons require evidence for the individual options, never for a universal winner.
+const preferenceWords = /\b(nicest|prettiest|most beautiful|mooiste|leukste|fijnste|más bonit[ao]|más hermos[ao])\b/iu;
+function preference(q) {
+  return !safety(q) && preferenceWords.test(q) &&
+    /\b(islands?|eiland(?:en)?|islas?|cities|city|stad|steden|ciudad(?:es)?|beaches|beach|strand(?:en)?|playas?)\b/i.test(q);
+}
+
+function comparison(q, choices, source, lang) {
+  if (!Array.isArray(choices) || !source) return null;
+  const pages = [source,...(source.others || [])];
+  const references = [], options = [], interests = [];
+  const norm = s => s.normalize('NFC').toLowerCase().replace(/\s+/g,' ').trim();
+  for (const choice of choices.slice(0,4)) {
+    if (![choice?.name,choice?.interest,choice?.support].every(v=>typeof v==='string' && v.trim())) continue;
+    const name=choice.name.trim(), interest=choice.interest.trim(), support=choice.support.trim();
+    if (name.length>60 || interest.length>80 || support.length<12 || support.length>450) continue;
+    if (/https?:|[\d<>]|[!?]/i.test(name+interest) || preferenceWords.test(interest)) continue;
+    const page = pages.find(p=>p.text.includes(support));
+    if (!page || !norm(support).includes(norm(name)) || !norm(support).includes(norm(interest))) continue;
+    if (options.some(n=>norm(n)===norm(name)) || interests.some(i=>norm(i)===norm(interest))) continue;
+    options.push(name);
+    interests.push(interest);
+    references.push({url:page.url,excerpt:support});
+    if (options.length===2) break;
+  }
+  if (options.length!==2) return null;
+  const [a,b]=options, [x,y]=interests;
+  const answers={
+    en:`Choose ${a} for ${x}. Consider ${b} if you prefer ${y}.`,
+    nl:`Kies ${a} voor ${x}. Voor ${y} past ${b} beter bij je.`,
+    es:`Elige ${a} si buscas ${x}. Si prefieres ${y}, considera ${b}.`
+  };
+  return {q,a:answers[lang]||answers.en,references};
+}
+module.exports.preference = preference;
