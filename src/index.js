@@ -62763,7 +62763,8 @@ ${claimsBlock.slice(0,2400)}`;
       }catch(_re){console.warn('[prewrite-brief] parse retry failed:',String(_re&&_re.message||_re).slice(0,160));}
     }
     brief=_pwbParsed.obj;
-    const proposedBasis=brief?.answer_basis;
+    let proposedBasis=brief?.answer_basis;
+    if(brief) delete brief.opening_review_needed;
     if(brief) delete brief.answer_basis;
     if(brief&&_pwbParsed.how&&_pwbParsed.how!=='as_is')console.log('[prewrite-brief] JSON recovered: '+_pwbParsed.how+' | finish='+_pwbFinish);
     if (!brief) return res.status(502).json({
@@ -62951,6 +62952,31 @@ ${claimsBlock.slice(0,2400)}`;
     // verified generated answer rather than making another model invent equivalent copy.
     if(!brief.opening_passage.direct_answer && brief.ai_answer && String(brief.ai_answer.direct_answer||'').trim()){
       brief.opening_passage={direct_answer:String(brief.ai_answer.direct_answer).trim(),why_it_wins:'A concise, self-contained answer placed first makes the page easier for readers and answer systems to extract and understand.'};
+    }
+    // Repair before the ordinary brand, fact and publication checks.
+    if(answerGuide){
+      const answer=String(brief.opening_passage.direct_answer||'');
+      const observations=_pwbAiResearch?.observations;
+      if(answerGuide.generic.test(answer) || !answerGuide.resolve(proposedBasis,answer,top10,compScrapes,observations)){
+        proposedBasis=null;
+        const fixed=await answerGuide.recover({keyword,answer,pages:top10,scrapes:compScrapes,observations},async prompt=>{
+          const label='opening_evidence';
+          if(!geminiKey || _pwbSkipForBudget(label))return null;
+          const text=_langPrefix(language)+_pwbLanguage.contract(language)+prompt;
+          const start=Date.now();
+          _pwbUsage.attempted_calls+=1;
+          const response=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text}]}],
+            generationConfig:{temperature:0,maxOutputTokens:650,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}},_pwbBriefPrimary,_pwbBriefFallback,1,false);
+          if(!response?.ok)return null;
+          _pwbRecordUsage(label,response.modelUsed||_pwbBriefPrimary,response.data,{prompt_chars:text.length,max_output_tokens:650,elapsed_ms:Date.now()-start});
+          return extractJsonFromText(response.data.candidates[0].content.parts.map(x=>x.text||'').join(''));
+        });
+        if(fixed){
+          proposedBasis=fixed.basis;
+          brief.opening_passage={direct_answer:fixed.answer,why_it_wins:fixed.basis.why};
+          _pwbQuality.alignOpening(brief);
+        }
+      }
     }
     brief.quick_facts=_pwbNormQuickFacts(brief.quick_facts);
     // v496: Quick Facts may reuse already-generated, later fact-scrubbed key takeaways instead of
@@ -63820,6 +63846,7 @@ ${sourceText}`;
     if(answerGuide){
       const basis=answerGuide.resolve(proposedBasis,brief.opening_passage?.direct_answer,top10,compScrapes,_pwbAiResearch?.observations);
       if(basis) brief.answer_basis=basis;
+      else brief.opening_review_needed=true;
     }
     delete brief.click_review;
     if(clickReview) brief.click_review=clickReview.report(_schemaTarget?.url,brief);
