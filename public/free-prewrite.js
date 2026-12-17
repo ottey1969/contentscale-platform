@@ -694,6 +694,14 @@
       });
       if (ideas.length) { addText(box, 'h4', t.faqIdeas); list(ideas); }
     }
+    const optional = arr(b.ai_quality_check?.optional_questions);
+    if (optional.length) {
+      section(tr('Optional questions outside the main topic','Optionele vragen buiten het hoofdonderwerp','Preguntas opcionales fuera del tema principal'));
+      list(optional);
+      addText(box,'p',tr('No supported recommendation was found. These questions can be left out.',
+        'Er is geen onderbouwde aanbeveling gevonden. Je kunt deze vragen weglaten.',
+        'No se encontró una recomendación fundamentada. Puedes omitir estas preguntas.')).className='note';
+    }
     const ev = b.evidence || {};
     const leads = arr(b.ai_source_leads).map(x => typeof x === 'string' ? x : x && x.url).filter(u => /^https:[/][/]/i.test(String(u || '')));
     if (arr(ev.trust_signals).length || str(ev.experience_to_include) || leads.length) {

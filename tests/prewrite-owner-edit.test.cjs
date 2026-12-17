@@ -97,3 +97,25 @@ test('only the signed-in owner can start a correction by id without the original
   assert.equal(generated[0].intentOverride,'commercial');
   assert.equal(generated[0].seedRevision.original_seed,'Example');
 });
+test('existing research-only brief: optional island question stays visible without rewriting the report',{skip:!chromium,timeout:30000},async t=>{
+  const {base,cookie,row,request}=await make(t);
+  const q='Which is the nicest Cape Verde island?';
+  row.keyword='mindelo cape verde things to do';
+  const check=row.brief_json.ai_quality_check;
+  Object.assign(check,{missing:['paa_answers'],unanswered_questions:[q],paa_answers:false});
+  const browser=await chromium.launch();
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  page.setDefaultTimeout(3500);
+  await page.context().addCookies([{name:'gf_admin',value:cookie,url:base}]);
+  await page.goto(base+'/free-pre-write/r?lang=en&owner_id=120');
+  await page.locator('#owner-edit').waitFor();
+  assert.ok(await page.locator('#not-passed').isHidden());
+  assert.match(await page.locator('#brief-readable').innerText(),/Optional.*\n.*nicest Cape Verde island/i);
+  assert.equal(row.status,'failed');
+  assert.equal(check.ready_for_generation,false);
+  check.unanswered_questions.push('How safe is Mindelo?');
+  const report=await (await request('result?owner_id=120')).json();
+  assert.deepEqual(report.not_passed.missing,['paa_answers']);
+  assert.deepEqual(report.brief.ai_quality_check.unanswered_questions,['How safe is Mindelo?']);
+});
