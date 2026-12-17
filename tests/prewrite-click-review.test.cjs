@@ -76,3 +76,10 @@ test('invalid or absent metrics never imply zero clicks',()=>{
  latest.search_term_row.impressions=0;
  assert.equal(verifiedPerformance(latest,'tea'),null);
 });
+test('Mindelo: editorial evidence excludes signup and follower headings',()=>{
+ const c=createReview(),item=page(1,'Exploring Mindelo');
+ c.search([item],[item],[{...read,fullHtml:'<h1>Mindelo</h1><h2>Join my Behind the Scenes newsletter</h2><h2>Join 51,795 followers…</h2><h2>Fish market</h2>'}],'');
+ assert.deepEqual(c.report(null,brief).rows[0].html.headings,['Fish market']);
+ assert.match(c.prompt(),/reader decision/i);
+ assert.match(c.prompt(),/when/i);
+});

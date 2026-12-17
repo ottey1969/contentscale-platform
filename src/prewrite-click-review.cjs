@@ -14,6 +14,9 @@ function verifiedPerformance(latest,keyword){
   const valid=dates.every(d=>typeof d==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d));
   return {...(valid?{period:dates.join(' – ')}:{}),impressions,clicks,position:Number.isFinite(position)&&position>0?position:null};
 }
+function editorialHeading(text){
+  return !/^(?:join|subscribe|sign up|meld je|schrijf je|suscríbete|únete).{0,90}(?:newsletter|followers|subscribers|nieuwsbrief|volgers|boletín|seguidores)|^(?:newsletter|nieuwsbrief|boletín|follow us|síguenos|volg ons)$/i.test(plain(text));
+}
 function extract(html){
   if(!html || isBotCheck(html)) return null;
   const data={title:'',description:'',h1:'',headings:[]};
@@ -34,7 +37,7 @@ function extract(html){
         if(child.nodeName==='#text') text+=' '+child.value;
         else if(!['script','style','svg'].includes(child.tagName)) q.push(...[...(child.childNodes||[])].reverse());
       }
-      if(tag==='h2'){ if(plain(text) && data.headings.length<6) data.headings.push(plain(text,120)); }
+      if(tag==='h2'){ if(plain(text) && editorialHeading(text) && data.headings.length<6) data.headings.push(plain(text,120)); }
       else if(!data[tag]) data[tag]=plain(text);
     }
     for(let i=children.length-1;i>=0;i--) stack.push(children[i]);
@@ -75,9 +78,9 @@ function createReview(performance=null){
         htmlTitle:r.html?.title,metaDescription:r.html?.description,headings:r.rank===1?r.html?.headings:undefined}))})+
       '\nStart with our verified page or proposed outline for new content. Never attribute a proposed section to a live page. '+
       'Compare against actual organic #1 first if relevant, then each supplied rank. Keep rank numbers. A snippet is not the page description. '+
-      'For competitor_table or competitor_insights, state the specific strength, contrast our coverage in the_gap and give a distinct, useful addition with placement and required proof in what_to_add. '+
+      'For competitor_table or competitor_insights use BODY evidence only. In what_they_have paraphrase a concrete detail from that rank and identify the relevant section. In the_gap state which reader decision remains unresolved in the excerpt and compare it with our own plan. Never claim absence across a whole page from an excerpt or snippet. In what_to_add use one compact string with short localized labels for What, Why, Where and When. Name one concrete addition, the decision it helps, the exact proposed heading and the situation in which it matters. Specify what to verify before publication. No generic requests for longer or more exhaustive lists. If there is no supported content gap leave the addition empty. '+
       'In beat_number1_instructions give the specific click reason and where the draft must deliver it. Include a tradeoff that helps this audience decide. If #1 is ours or irrelevant, preserve strengths and do not force a competitor gap. '+
-      'If body unavailable assess visible search copy only. Never infer why Google ranked or an AI cited a source. '+
+      'When only a title or snippet is available, use it only for metadata analysis and leave content fields empty. Never infer why Google ranked or an AI cited a source. '+
       'For each checked AI system contrast our answer with its actual answer and named sources. In citation_needs give one uncovered question, where to answer it and what first-party evidence would help. Never invent citations. '+
       'For meta_package.seo_title and meta_description write ONE original pair in the requested language. Lead with query intent and a specific benefit missing from common top-ten promises. Use the description to answer a remaining decision question. Deliver the promise in the opening and outline. Never copy competitor wording, facts, numbers or credentials. No invented claims or traffic predictions.'+
       (performance?.clicks===0?' Verified impressions with zero clicks. Test intent and differentiation. Visibility and result layout are alternative explanations.':'');
