@@ -289,7 +289,7 @@
     const pairs = (rows, parent = box) => { const dl = document.createElement('dl'); for (const [k, v] of rows) if (k && v) { addText(dl, 'dt', k); addText(dl, 'dd', v); } if (dl.children.length) parent.append(dl); };
     const list = (items, ordered, parent = box) => { const el = document.createElement(ordered ? 'ol' : 'ul'); for (const item of items) if (item) addText(el, 'li', item); if (el.children.length) parent.append(el); return el; };
     const textOf = x => typeof x === 'string' ? x : (x && (x.name || x.text || x.value || x.title || x.url || x.question || x.q)) || '';
-    const create = !result.growth && String(b.content_decision?.recommended_treatment || '').toUpperCase() !== 'EXPAND_EXISTING_PAGE';
+    const create = !result.growth && !/^(EXPAND|OPTIMI[SZ]E)_EXISTING_PAGE$/i.test(b.content_decision?.recommended_treatment || '');
     section(t.decision);
     pairs([[create ? t.create : t.expand, result.target?.url || '']]);
     // What a reader would stumble over, right after the decision (owner 2026-12-14, "Kwaliteit + presentatie").
@@ -316,6 +316,123 @@
         warn.append(ul);
       }
       box.append(warn);
+    }
+    const tr=(en,nl,es)=>({nl,es})[String(result.language||lang).slice(0,2)]||en;
+    const review=b.click_review;
+    const angles={
+      price:tr('price','prijs','precio'),example:tr('example','voorbeeld','ejemplo'),
+      compare:tr('comparison','vergelijking','comparación'),steps:tr('steps','stappen','pasos'),
+      time:tr('time needed','doorlooptijd','plazo')
+    };
+    const namesOf=keys=>arr(keys).map(k=>angles[k]).filter(Boolean).join(', ');
+    const firstAnswer=str(b.opening_passage?.direct_answer)||str(b.ai_answer?.direct_answer);
+    const proposed=b.meta_package||{};
+    const ourSide=()=>pairs([
+      [tr('Current headings','Huidige koppen','Encabezados actuales'),[review.own?.h1,...arr(review.own?.headings)].filter(Boolean).slice(0,4).join(' · ')],
+      [tr('Our proposed answer','Ons voorgestelde antwoord','Nuestra respuesta propuesta'),firstAnswer||proposed.h1||b.recommended_title_h1]
+    ]);
+    if(review && Array.isArray(review.rows)){
+      const rows=review.rows;
+      const aligned=!(result.growth || b.growth_context) ||
+        (b.growth_audience_check?.same_audience===true && b.growth_context?.target_fit?.state!=='page_other_topic' && !!review.own);
+      const lead=rows.find(r=>r.rank===1);
+      const gap=arr(b.competitor_table).find(c=>Number(c.rank)===1);
+      const unavailable=tr('Not verified','Niet geverifieerd','Sin verificar');
+      const missing=tr('Not found in HTML','Niet in HTML gevonden','No encontrado en el HTML');
+      const field=(row,key)=>row.html?(row.html[key]||missing):unavailable;
+      const clean=v=>/^(insufficient_data|analysis unavailable|page body could not)/i.test(str(v))?'':str(v);
+      section(tr('Why choose this result?','Waarom op dit resultaat klikken?','¿Por qué elegir este resultado?'));
+      const p=review.performance;
+      const scope=b.search_scope;
+      if(scope?.query) addText(box,'p',[scope.query,scope.country,scope.language].filter(Boolean).join(' · '));
+      if(result.growth || b.growth_context){
+        if(p){
+          const ctr=(100*p.clicks/p.impressions).toLocaleString(lang,{maximumFractionDigits:2})+'%';
+          pairs([[tr('Search Console period','Search Console-periode','Periodo de Search Console'),p.period],
+            [tr('Impressions · clicks · CTR · average position','Vertoningen · klikken · CTR · gemiddelde positie','Impresiones · clics · CTR · posición media'),
+             [p.impressions,p.clicks,ctr,p.position??'—'].join(' · ')]]);
+          if(!p.clicks) addText(box,'p',tr('No clicks. Check visibility by device and intent before testing the title. Compare similar positions over equal periods.',
+            'Geen klikken. Controleer eerst zichtbaarheid per apparaat en zoekintentie. Test daarna de titel en vergelijk gelijke periodes bij vergelijkbare posities.',
+            'Sin clics. Revisa visibilidad por dispositivo e intención. Prueba el título y compara periodos iguales con posiciones similares.'));
+        } else addText(box,'p',tr('Comparison based on visible results only.','Vergelijking op basis van zichtbare resultaten.','Comparación basada en resultados visibles.'));
+      }
+      if(review.own) pairs([[tr('Current title','Huidige titel','Título actual'),review.own.title||missing],
+        [tr('Current description','Huidige beschrijving','Descripción actual'),review.own.description||missing]]);
+      else if(result.growth || /^(EXPAND|OPTIMI)/.test(b.content_decision?.recommended_treatment||'')) addText(box,'p',tr('Current page not verified.','Huidige pagina niet geverifieerd.','Página actual sin verificar.'));
+      addText(box,'h4',tr('Our proposed search result','Ons voorgestelde zoekresultaat','Nuestro resultado propuesto'));
+      if(proposed.seo_title) addText(box,'strong',proposed.seo_title);
+      if(proposed.meta_description) addText(box,'p',proposed.meta_description);
+      ourSide();
+      addText(box,'h4',tr('Google #1 for this query','Google #1 voor deze zoekopdracht','Google n.º 1 para esta consulta'));
+      if(!lead) addText(box,'p',unavailable);
+      else {
+        pairs([[lead.domain,lead.title||unavailable],[tr('Google snippet','Google-fragment','Fragmento de Google'),lead.snippet],
+          [tr('Observed headings','Waargenomen koppen','Encabezados observados'),[lead.html?.h1,...arr(lead.html?.headings)].filter(Boolean).slice(0,4).join(' · ')]]);
+        if(lead.own) addText(box,'p',tr('Your own domain ranks first. Preserve what works.','Je eigen domein staat bovenaan. Behoud wat werkt.','Tu dominio ocupa el primer puesto. Conserva lo que funciona.'));
+        else if(!lead.readable) addText(box,'p',tr('Only compare the search result. Page content unverified.','Vergelijk alleen het zoekresultaat. Pagina-inhoud niet bevestigd.','Compara solo el resultado. Contenido sin verificar.'));
+        else if(!aligned) addText(box,'p',tr('Verify that our page serves the same audience before applying these ideas.',
+          'Controleer eerst of onze pagina dezelfde doelgroep bedient.','Comprueba primero que la página se dirija al mismo público.'));
+        else if(aligned){
+          pairs([[tr('Strength of #1','Sterk punt van #1','Fortaleza del n.º 1'),clean(gap?.what_they_have)],[tr('Difference','Verschil','Diferencia'),clean(gap?.the_gap)],[t.add,clean(gap?.what_to_add)||clean(b.top10_gap)]]);
+          list(arr(b.beat_number1_instructions).map(textOf).map(clean).filter(Boolean).slice(0,3));
+        }
+      }
+      if(lead && !lead.own && aligned){
+        const leader=arr(review.leader);
+        const baseline=review.own?review.current:review.draft;
+        const toCheck=leader.filter(k=>!arr(baseline).includes(k));
+        const ownEdge=arr(review.draft).filter(k=>!leader.includes(k));
+        pairs([[tr('Our signals','Onze signalen','Nuestras señales'),namesOf(baseline)],
+          [tr('Promised by #1','Belofte van #1','Promesa del n.º 1'),namesOf(leader)],
+          [tr('Check in our content','Controleer in onze inhoud','Revisa en nuestro contenido'),namesOf(toCheck)],
+          [tr('Our angle beyond the #1 snippet','Onze invalshoek buiten het fragment van #1','Nuestro enfoque adicional al fragmento del n.º 1'),namesOf(ownEdge)]]);
+        const tests={
+          price:tr('Show what is included with a worked cost example and its assumptions. Only use verified amounts.',
+            'Laat met een uitgewerkt kostenvoorbeeld zien wat inbegrepen is. Vermeld de aannames en gebruik alleen gecontroleerde bedragen.',
+            'Muestra qué incluye el precio con un ejemplo de coste y sus supuestos. Usa solo importes verificados.'),
+          compare:tr('Compare the options on the same criteria and explain when each is a poor fit.',
+            'Vergelijk opties op dezelfde criteria en laat zien wanneer elke optie afvalt.',
+            'Compara las opciones con los mismos criterios y explica cuándo descartar cada una.'),
+          example:tr('Show an original case with the starting point, method and limits.',
+            'Werk een eigen casus uit met beginsituatie, aanpak en beperkingen.',
+            'Documenta un caso propio con punto de partida, método y límites.'),
+          steps:tr('Include one completed step and a way to check the result.',
+            'Werk één stap volledig uit en laat zien hoe je het resultaat controleert.',
+            'Desarrolla un paso y explica cómo verificar el resultado.'),
+          time:tr('Break the timeline into stages and explain what can delay each one.',
+            'Splits de doorlooptijd uit per fase en benoem wat vertraging veroorzaakt.',
+            'Desglosa los plazos por fase e indica posibles retrasos.')
+        };
+        const test=toCheck[0]||ownEdge[0]||leader[0];
+        if(test) pairs([[tr('Test this improvement','Test deze verbetering','Prueba esta mejora'),tests[test]]]);
+      }
+      const ranks=a=>arr(a).map(n=>'#'+n).join(', ');
+      const duplicates=[review.titleMatches,review.descriptionMatches].map(ranks);
+      if(duplicates.some(Boolean)) pairs([[tr('Rewrite matching title','Herschrijf overeenkomende titel','Reescribe el título coincidente'),duplicates[0]],
+        [tr('Rewrite matching description','Herschrijf overeenkomende beschrijving','Reescribe la descripción coincidente'),duplicates[1]]]);
+      const patterns=arr(review.patterns);
+      const common=patterns.filter(x=>x.ranks.length>=2).map(x=>angles[x.key]+' ('+ranks(x.ranks)+')');
+      const supported=rows.some(r=>!r.own && (r.title||r.snippet)) && aligned ? arr(review.draft).filter(k=>!arr(review.promise).includes(k)&&patterns.some(x=>x.key===k&&!x.ranks.length)):[];
+      const check=arr(review.promise).filter(k=>!arr(review.draft).includes(k));
+      pairs([[tr('Recurring search angles','Terugkerende invalshoeken','Enfoques repetidos'),common.join(' · ')],
+        [tr('Test in the title if supported by the draft','Test in de titel als het concept dit waarmaakt','Prueba en el título si el borrador lo respalda'),namesOf(supported)],
+        [tr('Check that the page delivers this promise','Controleer of de pagina dit waarmaakt','Comprueba que la página cumpla esta promesa'),namesOf(check)]]);
+      section(tr('Top 10 · HTML versus Google','Top 10 · HTML en Google','Top 10 · HTML y Google'));
+      addText(box,'p',tr('Google may rewrite both fields. Matches are wording signals, not proof of ranking or click impact.',
+        'Google kan beide velden herschrijven. Woordoverlap verklaart de ranking of het klikgedrag niet.',
+        'Google puede cambiar ambos campos. Las coincidencias no explican posiciones ni clics.')).className='note';
+      const scroll=document.createElement('div'),table=document.createElement('table'),head=table.insertRow();
+      scroll.className='readable-table';scroll.tabIndex=0;
+      for(const h of ['#','HTML · '+t.title,'HTML · '+t.description,tr('Observed Google result','Waargenomen Google-resultaat','Resultado observado en Google')]) addText(head,'th',h);
+      for(let n=1;n<=10;n++){
+        const r=rows.find(x=>x.rank===n),line=table.insertRow();
+        addText(line,'td','#'+n+' '+(r?.domain||'—'));
+        if(!r){addText(line,'td',tr('Not returned','Niet teruggegeven','Sin resultado')).colSpan=3;continue;}
+        addText(line,'td',field(r,'title'));addText(line,'td',field(r,'description'));
+        const cell=addText(line,'td','');
+        addText(cell,'strong',r.title||unavailable);addText(cell,'div',r.snippet||unavailable);
+      }
+      scroll.append(table);box.append(scroll);
     }
     const strategy = b.growth_context?.strategy;
     if (result.growth && strategy) {
@@ -495,6 +612,7 @@
     const aiFrom = box.childNodes.length;
     if (ai || aioGap.length) {
       section(t.ai);
+      if(review) ourSide();
       const names = { google_aio: 'Google AI Overview / Gemini', chatgpt: 'ChatGPT Search', perplexity: 'Perplexity', claude: 'Claude', copilot: 'Microsoft Copilot' };
       // Why a pasted answer was not used (owner 2026-12-13): the research keeps the reason per system.
       const observed = Object.fromEntries(arr(b.prewrite_ai_answer_research?.observations).map(o => [o && o.engine === 'google' ? 'google_aio' : o && o.engine, o]));
@@ -511,6 +629,12 @@
         if (notUsed) addText(box, 'p', t.aiNotUsed + ': ' + ((t.aiReasons || {})[o.error_reason] || o.error_message || o.error_reason));
         if (checked) {
           if (str(x.answer_summary)) addText(box, 'p', x.answer_summary);
+          if(review){
+            const signals=arr(review.systems?.[key]);
+            if(review.own) pairs([[tr('In the current headings and the AI answer','In de huidige koppen én het AI-antwoord','En los encabezados actuales y en la respuesta de IA'),namesOf(signals.filter(k=>arr(review.current).includes(k)))]]);
+            pairs([[tr('Also in our draft','Ook in ons concept','También en el borrador'),namesOf(signals.filter(k=>arr(review.draft).includes(k)))],
+              [tr('Check coverage in our draft','Controleer in ons concept','Revisar en nuestro borrador'),namesOf(signals.filter(k=>!arr(review.draft).includes(k)))]]);
+          }
           const recommends = arr(x.recommended_companies).map(textOf).join(', ');
           if (recommends) addText(box, 'p', t.recommends + ': ' + recommends);
           // Cited means the own domain among the cited domains or pages; a competitor page is not your site.
