@@ -15,6 +15,9 @@ const TEST_BRIEF = { test_stub: 'TEST reply from the e2e Gemini stub; not a real
   entity_strategy: { primary: ['TEST e1', 'TEST e2'], relationships: [{ subject: 'TEST s', relation: 'TEST r', object: 'TEST o' }, { subject: 'TEST s2', relation: 'TEST r2', object: 'TEST o2' }] },
   evidence: { trust_signals: ['TEST t1', 'TEST t2'], experience_to_include: 'TEST x', official_sources: ['https://example.org/a', 'https://example.org/b', 'TEST AI-only lead — https://example.com/ai-only-lead?utm_source=chatgpt.com'] },
   balance: { limitations: ['TEST limitation'] }, use_cases: [1, 2].map(i => ({ audience: 'TEST audience ' + i, scenario: 'TEST scenario', benefit: 'TEST benefit' })),
+  // Owner 2026-12-18: why each H2 and opportunity beats the results; the passage is invented, so the server must drop it.
+  section_basis: [{ h2: H2[0], kind: 'observed', why: 'TEST why this section', sources: [{ rank: 1, excerpt: 'TEST passage that no ranking page contains anywhere.' }] }],
+  opportunities: [{ saw: 'TEST seen', add: 'TEST added', why: 'TEST reason', h2: H2[1], kind: 'confirmed', sources: [{ rank: 1, excerpt: 'TEST passage that no ranking page contains anywhere.' }] }],
   conclusion: { recap: 'TEST recap', recommendation: 'TEST recommendation' }, action_plan: [1, 2, 3].map(i => ({ step: i, action: 'TEST action ' + i })) };
 const livePage = require('../src/growth-public-html-reader.cjs');
 const fetchPublic = livePage.fetchPublicGrowthHtml;

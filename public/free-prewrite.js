@@ -278,9 +278,144 @@
     }
   }
   // The brief in plain words above the copy buttons: for the owner and for a human writer (owner 2026-11-29).
+  // The writer brief (owner 2026-12-18): only what helps to write, every recommendation with a status and checkable passages.
+  // The full research follows, folded, under "Research and sources".
+  function renderWriter(v, box) {
+    const t = v.labels, arr = x => Array.isArray(x) ? x : [];
+    const badge = (parent, status) => { if (status && t.status[status]) addText(parent, 'span', t.status[status]).className = 'wb-status wb-' + status; };
+    const head = (text, status) => { const h = addText(box, 'h3', text); badge(h, status); return h; };
+    const pairs = rows => { const dl = document.createElement('dl'); for (const [k, val] of rows) if (k && val) { addText(dl, 'dt', k); addText(dl, 'dd', val); } if (dl.children.length) box.append(dl); return dl; };
+    const evidence = (parent, sources, label) => {
+      if (!arr(sources).length) return;
+      const d = document.createElement('details'); d.className = 'wb-evidence';
+      addText(d, 'summary', label + ' · ' + sources.map(s => s.label).join(' · '));
+      for (const s of sources) {
+        if (s.url) { const a = addText(d, 'a', s.label + ' ↗'); a.href = s.url; a.target = '_blank'; a.rel = 'noopener noreferrer nofollow'; if (s.research) addText(d, 'small', ' ' + t.researchNote); }
+        else addText(d, 'strong', s.label);
+        if (s.excerpt) addText(d, 'blockquote', s.excerpt);
+      }
+      parent.append(d);
+    };
+    head(t.decision);
+    pairs([[v.decision.action, v.decision.url]]);
+    const ul = document.createElement('ul');
+    for (const c of v.decision.conclusions) { const li = addText(ul, 'li', ''); addText(li, 'strong', c.label + ': '); li.append(c.text); badge(li, c.status); }
+    if (ul.children.length) box.append(ul);
+    head(t.meta);
+    pairs([[t.title, v.meta.title], [t.description, v.meta.description], [t.h1, v.meta.h1], [t.slug, v.meta.slug],
+      [t.leader, v.meta.leader?.title || ''], [t.common, v.meta.common.join(', ')]]);
+    if (v.answer) {
+      head(t.answer);
+      addText(box, 'p', v.answer.text);
+      if (v.answer.basis) {
+        const p = addText(box, 'p', ''); addText(p, 'strong', t.why + ': '); p.append(v.answer.basis.why + ' (' + t.kinds[v.answer.basis.kind] + ')');
+        evidence(box, v.answer.basis.sources, t.source);
+      }
+      if (v.answer.check) addText(box, 'p', t.check).className = 'note';
+    }
+    if (v.tldr.length) { head(t.tldr); const l = document.createElement('ul'); for (const x of v.tldr) addText(l, 'li', x); box.append(l); }
+    if (v.sections.length) {
+      head(t.plan);
+      v.sections.forEach((s, i) => {
+        const div = document.createElement('div'); div.className = 'wb-section';
+        addText(div, 'h4', (i + 1) + '. ' + s.h2);
+        if (s.write) { const p = addText(div, 'p', ''); addText(p, 'strong', t.write + ': '); p.append(s.write); }
+        if (s.cover.length) { addText(div, 'strong', t.cover); const l = document.createElement('ul'); for (const c of s.cover) addText(l, 'li', c); div.append(l); }
+        if (s.quote) { addText(div, 'strong', t.quote); addText(div, 'blockquote', s.quote).className = 'wb-quote'; }
+        if (s.entities.length) { const p = addText(div, 'p', ''); addText(p, 'strong', t.entities + ': '); p.append(s.entities.join(', ')); }
+        if (s.basis) { const p = addText(div, 'p', ''); addText(p, 'strong', t.basis + ': '); p.append(s.basis.why); badge(p, s.basis.status); evidence(div, s.basis.sources, t.source); }
+        if (s.opportunity) { const p = addText(div, 'p', ''); addText(p, 'strong', t.add + ': '); p.append(s.opportunity); }
+        if (s.convert) { const p = addText(div, 'p', ''); addText(p, 'strong', t.convertHere + ': '); p.append(s.convert); }
+        box.append(div);
+      });
+    }
+    if (v.coverage && v.coverage.length) {
+      head(t.coverage);
+      addText(box, 'p', t.inPlanCount.replace('§', v.coverage.filter(c => c.inPlan).length).replace('#', v.coverage.length));
+      const table = (rows, cols) => {
+        const wrap = document.createElement('div'); wrap.className = 'readable-table'; const tb = document.createElement('table');
+        const tr = addText(tb, 'tr', ''); for (const h of cols) addText(tr, 'th', h);
+        for (const c of rows) {
+          const row = addText(tb, 'tr', ''); const pos = addText(row, 'td', '');
+          if (c.url) { const a = addText(pos, 'a', 'Google #' + c.rank + ' ↗'); a.href = c.url; a.target = '_blank'; a.rel = 'noopener noreferrer nofollow'; a.title = t.researchNote; }
+          else addText(pos, 'span', 'Google #' + c.rank);
+          addText(row, 'td', c.has);
+          const plan = addText(row, 'td', c.inPlan || '');
+          if (!c.inPlan) addText(plan, 'span', t.missing).className = 'wb-status wb-needs_verification';
+        }
+        wrap.append(tb); return wrap;
+      };
+      // Visible: only what still needs a place in our plan; the full comparison folded.
+      const missing = v.coverage.filter(c => !c.inPlan);
+      if (missing.length) box.append(table(missing, [t.rank, t.covers, t.inPlan]));
+      if (v.coverageGaps.length) {
+        addText(box, 'h4', t.theyMiss);
+        const l = document.createElement('ul');
+        for (const g of v.coverageGaps) addText(l, 'li', [g.gap, g.add].filter(Boolean).join(' → ') + ' (Google #' + g.ranks.join(', #') + ')');
+        box.append(l);
+      }
+      const all = document.createElement('details'); addText(all, 'summary', t.allRows); all.append(table(v.coverage, [t.rank, t.covers, t.inPlan]));
+      addText(all, 'p', t.researchNote).className = 'note'; box.append(all);
+    }
+    if (v.facts.length) {
+      head(t.facts);
+      const wrap = document.createElement('div'); wrap.className = 'readable-table'; const table = document.createElement('table');
+      const tr = addText(table, 'tr', ''); for (const h of [t.fact, t.source, t.place]) addText(tr, 'th', h);
+      for (const f of v.facts) {
+        const row = addText(table, 'tr', ''); const c = addText(row, 'td', f.text); badge(c, f.status);
+        const sc = addText(row, 'td', ''); if (f.url) { const a = addText(sc, 'a', f.source || f.url); a.href = f.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+        addText(row, 'td', f.place || '—');
+      }
+      wrap.append(table); box.append(wrap);
+    }
+    const e = v.entities;
+    if (e.core.length || e.secondary.length || e.supporting.length) { head(t.ents); pairs([[t.core, e.core.join(', ')], [t.second, e.secondary.join(', ')], [t.support, e.supporting.join(', ')]]); }
+    if (v.faq.length || arr(v.optionalQuestions).length) {
+      head(t.faq);
+      for (const q of v.faq) {
+        const h = addText(box, 'h4', q.q); addText(h, 'small', ' · ' + q.origin); badge(h, q.status);
+        addText(box, 'p', q.a);
+        if (q.url) evidence(box, [{ label: (q.research ? 'Google' : (new URL(q.url).hostname.replace(/^www\./, ''))), url: q.url, excerpt: q.excerpt, research: q.research }], t.source);
+        if (arr(v.optionalQuestions).length) {
+        addText(box, 'h4', t.optional);
+        const l = document.createElement('ul'); for (const q of v.optionalQuestions) addText(l, 'li', q); box.append(l);
+        addText(box, 'p', t.optionalNote).className = 'note';
+      }
+    }
+    }
+    if (v.schema && (v.schema.add.length || v.schema.existing.length)) {
+      head(t.schema);
+      pairs([[t.schemaHas, v.schema.existing.join(', ')]]);
+      const l = document.createElement('ul');
+      for (const x of v.schema.add) { const li = addText(l, 'li', ''); addText(li, 'strong', x.type); if (x.why) li.append(' — ' + x.why); }
+      if (l.children.length) box.append(l);
+      addText(box, 'p', t.schemaRule).className = 'note';
+    }
+    if (v.opportunities.length) {
+      head(t.opps);
+      const wrap = document.createElement('div'); wrap.className = 'readable-table'; const table = document.createElement('table');
+      const tr = addText(table, 'tr', ''); for (const h of [t.saw, t.add, t.because]) addText(tr, 'th', h);
+      for (const o of v.opportunities) {
+        const row = addText(table, 'tr', ''); addText(row, 'td', o.saw);
+        const add = addText(row, 'td', o.add); if (o.h2) addText(add, 'small', ' (' + o.h2 + ')');
+        const why = addText(row, 'td', o.why + (['confirmed', 'original'].includes(o.kind) ? ' · ' + t.kinds[o.kind] : '')); badge(why, o.status); evidence(why, o.sources, t.source);
+      }
+      wrap.append(table); box.append(wrap);
+    }
+  }
+
   function renderReadable(editor, result, target, options = {}) {
     const box = target || element('brief-readable'), t = window.prewriteReadable;
     if (!box || !t) return;
+    if (result && result.writer && !result.growth && !options.research) {
+      box.replaceChildren();
+      renderWriter(result.writer, box);
+      const research = document.createElement('details'); research.className = 'wb-research';
+      addText(research, 'summary', result.writer.labels.researchTitle);
+      const inner = document.createElement('div'); research.append(inner); box.append(research);
+      renderReadable(editor, result, inner, Object.assign({}, options, { research: true }));
+      return;
+    }
     const b = Object.assign({}, editor || {}, result.brief || {});
     box.replaceChildren();
     if (!result.growth_url && !result.growth) addText(box, 'p', t.intro).className = 'note';
@@ -1142,7 +1277,8 @@
       element('implementation').hidden = true;
       element('handoff').hidden = false;
       renderReadable(result.editor_brief || {}, result);
-      const text = (result.instructions || '') + '\n\n' + JSON.stringify(result.editor_brief || {}, null, 2) + briefFooter();
+      // The writer brief first, readable; the instructions and data for AI tools after it (owner 2026-12-18).
+      const text = (result.writer_text ? result.writer_text + '\n---\n\n' : '') + (result.instructions || '') + '\n\n' + JSON.stringify(result.editor_brief || {}, null, 2) + briefFooter();
       element('editor').value = text;
       wireCopyBrief();
       if (downloadUrl) URL.revokeObjectURL(downloadUrl);
@@ -1187,7 +1323,7 @@
     element('implementation').hidden = false;
     element('handoff').hidden = false;
     renderReadable(display.editor_brief || {}, result);
-    const editorText = result.instructions + '\n\n' + JSON.stringify(display.editor_brief, null, 2) + briefFooter();
+    const editorText = (result.writer_text ? result.writer_text + '\n---\n\n' : '') + result.instructions + '\n\n' + JSON.stringify(display.editor_brief, null, 2) + briefFooter();
     element('editor').value = editorText;
     wireCopyBrief();
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);

@@ -758,7 +758,8 @@ const COMPETITOR_PLACEHOLDER = { es: 'una página del ranking', nl: 'een pagina 
 function competitorPlaceholder(language) { return COMPETITOR_PLACEHOLDER[String(language || '').trim().toLowerCase().slice(0, 2)] || 'a ranking page'; }
 // A competitor row with nothing to add (another intent): "N/A", "No aplica", "Niet van toepassing", "None" (owner 2026-12-12).
 const NOTHING_TO_ADD = /^\s*(?:n\/?a\b|none\b|nothing\b|no\s+aplica\b|ninguno\b|niet\s+van\s+toepassing\b|geen\b|nicht\s+zutreffend\b|-+\s*$)/i;
-function writerBrief(brief) {
+// The competitor filter of the writer text, reusable (owner 2026-12-18: the writer view follows the same rules).
+function writerFilter(brief) {
   const ownUrl = brief.website_evidence?.origin || brief.first_party_offers?.[0]?.url || brief.content_decision?.closest_existing_url;
   const sites = competitorSites({ competitorTable: brief.competitor_table, ownUrl });
   const domains = [...sites].filter(domain => isCompetitorLink('https://' + domain, sites));
@@ -767,7 +768,11 @@ function writerBrief(brief) {
   const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // With an article in front ("the Yoast SEO plugin") and a domain ending after it ("Ranked.ai"), so no "the a ranking page"
   // or "a ranking page.ai" is left (owner 2026-12-16).
-  const mention = new RegExp('(?:\\b(?:the|het|el|la|los|las)\\s+)?(?:' + [...domains, ...domains.map(domain => domain.replace(/\.[^.]+$/, '')).filter(stem => stem.length >= 4), ...names]
+  // A domain stem the brief itself uses as an ordinary word ("ferries" for ferries.example) is matched only with its
+  // domain ending, as in competitorBrands (owner 2026-12-18).
+  const strings = []; (function walk(v, key) { if (typeof v === 'string') { if (!['domain', 'company_or_publisher', 'exact_url', 'url'].includes(key)) strings.push(v); } else if (Array.isArray(v)) v.forEach(x => walk(x, key)); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, k); })(brief);
+  const ordinary = ' ' + ordinaryLanguage(strings.join('\n')) + ' ';
+  const mention = new RegExp('(?:\\b(?:the|het|el|la|los|las)\\s+)?(?:' + [...domains, ...domains.map(domain => domain.replace(/\.[^.]+$/, '')).filter(stem => stem.length >= 4 && !ordinary.includes(' ' + fold(stem) + ' ')), ...names]
     .map(escape).sort((a, b) => b.length - a.length).join('|') + ')(?:\\.[a-z]{2,}(?![a-z]))?', 'gi');
   const competitorUrl = value => typeof value === 'string' && /^https?:\/\//i.test(value.trim()) && isCompetitorLink(value.trim(), sites);
   // Research stays useful for the writer: the competitor's name and links are taken out, the finding stays (owner 2026-11-28).
@@ -778,6 +783,11 @@ function writerBrief(brief) {
     if (!keepNames && (domains.length || names.length)) text = text.replace(mention, competitorPlaceholder(brief.language));
     return text.replace(/\s+([.,;:])/g, '$1').replace(/\s{2,}/g, ' ').trim();
   };
+  return { sites, anonymize, competitorUrl };
+}
+
+function writerBrief(brief) {
+  const { anonymize, competitorUrl } = writerFilter(brief);
   // inAi: inside ai_systems_analysis, where only answer_summary (what that AI answered) keeps its names; the gaps and other
   // findings the writer acts on stay anonymous.
   function safe(value, inAi, keepNames) {
@@ -845,7 +855,7 @@ function geminiUsage(model, response) {
 
 module.exports = { softenPromise, privateUrl, stems, fold, siteWideStems, competitorPlaceholder, withoutAgeLimits, ownPageFromRead, metricRiskAnyLanguage, marketOfUrl, wholeAnchor, repairMetadata,
   serpFormats, websitePage, firstPartyOffers, offerResearch, seedResearch, intentPlan, imageBrief, publicDiscoveryUrl, readOwnPage, contentMatch, pricingEvidenceUrl, missingInformation, repairPricingDraft, alignOpening, overlappingPlan,
-  prewritePublicationBlockers, metadataIssues, metadataRecommendations, gapReview, schemaAdvice, relevantInternalLinks, verifiedSourceTargets, sourceCaptureOrder, reviewSourceTargets, writerBrief, googleObservation, aiObservations,
+  prewritePublicationBlockers, metadataIssues, metadataRecommendations, gapReview, schemaAdvice, relevantInternalLinks, verifiedSourceTargets, sourceCaptureOrder, reviewSourceTargets, writerBrief, writerFilter, googleObservation, aiObservations,
   cutOff, isQuestionField, cleanPaa, sameSite, siteOf, suggestInternalLinks, linkResearch,
   competitorBrands, namedCompetitors, competitorFields, scrubCompetitorSentences, alignH1,
   selectIntent, zeroThinkingModel, geminiUsage
