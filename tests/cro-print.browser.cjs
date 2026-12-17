@@ -7,11 +7,14 @@ const {audit} = require('../src/cro-audit.cjs');
 test('inventory scope, registration advice and A4 output in all report languages', async t => {
   const result = await audit('example.org', async url => ({
     final_url: url,
-    html: url.endsWith('/blog/guide')?'<main><a href="/services">Explore services</a></main>':
+    html: url.endsWith('/product-long-name-example-1')?
+      '<script type="application/ld+json">{"@type":"Product","offers":{"lowPrice":"10.50","highPrice":"42","priceCurrency":"EUR"}}</script><main><x-variant-picker></x-variant-picker></main>':
+      url.endsWith('/product-long-name-example-0')?'<main>Precio habitual €10,50 – €42 Final sale Envíos nacionales gratis (península) por cualquier compra de café superior a 30€<select><option>250 g</option><option>1 kg</option></select><select><option>Grano</option><option>Molido espresso</option></select><button>Add to cart</button></main>':
+      url.endsWith('/blog/guide')?'<main><h1>Consultor GEO</h1><a href="#brief">Brief gratuito</a><a href="/services">Explore services</a></main>':
       '<a href="/blog/guide">Guide</a><h1>Example</h1><main><a href="https://join.example.org/' + 'a'.repeat(300) +
-      '">Sign up</a><a href="/contact">Contact</a></main>' +
-      (url.endsWith('contact') ? '<form><input type=email required></form>' :
-        Array.from({length:22}, (_,i)=>'<a href="/product-long-name-example-'+i+'">Product</a>').join('')),
+      '">Sign up</a><a href="https://scanner.example.org/">Scan een pagina gratis →</a><a href="/contact">Contact</a>' +
+      (url.endsWith('contact') ? '<h1>Roofing contact</h1><p>Emergency or free estimate</p><a href="tel:123">Call</a><form><input type=email required></form>' :
+        Array.from({length:22}, (_,i)=>'<a href="/product-long-name-example-'+i+'">Product</a>').join('')) + '</main>',
   }), 30);
   const browser = await require('puppeteer').launch({
     executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome',
@@ -91,6 +94,15 @@ test('inventory scope, registration advice and A4 output in all report languages
     assert.equal(await page.$$eval('.clientPreview .clientPhase',rows=>rows.length),3);
     assert.equal(await page.$eval('.landingChecks',e=>getComputedStyle(e).display),'none');
     const text = await page.$eval('#report',e=>e.innerText);
+    assert.ok(text.includes({NL:'taal van de scanner',EN:'scanner language',ES:'idioma del escáner'}[lang]));
+    assert.ok(text.includes('JSON-LD ·') && text.includes(lang==='EN'?'10.50':'10,50'));
+    assert.ok(text.includes({NL:'Mogelijke keuzestress',EN:'Possible choice overload',ES:'Posible exceso de opciones'}[lang]));
+    assert.ok(text.includes({NL:'Koffieaankopen',EN:'Coffee purchases',ES:'Compras de café'}[lang]));
+    assert.ok(text.includes('250 g / 1 kg') && text.includes('HTML ·') && text.includes({NL:'Spaans vasteland',EN:'Mainland Spain',ES:'Península'}[lang]));
+    assert.ok(text.includes({NL:'Toon retourbeperkingen',EN:'Show return restrictions',ES:'Muestra las restricciones'}[lang]));
+    assert.ok(text.includes({NL:'Toevoegen aan winkelwagen',EN:'Add to cart',ES:'Añadir al carrito'}[lang]));
+    assert.ok(text.includes({NL:'Spoed en gepland werk',EN:'Emergency and planned work',ES:'Urgencias y trabajos programados'}[lang]));
+    assert.ok(text.includes({NL:'Gratis brief aanvragen',EN:'Request a free brief',ES:'Solicitar un brief gratuito'}[lang]));
     assert.ok(text.includes('Explore services') && text.includes('HTML main'));
     assert.ok(text.includes(word) && text.includes('sign_up'));
     assert.ok(!text.includes('a'.repeat(100)));
@@ -465,4 +477,21 @@ test('authenticated Quick Audit previews input and only sends reviewed copy on r
   assert.match(await page.$eval('.croExperiments button',el=>el.innerText),/3 pp/);
   await page.emulateMediaType('print');
   assert.equal(await page.$eval('.landingChecks',e=>getComputedStyle(e).display),'none');
+});
+
+test('Quick Audit recognizes a purchase action inserted by JavaScript in a local document',async t=>{
+  const browser=await require('puppeteer').launch({
+    executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',args:['--no-sandbox']
+  });
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  const html='<script type="application/ld+json">{"@type":"Product","offers":{"price":"25","priceCurrency":"EUR"}}</script>'+
+    '<main>€25<x-variant-picker></x-variant-picker></main>'+
+    '<script>document.querySelector("main").appendChild(document.createElement("button")).textContent="In winkelwagen"</script>';
+  const result=await audit('example.org',async url=>({html,final_url:url}),4,'',async url=>{
+    await page.setContent(html);
+    return {status:'BROWSER_RENDERED_SAME_ORIGIN',live:{html:await page.content(),final_url:url}};
+  });
+  assert.equal(result.pages[0].strategy.primary,'addCart');
+  assert.ok(result.pages[0].strategy.evidence.includes('renderedAction'));
 });
