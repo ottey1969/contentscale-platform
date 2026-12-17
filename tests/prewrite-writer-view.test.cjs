@@ -1,0 +1,140 @@
+'use strict';
+// Owner 2026-12-18: "van een onderzoeksrapport naar een schrijfklare contentbrief" — less, but what matters, every
+// recommendation with a source that can be checked. Statuses come from the evidence, never from the model.
+const test = require('node:test'), assert = require('node:assert/strict');
+const view = require('../src/prewrite-writer-view.cjs');
+
+const BRIEF = {
+  language: 'en', keyword: 'mindelo cape verde things to do',
+  content_decision: { recommended_treatment: 'CREATE_NEW_PAGE' },
+  search_intent: { primary: 'informational', secondary_intents: ['commercial'], user_goal: 'Plan a day in Mindelo.' },
+  meta_package: { seo_title: 'Things to Do in Mindelo, Cape Verde – 1-Day Itinerary', meta_description: 'Plan your day in Mindelo with a walking route, local markets, Laginha Beach and live music.', h1: 'Things to do in Mindelo', url_slug: '/mindelo-things-to-do/' },
+  opening_passage: { direct_answer: 'The best things to do in Mindelo include the historic center, the markets, Laginha Beach and live morna music. With one day, combine the markets in the morning, the beach in the afternoon and music at night.' },
+  answer_basis: { kind: 'potential', addition: 'With one day, combine the markets in the morning, the beach in the afternoon and music at night.', why: 'Turns separate sights into a plan.', sources: [{ rank: 1, url: 'https://www.tripguide.example/mindelo/', excerpt: 'Laginha Beach is a short walk from the centre.' }] },
+  ai_answer: { key_takeaways: ['The best things to do in Mindelo include the historic center, the markets, Laginha Beach and live morna music.', 'Morna music is best heard in the old town bars after 9 pm.', 'Ferries to Santo Antão leave every morning.', 'Ferries to Santo Antão leave every morning!'], who_is_it_for: 'First-time visitors.' },
+  definitive_outline: [
+    { h2: 'How to spend one day in Mindelo', purpose: 'Help visitors with limited time.', cover: ['Morning: Mercado Municipal', 'Afternoon: Laginha Beach', 'Evening: morna music'], citation_hook: 'A day in Mindelo can combine the markets, Laginha Beach and live morna music.' },
+    { h2: 'Live morna music in Mindelo', purpose: 'Where to hear morna.', cover: ['Old town bars'] }],
+  section_basis: [{ h2: 'How to spend one day in Mindelo', kind: 'observed', why: 'Turns the sights of rank 1 into a route.', sources: [{ rank: 1, url: 'https://www.tripguide.example/mindelo/', excerpt: 'Laginha Beach is a short walk from the centre.' }] },
+    { h2: 'Live morna music in Mindelo', kind: 'potential', why: 'No venue times in the observed answers.', sources: [] }],
+  opportunities: [
+    { saw: 'Separate sights on tripguide.example', add: 'A one-day walking route', why: 'Helps plan', h2: 'How to spend one day in Mindelo', kind: 'confirmed', sources: [{ rank: 1, url: 'https://www.tripguide.example/mindelo/', excerpt: 'Laginha Beach is a short walk from the centre.' }] },
+    { saw: 'General music info', add: 'Current venues', why: 'Makes advice usable', kind: 'potential', sources: [] },
+    { saw: 'x', add: 'Original checklist', why: 'y', kind: 'original', sources: [] }],
+  competitor_table: [{ rank: 1, domain: 'tripguide.example', company_or_publisher: 'TripGuide', exact_url: 'https://www.tripguide.example/mindelo/' }],
+  quick_facts: [{ label: 'Ferry to Santo Antão', value: 'about 1 hour', source_url: 'https://www.visitcaboverde.cv/ferries' }, { label: 'Population', value: '70,000' }, { label: 'Empty', value: '' }],
+  evidence: { expert_quotes: [{ quote: 'Morna is the soul of Cape Verde.', person: 'Cesária Évora', source_url: 'https://www.unesco.org/morna' }, { quote: 'Copied from a rival.', person: 'Someone', source_url: 'https://www.tripguide.example/mindelo/' }] },
+  entity_strategy: { primary: ['Mindelo', 'São Vicente', 'Cape Verde'], secondary: ['Morna', 'Cesária Évora'], supporting: ['Laginha Beach', 'Mercado Municipal'] },
+  paa_questions: [{ q: 'Is Mindelo worth visiting?', a: 'Yes, for music and the old town.' }, { q: 'Is Mindelo safe?', a: 'Take normal care at night.' }, { q: 'No answer?', a: '' }],
+  paa_source_review: [{ question: 'Is Mindelo safe?', url: 'https://travel.state.gov/cabo-verde', excerpt: 'Exercise normal precautions in Cabo Verde.' }],
+  schema_advice: { existing: [], add: ['Article', 'Review', 'Product'] },
+  click_review: { rows: [{ rank: 1, title: 'Mindelo Guide: Ultimate Tips', snippet: 'Top things to see', url: 'https://www.tripguide.example/mindelo/' }, { rank: 2, title: 'Ultimate Mindelo guide', snippet: 'Best guide' }, { rank: 3, title: 'Ultimate guide to Cape Verde', snippet: '' }],
+    patterns: [{ key: 'ultimate guide', ranks: [1, 2, 3] }] }
+};
+
+test('the decision: at most four conclusions, the intent with its secondary, no sales step without an own offer', () => {
+  const v = view.build(BRIEF, { targetUrl: 'https://example.com/mindelo-things-to-do/' });
+  assert.equal(v.decision.action, 'Create a new page');
+  assert.ok(v.decision.conclusions.length <= 4);
+  assert.equal(v.decision.conclusions[0].text, 'informational · also: commercial investigation');
+  assert.match(v.decision.conclusions.at(-1).text, /No own offer found/);
+});
+
+test('statuses follow the evidence: observed needs a passage, a gap without one stays a hypothesis', () => {
+  const v = view.build(BRIEF);
+  assert.equal(v.sections[0].basis.status, 'observed');
+  assert.equal(v.sections[1].basis.status, 'potential');
+  assert.deepEqual(v.opportunities.map(o => o.status), ['observed', 'potential', 'recommended']);
+  assert.equal(v.sections[0].opportunity, 'A one-day walking route', 'the opportunity is shown in its H2');
+  assert.ok(v.sections[0].basis.sources[0].research, 'a ranking page is research only');
+});
+
+test('competitor names never reach the writer text; their pages only as research', () => {
+  const v = view.build(BRIEF), text = view.text(v);
+  assert.doesNotMatch(v.opportunities[0].saw, /tripguide/i);
+  assert.ok(!v.facts.some(f => /tripguide/.test(f.url)), 'a quote from a competitor page is not a researched quote');
+  assert.match(text, /Google #1 \(https:\/\/www\.tripguide\.example\/mindelo\/, Research only\)/);
+});
+
+test('facts and quotes: a source page or "needs verification"; empty facts dropped; placed in an H2', () => {
+  const v = view.build(BRIEF);
+  const byText = Object.fromEntries(v.facts.map(f => [f.text, f]));
+  assert.equal(byText['“Morna is the soul of Cape Verde.” — Cesária Évora'].status, 'verified');
+  assert.equal(byText['Ferry to Santo Antão: about 1 hour'].status, 'verified');
+  assert.equal(byText['Population: 70,000'].status, 'needs_verification');
+  assert.ok(!v.facts.some(f => /Empty/.test(f.text)));
+  assert.equal(byText['“Morna is the soul of Cape Verde.” — Cesária Évora'].place, 'Live morna music in Mindelo');
+});
+
+test('TL;DR does not repeat the opening and has no near-duplicates; FAQ only with an answer, with origin and source', () => {
+  const v = view.build(BRIEF);
+  assert.deepEqual(v.tldr, ['Morna music is best heard in the old town bars after 9 pm.', 'Ferries to Santo Antão leave every morning.']);
+  assert.deepEqual(v.faq.map(q => q.q), ['Is Mindelo worth visiting?', 'Is Mindelo safe?']);
+  const safe = v.faq[1];
+  assert.equal(safe.status, 'verified');
+  assert.equal(safe.origin, 'Google PAA');
+  assert.equal(safe.excerpt, 'Exercise normal precautions in Cabo Verde.');
+});
+
+test('schema: no Review or Product without an own offer, FAQPage when the FAQ is on the page', () => {
+  const v = view.build(BRIEF);
+  assert.deepEqual(v.schema.add.map(x => x.type), ['Article', 'FAQPage']);
+  assert.match(view.text(v), /No second Article next to the theme or Rank Math/);
+});
+
+test('metadata: what Google #1 shows and what the top 10 repeats', () => {
+  const v = view.build(BRIEF);
+  assert.equal(v.meta.leader.title, 'Mindelo Guide: Ultimate Tips');
+  assert.deepEqual(v.meta.common, ['ultimate guide (3/3)']);
+});
+
+test('the copied brief reads in writing order and in the brief language', () => {
+  const text = view.text(view.build(BRIEF));
+  const order = ['# What to do', '# Title, description and H1', '# Direct answer', '# TL;DR', '# H2 plan', '# Researched facts and quotes', '# Entities', '# FAQ and People Also Ask', '# Schema markup', '# Top opportunities'];
+  let at = -1; for (const h of order) { const i = text.indexOf(h); assert.ok(i > at, h); at = i; }
+  assert.match(view.text(view.build({ ...BRIEF, language: 'nl' })), /# Wat te doen/);
+  assert.doesNotMatch(text, /[{}]|"\w+":/, 'no JSON');
+});
+
+test('an older brief without the new fields still gives a usable writer brief', () => {
+  const { section_basis, opportunities, answer_basis, ...old } = BRIEF;
+  const v = view.build({ ...old, opening_review_needed: true });
+  assert.equal(v.answer.check, true);
+  assert.equal(v.sections.length, 2);
+  assert.equal(v.sections[0].basis, null);
+  assert.deepEqual(v.opportunities, []);
+});
+
+// Owner 2026-12-18: "kijken wat wij hebben, wat de top 10 heeft, wat het verschil is … ons content heeft in eigen woorden
+// wat Google Search toont, maar ook alles wat hun content ontbreekt".
+test('top 10 and our plan: what each ranking page covers, where it is in our plan, what they miss and we add', () => {
+  const brief = { ...BRIEF, competitor_table: [
+    { rank: 1, domain: 'tripguide.example', company_or_publisher: 'TripGuide', exact_url: 'https://www.tripguide.example/mindelo/', what_they_have: 'Lists Laginha Beach and the Mercado Municipal.', the_gap: 'No route for one day.', what_to_add: 'A one-day route.' },
+    { rank: 2, domain: 'ferries.example', exact_url: 'https://ferries.example/santo-antao', what_they_have: 'Ferry times to Santo Antão and ticket prices.', the_gap: 'No tips for day trips.', what_to_add: 'Day-trip tips.' },
+    { rank: 3, domain: 'empty.example', what_they_have: '' }] };
+  const v = view.build(brief);
+  assert.equal(v.coverage.length, 2, 'only pages with a finding');
+  assert.equal(v.coverage[0].inPlan, 'How to spend one day in Mindelo');
+  assert.equal(v.coverage[1].inPlan, '', 'ferries are not in our plan yet');
+  assert.equal(v.coverage[1].add, 'Day-trip tips.');
+  assert.ok(v.coverage[0].research && v.coverage[0].url, 'the ranking page is there to inspect, as research');
+  const text = view.text(v);
+  assert.match(text, /# Top 10 and our plan/);
+  assert.match(text, /Google #2: Ferry times to Santo Antão and ticket prices\. → Not in our plan yet/);
+  assert.ok(text.indexOf('# Top 10 and our plan') > text.indexOf('# H2 plan') && text.indexOf('# Top 10 and our plan') < text.indexOf('# Researched facts'));
+});
+
+test('a competitor domain that is also an ordinary word in the brief: only the domain is filtered, not the word', () => {
+  const brief = { ...BRIEF, ai_answer: { key_takeaways: ['Morna music is best heard in the old town bars after 9 pm.', 'Ferries to Santo Antão leave every morning.', 'Check ferries.example for tickets.'] },
+    definitive_outline: [...BRIEF.definitive_outline, { h2: 'Day trip to Santo Antão', purpose: 'The morning ferries leave from the port.', cover: [] }],
+    competitor_table: [...BRIEF.competitor_table, { rank: 2, domain: 'ferries.example', exact_url: 'https://ferries.example/santo-antao' }] };
+  const v = view.build(brief);
+  assert.ok(v.tldr.includes('Ferries to Santo Antão leave every morning.'), JSON.stringify(v.tldr));
+  assert.ok(!v.tldr.some(x => /ferries\.example/.test(x)), 'the domain itself is still filtered');
+});
+
+test('optional questions outside the main topic stay visible, apart from the FAQ to write', () => {
+  const v = view.build({ ...BRIEF, ai_quality_check: { optional_questions: ['Which is the nicest Cape Verde island?', 'Is Mindelo safe?'] } });
+  assert.deepEqual(v.optionalQuestions, ['Which is the nicest Cape Verde island?'], 'a question already in the FAQ is not repeated');
+  assert.match(view.text(v), /Optional questions outside the main topic:\n- Which is the nicest Cape Verde island\?/);
+});

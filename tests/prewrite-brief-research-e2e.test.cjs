@@ -217,12 +217,21 @@ test('Pre-Write research through the real server routes', { skip, timeout: 18000
     assert.equal(ro.target.mode, 'RESEARCH');
     assert.match(ro.target.url, /^\/[a-z0-9-]+(?:\/[a-z0-9-]+)*\/$/);
     assert.ok(ro.editor_brief && ro.instructions);
+    // Owner 2026-12-18: the writer brief comes with the result; an invented passage never becomes evidence.
+    assert.ok(ro.writer && ro.writer.sections.length, 'the writer brief is in the result');
+    assert.ok(ro.writer_text.startsWith('# What to do'), ro.writer_text.slice(0, 80));
+    assert.ok(fs.readFileSync(capture, 'utf8').includes('section_basis'), 'the generator asks why each section beats the results');
     assert.doesNotMatch(JSON.stringify(ro), /generation_usage|promptTokenCount/);
     const roRow = (await db.query('SELECT public_site, brief_json FROM prewrite_briefs WHERE keyword=$1', [roKeyword])).rows[0];
     assert.equal(roRow.public_site, null);
     assert.equal(roRow.brief_json.research_only, true);
     assert.equal(roRow.brief_json.content_decision.recommended_treatment, 'CREATE_NEW_PAGE');
     assert.deepEqual(roRow.brief_json.website_evidence.pages_read, [], 'no website was read');
+    assert.ok(Array.isArray(roRow.brief_json.section_basis), 'keys: ' + Object.keys(roRow.brief_json).join(','));
+    assert.equal(roRow.brief_json.section_basis[0].h2, 'TEST What it means');
+    assert.deepEqual(roRow.brief_json.section_basis[0].sources, [], 'the invented passage was dropped');
+    assert.equal(roRow.brief_json.section_basis[0].kind, 'potential', 'observed without an observed passage is a hypothesis');
+    assert.equal(roRow.brief_json.opportunities[0].kind, 'potential', 'no confirmed gap without readable ranking pages');
     assert.ok(fs.readFileSync(capture, 'utf8').includes(roKeyword), 'the research-only route reaches the model');
   } finally {
     app.kill(); try { await db.end(); } catch (e) {} fs.rmSync(built, { force: true }); fs.rmSync(capture, { force: true });

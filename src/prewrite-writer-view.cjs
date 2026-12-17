@@ -1,0 +1,310 @@
+'use strict';
+// The writer brief (owner 2026-12-18): "Research extensively. Show selectively. Write specifically. Prove every
+// recommendation." Only what helps to write: the decision, metadata, direct answer, TL;DR, the H2 plan, researched facts and
+// quotes, entities, FAQ/PAA and the top opportunities. Every recommendation carries a status set by the code, never by the
+// model: verified (a non-competitor source page), observed (a passage found in a ranking page or AI answer), recommended
+// (editorial, with its reason), potential (a gap that is likely but not proven) or needs_verification (no checkable source).
+// The full research stays available, folded, under "Research and sources".
+const { writerFilter } = require('./prewrite-quality.cjs');
+
+const T = {
+  en: {
+    optional: 'Optional questions outside the main topic', optionalNote: 'No supported recommendation was found. These questions can be left out.',
+    inPlanCount: '§ of # topics from the top 10 are in our plan.', allRows: 'All positions',
+    coverage: 'Top 10 and our plan', covers: 'What they cover', inPlan: 'In our plan', missing: 'Not in our plan yet', theyMiss: 'What they miss → we add', rank: 'Position',
+    schema: 'Schema markup', schemaHas: 'Already on the page', schemaAdd: 'Add', schemaRule: 'Only what is visible on the page. No second Article next to the theme or Rank Math. No Review, Product or Offer without real reviews or an own offer.',
+    decision: 'What to do', create: 'Create a new page', expand: 'Expand the existing page', research: 'Research only (no website)',
+    intent: 'Search intent', secondary: 'also', reader: 'Reader goal', differ: 'How we stand out', convert: 'Conversion', noOffer: 'No own offer found: no sales step on this page.',
+    meta: 'Title, description and H1', title: 'SEO title', description: 'Meta description', h1: 'H1', slug: 'URL',
+    leader: 'Google #1 shows', common: 'Common in the top 10', ours: 'Only our result promises',
+    answer: 'Direct answer: start the page with this', why: 'Why this answer is better', editorial: 'editorial addition', check: 'Check the opening before publishing: no source-backed addition was confirmed.',
+    tldr: 'TL;DR', plan: 'H2 plan', write: 'What to write', cover: 'Cover', quote: 'Sentence for AI systems', basis: 'Why this section', entities: 'Entities', convertHere: 'Conversion',
+    facts: 'Researched facts and quotes', fact: 'Fact or quote', source: 'Source', place: 'Place in', foundOn: 'found on',
+    ents: 'Entities', core: 'Core', second: 'Secondary', support: 'Supporting',
+    faq: 'FAQ and People Also Ask', paa: 'Google PAA', fromAi: 'AI search', suggested: 'Suggested',
+    opps: 'Top opportunities: why our page can be better', saw: 'We saw', add: 'We add', because: 'Why',
+    kinds: { confirmed: 'Confirmed gap', potential: 'Potential gap', original: 'Original insight', observed: 'Observed' },
+    status: { verified: 'Verified', observed: 'Observed', recommended: 'Recommended', potential: 'Potential gap', needs_verification: 'Needs verification' },
+    researchNote: 'Research only: never link to these pages.', researchTitle: 'Research and sources'
+  },
+  nl: {
+    optional: 'Optionele vragen buiten het hoofdonderwerp', optionalNote: 'Er is geen onderbouwde aanbeveling gevonden. Je kunt deze vragen weglaten.',
+    inPlanCount: '§ van # onderwerpen uit de top 10 staan in ons plan.', allRows: 'Alle posities',
+    coverage: 'Top 10 en ons plan', covers: 'Wat zij behandelen', inPlan: 'In ons plan', missing: 'Ontbreekt nog in ons plan', theyMiss: 'Wat hen ontbreekt → wij voegen toe', rank: 'Positie',
+    schema: 'Schema markup', schemaHas: 'Staat al op de pagina', schemaAdd: 'Toevoegen', schemaRule: 'Alleen wat zichtbaar op de pagina staat. Geen tweede Article naast het thema of Rank Math. Geen Review, Product of Offer zonder echte reviews of eigen aanbod.',
+    decision: 'Wat te doen', create: 'Nieuwe pagina maken', expand: 'Bestaande pagina uitbreiden', research: 'Alleen onderzoek (geen website)',
+    intent: 'Zoekintentie', secondary: 'ook', reader: 'Doel van de lezer', differ: 'Waarmee we ons onderscheiden', convert: 'Conversie', noOffer: 'Geen eigen aanbod gevonden: geen verkoopstap op deze pagina.',
+    meta: 'Titel, beschrijving en H1', title: 'SEO-titel', description: 'Metabeschrijving', h1: 'H1', slug: 'URL',
+    leader: 'Google #1 toont', common: 'Veel gebruikt in de top 10', ours: 'Alleen ons resultaat belooft',
+    answer: 'Direct antwoord: begin de pagina hiermee', why: 'Waarom dit antwoord beter is', editorial: 'redactionele toevoeging', check: 'Controleer het openingsantwoord vóór publicatie: er is geen onderbouwde toevoeging bevestigd.',
+    tldr: 'TL;DR', plan: 'H2-plan', write: 'Wat schrijven', cover: 'Behandelen', quote: 'Zin voor AI-systemen', basis: 'Waarom deze sectie', entities: 'Entiteiten', convertHere: 'Conversie',
+    facts: 'Onderzochte feiten en citaten', fact: 'Feit of citaat', source: 'Bron', place: 'Plaats in', foundOn: 'gevonden op',
+    ents: 'Entiteiten', core: 'Kern', second: 'Secundair', support: 'Ondersteunend',
+    faq: 'FAQ en People Also Ask', paa: 'Google PAA', fromAi: 'AI-zoeken', suggested: 'Voorgesteld',
+    opps: 'Belangrijkste kansen: waarom onze pagina beter kan zijn', saw: 'Wat zagen we', add: 'Wat voegen wij toe', because: 'Waarom',
+    kinds: { confirmed: 'Bevestigde lacune', potential: 'Mogelijke lacune', original: 'Eigen inzicht', observed: 'Waargenomen' },
+    status: { verified: 'Geverifieerd', observed: 'Waargenomen', recommended: 'Aanbevolen', potential: 'Mogelijke lacune', needs_verification: 'Nog controleren' },
+    researchNote: 'Alleen onderzoek: nooit naar deze pagina\'s linken.', researchTitle: 'Onderzoek en bronnen'
+  },
+  es: {
+    optional: 'Preguntas opcionales fuera del tema principal', optionalNote: 'No se encontró una recomendación fundamentada. Puedes omitir estas preguntas.',
+    inPlanCount: '§ de # temas del top 10 están en nuestro plan.', allRows: 'Todas las posiciones',
+    coverage: 'Top 10 y nuestro plan', covers: 'Qué tratan', inPlan: 'En nuestro plan', missing: 'Aún no está en nuestro plan', theyMiss: 'Qué les falta → añadimos', rank: 'Posición',
+    schema: 'Marcado Schema', schemaHas: 'Ya en la página', schemaAdd: 'Añadir', schemaRule: 'Solo lo visible en la página. Ningún segundo Article junto al tema o Rank Math. Ningún Review, Product u Offer sin reseñas reales u oferta propia.',
+    decision: 'Qué hacer', create: 'Crear una página nueva', expand: 'Ampliar la página existente', research: 'Solo investigación (sin web)',
+    intent: 'Intención de búsqueda', secondary: 'también', reader: 'Objetivo del lector', differ: 'Cómo nos diferenciamos', convert: 'Conversión', noOffer: 'Sin oferta propia: no hay paso de venta en esta página.',
+    meta: 'Título, descripción y H1', title: 'Título SEO', description: 'Meta descripción', h1: 'H1', slug: 'URL',
+    leader: 'Google #1 muestra', common: 'Habitual en el top 10', ours: 'Solo nuestro resultado promete',
+    answer: 'Respuesta directa: empieza la página con esto', why: 'Por qué esta respuesta es mejor', editorial: 'aporte editorial', check: 'Revisa la respuesta inicial antes de publicar: no se confirmó un aporte con fuentes.',
+    tldr: 'TL;DR', plan: 'Plan de H2', write: 'Qué escribir', cover: 'Tratar', quote: 'Frase para sistemas de IA', basis: 'Por qué esta sección', entities: 'Entidades', convertHere: 'Conversión',
+    facts: 'Datos y citas investigados', fact: 'Dato o cita', source: 'Fuente', place: 'Colocar en', foundOn: 'encontrado en',
+    ents: 'Entidades', core: 'Principales', second: 'Secundarias', support: 'De apoyo',
+    faq: 'FAQ y People Also Ask', paa: 'Google PAA', fromAi: 'Búsqueda IA', suggested: 'Sugerida',
+    opps: 'Principales oportunidades: por qué nuestra página puede ser mejor', saw: 'Qué vimos', add: 'Qué añadimos', because: 'Por qué',
+    kinds: { confirmed: 'Carencia confirmada', potential: 'Posible carencia', original: 'Aporte original', observed: 'Observado' },
+    status: { verified: 'Verificado', observed: 'Observado', recommended: 'Recomendado', potential: 'Posible carencia', needs_verification: 'Por verificar' },
+    researchNote: 'Solo investigación: nunca enlazar a estas páginas.', researchTitle: 'Investigación y fuentes'
+  }
+};
+const INTENTS = {
+  en: { informational: 'informational', commercial: 'commercial investigation', transactional: 'transactional', navigational: 'navigational', local: 'local' },
+  nl: { informational: 'informatief', commercial: 'commercieel onderzoek', transactional: 'transactioneel', navigational: 'navigatie', local: 'lokaal' },
+  es: { informational: 'informativa', commercial: 'investigación comercial', transactional: 'transaccional', navigational: 'navegacional', local: 'local' }
+};
+
+const SCHEMA_WHY = {
+  en: { Article: 'author, date and publisher of the guide', BlogPosting: 'author, date and publisher of the post', FAQPage: 'the FAQ on the page, in the same words', HowTo: 'only real, numbered steps', BreadcrumbList: 'where the page sits on the site', Organization: 'who is behind the page', LocalBusiness: 'name, address and phone, the same as in Google Business Profile', Service: 'the own service on this page', Product: 'the own product on this page', Offer: 'the verified own offer', WebApplication: 'the tool on this page', SoftwareApplication: 'the application on this page', Event: 'a real event with date and place' },
+  nl: { Article: 'auteur, datum en uitgever van de gids', BlogPosting: 'auteur, datum en uitgever van het bericht', FAQPage: 'de FAQ op de pagina, in dezelfde woorden', HowTo: 'alleen echte, genummerde stappen', BreadcrumbList: 'waar de pagina op de site staat', Organization: 'wie achter de pagina zit', LocalBusiness: 'naam, adres en telefoon, gelijk aan het Google-bedrijfsprofiel', Service: 'de eigen dienst op deze pagina', Product: 'het eigen product op deze pagina', Offer: 'het gecontroleerde eigen aanbod', WebApplication: 'de tool op deze pagina', SoftwareApplication: 'de applicatie op deze pagina', Event: 'een echt evenement met datum en plaats' },
+  es: { Article: 'autor, fecha y editor de la guía', BlogPosting: 'autor, fecha y editor de la entrada', FAQPage: 'las FAQ de la página, con las mismas palabras', HowTo: 'solo pasos reales y numerados', BreadcrumbList: 'dónde está la página en el sitio', Organization: 'quién está detrás de la página', LocalBusiness: 'nombre, dirección y teléfono, iguales que en Google Business Profile', Service: 'el servicio propio de esta página', Product: 'el producto propio de esta página', Offer: 'la oferta propia verificada', WebApplication: 'la herramienta de esta página', SoftwareApplication: 'la aplicación de esta página', Event: 'un evento real con fecha y lugar' }
+};
+const clean = s => typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : '';
+const arr = v => Array.isArray(v) ? v.filter(x => x !== null && x !== undefined && x !== '') : [];
+const textOf = x => typeof x === 'string' ? x : clean(x && (x.name || x.text || x.value || x.title || x.entity || ''));
+const stems = s => [...new Set(clean(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{5,}/g) || [])];
+const overlap = (a, b) => { const x = new Set(stems(a)), y = stems(b); return y.length ? y.filter(w => x.has(w)).length / y.length : 0; };
+// Near-duplicate: most words shared both ways, so "Is Mindelo safe?" is not a duplicate of "Is Mindelo worth visiting?".
+const words = s => new Set(clean(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{3,}/g) || []);
+const same = (a, b) => { const x = words(a), y = words(b); if (!x.size || !y.size) return false; let n = 0; for (const w of x) if (y.has(w)) n++; return n / Math.max(x.size, y.size) >= 0.75; };
+const https = u => typeof u === 'string' && /^https:\/\//i.test(u.trim());
+
+// The H2 whose text shares the most words with a fact, quote or entity: where the writer puts it.
+function placeIn(text, sections) {
+  let best = '', score = 0;
+  for (const s of sections) {
+    // A match in the heading itself counts double.
+    const v = 2 * overlap(s.h2, text) + overlap([s.h2, s.write, ...s.cover].join(' '), text);
+    if (v > score) { score = v; best = s.h2; }
+  }
+  return score >= 0.3 ? best : '';
+}
+
+// Research passages: ranking pages and AI answers. Ranking pages are research only (a link to inspect, never to place).
+function refs(sources, competitorUrl) {
+  return arr(sources).map(s => s.engine ? { label: s.engine, excerpt: clean(s.excerpt) }
+    : { label: 'Google #' + s.rank, url: https(s.url) || /^http:\/\//i.test(s.url || '') ? s.url : '', excerpt: clean(s.excerpt), research: competitorUrl(s.url) !== false });
+}
+
+function build(brief, options = {}) {
+  const b = brief || {};
+  const lang = Object.hasOwn(T, b.language) ? b.language : (Object.hasOwn(T, options.language) ? options.language : 'en');
+  const t = T[lang], intents = INTENTS[lang];
+  const { anonymize, competitorUrl } = writerFilter(b);
+  const plain = s => anonymize(clean(s));
+  const m = b.meta_package || {};
+  const treatment = String(b.content_decision?.recommended_treatment || '');
+  const create = !/^(EXPAND|OPTIMI[SZ]E)_EXISTING_PAGE$/i.test(treatment);
+
+  // 1. Decision: at most four conclusions.
+  const primary = b.search_intent?.primary || (typeof b.search_intent === 'string' ? b.search_intent : '');
+  const secondaryIntent = arr(b.search_intent?.secondary_intents).find(x => x !== primary) || (b.search_intent?.secondary !== primary ? b.search_intent?.secondary : '');
+  const offer = arr(b.first_party_offers).find(o => o?.verification === 'page_observed' && o.url === b.intent_plan?.primary_action?.url);
+  const opportunities = arr(b.opportunities);
+  const conclusions = [
+    primary ? { label: t.intent, text: (intents[primary] || primary) + (secondaryIntent ? ' · ' + t.secondary + ': ' + (intents[secondaryIntent] || secondaryIntent) : '') } : null,
+    clean(b.ai_answer?.who_is_it_for) || clean(b.search_intent?.user_goal) ? { label: t.reader, text: plain(b.search_intent?.user_goal || b.ai_answer?.who_is_it_for) } : null,
+    opportunities[0] ? { label: t.differ, text: plain(opportunities[0].add), status: statusOf(opportunities[0]) } : (clean(b.answer_basis?.addition) ? { label: t.differ, text: plain(b.answer_basis.addition), status: 'recommended' } : null),
+    { label: t.convert, text: offer ? plain(offer.heading || offer.url) : (options.researchOnly ? '' : t.noOffer), url: offer?.url || '' }
+  ].filter(x => x && x.text).slice(0, 4);
+  const decision = {
+    action: options.researchOnly ? t.research : create ? t.create : t.expand,
+    url: options.targetUrl || (create ? m.url_slug || '' : b.content_decision?.closest_existing_url || ''),
+    conclusions
+  };
+
+  // 2. Metadata, with what the click research shows next to it.
+  const rows = arr(b.click_review?.rows).filter(r => !r.own);
+  const lead = rows.find(r => Number(r.rank) === 1);
+  const common = arr(b.click_review?.patterns).filter(p => arr(p.ranks).length >= 3).map(p => p.key + ' (' + p.ranks.length + '/' + rows.length + ')').slice(0, 3);
+  const meta = {
+    title: clean(m.seo_title), description: clean(m.meta_description), h1: clean(m.h1 || b.recommended_title_h1), slug: clean(m.url_slug),
+    leader: lead ? { title: clean(lead.html?.title || lead.title), url: lead.url || '', research: true } : null,
+    common
+  };
+
+  // 3. Direct answer and its basis.
+  const opening = clean(b.opening_passage?.direct_answer) || clean(b.ai_answer?.direct_answer);
+  const basis = b.answer_basis && clean(b.answer_basis.addition) ? {
+    addition: plain(b.answer_basis.addition), why: plain(b.answer_basis.why),
+    kind: b.answer_basis.kind === 'synthesis' ? 'original' : 'potential', sources: refs(b.answer_basis.sources, competitorUrl)
+  } : null;
+  const answer = opening ? { text: plain(opening), basis, check: !basis && !!b.opening_review_needed } : null;
+
+  // 4. TL;DR: four to six distinct takeaways that do not repeat the opening.
+  const tldr = arr(b.ai_answer?.key_takeaways).map(x => plain(textOf(x))).filter(x => x && overlap(opening, x) < 0.7)
+    .filter((x, i, all) => all.findIndex(y => same(y, x)) === i).slice(0, 6);
+
+  // 5. The H2 plan: what to write, what to cover, the sentence for AI systems and why the section is there.
+  const outline = arr(b.definitive_outline).length ? arr(b.definitive_outline) : arr(b.page_blueprint);
+  const sectionBasis = new Map(arr(b.section_basis).map(x => [clean(x.h2), x]));
+  const entityNames = ['primary', 'secondary', 'supporting'].flatMap(k => arr(b.entity_strategy?.[k]).map(textOf)).map(clean).filter(Boolean);
+  const sections = outline.map(x => {
+    const h2 = clean(x?.h2), sb = sectionBasis.get(h2);
+    const cover = arr(x?.cover).map(c => plain(textOf(c))).filter(Boolean).slice(0, 6);
+    const all = [h2, x?.purpose, ...cover].join(' ').toLowerCase();
+    return {
+      h2: plain(h2), write: plain(x?.purpose), cover, quote: plain(x?.citation_hook),
+      entities: entityNames.filter(e => e.length > 2 && all.includes(e.toLowerCase())).slice(0, 5),
+      basis: sb ? { why: plain(sb.why), kind: sb.kind, sources: refs(sb.sources, competitorUrl), status: statusOf(sb) } : null,
+      opportunity: '', convert: ''
+    };
+  }).filter(s => s.h2);
+  for (const o of opportunities) { const s = sections.find(x => x.h2 === plain(o.h2)); if (s && !s.opportunity) s.opportunity = plain(o.add); }
+  // The sales step goes in the one section that fits the verified offer best; without a verified offer, nowhere.
+  if (offer && sections.length) {
+    const target = placeIn([offer.heading, offer.description].join(' '), sections) || sections[sections.length - 1].h2;
+    const s = sections.find(x => x.h2 === target); if (s) s.convert = plain(offer.heading || offer.url);
+  }
+
+  // Top 10 and our plan (owner 2026-12-18): our page covers in its own words what the ranking pages cover, plus what they
+  // miss. Each finding shows the H2 where it goes; when it has no place yet, the writer sees it.
+  const coverage = arr(b.competitor_table).filter(c => clean(c?.what_they_have)).sort((x, y) => (Number(x.rank) || 99) - (Number(y.rank) || 99)).slice(0, 10).map(c => {
+    const url = clean(c.exact_url || c.url);
+    return { rank: Number(c.rank) || 0, has: plain(c.what_they_have), inPlan: placeIn(c.what_they_have, sections), gap: plain(c.the_gap), add: plain(c.what_to_add),
+      url: /^https?:\/\//i.test(url) ? url : '', research: true };
+  });
+
+  // What the ranking pages miss, once per point: the same gap on ten pages is one finding.
+  const coverageGaps = [];
+  for (const c of coverage) if (c.add && !coverageGaps.some(g => same(g.add, c.add))) coverageGaps.push({ gap: c.gap, add: c.add, ranks: coverage.filter(x => x.add && same(x.add, c.add)).map(x => x.rank) });
+  coverageGaps.splice(3);
+
+  // 6. Researched facts and quotes: only with a source page; the place where they belong.
+  const facts = [];
+  for (const x of arr(b.evidence?.expert_quotes)) {
+    if (!x || !clean(x.quote) || !clean(x.person) || !https(x.source_url) || competitorUrl(x.source_url)) continue;
+    facts.push({ text: '“' + clean(x.quote) + '” — ' + clean(x.person) + (clean(x.role) ? ', ' + clean(x.role) : ''), url: x.source_url, source: clean(x.source_title) || hostOf(x.source_url), status: 'verified', quote: true });
+  }
+  for (const [value, url] of [...arr(b.measurement_facts).map(x => [x?.measurement, x?.source_url]), ...arr(b.price_facts).map(x => [x?.amount, x?.source_url])]) {
+    if (!clean(String(value ?? '')) || !https(url) || competitorUrl(url)) continue;
+    if (facts.some(f => f.text.includes(clean(String(value))))) continue;
+    facts.push({ text: clean(String(value)), url, source: hostOf(url), status: 'verified' });
+  }
+  const verifyFirst = arr(b.fact_safety?.verify_first).map(textOf).map(clean);
+  for (const f of arr(b.quick_facts)) {
+    const label = clean(f?.label), value = clean(String(f?.value ?? ''));
+    if (!value) continue;
+    const text = label ? label + ': ' + value : value;
+    if (facts.some(x => overlap(x.text, value) >= 0.8)) continue;
+    const src = https(f?.source_url) && !competitorUrl(f.source_url) ? f.source_url : '';
+    facts.push({ text: plain(text), url: src, source: src ? hostOf(src) : '', status: src ? 'verified' : (verifyFirst.some(v => overlap(v, text) >= 0.5) ? 'needs_verification' : 'needs_verification') });
+  }
+  for (const f of facts) f.place = placeIn(f.text, sections);
+  facts.splice(8);
+
+  // 7. Entities, compact.
+  const ents = {
+    core: arr(b.entity_strategy?.primary).map(textOf).map(clean).filter(Boolean).slice(0, 6),
+    secondary: arr(b.entity_strategy?.secondary).map(textOf).map(clean).filter(Boolean).slice(0, 6),
+    supporting: arr(b.entity_strategy?.supporting).map(textOf).map(clean).filter(Boolean).slice(0, 6)
+  };
+
+  // 8. FAQ and PAA: only questions with an answer, no duplicates, with origin and source.
+  const paaSource = new Map(arr(b.paa_source_review).map(r => [clean(r.question).toLowerCase(), r]));
+  const faq = [];
+  const addQ = (q, a, origin) => {
+    q = clean(q); a = plain(a);
+    if (!q || !a || faq.some(x => same(x.q, q))) return;
+    const src = paaSource.get(q.toLowerCase());
+    const url = src && /^https?:\/\//i.test(src.url || '') ? src.url : '';
+    faq.push({ q, a, origin, url, excerpt: clean(src?.excerpt), research: url ? competitorUrl(url) : false,
+      status: url && !competitorUrl(url) ? 'verified' : url ? 'observed' : 'needs_verification' });
+  };
+  for (const x of arr(b.paa_questions)) addQ(x?.q || x?.question, x?.a || x?.answer, t.paa);
+  for (const x of arr(b.faq_questions)) if (x && typeof x === 'object') addQ(x.q || x.question, x.a || x.answer, x.origin === 'ai' ? t.fromAi : t.suggested);
+  faq.splice(8);
+  // Optional questions outside the main topic stay visible, apart from the FAQ to write (owner 2026-12-17).
+  const optionalQuestions = arr(b.ai_quality_check?.optional_questions).map(textOf).map(clean).filter(q => q && !faq.some(x => same(x.q, q))).slice(0, 5);
+
+  // Schema markup: what the page already has, what to add and why. FAQPage only when the FAQ is on the page; selling types
+  // only with a verified own offer (owner 2026-12-18: "we vergeten de schema markups").
+  const selling = ['Product', 'Offer', 'Service', 'Review', 'AggregateRating'];
+  const schemaAdd = [...new Set(arr(b.schema_advice?.add).filter(x => typeof x === 'string'))]
+    .filter(type => (type !== 'FAQPage' || faq.length >= 2) && (!selling.includes(type) || (offer && !['Review', 'AggregateRating'].includes(type))))
+    .map(type => ({ type, why: SCHEMA_WHY[lang][type] || '' }));
+  if (faq.length >= 2 && !schemaAdd.some(x => x.type === 'FAQPage') && !arr(b.schema_advice?.existing).includes('FAQPage')) schemaAdd.push({ type: 'FAQPage', why: SCHEMA_WHY[lang].FAQPage });
+  const schema = { existing: arr(b.schema_advice?.existing).filter(x => typeof x === 'string'), add: schemaAdd };
+
+  // 9. Top opportunities.
+  const opps = opportunities.slice(0, 5).map(o => ({ saw: plain(o.saw), add: plain(o.add), why: plain(o.why), h2: plain(o.h2), kind: o.kind, sources: refs(o.sources, competitorUrl), status: statusOf(o) }));
+
+  return { language: lang, labels: t, decision, meta, answer, tldr, sections, facts, entities: ents, faq, optionalQuestions, schema, coverage, coverageGaps, opportunities: opps };
+}
+
+function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } }
+
+// The status follows the evidence, not what the model says about itself.
+function statusOf(x) {
+  const n = arr(x?.sources).length;
+  if (x?.kind === 'confirmed') return n ? 'observed' : 'potential';
+  if (x?.kind === 'observed') return n ? 'observed' : 'potential';
+  if (x?.kind === 'original') return 'recommended';
+  return 'potential';
+}
+
+// The text to copy and download: the same short brief, in reading order. Ranking pages are named as research only.
+function text(v) {
+  if (!v) return '';
+  const t = v.labels, out = [];
+  const st = s => s ? ' [' + t.status[s] + ']' : '';
+  const src = list => arr(list).map(r => '  - ' + r.label + (r.url ? ' (' + r.url + (r.research ? ', ' + t.researchNote.replace(/[.:].*$/, '') : '') + ')' : '') + (r.excerpt ? ': “' + r.excerpt + '”' : '')).join('\n');
+  out.push('# ' + t.decision, v.decision.action + (v.decision.url ? ': ' + v.decision.url : ''));
+  for (const c of v.decision.conclusions) out.push('- ' + c.label + ': ' + c.text + st(c.status));
+  out.push('', '# ' + t.meta, t.title + ': ' + v.meta.title, t.description + ': ' + v.meta.description, t.h1 + ': ' + v.meta.h1);
+  if (v.meta.slug) out.push(t.slug + ': ' + v.meta.slug);
+  if (v.meta.leader) out.push(t.leader + ': ' + v.meta.leader.title);
+  if (v.meta.common.length) out.push(t.common + ': ' + v.meta.common.join(', '));
+  if (v.answer) {
+    out.push('', '# ' + t.answer, v.answer.text);
+    if (v.answer.basis) out.push(t.why + ' [' + t.kinds[v.answer.basis.kind] + ']: ' + v.answer.basis.why, src(v.answer.basis.sources));
+    if (v.answer.check) out.push(t.check);
+  }
+  if (v.tldr.length) out.push('', '# ' + t.tldr, ...v.tldr.map(x => '- ' + x));
+  if (v.sections.length) {
+    out.push('', '# ' + t.plan);
+    v.sections.forEach((s, i) => {
+      out.push('', '## ' + (i + 1) + '. ' + s.h2);
+      if (s.write) out.push(t.write + ': ' + s.write);
+      if (s.cover.length) out.push(t.cover + ':', ...s.cover.map(c => '- ' + c));
+      if (s.quote) out.push(t.quote + ': “' + s.quote + '”');
+      if (s.entities.length) out.push(t.entities + ': ' + s.entities.join(', '));
+      if (s.basis) out.push(t.basis + st(s.basis.status) + ': ' + s.basis.why, src(s.basis.sources));
+      if (s.opportunity) out.push(t.add + ': ' + s.opportunity);
+      if (s.convert) out.push(t.convertHere + ': ' + s.convert);
+    });
+  }
+  if (v.coverage && v.coverage.length) {
+    out.push('', '# ' + t.coverage);
+    out.push(t.inPlanCount.replace('§', v.coverage.filter(c => c.inPlan).length).replace('#', v.coverage.length));
+    for (const c of v.coverage) out.push('- Google #' + c.rank + ': ' + c.has + ' → ' + (c.inPlan || t.missing) + (c.url ? ' (' + c.url + ', ' + t.researchNote.replace(/[.:].*$/, '') + ')' : ''));
+    if (v.coverageGaps.length) { out.push(t.theyMiss + ':'); for (const g of v.coverageGaps) out.push('- ' + [g.gap, g.add].filter(Boolean).join(' → ') + ' (Google #' + g.ranks.join(', #') + ')'); }
+  }
+  if (v.facts.length) { out.push('', '# ' + t.facts); for (const f of v.facts) out.push('- ' + f.text + st(f.status) + (f.url ? ' — ' + t.source + ': ' + f.url : '') + (f.place ? ' — ' + t.place + ': ' + f.place : '')); }
+  const e = v.entities;
+  if (e.core.length || e.secondary.length || e.supporting.length) out.push('', '# ' + t.ents, ...[[t.core, e.core], [t.second, e.secondary], [t.support, e.supporting]].filter(x => x[1].length).map(([k, l]) => '- ' + k + ': ' + l.join(', ')));
+  if (v.faq.length || v.optionalQuestions.length) { out.push('', '# ' + t.faq); for (const q of v.faq) out.push('', '**' + q.q + '** (' + q.origin + ')' + st(q.status), q.a + (q.url ? '\n' + t.source + ': ' + q.url : '')); if (v.optionalQuestions.length) out.push('', t.optional + ':', ...v.optionalQuestions.map(q => '- ' + q), t.optionalNote); }
+  if (v.schema && (v.schema.add.length || v.schema.existing.length)) { out.push('', '# ' + t.schema); if (v.schema.existing.length) out.push(t.schemaHas + ': ' + v.schema.existing.join(', ')); for (const x of v.schema.add) out.push('- ' + t.schemaAdd + ': ' + x.type + (x.why ? ' — ' + x.why : '')); out.push(t.schemaRule); }
+  if (v.opportunities.length) { out.push('', '# ' + t.opps); v.opportunities.forEach((o, i) => out.push((i + 1) + '. ' + t.saw + ': ' + o.saw + ' → ' + t.add + ': ' + o.add + ' — ' + t.because + ': ' + o.why + ' [' + t.kinds[o.kind] + ']' + (o.h2 ? ' (' + o.h2 + ')' : ''), src(o.sources))); }
+  return out.filter(x => x !== '' || true).join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+}
+
+module.exports = { build, text, statusOf, T };
