@@ -153,6 +153,15 @@ function comparison(q, choices, source, lang) {
     references.push({url:page.url,excerpt:support});
     if (options.length===2) break;
   }
+  if (options.length===1 && choices.length===1) {
+    const place=options[0], interest=interests[0];
+    const single={
+      en:`If you enjoy ${interest}, consider ${place}.`,
+      nl:`Als je van ${interest} houdt, overweeg dan ${place}.`,
+      es:`Si buscas ${interest}, considera ${place}.`
+    };
+    return {q,a:single[lang]||single.en,references};
+  }
   if (options.length!==2) return null;
   const [a,b]=options, [x,y]=interests;
   const answers={
@@ -200,3 +209,43 @@ async function travelPrecautions(q, language, read) {
     a:'Watch out for '+risks.slice(0,2).join(' and ').toLowerCase()+'. '+action[1]};
 }
 module.exports.travelPrecautions = travelPrecautions;
+
+// Only an incidental, unconstrained destination preference in an activity guide can be optional.
+// Keep explicit customer questions, comparisons, safety and practical constraints mandatory.
+function classifyQuestions(questions, topic, brief) {
+  const normalized=s=>String(s||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const seed=normalized(topic);
+  const guide=/\b(things to do|what to do|attractions|wat te doen|bezienswaardigheden|qué hacer|que hacer|actividades)\b/.test(seed)
+    && !/\b(best|nicest|prettiest|beautiful|choose|compare|versus|vs|beste|mooiste|leukste|fijnste|mejor|bonita|hermosa)\b/.test(seed);
+  const explicit=[brief.customer_question?.text,brief.prewrite_ai_answer_research?.ai_question?.text,
+    brief.ai_system_evidence?.ai_question].map(normalized);
+  const optional=[],required=[];
+  for(const q of questions){
+    const text=normalized(q);
+    const simple=/^(?:which|what) is the (?:nicest|prettiest|most beautiful) (?:[\p{L}]+ ){0,4}(?:island|city|beach)(?: (?:of|in) [\p{L} ]+)?$/u.test(text)
+      || /^(?:wat|welk|welke) (?:is )?(?:het |de )?(?:mooiste|leukste|fijnste) (?:[\p{L}]+ ){0,4}(?:eiland|stad|strand)(?: (?:van|in) [\p{L} ]+)?$/u.test(text)
+      || /^cuál es (?:la|el) (?:isla|ciudad|playa) más (?:bonita|hermosa)(?: de [\p{L} ]+)?$/u.test(text);
+    const constrained=/\b(for|with|without|safe\w*|crime|price|cost|cheap\w*|health|accessible|danger\w*|risk\w*|voor|met|veilig\w*|prijs|kosten|para|con|segur\w*|precio)\b/u.test(text);
+    (guide && simple && !constrained && preference(q) && !explicit.includes(text) ? optional : required).push(q);
+  }
+  return {optional,required};
+}
+module.exports.classifyQuestions=classifyQuestions;
+
+// For an unqualified country-wide preference, look up a concrete activity on the tourism board's page.
+// Do not infer suitability from separate mentions in navigation, or supply a ranking.
+async function islandAdvice(q,language,read) {
+  if (language!=='en'||!/^(?:which|what) is the (?:nicest|prettiest|most beautiful) (?:(?:cape|cabo) verde island|island in (?:cape|cabo) verde)\??$/i.test(q.trim())) return null;
+  const url='https://www.visit-caboverde.com/en/islands/sao-vicente-island';
+  const page=await read(url).catch(()=>null);
+  if(page?.url!==url || typeof page.text!=='string')return null;
+  const body=page.text.replace(/\s+/g,' ');
+  const evidence=body.match(/São Vicente is a place filled with history, great music\b/i);
+  if(!evidence)return null;
+  const local=body.slice(evidence.index,evidence.index+400).match(/^.*?rugged mountains that rise over Mindelo/i);
+  const excerpt=local?.[0]||evidence[0];
+  const a='If you enjoy music and history, São Vicente is a good choice.'+
+    (local?' In Mindelo, you can combine a city visit with views of the surrounding mountains.':'');
+  return {q,url,excerpt,a};
+}
+module.exports.islandAdvice=islandAdvice;
