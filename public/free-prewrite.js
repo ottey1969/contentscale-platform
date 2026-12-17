@@ -529,6 +529,10 @@
       section(t.opening);
       if (opening) addText(box, 'p', opening);
       const basis=b.answer_basis;
+      if(!result.growth && b.opening_review_needed && !basis) addText(box,'p',tr(
+        'Check the opening. No source-backed addition could be confirmed.',
+        'Controleer het openingsantwoord. Er is geen onderbouwde toevoeging gevonden.',
+        'Revisa la respuesta inicial. No se pudo confirmar una aportación con fuentes.')).className='note';
       if (!result.growth && str(basis?.addition) && opening.replace(/\s+/g,' ').includes(basis.addition)) {
         const details=document.createElement('details');
         const kind=basis.kind==='potential' ? tr('Possible gap','Mogelijke lacune','Posible carencia') : tr('Editorial suggestion','Redactioneel voorstel','Propuesta editorial');
