@@ -579,3 +579,213 @@ test('GA4 experiment periods use exact host and entry path, reject partial or th
   await assert.rejects(measure(page,'NL',periods,env,read));
   await assert.rejects(measure(page,'NL',{...periods,to:periods.start},env,read));
 });
+
+test('scan CTAs count placements but deduplicate destinations without following them', async () => {
+  const labels = ['Analyseer mijn site', 'Scan een pagina gratis →', 'Gratis ContentScore-scan',
+    'Scan nu gratis', 'Scan a Page', 'Free SEO Scan', 'Escanea tu página gratis'];
+  const calls = [];
+  const result = await audit('example.org', async url => {
+    calls.push(url);
+    return {final_url:url, html:[...labels, 'AI Citation Tracker', 'AI-citaties', 'Scan history']
+      .map((label,i)=>`<a href="https://app.example.org/${i===1?0:i}">${label}</a>`).join('')};
+  });
+  assert.deepEqual(calls,['https://example.org/']);
+  const page=result.pages[0];
+  assert.equal(page.landing.actions, labels.length);
+  assert.deepEqual(page.actions.map(a=>a.label),labels.filter((_,i)=>i!==1));
+  assert.ok(page.actions.every(a=>a.scan && !a.internal));
+});
+
+test('trial links and quantified customer proof are visible without treating trial articles as actions', async () => {
+  const result = await audit('example.org',async url=>({final_url:url,html:
+    '<p>Over 12,000 paying customers trust us.</p><a href="/register">Start free trial</a>' +
+    '<a href="/blog">Free trial tips</a>'}));
+  assert.deepEqual(result.pages[0].actions.map(a=>a.label),['Start free trial']);
+  assert.equal(result.pages[0].landing.proof,true);
+});
+
+test('quantified adoption is a proof signal, a bare traffic count is not', async () => {
+  for (const [copy,expected] of [['Trusted by 20,000+ websites',true],['20,000 websites scanned',false]]) {
+    const result=await audit('example.org',async url=>({final_url:url,html:'<main><h2>'+copy+'</h2></main>'}));
+    assert.equal(result.pages[0].landing.proof,expected);
+  }
+});
+
+test('page strategy distinguishes customer goals from navigation, references and incidental words', async () => {
+  for (const [html,model,intent,primary,secondary] of [
+    ['<h1>Analytics software</h1><a href="/register">Start free trial</a><a href="/demo">View demo</a>', 'saas','trial','activation','demo'],
+    ['<h1>24/7 emergency roof repair</h1><a href="tel:123">Call</a><h2>Free estimate</h2><form><input required></form>', 'local','urgent','call','quote'],
+    ['<h1>Dakdekker</h1><a href="/offerte">Vraag een offerte aan</a>', 'local','compare','quote',null],
+    ['<h1>Consultor GEO</h1><a href="#brief">Brief gratuito</a><a href="https://wa.me/123">WhatsApp</a><form><input required></form>', 'consulting','compare','brief','chat'],
+    ['<h1>How to choose software</h1><footer><a href="/register">Start free trial</a></footer>', 'unknown','learn','read',null],
+    ['<nav>Consultor GEO</nav><p>Private phrase</p>', 'unknown','unknown',null,null],
+  ]) {
+    const page=(await audit('example.org',async url=>({final_url:url,html:'<main>'+html+'</main>'}))).pages[0];
+    assert.ok(page.strategy);
+    assert.deepEqual([page.strategy.model,page.strategy.intent,page.strategy.primary,page.strategy.secondary],[model,intent,primary,secondary]);
+    assert.ok(!JSON.stringify(page.strategy).includes('Private phrase'));
+  }
+});
+test('self links, cited sources and license checks are not lead destinations', async () => {
+  const page=(await audit('example.org/contact',async url=>({final_url:url,html:
+    '<a href="#content">Skip to content</a><a href="https://other.org/precios-consultor">Source</a>'+
+    '<a href="https://other.org/registration">License Registration Verification</a><a href="/citas-ia/">Caso de estudio</a>'}))).pages[0];
+  assert.deepEqual(page.actions,[]);
+});
+
+test('Spanish appointment stays actionable alongside research links', async () => {
+  const {pages}=await audit('example.org',async url=>({final_url:url,html:
+    '<a href="/research">Consultar el caso de estudio</a><a href="/tool">Comprobación de citas</a>'+
+    '<a href="/appointment">Pedir cita</a>'}));
+  assert.deepEqual(pages[0].actions.map(a=>a.label),['Pedir cita']);
+});
+test('conflicting offers leave the primary goal open', async () => {
+  const {pages}=await audit('example.org',async url=>({final_url:url,html:
+    '<h1>Consultant software</h1><button>Start free trial</button><button>Free consultation</button>'}));
+  assert.equal(pages[0].strategy.primary,null);
+});
+
+test('local intent separates contact choices, planned work and urgent service', async () => {
+  for (const [heading,body,intent,primary] of [
+    ['Roofing contact','24/7 emergency repair','mixed',null],
+    ['Contact loodgieter','Spoed of gepland werk','mixed',null],
+    ['Contacto fontanero','Urgencias y proyectos','mixed',null],
+    ['Dakdekker offerte','Ook voor spoed','compare','quote'],
+    ['Fontanero de urgencias','Contacto','urgent','call'],
+    ['Roofing','We offer 24/7 emergency repairs','urgent','call'],
+    ['Roofing','No emergency service','compare','quote'],
+  ]) {
+    const html='<main><h1>'+heading+'</h1><p>'+body+'</p><a href="tel:123">Call</a><a href="/quote">Free estimate</a></main>';
+    const {strategy:s}=(await audit('example.org',async url=>({final_url:url,html}))).pages[0];
+    assert.deepEqual([s.intent,s.primary],[intent,primary],heading);
+    if(intent==='mixed') assert.deepEqual([s.secondary,s.routes],[null,['call','quote']]);
+  }
+});
+
+test('shop stages require supporting evidence and exclude inactive controls',async()=>{
+  for(const [body,intent,primary] of [
+    ['<h1>Shoes</h1>£45<button>Add to basket</button>','product','addCart'],
+    ['€35<button>In winkelwagen</button>','product','addCart'],
+    ['25 €<input type="submit" value="Añadir al carrito">','product','addCart'],
+    ['€20<button>Buy now</button>','product','beginCheckout'],
+    ['£20<button>Add to basket</button>£35<button>Add to basket</button>','catalog','choose'],
+    ['<h1>Mi carrito</h1><button>Finalizar compra</button>','basket','beginCheckout'],
+    ['<h1>Winkelwagen</h1><a href="/checkout">Afrekenen</a>','basket','beginCheckout'],
+    ['<h1>Checkout</h1><button>Place order</button>','payment','purchase'],
+    ['<h1>Afrekenen</h1><button>Bestelling plaatsen</button>','payment','purchase'],
+    ['<h1>Finalizar compra</h1><button>Realizar pedido</button>','payment','purchase'],
+    ['£10 In stock','product','checkButton'],
+    ['£10<button disabled>Add to cart</button>','product','checkButton'],
+    ['€12<button aria-disabled="true">Comprar ahora</button>','product','checkButton'],
+    ['<nav><button>Add to cart</button></nav>£30','unknown',null],
+    ['<h1>Pricing</h1>€10<p>How to add to cart</p>','unknown',null],
+    ['<h1>Your cart</h1>Empty','unknown',null],
+  ]){
+    const {pages}=await audit('example.org',async url=>({final_url:url,html:'<main>'+body+'</main>'}));
+    const s=pages[0].strategy;
+    if(primary==='checkButton') assert.equal(s.primary,null);
+    assert.deepEqual([s.model,s.intent,s.primary??s.check??null],[primary?'shop':'unknown',intent,primary],body);
+  }
+});
+
+async function storeProfile(body) {
+  const {pages}=await audit('example.org',async url=>({final_url:url,html:'<main>'+body+'</main>'}));
+  return pages[0].strategy;
+}
+test('distinct quick add cards identify a collection',async()=>{
+  const s=await storeProfile(['a','b'].map(id=>'<article><a href="/products/'+id+'">€25</a><button>Quick add</button></article>').join(''));
+  assert.equal(s.intent,'catalog');
+  assert.ok(s.evidence.includes('quick'));
+});
+test('product with duplicated purchase buttons and recommendations keeps its variant step',async()=>{
+  const s=await storeProfile('<section data-section-type="main-product">$50 20% off Free shipping Final sale<aside><button aria-label="Select size 9"></button><button aria-label="Select color red"></button></aside><button>Add to cart</button><button>Add to cart</button></section><section class="related-products"><button>Add to cart</button></section>');
+  assert.deepEqual([s.intent,s.primary],['product','addCart']);
+  for(const key of ['sizeChoice','colorChoice','discount','freeShipping','restrictedReturns']) assert.ok(s.evidence.includes(key),key);
+});
+test('recommendations cannot sell an unavailable main item',async()=>{
+  const s=await storeProfile('<h1>Boot</h1>£45 Out of stock<button disabled>Add to cart</button><button>Notify me</button><section data-section-type="recommendations-carousel"><button>Add to cart</button><button>Add to cart</button></section>');
+  assert.deepEqual([s.intent,s.primary],['product','notify']);
+});
+test('mixed size availability is never interpreted as global sellout',async()=>{
+  const s=await storeProfile('€50<select name="size"><option disabled>38</option><option>39</option></select><button>In winkelwagen</button>');
+  assert.ok(s.evidence.includes('mixedOptions'));
+  assert.equal(s.primary,'addCart');
+});
+
+const schemaBlock=value=>'<script type="application/ld+json">'+JSON.stringify(value)+'</script>';
+const coffeeSchema=schemaBlock({'@graph':[{'@type':['Product'],name:'private product',offers:{
+  '@type':'AggregateOffer',lowprice:{sales:{value:10.5,currency:'EUR'}},highprice:{sales:{value:42,currency:'EUR'}}}}]});
+test('metadata supports variants and price ranges without inventing an active button',async()=>{
+  const s=await storeProfile(coffeeSchema+'<wp-variant-selector></wp-variant-selector>');
+  assert.deepEqual([s.model,s.intent,s.primary,s.check],['shop','product',null,'checkButton']);
+  assert.deepEqual(s.pricing,{low:10.5,high:42,currency:'EUR'});
+  assert.ok(s.evidence.includes('variants'));
+  assert.ok(!JSON.stringify(s).includes('private product'));
+});
+test('product tiles corroborate generic lists but article lists are not shops',async()=>{
+  const list=schemaBlock({'@type':'ItemList',itemListElement:[{url:'/a'},{url:'/b'}]});
+  assert.equal((await storeProfile(list)).model,'unknown');
+  const s=await storeProfile(list+'<wp-product-grid><wp-product-tile></wp-product-tile><wp-product-tile></wp-product-tile></wp-product-grid>');
+  assert.equal(s.intent,'catalog');
+  assert.ok(s.evidence.includes('itemList'));
+});
+test('malformed metadata, reversed prices and mixed currencies do not leak into reports',async()=>{
+  for(const offers of [{lowPrice:'42',highPrice:'10',priceCurrency:'EUR'},[{price:12,priceCurrency:'USD'},{price:20,priceCurrency:'EUR'}]]){
+    const s=await storeProfile('<script type="application/ld+json">{</script>'+schemaBlock({'@type':'Product',offers}));
+    assert.equal(s.pricing,undefined);
+  }
+});
+test('verified rendering can supply an action but cannot switch pages',async()=>{
+  for(const same of [true,false]){
+    let calls=0;
+    const r=await audit('example.org',async url=>({final_url:url,html:coffeeSchema}),4,'',async (url,options)=>{
+      calls++;
+      assert.equal(options.verifyDocument,true);
+      return {status:'BROWSER_RENDERED_SAME_ORIGIN',live:{final_url:same?url:url+'other',html:'<main>€10<button>In winkelwagen</button></main>'}};
+    });
+    assert.equal(calls,1);
+    assert.equal(r.pages[0].strategy.primary,same?'addCart':null);
+    assert.equal(r.pages[0].strategy.pricing.high,42);
+  }
+});
+
+test('an unavailable browser keeps static price evidence and an explicit limitation',async()=>{
+  const r=await audit('example.org',async url=>({final_url:url,html:coffeeSchema}),4,'',async()=>{throw Error('offline');});
+  const s=r.pages[0].strategy;
+  assert.ok(s.evidence.includes('renderUnconfirmed'));
+  assert.equal(s.pricing.low,10.5);
+  assert.equal(s.primary,null);
+});
+
+test('shop choices use enabled options and a labelled range without assigning prices to packs',async()=>{
+  const s=await storeProfile('Precio habitual €13,75 – €49,00<select><option>250 g</option><option>1 kg</option></select>'+
+    '<select><option>Grano</option><option>Molido Espresso</option><option>Molido Moka</option><option disabled>Molido V60</option></select><button>Agregar al carrito</button>');
+  assert.deepEqual(s.weights,[250,1000]);
+  assert.equal(s.grinds,3);
+  assert.deepEqual(s.displayRange,{low:13.75,high:49,currency:'EUR'});
+});
+test('shipping boundaries preserve geographic scope and inclusive versus strict language',async()=>{
+  for(const [phrase,amount,strict,peninsula] of [
+    ['Envíos nacionales gratis (península) por cualquier compra de café superior a 30€',30,true,true],
+    ['Gratis verzending vanaf € 49,95',49.95,false,false],
+    ['Free shipping on orders over £25',25,true,false],
+  ]){
+    const s=await storeProfile(phrase+' €10<button>Add to cart</button>€20<button>Add to cart</button>');
+    assert.equal(s.shipping.amount,amount);
+    assert.equal(s.shipping.strict,strict);
+    assert.equal(s.shipping.peninsula,peninsula);
+    assert.equal(s.shipping.coffeeOnly,phrase.includes("café"));
+  }
+});
+test('no thresholds from unrelated offers, no prices from ambiguous currency or disabled choices',async()=>{
+  const s=await storeProfile('Free shipping. Discounts over €50. €20 – £30<select><option>1 kg</option><option disabled>2 kg</option></select><button>Buy now</button>');
+  assert.equal(s.shipping,undefined);
+  assert.equal(s.weights,undefined);
+  assert.equal(s.displayRange,undefined);
+});
+test('compare unit prices only for explicitly priced pack options in one currency',async()=>{
+  const s=await storeProfile('€10<select><option>250 g - €10</option><option>1 kg - €32</option></select><button>Buy now</button>');
+  assert.deepEqual(s.unitPrices,{currency:'EUR',perKg:[40,32]});
+  const unrelated=await storeProfile('€10 Free shipping and discounts over €50 <button>Buy now</button>');
+  assert.equal(unrelated.shipping,undefined);
+});
