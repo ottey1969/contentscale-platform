@@ -529,10 +529,21 @@
       section(t.opening);
       if (opening) addText(box, 'p', opening);
       const basis=b.answer_basis;
-      if(!result.growth && b.opening_review_needed && !basis) addText(box,'p',tr(
+      if(!result.growth && b.opening_review_needed && !basis){
+        const reasons={
+          empty:tr('No usable passages found.','Geen bruikbare passages gevonden.','No hay fragmentos utilizables.'),
+          skipped:tr('The rewrite was skipped.','De herschrijving is overgeslagen.','Se omitió la reescritura.'),
+          unavailable:tr('No rewrite was available.','Geen herschrijving beschikbaar.','No se obtuvo una nueva versión.'),
+          source:tr('No matching source for the suggestion.','Geen passende bron voor de suggestie.','Falta una fuente para la sugerencia.'),
+          length:tr('The rewrite fell outside the word limit.','De herschrijving viel buiten de woordlimiet.','La respuesta no cumple el límite de palabras.'),
+          copy:tr('The rewrite failed the wording checks.','De formulering doorstond de controle niet.','La redacción no superó la revisión.'),
+          changed:tr('The final text no longer matches the evidence.','De eindtekst wijkt af van de onderbouwing.','El texto final ya no coincide con la evidencia.')
+        };
+        addText(box,'p',reasons[b.opening_review_reason] || tr(
         'Check the opening. No source-backed addition could be confirmed.',
         'Controleer het openingsantwoord. Er is geen onderbouwde toevoeging gevonden.',
         'Revisa la respuesta inicial. No se pudo confirmar una aportación con fuentes.')).className='note';
+      }
       if (!result.growth && str(basis?.addition) && opening.replace(/\s+/g,' ').includes(basis.addition)) {
         const details=document.createElement('details');
         const kind=basis.kind==='potential' ? tr('Possible gap','Mogelijke lacune','Posible carencia') : tr('Editorial suggestion','Redactioneel voorstel','Propuesta editorial');

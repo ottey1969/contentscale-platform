@@ -108,6 +108,11 @@ async function questionSources(questions, search, read) {
       const words = q.toLowerCase().match(/[\p{L}]{4,}/gu) || [];
       const body = page.text.replace(/\s+/g,' ');
       const chunks = body.match(/.{1,650}/gu) || [];
+      // Include a contiguous window around place names even across chunk boundaries.
+      if(safety(q)) for(const name of names){
+        const at=body.toLowerCase().indexOf(name);
+        if(at>=0)chunks.push(body.slice(Math.max(0,at-420),at+230));
+      }
       const score = s => (safety(q) && /\b(pickpocketing|theft|robbery|muggings|zakkenrollers|berovingen|robos|hurtos)\b/i.test(s) ? 3 : 0) + (compare && /\b(music|culture|hiking|trails|beaches|watersports|muziek|cultuur|wandelen|stranden|música|cultura|senderismo|playas)\b/i.test(s) ? 4 : 0) + 3*matches(s) + words.filter(w=>s.toLowerCase().includes(w)).length;
       // Keep the place and its attraction together even across a chunk boundary.
       const feature = compare && /\b(music|hiking|trails|beaches|water sports|muziek|wandelen|stranden|música|senderismo|playas)\b/i.exec(body);
@@ -120,7 +125,8 @@ async function questionSources(questions, search, read) {
         else sources[i].others.push({url,text});
         continue;
       }
-      if (!sources[i] || matches(text)>matches(sources[i].text)) sources[i]={url,text};
+      if (!sources[i] || matches(text)>matches(sources[i].text) ||
+          (safety(q) && matches(text)===matches(sources[i].text) && score(text)>score(sources[i].text))) sources[i]={url,text};
       if (!safety(q) || matches(text)===names.length) break;
     }
   }));
@@ -177,6 +183,16 @@ module.exports.preference = preference;
 // A guessed URL, a search snippet or a country name in navigation is never evidence.
 async function travelPrecautions(q, language, read) {
   if (language !== 'en') return null;
+  // Canadian advice distinguishes specific markets from general country risks.
+  if(/^(?:how safe is mindelo|is mindelo(?:,? (?:cape|cabo) verde)? safe)(?:,? (?:cape|cabo) verde)?\??$/i.test(q.trim())){
+    const url='https://travel.gc.ca/destinations/cabo-verde';
+    const page=await read(url).catch(()=>null);
+    if(page?.url!==url || !page.text)return null;
+    const body=page.text.replace(/\s+/g,' ');
+    const excerpt=body.match(/Petty crime, such as pickpocketing and bag snatching, occurs frequently\..{0,250}?Theft notably occurs in crowded public areas such as:.{0,180}?outdoor markets, especially: on the island of São Vicente, including in Mindelo\b.{0,160}?keep your personal belongings, including your passport and other travel documents, in a secure place/i)?.[0];
+    if(!excerpt)return null;
+    return {q,url,excerpt,a:'At outdoor markets in Mindelo, watch for pickpocketing and bag snatching. Keep your belongings and travel documents secure.'};
+  }
   const match = /^(?:what should (?:i|we) (?:be careful of|watch out for)|what to watch out for) in ([a-z]+(?:[ -][a-z]+){0,4})\??$/i.exec(q.trim());
   if (!match) return null;
   const country = match[1].toLowerCase();
@@ -249,3 +265,12 @@ async function islandAdvice(q,language,read) {
   return {q,url,excerpt,a};
 }
 module.exports.islandAdvice=islandAdvice;
+
+function activityIntent(keyword, intent, formats) {
+  if(intent.primary!=='commercial' || (formats.shop_count>=3 && formats.shop_count*2>=formats.rows_seen) ||
+     !/\b(things to do|what to do|wat te doen|qué hacer|que hacer)\b/i.test(keyword) ||
+     /\b(book|booking|buy|hire|tickets?|prices?|tours?|compare|versus|vs|kopen|boeken|prijzen|reservar|entradas|precios|comprar)\b/i.test(keyword))return intent;
+  return {...intent,primary:'informational',secondary:'commercial',secondary_intents:['commercial'],conflict:null,
+    evidence:[...intent.evidence,'Activity discovery query. Plan the visit first, compare paid options second.']};
+}
+module.exports.activityIntent=activityIntent;
