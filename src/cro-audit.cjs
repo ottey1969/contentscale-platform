@@ -43,7 +43,53 @@ const shopControls = {
 function shopControl(label) {
   return Object.keys(shopControls).find(key=>shopControls[key].test(label.trim()));
 }
+// Only store derived values. A range alone does not link a price to a variant.
+function purchaseChoices(){
+  let weights,grinds,unitPrices;
+  const number=s=>Number(s.replace(',','.'));
+  const currencies={'€':'EUR','£':'GBP'};
+  function select(node){
+    const sizes=new Set(),types=new Set(),priced=[];
+    for(const item of node.childNodes||[]){
+      if(item.tagName!=='option' || item.attrs.some(x=>x.name==='disabled' ||
+        (x.name==='value' && x.value==='') || (x.name==='aria-disabled' && x.value==='true'))) continue;
+      const text=anchor(item,{}).trim().toLowerCase();
+      const match=/^(\d{1,5}(?:[.,]\d{1,3})?)\s*(kg|g|gram|grams|gramos)(?:\s*[-–:]\s*([€£])\s*(\d{1,6}(?:[.,]\d{1,2})?))?$/.exec(text);
+      if(match && number(match[1])>0){
+        const grams=Number((number(match[1])*(match[2]==='kg'?1000:1)).toFixed(3));
+        sizes.add(grams);
+        priced.push({grams,currency:currencies[match[3]],amount:match[4]});
+      }
+      if(/^(?:en grano|grano|molido|molienda|whole bean|ground|bonen|gemalen|espresso|filtermaling)\b/i.test(text)) types.add(text);
+    }
+    if(sizes.size>=2 && sizes.size<=20 && !weights){
+      weights=[...sizes].sort((a,b)=>a-b);
+      const currency=priced[0].currency;
+      if(currency && priced.length===sizes.size && priced.every(x=>x.currency===currency))
+        unitPrices={currency,perKg:priced.sort((a,b)=>a.grams-b.grams).map(x=>number(x.amount)*1000/x.grams)};
+    }
+    if(types.size>=2) grinds=Math.max(grinds||0,types.size);
+  }
+  function apply(s,text){
+    if(s.model!=='shop') return;
+    const shipping=/\b(?:envíos? (?:nacionales )?gratis|gratis verzending|free shipping)([^.!?;\d]{0,70}?)\b(superior a|más de|a partir de|desde|vanaf|boven|over|from|at least)\s*(?:([€£])\s*(\d{1,6}(?:[.,]\d{1,2})?)(?!\d|[.,]\d)|(\d{1,6}(?:[.,]\d{1,2})?)\s*([€£]))/i.exec(text);
+    if(shipping && !/discount|korting|descuento|coupon|promo/i.test(shipping[1])){
+      s.shipping={amount:number(shipping[4]||shipping[5]),currency:currencies[shipping[3]||shipping[6]],
+        strict:/^(superior a|más de|boven|over)$/i.test(shipping[2]),
+        peninsula:/península/i.test(shipping[1]),coffeeOnly:/compra de café/i.test(shipping[1])};
+    }
+    if(s.intent!=='product') return;
+    if(weights) s.weights=weights;
+    if(unitPrices) s.unitPrices=unitPrices;
+    if(grinds) s.grinds=grinds;
+    const range=/(?:precio habitual|prijs|price)\s*:?\s*([€£])\s*(\d{1,6}(?:[.,]\d{1,2})?)\s*[-–—]\s*\1\s*(\d{1,6}(?:[.,]\d{1,2})?)(?!\d|[.,]\d)/i.exec(text);
+    if(range && number(range[2])<number(range[3]))
+      s.displayRange={low:number(range[2]),high:number(range[3]),currency:currencies[range[1]]};
+  }
+  return {select,apply};
+}
 function strategySample() {
+  const choices=purchaseChoices();
   let addButtons=0, quick=0, detail=false, grid=false;
   const products=new Set(), availability=new Set();
   let copy='', title='';
@@ -53,6 +99,7 @@ function strategySample() {
     if(node.nodeName==='#text' && copy.length<32000)
       copy+=' '+node.value.slice(0,32000-copy.length);
     if(tag==='h1' && !title) title=anchor(node,a);
+    if(tag==='select' && a.disabled===undefined && a['aria-disabled']!=='true') choices.select(node);
     const kind=a['data-section-type'];
     if(kind==='main-product' || (tag==='main' && /\btemplate-product\b/.test(a.class))) detail=true;
     if(kind==='collection-product-grid' || (tag==='main' && /\btemplate-collection\b/.test(a.class))) grid=true;
@@ -163,7 +210,7 @@ function strategySample() {
     }
     return profile('unknown','unknown',null);
   }
-  return {observe,result};
+  return {observe,result,applyChoices:s=>choices.apply(s,copy.replace(/\s+/g," "))};
 }
 
 function landingSample(){
@@ -423,6 +470,7 @@ function inspect({ html, final_url, truncated }) {
   }
   p.strategy=(hasMain?mainSample:bodySample).strategy.result();
   metadata.apply(p.strategy);
+  (hasMain?mainSample:bodySample).strategy.applyChoices(p.strategy);
   p.landing=(hasMain?mainSample:bodySample).flags;
   p.linksLimited=p.discovery.size>=250;
   p.tags = [...signals];

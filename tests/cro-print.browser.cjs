@@ -9,7 +9,7 @@ test('inventory scope, registration advice and A4 output in all report languages
     final_url: url,
     html: url.endsWith('/product-long-name-example-1')?
       '<script type="application/ld+json">{"@type":"Product","offers":{"lowPrice":"10.50","highPrice":"42","priceCurrency":"EUR"}}</script><main><x-variant-picker></x-variant-picker></main>':
-      url.endsWith('/product-long-name-example-0')?'<main>€30 Final sale<button>Add to cart</button></main>':
+      url.endsWith('/product-long-name-example-0')?'<main>Precio habitual €10,50 – €42 Final sale Envíos nacionales gratis (península) por cualquier compra de café superior a 30€<select><option>250 g</option><option>1 kg</option></select><select><option>Grano</option><option>Molido espresso</option></select><button>Add to cart</button></main>':
       url.endsWith('/blog/guide')?'<main><h1>Consultor GEO</h1><a href="#brief">Brief gratuito</a><a href="/services">Explore services</a></main>':
       '<a href="/blog/guide">Guide</a><h1>Example</h1><main><a href="https://join.example.org/' + 'a'.repeat(300) +
       '">Sign up</a><a href="https://scanner.example.org/">Scan een pagina gratis →</a><a href="/contact">Contact</a>' +
@@ -96,6 +96,9 @@ test('inventory scope, registration advice and A4 output in all report languages
     const text = await page.$eval('#report',e=>e.innerText);
     assert.ok(text.includes({NL:'taal van de scanner',EN:'scanner language',ES:'idioma del escáner'}[lang]));
     assert.ok(text.includes('JSON-LD ·') && text.includes(lang==='EN'?'10.50':'10,50'));
+    assert.ok(text.includes({NL:'Mogelijke keuzestress',EN:'Possible choice overload',ES:'Posible exceso de opciones'}[lang]));
+    assert.ok(text.includes({NL:'Koffieaankopen',EN:'Coffee purchases',ES:'Compras de café'}[lang]));
+    assert.ok(text.includes('250 g / 1 kg') && text.includes('HTML ·') && text.includes({NL:'Spaans vasteland',EN:'Mainland Spain',ES:'Península'}[lang]));
     assert.ok(text.includes({NL:'Toon retourbeperkingen',EN:'Show return restrictions',ES:'Muestra las restricciones'}[lang]));
     assert.ok(text.includes({NL:'Toevoegen aan winkelwagen',EN:'Add to cart',ES:'Añadir al carrito'}[lang]));
     assert.ok(text.includes({NL:'Spoed en gepland werk',EN:'Emergency and planned work',ES:'Urgencias y trabajos programados'}[lang]));

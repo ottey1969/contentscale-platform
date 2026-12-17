@@ -1036,6 +1036,32 @@
             checks.push(tr('Controleer verzendkosten en eventuele drempels bij de prijs.|Check shipping costs and thresholds beside the price.|Comprueba los costes y umbrales de envío junto al precio.'));
         }
         const signals=s.evidence.map(label);
+        const locale=['nl-NL','en-US','es-ES'][$('lang').selectedIndex];
+        const money=(value,currency)=>new Intl.NumberFormat(locale,{style:'currency',currency}).format(value);
+        if(s.shipping){
+          const {amount,currency,strict,peninsula}=s.shipping;
+          signals.push(tr('Gratis verzending|Free shipping|Envío gratis')+' '+(strict?'> ':'≥ ')+money(amount,currency)+
+            (peninsula?' · '+tr('Spaans vasteland|Mainland Spain|Península'):'')+
+            (s.shipping.coffeeOnly?' · '+tr('Koffieaankopen|Coffee purchases|Compras de café'):''));
+          checks.push(tr('Controleer regio en productvoorwaarden en toon de drempel bij de koopknop.|Verify region and product eligibility and show the threshold by the purchase button.|Verifica zona y productos incluidos y muestra el umbral junto al botón de compra.'));
+        }
+        if(s.weights){
+          signals.push(s.weights.map((grams,i)=>{
+            const pack=grams>=1000?(grams/1000).toLocaleString(locale)+' kg':grams.toLocaleString(locale)+' g';
+            return s.unitPrices?pack+' ('+money(s.unitPrices.perKg[i],s.unitPrices.currency)+'/kg)':pack;
+          }).join(' / '));
+          checks.push(tr('Vergelijk de kiloprijs per verpakking naast de keuze.|Compare prices per kg beside each pack.|Compara el precio por kilo junto a cada formato.'));
+        }
+        if(s.grinds){
+          signals.push(tr('Boon- en maalopties|Bean and grind options|Opciones de grano y molienda')+' · '+s.grinds);
+          checks.push(tr('Test keuzehulp per zetmethode. Meet hoeveel bezoekers na hun keuze het product toevoegen.|Test guidance by brewing method. Measure adds after selection.|Prueba una guía por cafetera y mide las adiciones al carrito tras elegir.'));
+        }
+        if(s.weights && s.grinds)
+          checks.push(tr('Mogelijke keuzestress. Meet uitval per keuzestap.|Possible choice overload. Measure drop-off at each step.|Posible exceso de opciones. Mide el abandono en cada paso.'));
+        if(s.displayRange){
+          const {low,high,currency}=s.displayRange;
+          signals.push('HTML · '+money(low,currency)+' – '+money(high,currency));
+        }
         if(s.pricing){
           const {low,high,currency}=s.pricing;
           if(Number.isFinite(low) && Number.isFinite(high) && /^[A-Z]{3}$/.test(currency)){
