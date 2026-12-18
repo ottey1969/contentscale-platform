@@ -138,6 +138,50 @@ window.addEventListener('DOMContentLoaded',()=>{
       ["The campaign may have changed who visited. Compare similar groups before crediting the optimisation.", "(2.5 − 1.8) ÷ 1.8 × 100 ≈ 39% is the observed relative lift. It cannot guarantee future results."]]
   ];
   if(mode==='metrics'&&$('step-4'))$('step-4').after(funnelCalculator(false,site));
+  function businessProfile(section){
+    const key='cro-profile-v1-'+site;
+    const saved=read(key,null);
+    const sameHost=url=>{
+      try {const u=new URL(url);return u.protocol==='https:' && u.host===site;}
+      catch{return false;}
+    };
+    const audits=read('cs-cro-v1',[]);
+    const latest=Array.isArray(audits)&&audits.find(a=>sameHost(a?.start));
+    const models=new Map([['local','Local services'],['shop','Online store'],['saas','Software subscription'],['consulting','Consulting']]);
+    const evidence=(Array.isArray(latest?.pages)?latest.pages:[]).filter(p=>
+      sameHost(p?.url)&&!p.partial&&models.has(p.strategy?.model));
+    const unique=values=>new Set(values).size===1?values[0]:'';
+    const model=unique(evidence.map(p=>p.strategy.model));
+    const goals=new Map([['quote','Qualified quote request received'],['call','Qualified call answered'],
+      ['activation','Trial account activated'],['brief','Brief request confirmed'],['request','Consultation request confirmed'],
+      ['purchase','Order confirmed']]);
+    const goal=model&&unique(evidence.map(p=>p.strategy.intent==='mixed'?'mixed':p.strategy.primary).filter(Boolean));
+    const source=evidence.find(p=>goals.has(goal)&&p.strategy.primary===goal)||evidence[0];
+    const panel=document.createElement('fieldset');
+    panel.innerHTML='<legend>Business Profile</legend><p></p>';
+    panel.querySelector('p').textContent=model?
+      'Quick Audit · '+models.get(model)+' · '+source.url+(saved?' · Showing your saved profile.':' · Review suggestions before saving.'):
+      evidence.length?'Multiple business models found. Choose the main one for this project.':'Enter your own details or save a Quick Audit for this domain.';
+    const fields={};
+    for(const [name,label,suggestion] of [
+      ['Model','Business model',models.get(model)],['Audience','Who is the offer for?'],
+      ['Goal','Primary conversion',goals.get(goal)],['Proof','What qualifies and where is it confirmed?']
+    ]){
+      const row=document.createElement('label');
+      row.style.display='block';
+      row.textContent=label;
+      const input=document.createElement('input');
+      input.id='profile'+name;
+      input.style.cssText='display:block;width:100%;box-sizing:border-box;padding:8px;margin:4px 0 12px;font:inherit';
+      input.value=(saved?saved[name]:suggestion)||'';
+      fields[name]=input;
+      row.append(input);
+      panel.append(row);
+    }
+    section.querySelector('label').before(panel);
+    section.querySelector('button').textContent='Save profile and note';
+    return ()=>save(key,Object.fromEntries(Object.entries(fields).map(([k,input])=>[k,input.value])));
+  }
   function display(){
     const i=Number(location.hash.match(/^#step-([0-7])$/)?.[1]||0);
     if(mode==='metrics'){
@@ -159,7 +203,8 @@ window.addEventListener('DOMContentLoaded',()=>{
       const key='cro-local-'+site+'-'+i;
       section.querySelector('textarea').value=read(key,'');
       if(i===4)section.append(funnelCalculator(false,site));
-      section.querySelector('button').onclick=()=>{section.querySelector('[role=status]').textContent=save(key,section.querySelector('textarea').value)?'Saved':'Save failed'};
+      const saveProfile=i===1?businessProfile(section):()=>true;
+      section.querySelector('button').onclick=()=>{section.querySelector('[role=status]').textContent=saveProfile()&&save(key,section.querySelector('textarea').value)?'Saved':'Save failed'};
       $('localCase')?.remove();document.body.append(section);section.scrollIntoView();return;
     }
     select(i);
