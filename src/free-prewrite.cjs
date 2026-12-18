@@ -1156,6 +1156,12 @@ async function growthBriefResult(pool, key) {
   if (v.target) {
     out.editor_brief = require('./prewrite-quality.cjs').writerBrief(v.brief);
     try { out.instructions = editorInstructions(v.brief, row.public_site); } catch {}
+    // Owner 2026-12-18: Free Growth gets the same writer brief as Free Pre-Write, for the existing page.
+    try {
+      const wv = require('./prewrite-writer-view.cjs');
+      out.writer = wv.build(v.brief, { language: row.language, targetUrl: v.target.url, growth: true });
+      out.writer_text = wv.text(out.writer);
+    } catch {}
   }
   return out;
 }

@@ -1513,7 +1513,8 @@ function loadCompleteBrief(d,s){
   cbReadable(function(){
    var box=document.getElementById('cbReadable');if(!box)return;box.hidden=false;
    window.renderPrewriteReadable(box,b.editor_brief||{},b,{questionLink:function(q){return questionLink(d,s,q)}});
-   var text=(b.instructions||'')+String.fromCharCode(10,10)+JSON.stringify(b.editor_brief||{},null,2);
+   // Owner 2026-12-18: Copy and Download start with the writer brief, as in Free Pre-Write; the instructions and data follow.
+   var text=(b.writer_text?b.writer_text+String.fromCharCode(10)+'---'+String.fromCharCode(10,10):'')+(b.instructions||'')+String.fromCharCode(10,10)+JSON.stringify(b.editor_brief||{},null,2);
    document.getElementById('cbActions').hidden=false;
    if(CB_URL)URL.revokeObjectURL(CB_URL);CB_URL=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));document.getElementById('cbDownload').href=CB_URL;
    document.getElementById('cbCopy').onclick=function(){var n=document.getElementById('cbCopyStatus');navigator.clipboard.writeText(text).then(function(){n.textContent=CB_T.copied}).catch(function(){n.textContent=''})};

@@ -122,6 +122,15 @@ const READY_T = {
 };
 const READY = require('./prewrite-ai-readiness.cjs');
 const PLAIN = require('./prewrite-plain-language.cjs');
+// Free Growth (owner 2026-12-18): the same writer brief for an existing page. What stays, and what changes where.
+const PAGE_T = {
+  en: { needs: 'What the AI systems need to cite this page', keep: 'Keep as it is', change: 'Change on the page', under: 'Under “§”', twoPages: 'Two ranking pages cover this topic and this page does not (checked by Growth).', graaf: 'GRAAF ContentScore', graafOf: '§/100', why: 'Why', done: 'Done when', checked: 'Checked by Growth',
+    steps: 'Make the # changes under "Change on the page".', step1: 'Make the change under "Change on the page".', plain: 'Plain language', plainFix: 'Hollow words in §: % — name the concrete thing instead.' },
+  nl: { needs: 'Wat AI-systemen nodig hebben om deze pagina te citeren', keep: 'Behouden', change: 'Aanpassen op de pagina', under: 'Onder “§”', twoPages: 'Twee pagina’s die scoren behandelen dit onderwerp en deze pagina niet (gecontroleerd door Growth).', graaf: 'GRAAF ContentScore', graafOf: '§/100', why: 'Waarom', done: 'Klaar als', checked: 'Gecontroleerd door Growth',
+    steps: 'Voer de # aanpassingen onder "Aanpassen op de pagina" uit.', step1: 'Voer de aanpassing onder "Aanpassen op de pagina" uit.', plain: 'Gewone taal', plainFix: 'Holle woorden in §: % — noem het concrete in plaats daarvan.' },
+  es: { needs: 'Lo que los sistemas de IA necesitan para citar esta página', keep: 'Mantener', change: 'Cambiar en la página', under: 'En “§”', twoPages: 'Dos páginas que posicionan tratan este tema y esta página no (comprobado por Growth).', graaf: 'GRAAF ContentScore', graafOf: '§/100', why: 'Por qué', done: 'Listo cuando', checked: 'Comprobado por Growth',
+    steps: 'Haz los # cambios de "Cambiar en la página".', step1: 'Haz el cambio de "Cambiar en la página".', plain: 'Lenguaje claro', plainFix: 'Palabras vacías en §: % — nombra lo concreto en su lugar.' }
+};
 // "What to do" as concrete steps from the brief's own checks (owner 2026-12-18: "holle taal").
 const STEP_T = {
   en: { fixes: 'Fix what "Ready for the five AI systems" marks: §.', hollow: 'Hollow words: § — give the concrete place, action or fact instead.', cover: 'Add the # topics from the top 10 that are not in our plan yet (see "Top 10 and our plan").', cover1: 'Add the topic from the top 10 that is not in our plan yet (see "Top 10 and our plan").',
@@ -246,9 +255,33 @@ function build(brief, options = {}) {
 
   // Top 10 and our plan (owner 2026-12-18): our page covers in its own words what the ranking pages cover, plus what they
   // miss. Each finding shows the H2 where it goes; when it has no place yet, the writer sees it.
+  // Existing page (Free Growth / expand): what stays and what changes where. A Growth-checked change is observed.
+  const pt = PAGE_T[lang] || PAGE_T.en;
+  const page = create ? null : {
+    keep: arr(b.preserve_sections).map(x => plain(typeof x === 'string' ? x : (x?.section || x?.h2 || x?.title || x?.name || ''))).filter(Boolean).slice(0, 8),
+    changes: arr(b.surgical_changes).filter(c => c && clean(c.change)).slice(0, 10).map(c => ({ where: plain(c.where), change: plain(c.change), why: plain(c.why),
+      done: plain(c.complete_when), status: c.source === 'growth_verified' ? 'observed' : '' })),
+    graaf: null
+  };
+  if (page) {
+    // What Growth checked on two ranking pages and the plan does not yet change: a change of its own.
+    for (const v of arr(b.growth_context?.verified_topics)) {
+      const title = plain(v?.title);
+      if (!title || page.changes.some(c => same(c.change, title) || overlap(c.change, title) >= 0.6)) continue;
+      page.changes.push({ where: plain(v.where), change: title + (clean(v.instruction) ? ': ' + plain(v.instruction) : ''), why: pt.twoPages, done: '', status: 'observed' });
+    }
+    page.changes.splice(10);
+    for (const c of page.changes) c.whereText = c.where ? whereLabel(pt, c.where) : '';
+    // The GRAAF ContentScore findings of this page, as Growth scanned it.
+    const g = b.growth_context?.graaf;
+    const items = arr(g?.recommendations).map(r => ({ title: plain(r?.title), action: plain(r?.action) })).filter(r => r.title).slice(0, 6);
+    if (items.length || Number.isFinite(Number(g?.score))) page.graaf = { score: Number.isFinite(Number(g?.score)) && g?.score !== null ? Number(g.score) : null, items };
+  }
+  // What the top 10 covers counts as in our plan when a planned section or a change on the page covers it.
+  const planned = page ? [...sections, ...page.changes.map(c => ({ h2: c.where || c.change, write: c.change, cover: [c.why] }))] : sections;
   const coverage = arr(b.competitor_table).filter(c => clean(c?.what_they_have)).sort((x, y) => (Number(x.rank) || 99) - (Number(y.rank) || 99)).slice(0, 10).map(c => {
     const url = clean(c.exact_url || c.url);
-    return { rank: Number(c.rank) || 0, has: plain(c.what_they_have), inPlan: placeIn(c.what_they_have, sections), gap: plain(c.the_gap), add: plain(c.what_to_add),
+    return { rank: Number(c.rank) || 0, has: plain(c.what_they_have), inPlan: placeIn(c.what_they_have, planned), gap: plain(c.the_gap), add: plain(c.what_to_add),
       url: /^https?:\/\//i.test(url) ? url : '', research: true };
   });
 
@@ -320,7 +353,23 @@ function build(brief, options = {}) {
   const ai = aiSystems(b.ai_answer_merge, AI_T[lang], plain);
   if (ai) for (const p of ai.points) { const sec = sections.find(x => x.h2 === p.place); if (sec) sec.ai.push(p.point + ' (' + p.count + '/' + ai.checked + ')'); }
 
+  // What each AI system needs to cite this page (ai_systems_analysis.citation_needs), once per need with the systems that
+  // need it (owner 2026-12-18; Free Growth put these "AI citation gaps first").
+  const NEED_ENGINES = [['google_aio', 'google'], ['chatgpt', 'chatgpt'], ['perplexity', 'perplexity'], ['claude', 'claude'], ['copilot', 'copilot']];
+  const needs = [];
+  for (const [key, id] of NEED_ENGINES) {
+    const row = b.ai_systems_analysis?.[key];
+    if (!row || row.checked !== true) continue;
+    for (const n of arr(row.citation_needs).map(x => plain(typeof x === 'string' ? x : x?.need || x?.text || '')).filter(Boolean)) {
+      const hit = needs.find(x => same(x.need, n));
+      if (hit) { if (!hit.systems.includes(AI_LABEL[id])) hit.systems.push(AI_LABEL[id]); } else needs.push({ need: n, systems: [AI_LABEL[id]] });
+    }
+  }
+  needs.sort((x, y) => y.systems.length - x.systems.length); needs.splice(6);
   const ready = readiness(b, READY_T[lang], answer ? answer.text : '');
+  // Hollow words in the H2s, the SEO title or the H1 (owner 2026-12-18: "Immerse Yourself in Mindelo's Music Scene").
+  const hollowIn = [...sections.map(x => x.h2), meta.title, meta.h1].filter(Boolean).map(x => ({ x, w: PLAIN.hollow(x, lang) })).filter(y => y.w.length);
+  if (hollowIn.length) ready.push({ check: pt.plain, status: 'fix', text: hollowIn.slice(0, 3).map(y => pt.plainFix.replace('§', '"' + y.x + '"').replace('%', y.w.join(', '))).join(' ') });
 
   // "What to do": the fixes the checks found, what the top 10 covers that the plan lacks, where the combined AI text goes,
   // then the model's own steps that name something of this page. Generic steps ("optimize meta tags") are left out.
@@ -331,13 +380,17 @@ function build(brief, options = {}) {
   const steps = [];
   const fixes = ready.filter(x => x.status === 'fix').map(x => x.check.toLowerCase());
   if (fixes.length) steps.push(st.fixes.replace('§', fixes.join(', ')));
+  if (page && page.changes.length) steps.push(page.changes.length === 1 ? pt.step1 : pt.steps.replace('#', page.changes.length));
   const notInPlan = coverage.filter(c => !c.inPlan).length;
   if (notInPlan) steps.push(notInPlan === 1 ? st.cover1 : st.cover.replace('#', notInPlan));
   if (ai && ai.merged) steps.push(st.merged.replace('§', ai.merged.place ? '"' + ai.merged.place + '"' : st.direct).replace('#', ai.merged.covered).replace('%', ai.merged.total));
   for (const x of decision.steps) if (!PLAIN.genericStep(x, specifics) && !steps.some(y => same(y, x))) steps.push(x);
   decision.steps = steps.slice(0, 5);
 
-  return { language: lang, labels: t, aiLabels: AI_T[lang], readyLabels: READY_T[lang], ready, decision, meta, answer, tldr, sections, facts, entities: ents, faq, optionalQuestions, schema, coverage, coverageGaps, opportunities: opps, ai };
+  const view = { language: lang, labels: t, aiLabels: AI_T[lang], readyLabels: READY_T[lang], pageLabels: pt, page, needs, ready, decision, meta, answer, tldr, sections, facts, entities: ents, faq, optionalQuestions, schema, coverage, coverageGaps, opportunities: opps, ai };
+  // Free Growth keeps its rule: a ranking page is research only and never a link, not even a research link.
+  if (options.growth) (function strip(x) { if (Array.isArray(x)) return x.forEach(strip); if (!x || typeof x !== 'object') return; if (x.research === true) x.url = ''; Object.values(x).forEach(strip); })(view);
+  return view;
 }
 
 function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } }
@@ -367,7 +420,9 @@ function aiSystems(m, a, plain) {
   const cite = m.engines.filter(e => e.checked && e.sources > 0);
   const style = [];
   const of = list => list.length + '/' + m.checked;
-  if (listed.length) style.push(a.style.list.replace('#', Math.max(points.length, ...listed.map(e => e.items))).replace('§', of(listed)));
+  // The usual list size of the answers (median), never the longest one (owner 2026-12-18: "a list of 21" from sub-lists).
+  const sizes = listed.map(e => e.items).sort((x, y) => x - y), median = sizes.length ? sizes[Math.floor(sizes.length / 2)] : 0;
+  if (listed.length) style.push(a.style.list.replace('#', Math.max(points.length, median)).replace('§', of(listed)));
   if (who.length) style.push(a.style.who.replace('§', names(who.map(e => e.engine)).join(', ')));
   if (cite.length) style.push(a.style.cite.replace('§', of(cite)));
   if (points.length > 1 && !m.engines.some(e => e.checked && arr(m.points).every(p => arr(p.engines).includes(e.engine)))) style.push(a.style.all);
@@ -408,6 +463,11 @@ function readiness(b, r, answerText) {
   return rows;
 }
 
+// "Under “X”", unless the place already says where ("Under “What is…”", "After the H1").
+function whereLabel(pl, where) {
+  return /^(under|onder|en|bajo|after|before|na|voor|tras|antes|in|in de|in het|between|tussen)\b/i.test(where) ? where : pl.under.replace('§', where);
+}
+
 function text(v) {
   if (!v) return '';
   const t = v.labels, out = [];
@@ -416,6 +476,16 @@ function text(v) {
   out.push('# ' + t.decision, v.decision.action + (v.decision.url ? ': ' + v.decision.url : ''));
   for (const c of v.decision.conclusions) out.push('- ' + c.label + ': ' + c.text + st(c.status));
   arr(v.decision.steps).forEach((x, i) => out.push((i + 1) + '. ' + x));
+  if (v.page) {
+    const pl = v.pageLabels;
+    if (v.page.keep.length) out.push('', '# ' + pl.keep, ...v.page.keep.map(x => '- ' + x));
+    if (v.page.changes.length) {
+      out.push('', '# ' + pl.change);
+      v.page.changes.forEach((c, i) => out.push((i + 1) + '. ' + (c.where ? whereLabel(pl, c.where) + ': ' : '') + c.change + (c.status ? ' [' + pl.checked + ']' : ''),
+        ...(c.why ? ['   ' + pl.why + ': ' + c.why] : []), ...(c.done ? ['   ' + pl.done + ': ' + c.done] : [])));
+    }
+    if (v.page.graaf) out.push('', '# ' + pl.graaf + (v.page.graaf.score != null ? ' ' + pl.graafOf.replace('§', v.page.graaf.score) : ''), ...v.page.graaf.items.map(r => '- ' + r.title + (r.action ? ': ' + r.action : '')));
+  }
   out.push('', '# ' + t.meta, t.title + ': ' + v.meta.title, t.description + ': ' + v.meta.description, t.h1 + ': ' + v.meta.h1);
   if (v.meta.slug) out.push(t.slug + ': ' + v.meta.slug);
   if (v.meta.leader) out.push(t.leader + ': ' + v.meta.leader.title);
@@ -426,6 +496,7 @@ function text(v) {
     if (v.answer.check) out.push(t.check);
   }
   if (v.tldr.length) out.push('', '# ' + t.tldr, ...v.tldr.map(x => '- ' + x));
+  if (v.needs && v.needs.length) out.push('', '# ' + v.pageLabels.needs, ...v.needs.map(n => '- ' + n.need + ' (' + n.systems.join(', ') + ')'));
   if (v.ai) {
     const a = v.aiLabels;
     out.push('', '# ' + a.title, a.checked.replace('§', v.ai.checked));
@@ -473,4 +544,4 @@ function text(v) {
   return out.filter(x => x !== '' || true).join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
 }
 
-module.exports = { build, text, statusOf, T };
+module.exports = { whereLabel, build, text, statusOf, T };
