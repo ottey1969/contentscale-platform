@@ -67,6 +67,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     nav.classList.remove('expanded');
     menu?.setAttribute('aria-expanded','false');
   }
+  if(!demo)mountCROShare({site,mode,local,read});
   if(mode==='audit'){
     select(0);
     if(params.has('site')&&!demo&&!$('url').value)$('url').value='https://'+site+'/';

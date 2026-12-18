@@ -680,3 +680,49 @@ test('Testing and Proof distinguishes before/after from randomised comparisons a
     assert.match(await check('ab',20,0,30),/enter/i);
   }
 });
+
+test('Share with AI selects reviewed sections and revokes links after reload',async t=>{
+  const browser=await require('puppeteer').launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',args:['--no-sandbox']});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  const workspace=require('../src/cro-workspace.cjs');
+  let dashboard,active={},created;
+  workspace.register({get(path,guard,handler){
+    if(path==='/owner/cro/dashboard')handler({}, {send:value=>dashboard=value});
+  }},()=>{});
+  await page.evaluateOnNewDocument(()=>{
+    localStorage['cro-domains']='["example.org"]';
+    localStorage['cro-local-example.org-2']=JSON.stringify('Private note');
+    localStorage['cro-profile-v1-example.org']=JSON.stringify({Model:'Online store',Goal:'Order confirmed'});
+  });
+  await page.setRequestInterception(true);
+  page.on('request',req=>{
+    if(req.isNavigationRequest())return req.respond({contentType:'text/html',body:dashboard});
+    if(!req.url().endsWith('/api/owner/cro-share'))return req.abort();
+    const data=JSON.parse(req.postData());
+    if(data.op==='create'){
+      created=data;
+      active={digest:'a'.repeat(64),expires:new Date(Date.now()+50000)};
+    }
+    if(data.op==='revoke'&&data.digest===active.digest)active={};
+    return req.respond({contentType:'application/json',body:JSON.stringify(data.op==='create'?{...active,path:'/cro-share/test'}:active)});
+  });
+  await page.goto('https://example.org/owner/cro/dashboard?site=example.org#step-1');
+  await page.click('#croShare');
+  await page.click('#sharePart1');
+  const preview=await page.$eval('#sharePreview',el=>el.value);
+  assert.match(preview,/Order confirmed/);
+  assert.doesNotMatch(preview,/Private note/);
+  assert.equal(created,undefined);
+  await page.type('#sharePreview',' reviewed');
+  await page.click('#shareConfirm');
+  await page.click('#shareCreate');
+  await page.waitForSelector('#shareURL:not([hidden])',{timeout:2500});
+  assert.equal(created.text,await page.$eval('#sharePreview',el=>el.value));
+  await page.reload();
+  await page.click('#croShare');
+  await page.waitForSelector('#shareRevoke:not([hidden])',{timeout:2500});
+  await page.click('#shareRevoke');
+  await page.waitForFunction(()=>document.querySelector('#shareRevoke').hidden,{timeout:2500});
+  assert.deepEqual(active,{});
+});
