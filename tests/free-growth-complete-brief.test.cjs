@@ -166,3 +166,35 @@ test('a Growth brief without changes gets the sections of its plan that the page
     definitive_outline: [{ h2: 'Measuring AI Citations for Scaled Content' }] }, ctx, { pages: [], reads: [], answers: {}, own: '', url: 'https://contentscale.site/', ownPages: [] });
   assert.deepEqual(kept.surgical_changes, three);
 });
+
+// Owner 2026-12-18, live after #808: the H2 plan was right again, but the primary question stayed the price question and
+// only two changes were made, because the homepage already had most sections.
+test('the Google question Growth asked is not the primary question; it moves to the secondary questions', () => {
+  const ctx = cb.growthContext({ url: 'https://contentscale.site/', aiQuestion: 'How much does content at scale cost?', priorities: { items: [] }, scan: null });
+  const brief = cb.applyTarget({ keyword: 'content at scale', content_decision: { recommended_treatment: 'EXPAND_EXISTING_PAGE', closest_existing_url: 'https://contentscale.site/' },
+    ai_answer: { primary_question: 'How much does content at scale cost?', secondary_questions: ['What factors influence the cost?'] } }, ctx);
+  assert.equal(brief.ai_answer.primary_question, 'content at scale');
+  assert.deepEqual(brief.ai_answer.secondary_questions, ['How much does content at scale cost?', 'What factors influence the cost?']);
+  // A customer question stays the primary question.
+  const asked = cb.growthContext({ url: 'https://contentscale.site/', customerQuestion: 'How much does content at scale cost?', aiQuestion: 'How much does content at scale cost?', priorities: { items: [] }, scan: null });
+  const kept = cb.applyTarget({ keyword: 'content at scale', content_decision: { recommended_treatment: 'EXPAND_EXISTING_PAGE', closest_existing_url: 'https://contentscale.site/' },
+    ai_answer: { primary_question: 'How much does content at scale cost?' } }, asked);
+  assert.equal(kept.ai_answer.primary_question, 'How much does content at scale cost?');
+});
+
+test('sections the page already has: what the plan says they must cover becomes a change under the page\'s own heading', () => {
+  const ctx = cb.growthContext({ url: 'https://contentscale.site/', priorities: { items: [], keep: [{ heading: 'What is content at scale?' }, { heading: 'How AI helps you scale content' }] }, scan: null });
+  const brief = cb.applyTarget({ language: 'en', keyword: 'content at scale',
+    content_decision: { recommended_treatment: 'EXPAND_EXISTING_PAGE', closest_existing_url: 'https://contentscale.site/' }, surgical_changes: [],
+    definitive_outline: [
+      { h2: 'What is Content at Scale?', cover: ['Definition', 'Difference with publishing more'] },
+      { h2: 'AI\'s Role in Content at Scale', cover: ['Drafting', 'Human review'] },
+      { h2: 'Ensuring Quality in Scaled Content', purpose: 'Show the review step.' },
+      { h2: 'Strategies for Content at Scale' }] },
+    ctx, { pages: [], reads: [], answers: {}, own: '', url: 'https://contentscale.site/', ownPages: [{ url: 'https://contentscale.site/', h1: 'Content at Scale Done Right', heading: 'What is content at scale? How AI helps you scale content Strategies for content at scale' }] });
+  assert.deepEqual(brief.surgical_changes.map(c => [c.where, c.change]), [
+    ['New section on this page', 'Add the section "Ensuring Quality in Scaled Content": Show the review step.'],
+    ['Under “What is content at scale?”', 'Deepen this section: cover Definition; Difference with publishing more.'],
+    ['Under “How AI helps you scale content”', 'Deepen this section: cover Drafting; Human review.']]);
+  assert.equal(cb.surgicalCoverage(brief, ctx).ok, true);
+});
