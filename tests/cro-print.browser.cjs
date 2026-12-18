@@ -16,6 +16,12 @@ test('inventory scope, registration advice and A4 output in all report languages
       (url.endsWith('contact') ? '<h1>Roofing contact</h1><p>Emergency or free estimate</p><a href="tel:123">Call</a><form><input type=email required></form>' :
         Array.from({length:22}, (_,i)=>'<a href="/product-long-name-example-'+i+'">Product</a>').join('')) + '</main>',
   }), 30);
+  // Same destination, distinct actions. Keep these associated with their own sources.
+  const target='https://example.org/contact';
+  result.pages.find(p=>p.url.endsWith('/blog/guide')).actions.push({label:'Request estimate',href:target,region:'main',internal:true});
+  const missing='https://example.org/request-missing';
+  result.pages[0].actions.push({label:'Request demo',href:missing,internal:true});
+  result.failed.push({url:missing,status:'HTTP_404'});
   const browser = await require('puppeteer').launch({
     executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome',
     args: ['--no-sandbox'],
@@ -100,6 +106,13 @@ test('inventory scope, registration advice and A4 output in all report languages
       EN:['Button copy to test','Separate the two contact routes first','Call for urgent help','Request an estimate','Get my free brief','Add my selection'],
       ES:['Texto de botón para probar','Separa primero las dos vías','Llamar por una urgencia','Pedir presupuesto','Recibir mi brief gratuito','Añadir mi selección']
     }[lang]) assert.ok(text.includes(phrase),phrase);
+    const routes=await page.$$eval('.routeCheck',nodes=>nodes.map(n=>n.closest('tr').innerText));
+    const estimate=routes.find(r=>r.includes('Request estimate'));
+    assert.ok(estimate && estimate.includes('HTML · main'));
+    assert.ok(estimate.includes({EN:'form starts',NL:'gestarte formulieren',ES:'formularios iniciados'}[lang]));
+    assert.ok(routes.some(r=>r.includes('Request demo') && r.includes('HTTP 404')));
+    assert.ok(routes.some(r=>r.includes('scanner.example.org') && r.includes({EN:'scan starts',NL:'gestarte scans',ES:'escaneos iniciados'}[lang])));
+    assert.ok(routes.some(r=>r.includes('Sign up') && !r.includes('HTTP 404')));
     const advice=await page.$$eval('.pageTest',rows=>rows.map(r=>[r.previousElementSibling.innerText,r.innerText]));
     assert.equal(advice.length,result.pages.length);
     const adviceFor=part=>advice.find(([url])=>url.includes(part))[1];

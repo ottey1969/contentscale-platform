@@ -649,7 +649,8 @@
       const outside = tr(
         'Extern · niet gevolgd|External · not followed|Externo · sin visitar',
       );
-      const paths = pages.map((p) => p.url);
+      const destinations=new Map(pages.map((p,i)=>[p.url,i]));
+      const failures=new Map(data.failed.map(f=>[f.url,f.status]));
       const ref = (i) => '#' + (i + 1);
       const refs = (fn) =>
         pages.flatMap((p, i) => (fn(p) ? [ref(i)] : [])).join(', ');
@@ -710,10 +711,9 @@
       }
       const pagesTable = pages.map((p, i) => {
         p.actions.forEach((a, j) => {
-          if (!actions.has(a.href))
-            actions.set(a.href, { ...a, id: i + 'l' + j, from: [], regions:new Set() });
-          if(a.region) actions.get(a.href).regions.add(a.region);
-          actions.get(a.href).from.push(ref(i));
+          const key=JSON.stringify([a.href,a.label,a.region,a.internal,!!a.scan]);
+          if(!actions.has(key)) actions.set(key,{...a,id:i+'l'+j,from:[]});
+          actions.get(key).from.push(ref(i));
         });
         const key = ref(i);
         if (p.partial)
@@ -812,6 +812,31 @@
       });
       const routes = [...actions.values()];
       const external = routes.filter((a) => !a.internal);
+      const uniqueDestinations=new Set(routes.map(a=>a.href)).size;
+      const uniqueExternal=new Set(external.map(a=>a.href)).size;
+      const routeById=new Map(routes.map(a=>[a.id,a]));
+      function routeCheck(a){
+        if(!a.internal){
+          const step=a.scan ? 'Vergelijk klikken, gestarte scans en getoonde resultaten.|Compare clicks, scan starts and displayed results.|Compara clics, escaneos iniciados y resultados mostrados.' :
+            /sign[ -]?up|registr/i.test(a.label) ? 'Meet klikken en bevestigde registraties per bron.|Track clicks and confirmed registrations by source.|Mide clics y registros confirmados por origen.' :
+            'Controleer de bestemming en meet doorklikken per bron.|Check the destination and track outbound clicks by source.|Verifica el destino y mide los clics salientes por origen.';
+          return outside+' · '+tr(step);
+        }
+        const i=destinations.get(a.href);
+        if(i===undefined){
+          const code=failures.get(a.href);
+          if(['HTTP_404','HTTP_410'].includes(code))return 'HTTP '+code.slice(5)+' · '+tr('Controleer de link handmatig vóór vervanging.|Recheck the link manually before replacing it.|Comprueba el enlace antes de cambiarlo.');
+          return (code ? tr('Controle mislukt|Check failed|Error de verificación') : tr('Niet bevestigd|Unconfirmed|Sin confirmar'))+' · '+
+            tr('Open de bestemming en controleer de volgende stap.|Open the destination and check the next step.|Abre el destino y comprueba el siguiente paso.');
+        }
+        const p=pages[i], prefix=ref(i)+' · ';
+        if(p.partial)return prefix+tr('Onvolledige HTML. Controleer de geladen pagina.|Partial HTML. Check the rendered page.|HTML parcial. Comprueba la página cargada.');
+        if(p.forms.length)return prefix+forms+' × '+p.forms.length+' · '+tr('Vergelijk gestarte formulieren met bevestigde inzendingen.|Compare form starts with confirmed submissions.|Compara formularios iniciados y envíos confirmados.');
+        if(p.tel)return prefix+goalNames.tel+' · '+tr('Vergelijk belklikken met beantwoorde oproepen.|Compare call clicks with answered calls.|Compara clics de llamada y llamadas atendidas.');
+        if(p.email)return prefix+'Email · '+tr('Vergelijk klikken met ontvangen aanvragen.|Compare clicks with requests received.|Compara clics y solicitudes recibidas.');
+        if(network && p.network.distance>0)return route(i)+' · '+tr('Meet elke tussenklik.|Track intermediate clicks.|Mide los clics intermedios.');
+        return prefix+verified+' · '+tr('Controleer of de beloofde actie beschikbaar is.|Check whether the promised action is available.|Comprueba si la acción prometida está disponible.');
+      }
       const handoff = tr(
         'Overgang naar ander domein|External handoff|Cambio de dominio',
       );
@@ -820,7 +845,7 @@
           'handoff',
           'P1',
           journey,
-          handoff + ' × ' + external.length,
+          handoff + ' × ' + uniqueExternal,
           external.some(a=>a.scan)
             ? tr('Controleer de taal van de scanner. Meet per bron de klik, de scanstart en het getoonde resultaat.|Check the scanner language. Track clicks, scan starts and displayed results by source.|Comprueba el idioma del escáner. Mide los clics, los análisis iniciados y los resultados mostrados por fuente.')
             : tr(
@@ -900,7 +925,7 @@
         [
           journey,
           routes.length
-            ? external.length + ' / ' + routes.length + ' · ' + outside
+            ? uniqueExternal + ' / ' + uniqueDestinations + ' · ' + outside
             : unknown,
           external.length || !routes.length ? review : verified,
         ],
@@ -1324,9 +1349,9 @@
             refresh();
           }
           if (n===3 && !id.startsWith('article-')) {
-            const action=actions.get(cells[2]);
-            const regions=action.regions;
-            if(regions.size) add(fields[1],'small','HTML · '+[...regions].join(', '),'path');
+            const action=routeById.get(id);
+            fields[3].className='routeCheck';
+            if(action.region) add(fields[1],'small','HTML · '+action.region,'path');
           }
           if (n === 2) {
             const idx=Number(id.slice(0,-1));
@@ -1406,7 +1431,7 @@
           tr('Vanaf|From|Desde'),
           tr('Actie|Action|Acción'),
           tr('Bestemming|Destination|Destino'),
-          state,
+          tr('Status en meetpunt|Status and metric|Estado y métrica'),
         ],
         [...contentRows, ...routes.map((a) => ({
           id: a.id,
@@ -1414,11 +1439,7 @@
             a.from.join(', '),
             (a.label || '—') + ' →',
             a.href,
-            !a.internal
-              ? outside
-              : paths.includes(a.href)
-                ? verified
-                : tr('Niet bevestigd|Unconfirmed|Sin confirmar'),
+            routeCheck(a),
           ],
         }))],
         contentRows.length ? 'Per informatieve URL staat hier een voorbeeld via een directe link naar een aanbodpagina en zo mogelijk verder naar een contactoptie. Nummers verwijzen naar 02. De indeling volgt de URL. Bezoekersgedrag is niet gemeten.|Each informational URL shows one observed direct offer link where available, followed by a contact option if found. Numbers refer to 02. Types are inferred from URLs. Visitor behaviour was not measured.|Cada URL informativa muestra un enlace directo a una oferta y una opción de contacto cuando se encuentran. Los números remiten a 02. El tipo se deduce de la URL. No se midió el comportamiento.' :
