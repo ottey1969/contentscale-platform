@@ -811,11 +811,15 @@
         };
       });
       const routes = [...actions.values()];
+      const bookings=routes.filter(a=>a.booking);
+      const bookingAdvice=tr('Controleer eerst of elke bevestigde afspraak één keer in de agenda en Analytics staat met de juiste bron. Controleer daarna vrije tijden en verplichte velden op mobiel.|First match each confirmed booking to one calendar entry and one Analytics event with the correct source. Then check available times and required fields on mobile.|Primero compara cada reserva confirmada con una entrada de calendario y un evento de Analytics con el origen correcto. Después revisa horarios y campos obligatorios en móvil.');
+      const bookingMetric=tr('Boekingsklik → bevestigde afspraak. Controleer met de agenda.|Booking click → confirmed appointment. Verify against the calendar.|Clic de reserva → cita confirmada. Verifica con el calendario.');
       const external = routes.filter((a) => !a.internal);
       const uniqueDestinations=new Set(routes.map(a=>a.href)).size;
       const uniqueExternal=new Set(external.map(a=>a.href)).size;
       const routeById=new Map(routes.map(a=>[a.id,a]));
       function routeCheck(a){
+        if(a.booking&&!a.internal)return outside+' · '+(a.provider?a.provider+' · ':'')+bookingMetric;
         if(!a.internal){
           const step=a.scan ? 'Vergelijk klikken, gestarte scans en getoonde resultaten.|Compare clicks, scan starts and displayed results.|Compara clics, escaneos iniciados y resultados mostrados.' :
             /sign[ -]?up|registr/i.test(a.label) ? 'Meet klikken en bevestigde registraties per bron.|Track clicks and confirmed registrations by source.|Mide clics y registros confirmados por origen.' :
@@ -832,6 +836,7 @@
         }
         const p=pages[i], prefix=ref(i)+' · ';
         if(p.partial)return prefix+tr('Onvolledige HTML. Controleer de geladen pagina.|Partial HTML. Check the rendered page.|HTML parcial. Comprueba la página cargada.');
+        if(a.booking)return prefix+bookingMetric;
         if(p.forms.length)return prefix+forms+' × '+p.forms.length+' · '+tr('Vergelijk gestarte formulieren met bevestigde inzendingen.|Compare form starts with confirmed submissions.|Compara formularios iniciados y envíos confirmados.');
         if(p.tel)return prefix+goalNames.tel+' · '+tr('Vergelijk belklikken met beantwoorde oproepen.|Compare call clicks with answered calls.|Compara clics de llamada y llamadas atendidas.');
         if(p.email)return prefix+'Email · '+tr('Vergelijk klikken met ontvangen aanvragen.|Compare clicks with requests received.|Compara clics y solicitudes recibidas.');
@@ -847,7 +852,7 @@
           'P1',
           journey,
           handoff + ' × ' + uniqueExternal,
-          external.some(a=>a.scan)
+          external.some(a=>a.booking) ? bookingAdvice : external.some(a=>a.scan)
             ? tr('Controleer de taal van de scanner. Meet per bron de klik, de scanstart en het getoonde resultaat.|Check the scanner language. Track clicks, scan starts and displayed results by source.|Comprueba el idioma del escáner. Mide los clics, los análisis iniciados y los resultados mostrados por fuente.')
             : tr(
             'Bepaal welke link naar registratie leidt. Controleer of bron en bevestiging meetbaar blijven na de overstap.|Identify registration links. Verify source attribution and confirmation after the handoff.|Identifica los enlaces de registro. Verifica la atribución y la confirmación tras el cambio.',
@@ -969,7 +974,13 @@
           review,
         ],
       ];
-      const focus = registration.length
+      if(bookings.length){
+        const primary=refs(p=>p.strategy?.primary==='appointment');
+        summaries.push([tr('Boekingsroute · hypothese|Booking route · hypothesis|Ruta de reserva · hipótesis'),
+          bookingMetric+' '+tr('Mogelijk bedrijfsdoel · Gekwalificeerde verkoopkans → klant. Controleer in het CRM.|Possible business goal · Qualified opportunity → customer. Verify in the CRM.|Posible objetivo comercial · Oportunidad cualificada → cliente. Verifica en el CRM.'),
+          primary?tr('Mogelijk hoofddoel|Possible primary goal|Posible objetivo principal')+' · '+primary:review]);
+      }
+      const focus = bookings.some(a=>a.region==='main') ? bookingAdvice : registration.length
         ? tr('Volg elke registratie tot de bevestiging. Bij de domeinwissel kan de herkomst verloren gaan. Vergelijk klikken en bevestigingen per bestemming.|Follow each registration to confirmation. A domain change can obscure attribution. Compare clicks and confirmations by destination.|Sigue cada registro hasta la confirmación. El cambio de dominio puede ocultar el origen. Compara clics y confirmaciones por destino.')
         : external.length ? tr('Controleer waar bezoekers na de externe klik terechtkomen en of het resultaat meetbaar is.|Check where external clicks lead and whether completion can be measured.|Verifica el destino de los clics externos y si se puede medir el resultado.')
         : pages.some(p=>p.network?.deadEnd) ? tr('Test eerst de pagina’s zonder gevonden contactroute. Controleer of de volgende stap zichtbaar is.|Test pages without an observed contact path first. Check whether the next step is visible.|Revisa primero las páginas sin ruta de contacto. Comprueba si el siguiente paso es visible.')
@@ -977,6 +988,11 @@
       summaries.push([tr('Mogelijke impact|Potential impact|Impacto potencial'),tr('Uitval en omzetverlies zijn niet vastgesteld.|Drop-off and lost revenue are unverified.|No se han confirmado abandonos ni pérdidas de ingresos.'),access]);
       // Group identical recommendations, retaining the page references in print.
       const profiles = {
+        agency:'Digitaal bureau|Digital services agency|Agencia digital',
+        agencyOffer:'Ontwerp of softwareontwikkeling|Design or software development|Diseño o desarrollo de software',
+        bookingLink:'Boekingslink|Booking link|Enlace de reserva',
+        appointment:'Bevestigde afspraak|Confirmed appointment|Cita confirmada',
+        schedule:'Afspraak plannen|Schedule a meeting|Programar una cita',
         itemList:'Gestructureerde lijst|Structured list|Lista estructurada',
         variants:'Productvarianten|Product variants|Variantes del producto',
         productSchema:'Productgegevens in JSON-LD|JSON-LD product data|Datos de producto en JSON-LD',
@@ -1045,6 +1061,7 @@
         question:'Vraag in H1|Question in H1|Pregunta en H1'
       };
       const experiments = {
+        appointment:'Toon de duur en het doel bij de knop. Vergelijk bevestigde afspraken per bezoeker.|Show duration and purpose beside the button. Compare confirmed appointments per visitor.|Indica duración y objetivo junto al botón. Compara citas confirmadas por visitante.',
         notify:'Test een voorraadmelding per variant en meet bevestigde aanmeldingen.|Test restock alerts by variant and count confirmed subscriptions.|Prueba avisos por variante y mide suscripciones confirmadas.',
         choose:'Test vergelijkbare prijzen en varianten per artikel. Meet productkeuzes.|Test consistent prices and variants on cards. Track product selections.|Prueba precios y variantes comparables por artículo. Mide selecciones.',
         addCart:'Toon levertijd en retourvoorwaarden bij de knop. Meet toevoegingen per productweergave.|Show delivery times and returns by the button. Track adds per product view.|Muestra entrega y devoluciones junto al botón. Mide adiciones por vista de producto.',
@@ -1229,8 +1246,10 @@
       const goal = name => refs(p => !p.partial && p.strategy?.primary === name);
       const scanners = fromRoutes(routes.filter(a => a.scan));
       measure('page_view', tr('Alle|All|Todas'), 'Pagina geladen|Page loaded|Página cargada');
-      measure('cta_click', fromRoutes(routes), 'Actielink aangeklikt|Action link clicked|Clic en enlace de acción');
-      measure('outbound_click', fromRoutes(external), 'Klik naar ander domein|Click to another domain|Clic a otro dominio');
+      measure('cta_click', fromRoutes(routes.filter(a=>!a.booking)), 'Actielink aangeklikt|Action link clicked|Clic en enlace de acción');
+      measure('outbound_click', fromRoutes(external.filter(a=>!a.booking)), 'Klik naar ander domein|Click to another domain|Clic a otro dominio');
+      measure('booking_click',fromRoutes(bookings),'Klik op afspraakknop · microconversie|Booking CTA click · microconversion|Clic para reservar · microconversión');
+      measure('booking_confirmed',fromRoutes(bookings),'Eenmaal per bevestigde afspraak in de agenda|Once per confirmed calendar booking|Una vez por cita confirmada en el calendario');
       measure('sign_up', fromRoutes(registration), 'Registratie bevestigd op de bestemming|Registration confirmed at destination|Registro confirmado en el destino');
       measure('scan_start', scanners, 'Scanner start de verwerking|Scanner starts processing|El escáner inicia el análisis');
       measure('scan_result', scanners, 'Eerste resultaat getoond per scan|First result displayed per scan|Primer resultado mostrado por análisis');

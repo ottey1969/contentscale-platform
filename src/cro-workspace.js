@@ -259,12 +259,12 @@ window.addEventListener('DOMContentLoaded',()=>{
     };
     const audits=read('cs-cro-v1',[]);
     const latest=Array.isArray(audits)&&audits.find(a=>sameHost(a?.start));
-    const models=new Map([['local','Local services'],['shop','Online store'],['saas','Software subscription'],['consulting','Consulting']]);
+    const models=new Map([['agency','Digital services agency'],['local','Local services'],['shop','Online store'],['saas','Software subscription'],['consulting','Consulting']]);
     const evidence=(Array.isArray(latest?.pages)?latest.pages:[]).filter(p=>
       sameHost(p?.url)&&!p.partial&&models.has(p.strategy?.model));
     const unique=values=>new Set(values).size===1?values[0]:'';
     const model=unique(evidence.map(p=>p.strategy.model));
-    const goals=new Map([['quote','Qualified quote request received'],['call','Qualified call answered'],
+    const goals=new Map([['appointment','Confirmed appointment'],['quote','Qualified quote request received'],['call','Qualified call answered'],
       ['activation','Trial account activated'],['brief','Brief request confirmed'],['request','Consultation request confirmed'],
       ['purchase','Order confirmed']]);
     const goal=model&&unique(evidence.map(p=>p.strategy.intent==='mixed'?'mixed':p.strategy.primary).filter(Boolean));
