@@ -21,7 +21,9 @@ test('inventory scope, registration advice and A4 output in all report languages
   result.pages.find(p=>p.url.endsWith('/blog/guide')).actions.push({label:'Request estimate',href:target,region:'main',internal:true});
   const missing='https://example.org/request-missing';
   result.pages[0].actions.push({label:'Request demo',href:missing,internal:true});
-  result.failed.push({url:missing,status:'HTTP_404'});
+  result.failed.push({url:missing,status:'HTTP_404'},
+    {url:'https://example.org/slow',status:'FETCH_TIMEOUT'},
+    {url:'https://example.org/es/other',status:'LANGUAGE_SCOPE'});
   const browser = await require('puppeteer').launch({
     executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome',
     args: ['--no-sandbox'],
@@ -106,6 +108,12 @@ test('inventory scope, registration advice and A4 output in all report languages
       EN:['Button copy to test','Separate the two contact routes first','Call for urgent help','Request an estimate','Get my free brief','Add my selection'],
       ES:['Texto de botón para probar','Separa primero las dos vías','Llamar por una urgencia','Pedir presupuesto','Recibir mi brief gratuito','Añadir mi selección']
     }[lang]) assert.ok(text.includes(phrase),phrase);
+    const issues=await page.$$eval('.findings tbody tr',rows=>rows.map(row=>row.innerText));
+    const broken=issues.find(row=>row.includes('HTTP_404'));
+    assert.ok(broken.includes('P1') && broken.includes('#1') && broken.includes('Request demo'),broken);
+    assert.ok(issues.find(row=>row.includes('FETCH_TIMEOUT')).includes('P2'));
+    assert.ok(issues.find(row=>row.includes('LANGUAGE_SCOPE')).includes('P3'));
+    assert.ok(issues.every(row=>/P[123]/.test(row)));
     const routes=await page.$$eval('.routeCheck',nodes=>nodes.map(n=>n.closest('tr').innerText));
     const estimate=routes.find(r=>r.includes('Request estimate'));
     assert.ok(estimate && estimate.includes('HTML · main'));

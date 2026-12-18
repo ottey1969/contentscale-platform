@@ -825,6 +825,7 @@
         const i=destinations.get(a.href);
         if(i===undefined){
           const code=failures.get(a.href);
+          if(code==='LANGUAGE_SCOPE')return tr('Buiten de gekozen taal. Controleer de taalkeuze.|Outside selected language. Check the language selection.|Fuera del idioma seleccionado. Revisa el idioma.');
           if(['HTTP_404','HTTP_410'].includes(code))return 'HTTP '+code.slice(5)+' · '+tr('Controleer de link handmatig vóór vervanging.|Recheck the link manually before replacing it.|Comprueba el enlace antes de cambiarlo.');
           return (code ? tr('Controle mislukt|Check failed|Error de verificación') : tr('Niet bevestigd|Unconfirmed|Sin confirmar'))+' · '+
             tr('Open de bestemming en controleer de volgende stap.|Open the destination and check the next step.|Abre el destino y comprueba el siguiente paso.');
@@ -854,23 +855,32 @@
           mid,
           analytics,
         );
-      function failedEvidence(f){
-        const source=refs(p=>p.network?.links.some(l=>l.url===f.url));
-        return (['HTTP_404','HTTP_410'].includes(f.status)?tr('Bestemming niet gevonden|Destination not found|Destino no encontrado'):tr('Controle mislukt|Check failed|Error de comprobación'))+' · '+(f.status==='?'?tr('Oorzaak onbekend|Unknown cause|Causa desconocida'):f.status)+' · '+sourceText(f)+(source?' ← '+source:'');
+      // A reader failure alone cannot establish that a conversion path is broken.
+      const failedActions=new Map();
+      for(const a of routes){
+        if(!a.internal || !failures.has(a.href))continue;
+        if(!failedActions.has(a.href))failedActions.set(a.href,[]);
+        failedActions.get(a.href).push(a);
       }
-      data.failed.forEach((f, i) =>
-        issue(
-          'f' + i,
-          'P1',
-          f.url,
-          failedEvidence(f),
-          tr(
-            'Open de bestemming handmatig om de status te bevestigen.|Check the destination manually before reporting a broken link.|Comprueba el destino manualmente antes de informar de un enlace roto.',
-          ),
-          low,
-          dev,
-        ),
-      );
+      data.failed.forEach((f,i)=>{
+        const linked=failedActions.get(f.url)||[];
+        const missing=['HTTP_404','HTTP_410'].includes(f.status);
+        const scoped=f.status==='LANGUAGE_SCOPE';
+        const urgent=missing && linked.length>0;
+        const source=refs(p=>p.network?.links.some(l=>l.url===f.url) || p.actions.some(a=>a.internal && a.href===f.url));
+        const labels=[...new Set(linked.map(a=>a.label).filter(Boolean))].slice(0,3);
+        const observed=scoped ? tr('Buiten de gekozen taal|Outside selected language|Fuera del idioma seleccionado') :
+          missing ? tr('Bestemming niet gevonden|Destination not found|Destino no encontrado') :
+          tr('Controle mislukt|Check failed|Error de comprobación');
+        const evidence=[observed,f.status==='?'?tr('Oorzaak onbekend|Unknown cause|Causa desconocida'):f.status,
+          sourceText(f),source && '← '+source,linked.length && 'CTA',...labels].filter(Boolean).join(' · ');
+        const how=urgent ?
+          'Volg de knop vanaf de bronpagina. Bij dezelfde fout kan de route stoppen. Herstel dan de link en test tot de bevestiging.|Follow the button from the source page. A repeated error may block the next step. Fix the link if confirmed and retest through confirmation.|Sigue el botón desde la página de origen. Si se repite el error, corrige el enlace y prueba hasta la confirmación.' :
+          scoped ? 'Controleer de taalkeuze. Test de bestemming in de juiste taal.|Check the language selection. Test the destination in its own language.|Revisa el idioma seleccionado y prueba el destino en su idioma.' :
+          missing ? 'Open de bestemming handmatig en controleer de verwijzende links bij een herhaalde fout.|Open the destination manually. Check referring links if the error recurs.|Abre el destino manualmente. Revisa los enlaces de origen si se repite el error.' :
+          'Probeer opnieuw in een browser. De scan kon de bereikbaarheid niet vaststellen.|Retry in a browser. The scan could not establish reachability.|Vuelve a probar en un navegador. El análisis no pudo confirmar el acceso.';
+        issue('f'+i,urgent?'P1':scoped?'P3':'P2',f.url,evidence,tr(how),low,scoped?'Content':dev);
+      });
       const tags =
         [...new Set(pages.flatMap((p) => p.tags))].join(', ') || unknown;
       issue(
@@ -1286,7 +1296,7 @@
           );
           cell.colSpan = headers.length + 1;
         }
-        rows.forEach(({ id, cells, editable, related }) => {
+        rows.forEach(({ id, cells, editable, related, level }) => {
           const row = add(body, 'tr', '');
           const toggle = add(add(row, 'td', '', 'tools'), 'input', '');
           toggle.type = 'checkbox';
@@ -1324,6 +1334,10 @@
             );
             return cell;
           });
+          if(n===4){
+            add(fields[0],'br','');
+            add(fields[0],'small',level,'flag '+level);
+          }
           if (related) {
             const refresh = () => {
               const included = related.filter((f) => !data.omit.includes(f.id));
@@ -1390,7 +1404,7 @@
               if (v !== null) note.textContent = notes[id] = v.trim();
             };
           }
-          entries.push({row,cells:adviceRows.has(row)?[...cells,adviceRows.get(row).textContent]:cells});
+          entries.push({row,cells:level?[...cells,level]:adviceRows.has(row)?[...cells,adviceRows.get(row).textContent]:cells});
         });
       }
       filter.oninput = () =>
@@ -1448,13 +1462,14 @@
       table(
         4,
         'Bevindingen en advies|Findings and recommendations|Hallazgos y recomendaciones',
-        ['ID', name, detail, advice, tr('Inspanning|Effort|Esfuerzo')],
+        ['ID · '+priority, name, detail, advice, tr('Inspanning|Effort|Esfuerzo')],
         findings.map((f, i) => ({
           id: f.id,
+          level:f.level,
           editable: 3,
           cells: ['CRO‑' + (i + 1), f.area, f.evidence, f.how, f.effort],
         })),
-        'Inspanning is een eerste inschatting.|Effort is a preliminary estimate.|El esfuerzo es una estimación inicial.',
+        'P1 eerst controleren · P2 daarna · P3 opvolging. Inspanning is een eerste inschatting.|P1 check first · P2 next · P3 follow-up. Effort is a preliminary estimate.|P1 revisar primero · P2 después · P3 seguimiento. El esfuerzo es una estimación inicial.',
       );
       table(
         5,
