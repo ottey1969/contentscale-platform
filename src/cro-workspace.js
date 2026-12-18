@@ -138,6 +138,63 @@ window.addEventListener('DOMContentLoaded',()=>{
       ["The campaign may have changed who visited. Compare similar groups before crediting the optimisation.", "(2.5 − 1.8) ÷ 1.8 × 100 ≈ 39% is the observed relative lift. It cannot guarantee future results."]]
   ];
   if(mode==='metrics'&&$('step-4'))$('step-4').after(funnelCalculator(false,site));
+  function trackingTest(goal){
+    const box=document.createElement('fieldset');
+    box.id='trackingTest';
+    box.style.cssText='min-width:0;margin:12px 0;border:1px solid #bed7da;border-radius:10px;overflow-wrap:anywhere';
+    const legend=document.createElement('legend');
+    legend.textContent='Check one conversion';
+    const instructions=document.createElement('p');
+    instructions.textContent=(goal?'Goal · '+goal+'. ':'')+
+      'In a test environment with analytics consent, complete one conversion and try one rejected submission. After processing, enter counts for these attempts only. Leave unknown counts blank. This manual check is not saved.';
+    box.append(legend,instructions);
+    const output=document.createElement('output');
+    output.style.display='block';
+    const fields=['Confirmed records in CRM or order system for the successful attempt',
+      'Analytics conversion events for the successful attempt',
+      'Analytics conversion events for the rejected attempt'].map(title=>{
+      const label=document.createElement('label');
+      label.style.cssText='display:block;margin:10px 0';
+      const input=document.createElement('input');
+      input.inputMode='numeric';
+      input.style.cssText='width:5em;padding:6px;font:inherit';
+      label.append(input,' '+title);
+      box.append(label);
+      input.oninput=check;
+      return input;
+    });
+    function check(){
+      const values=fields.map(field=>field.value.trim());
+      if(values.some(v=>v&&(!/^[0-9]+$/.test(v)||!Number.isSafeInteger(Number(v))))){
+        output.textContent='Use whole numbers of zero or more.';
+        return;
+      }
+      const [records,events,rejected]=values.map(v=>v===''?null:Number(v));
+      const notes=[];
+      if(records===0)notes.push('No confirmed record. Check the backend and CRM sync before trusting the event.');
+      if(records>1)notes.push('Possible duplicate records. Check retries and order IDs.');
+      if(events===0)notes.push('Missing conversion event. Check the confirmation trigger and domain changes.');
+      if(events>1)notes.push('Possible duplicate events. Check overlapping tags and confirmation page reloads.');
+      if(rejected>0)notes.push('A failed attempt counted as a conversion. Trigger only after confirmed success.');
+      if(values.includes(''))notes.push('Test incomplete. Enter all three counts to verify the result.');
+      output.textContent=notes.join(' ')||'Counts match for this test. Check consent and repeat on other devices and routes.';
+    }
+    box.append(output);
+    check();
+    return box;
+  }
+  if(mode==='metrics'&&$('step-2')){
+    const goal=$('profileGoal');
+    let currentGoal=goal?.textContent;
+    const test=trackingTest(currentGoal);
+    $('step-2').append(test);
+    if(goal)new MutationObserver(()=>{
+      if(currentGoal===goal.textContent)return;
+      currentGoal=goal.textContent;
+      const next=trackingTest(currentGoal);
+      $('trackingTest').replaceWith(next);
+    }).observe(goal,{childList:true,characterData:true,subtree:true});
+  }
   function auditSuggestion(host){
     const sameHost=url=>{
       try {const u=new URL(url);return u.protocol==='https:' && u.host===host;}
@@ -239,6 +296,7 @@ window.addEventListener('DOMContentLoaded',()=>{
       section.querySelector('p').textContent=['','Who is your audience and what counts as a conversion?','How will you validate tracking and check for duplicate events?','Which search query matches the landing page?','Which steps connect a visit to confirmation?','Which click patterns will you investigate?','Which hypothesis will you test first and why?','How will you measure the impact of the change?'][i];
       const key='cro-local-'+site+'-'+i;
       section.querySelector('textarea').value=read(key,'');
+      if(i===2)section.querySelector('label').before(trackingTest(read('cro-profile-v1-'+site,{})?.Goal));
       if(i===4)section.append(funnelCalculator(false,site));
       const saveProfile=i===1?businessProfile(section):()=>true;
       section.querySelector('button').onclick=()=>{section.querySelector('[role=status]').textContent=saveProfile()&&save(key,section.querySelector('textarea').value)?'Saved':'Save failed'};
