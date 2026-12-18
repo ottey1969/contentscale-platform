@@ -1188,6 +1188,8 @@
       return;
     }
     if (element('progress')) element('progress').hidden = true;
+    // The research is done: "Research in progress…" no longer applies (owner 2026-12-18).
+    if (status.textContent === labels[6]) status.textContent = '';
     if (!result.target) {
       if (result.failure) { showFailure(result); return; }
       if (Object.keys(result.brief || {}).length) {

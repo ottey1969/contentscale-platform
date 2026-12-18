@@ -63866,6 +63866,14 @@ ${sourceText}`;
       brief.section_basis=sectionGuide.resolveSections(proposedSections,_sbOutline,top10,compScrapes,_pwbAiResearch?.observations);
       brief.opportunities=sectionGuide.resolveOpportunities(proposedOpportunities,_sbOutline,top10,compScrapes,_pwbAiResearch?.observations);
       brief.ai_answer_merge=mergeGuide.resolve(proposedMerge,_pwbAiResearch?.observations,_sbOutline);
+      // Owner 2026-12-18: how many passages the model quoted and how many were found, so an empty evidence column can be
+      // told apart from a model that quoted nothing.
+      const _erQuoted=list=>(Array.isArray(list)?list:[]).reduce((n,x)=>n+(Array.isArray(x?.sources)?x.sources.length:0),0);
+      brief.evidence_review={
+        sections:{proposed:Array.isArray(proposedSections)?proposedSections.length:0,quoted:_erQuoted(proposedSections),found:_erQuoted(brief.section_basis)},
+        opportunities:{proposed:Array.isArray(proposedOpportunities)?proposedOpportunities.length:0,quoted:_erQuoted(proposedOpportunities),found:_erQuoted(brief.opportunities)},
+        ai_points:{proposed:Array.isArray(proposedMerge?.points)?proposedMerge.points.length:0,quoted:_erQuoted(proposedMerge?.points),found:_erQuoted(brief.ai_answer_merge?.points)}
+      };
       // Owner 2026-12-18: can the five AI systems reach the page (the site's own robots.txt), and who wrote it / when updated
       // (as the own page states it). Research only (no website): nothing to read, the brief says what to check on publication.
       const _arUrl=(()=>{try{
