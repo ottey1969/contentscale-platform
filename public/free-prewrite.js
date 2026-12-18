@@ -355,6 +355,18 @@
         if (m.missing.length) { const q = addText(box, 'p', ''); addText(q, 'strong', a.missing + ': '); q.append(m.missing.join('; ')); }
       }
     }
+    if (v.ready && v.ready.length) {
+      // Ready for the five AI systems: four checks, the status decided by the code.
+      const r = v.readyLabels;
+      head(r.title);
+      const l = document.createElement('ul'); l.className = 'wb-ready';
+      for (const x of v.ready) {
+        const li = addText(l, 'li', ''); addText(li, 'strong', x.check + ' ');
+        addText(li, 'span', r[x.status]).className = 'wb-status wb-' + ({ ok: 'verified', fix: 'needs_verification', check: 'potential' })[x.status];
+        li.append(' ' + x.text);
+      }
+      box.append(l);
+    }
     if (v.sections.length) {
       head(t.plan);
       v.sections.forEach((s, i) => {

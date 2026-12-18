@@ -36,7 +36,7 @@ test('the writer brief first, in writing order; the research folded; much shorte
 
     const { page, box, errors } = await open(browser, base, true);
     const headings = await box.locator(':scope > h3').allInnerTexts();
-    const want = ['What to do', 'Title, description and H1', 'Direct answer: start the page with this', 'TL;DR', 'AI systems: what they show and the text that combines it', 'H2 plan', 'Top 10 and our plan',
+    const want = ['What to do', 'Title, description and H1', 'Direct answer: start the page with this', 'TL;DR', 'AI systems: what they show and the text that combines it', 'Ready for the five AI systems', 'H2 plan', 'Top 10 and our plan',
       'Researched facts and quotes', 'Entities', 'FAQ and People Also Ask', 'Schema markup', 'Top opportunities: why our page can be better'];
     let at = -1; for (const h of want) { const i = headings.findIndex(x => x.startsWith(h)); assert.ok(i > at, '"' + h + '" in order in ' + JSON.stringify(headings)); at = i; }
 
@@ -50,8 +50,12 @@ test('the writer brief first, in writing order; the research folded; much shorte
     // and never more than what the old report already showed unfolded.
     // The AI-systems block is new content the old report never had (owner 2026-12-18): measured on its own and capped,
     // so the rest of the brief keeps its reduction.
-    const aiLen = await box.evaluate(b => { let on = false, n = 0; for (const x of b.children) { if (x.tagName === 'H3') on = x.textContent.startsWith('AI systems'); if (on) n += x.tagName === 'DETAILS' ? x.querySelector('summary').innerText.length : x.innerText.length; } return n; });
-    assert.ok(aiLen > 0 && aiLen <= 1100, 'AI systems block ' + aiLen + ' characters');
+    const blockLen = start => box.evaluate((b, start) => { let on = false, n = 0; for (const x of b.children) { if (x.tagName === 'H3') on = x.textContent.startsWith(start); if (on) n += x.tagName === 'DETAILS' ? x.querySelector('summary').innerText.length : x.innerText.length; } return n; }, start);
+    const aiBlock = await blockLen('AI systems'), readyBlock = await blockLen('Ready for the five');
+    assert.ok(aiBlock > 0 && aiBlock <= 1100, 'AI systems block ' + aiBlock + ' characters');
+    // The four AI-readiness checks (owner 2026-12-18), also new content: one line each.
+    assert.ok(readyBlock > 0 && readyBlock <= 750, 'readiness block ' + readyBlock + ' characters');
+    const aiLen = aiBlock + readyBlock;
     assert.ok(text.length - aiLen < oldAll * 0.5, 'visible ' + (text.length - aiLen) + ' of ' + oldAll + ' characters in the old report');
     assert.ok(text.length - aiLen <= oldText.length, 'visible ' + (text.length - aiLen) + ', old unfolded ' + oldText.length);
     for (const s of ['Things to Do in Mindelo, Cape Verde – 1-Day Itinerary', 'With one day, combine the markets', 'How to spend one day in Mindelo',
@@ -64,6 +68,8 @@ test('the writer brief first, in writing order; the research folded; much shorte
       'Name who said it: author, expert or organisation (Perplexity).', 'Mercado Municipal in the morning', '2/4 · ChatGPT Search, Perplexity',
       'Combined text: place it in How to spend one day in Mindelo',
       'With a spare day, take the morning ferry to Santo Antão.', 'Covers 4 of 4 points.']) assert.ok(text.includes(s), s);
+    for (const s of ['Reachable Check on publication No website yet', 'Answer in the first paragraph Fix', 'misses the question\'s words: cape, verde',
+      'Author and date Check on publication']) assert.ok(text.includes(s), s);
     const per = box.locator('details', { has: page.locator(':scope > summary', { hasText: 'Per AI system' }) });
     await per.locator(':scope > summary').click();
     const perText = await per.innerText();

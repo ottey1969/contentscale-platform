@@ -28,6 +28,8 @@ livePage.fetchPublicGrowthHtml = async (url, options) => {
       : '<main><h1>TEST publication website</h1><a href="/previous-topic/">Previous topic</a></main>';
     return { html, status: 200, final_url: url, retrieved_at: new Date().toISOString(), redirect_chain: [] };
   }
+  // Owner 2026-12-18: the site's robots.txt blocks one AI search bot; the brief must name it.
+  if (url === 'https://test-free-prewrite.example/robots.txt') return { html: 'User-agent: PerplexityBot\nDisallow: /\n', status: 200, final_url: url, retrieved_at: new Date().toISOString(), redirect_chain: [] };
   return fetchPublic(url, options);
 };
 globalThis.fetch = async function (url, init) {

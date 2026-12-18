@@ -182,3 +182,23 @@ test('five AI systems: form per system, points with how many systems show them, 
   assert.match(txt, /Combined text: place it in Direct answer:\nStart your day/);
   assert.equal(view.build(BRIEF, { language: 'en' }).ai, null, 'no captured answers: no AI block');
 });
+
+test('ready for the five AI systems: a blocked bot is named with its rule; no website means check on publication', () => {
+  const R = require('../src/prewrite-ai-readiness.cjs');
+  const b = JSON.parse(JSON.stringify(BRIEF));
+  const none = view.build(b, { language: 'en' }).ready;
+  assert.deepEqual(none.map(x => [x.check, x.status]), [['Reachable', 'check'], ['Answer in the first paragraph', 'fix'], ['Title and description', 'ok'], ['Author and date', 'check']]);
+  assert.match(none[0].text, /allow Googlebot, OAI-SearchBot, PerplexityBot, Claude-SearchBot, Bingbot/);
+  assert.match(none[1].text, /misses the question's words: cape, verde/);
+  b.ai_readiness = { url: 'https://example.com/mindelo/', existing_page: true,
+    crawlers: R.crawlerAccess({ status: 200, text: 'User-agent: PerplexityBot\nDisallow: /' }, 'https://example.com/mindelo/'),
+    trust: { author: 'Ana Lopes', modified: '2026-11-02T10:00:00Z', article: true, person: true } };
+  const v = view.build(b, { language: 'en' });
+  assert.equal(v.ready[0].status, 'fix');
+  assert.match(v.ready[0].text, /Blocked: Perplexity \(PerplexityBot: Disallow: \/\)/);
+  assert.equal(v.ready[3].status, 'ok'); assert.match(v.ready[3].text, /Author: Ana Lopes · updated 2026-11-02/);
+  const txt = view.text(v);
+  assert.ok(txt.indexOf('# Ready for the five AI systems') > txt.indexOf('# TL;DR') && txt.indexOf('# Ready for the five AI systems') < txt.indexOf('# H2 plan'));
+  assert.match(txt, /- Reachable \[Fix\]: Blocked: Perplexity/);
+  assert.equal(view.build({ ...b, language: 'nl' }).ready[0].check, 'Bereikbaar', 'the brief language decides');
+});
