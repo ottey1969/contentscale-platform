@@ -23,10 +23,15 @@ function coverage({ candidates, read, unreadable, cap, minRead = MIN_READ }) {
   const blocked = all.filter(u => unreadable && unreadable.has(u));
   const accessible = all.length - blocked.length;
   const required = Math.min(cap, accessible);
-  const floor = Math.min(minRead, all.length);
+  const n = Number(read) || 0;
+  // Owner 2026-12-18: every candidate tried (read or not accessible) means there is nothing left to read; the floor of six
+  // then cannot be reached and is not required. While untried candidates remain, the floor holds.
+  // At least one page must really have been read: when every page failed (a network outage), nothing was verified.
+  const allTried = n >= 1 && n + blocked.length >= all.length;
+  const floor = allTried ? Math.min(n, minRead) : Math.min(minRead, all.length);
   return {
-    required, floor, read: Number(read) || 0,
-    ok: (Number(read) || 0) >= required && (Number(read) || 0) >= floor,
+    required, floor, read: n, all_tried: allTried,
+    ok: n >= required && n >= floor,
     not_accessible: blocked.slice(0, 10).map(u => { let host = ''; try { host = new URL(u).hostname; } catch {} return { host, reason: unreadable.get(u) }; }),
     not_accessible_count: blocked.length
   };

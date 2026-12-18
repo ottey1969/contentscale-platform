@@ -62,7 +62,9 @@ function acceptRewrite({ original, rewritten, keyword, language, keep }) {
   const known = new Set(numbers(original));
   if (numbers(text).some(x => !known.has(x))) return { ok: false, reason: 'new_number' };
   const before = names(original), after = names(text), q = new Set(words(keyword).map(fold));
-  if ([...after].some(x => !before.has(x) && !q.has(x))) return { ok: false, reason: 'new_name' };
+  // A word the original already has, written lowercase or in markdown (*morna*), is no new name when capitalised.
+  const originalWords = new Set(words(original).map(fold));
+  if ([...after].some(x => !before.has(x) && !q.has(x) && !originalWords.has(x))) return { ok: false, reason: 'new_name' };
   if (before.size && [...before].filter(x => after.has(x)).length / before.size < 0.7) return { ok: false, reason: 'lost_names' };
   const key = words(keyword).map(fold).filter(w => w.length >= 4);
   const has = key.filter(w => fold(text).includes(w.slice(0, 5))).length, had = key.filter(w => fold(original).includes(w.slice(0, 5))).length;
