@@ -63232,8 +63232,8 @@ ${claimsBlock.slice(0,2400)}`;
     try{
       const attempted=new Set(_pwbInitialUrls);
       const _pwbBf=require('./prewrite-evidence-backfill.cjs'),_pwbFetchFor=function(u){attempted.add(u);return _pwbFetchEvidencePage(u,_pwbMetaForUrl(u));};
-      const _pwbStatBf=await _pwbBf.backfillEvidencePages({candidates:_pwbStatCandidateUrls,corpus:_pwbCorpusMap,required:8,maxAttempts:8,fetchPage:_pwbFetchFor,attempted:_pwbInitialUrls});
-      const _pwbQuoteBf=await _pwbBf.backfillEvidencePages({candidates:_pwbQuoteCandidateUrls,corpus:_pwbCorpusMap,required:10,maxAttempts:10,fetchPage:_pwbFetchFor,attempted:_pwbInitialUrls});
+      const _pwbStatBf=await _pwbBf.backfillEvidencePages({candidates:_pwbStatCandidateUrls,corpus:_pwbCorpusMap,required:8,maxAttempts:_pwbBf.MAX_ATTEMPTS,fetchPage:_pwbFetchFor,attempted:_pwbInitialUrls});
+      const _pwbQuoteBf=await _pwbBf.backfillEvidencePages({candidates:_pwbQuoteCandidateUrls,corpus:_pwbCorpusMap,required:10,maxAttempts:_pwbBf.MAX_ATTEMPTS,fetchPage:_pwbFetchFor,attempted:_pwbInitialUrls});
       if(_pwbEvidenceSearch.statistics.successful && _pwbStatBf.read<8){
         await recovery.extendStats(_pwbStatCandidateUrls,_pwbCorpusMap,attempted,
           round=>recoverySearch(keyword+(round===0
@@ -63859,7 +63859,10 @@ ${sourceText}`;
             _pwbRecordUsage('paa_answers_fill',_rr.modelUsed||'gemini-2.5-flash-lite',_rr.data,{prompt_chars:_prompt.length,max_output_tokens:2000,elapsed_ms:Date.now()-_t0});
             const _raw=((_rr.data.candidates||[])[0]&&((_rr.data.candidates[0].content||{}).parts||[]).map(x=>x&&x.text||'').join(''))||'';
             const _obj=extractJsonFromText(_raw)||{};
-            const additions=recovery.mergeAnswers([],_open,_obj.paa_questions,context,sources,_pwbSerpMarket.hl);
+            const _paaRejected=[];
+            const additions=recovery.mergeAnswers([],_open,_obj.paa_questions,context,sources,_pwbSerpMarket.hl,_paaRejected);
+            // Owner 2026-12-18: why a People Also Ask answer was dropped, so a missing answer can be explained.
+            brief.paa_fill_review={asked:_open.length,answered:additions.length,rejected:_paaRejected.slice(0,10)};
             brief.paa_source_review=(direct.length?brief.paa_source_review:[]).concat(additions.flatMap(x=>
               (x.references || (x.source_url?[{url:x.source_url,excerpt:x.source_excerpt}]:[]))
                 .map(ref=>({question:x.q,...ref}))));

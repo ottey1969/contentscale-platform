@@ -26,4 +26,7 @@ async function backfillEvidencePages({ candidates, corpus, required, maxAttempts
 // page that was read, so no page counts as checked without being read. Never below 1,500 characters per page.
 const EXTRACTION_BUDGET = 14 * 3000;
 const perSourceChars = n => Math.max(1500, Math.min(3000, Math.floor(EXTRACTION_BUDGET / Math.max(1, Number(n) || 1))));
-module.exports = { backfillEvidencePages, perSourceChars, EXTRACTION_BUDGET };
+// Owner 2026-12-18: with many documents and blocked sites first, 8 or 10 extra attempts left the gate short (6 of 10
+// read while ±38 candidates were never tried). Reading stays in parallel rounds of the shortfall; no Firecrawl for documents.
+const MAX_ATTEMPTS = 24;
+module.exports = { backfillEvidencePages, perSourceChars, EXTRACTION_BUDGET, MAX_ATTEMPTS };
