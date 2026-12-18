@@ -812,3 +812,30 @@ test('suffix prices cannot imply a unit comparison across currencies or ambiguou
     assert.equal(s.unitPrices,undefined);
   }
 });
+
+test('appointment CTAs distinguish booking from browsing and keep external calendars out of crawl',async()=>{
+  for(const label of ['Schedule a call','Schedule a UX call','Book a call with our team','Plan een kennismaking','Plan een gesprek','Agenda una llamada']){
+    const result=await audit('example.org',async url=>{
+      assert.equal(url,'https://example.org/');
+      return {final_url:url,html:'<main><h1>We build software for businesses</h1><a href="https://calendar.example.org/">'+label+'</a></main>'};
+    });
+    const p=result.pages[0];
+    assert.equal(p.actions[0]?.booking,true,label);
+    assert.equal(p.strategy.primary,'appointment');
+    assert.equal(p.actions[0].provider,undefined);
+    assert.equal(result.failed.length,0);
+  }
+  const read=async html=>(await audit('example.org',async url=>({final_url:url,html}),4)).pages[0];
+  const p=await read('<main><a href="https://tidycal.com/team/intro">Choose time</a><a href="/book">Book a call</a></main>');
+  assert.equal(p.actions[0].provider,'TidyCal');
+  assert.equal(p.actions[1].booking,true);
+  const other=await read('<main><a href="https://tidycal.com.other.org/">Read a book</a><a href="/schedule">Schedule</a></main>');
+  assert.ok(!other.actions.some(a=>a.booking));
+  const footer=await read('<main><h1>We build software for businesses</h1></main><footer><a href="/book">Schedule a call</a></footer>');
+  assert.equal(footer.strategy.model,'agency');
+  assert.equal(footer.strategy.primary,null);
+  const both=await read('<nav><a href="/book">Schedule a call</a></nav><main><a href="/book">Schedule a call</a></main>');
+  assert.equal(both.strategy.primary,'appointment');
+  const shop=await read('<main>€25 in stock<button>Add to cart</button><a href="/book">Book a call</a></main>');
+  assert.equal(shop.strategy.primary,'addCart');
+});
