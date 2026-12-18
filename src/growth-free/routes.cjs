@@ -2014,7 +2014,7 @@ function registerFreeGrowth(app,pool,{completeBrief=null,config=freeGrowthConfig
        noRewriteScan=summary.no_rewrite.scan_result;delete summary.no_rewrite.scan_result}catch(e){summary.no_rewrite={status:'UNAVAILABLE'}}
       // The AI systems are asked the best real Google question for the search term, not the bare keyword (owner 2026-11-12).
       try{const loc=out.report.search_discovery&&out.report.search_discovery.search_locale||{};
-       const aq=job.prewriteHandoff?{text:job.query,source:'PREWRITE_HANDOFF'}:await aiQuestionForTerm({term:job.query,gl:loc.gl||'us',hl:loc.hl||'en',...(engineDeps.questionFetch?{fetchImpl:engineDeps.questionFetch}:{})});
+       const aq=job.prewriteHandoff?{text:job.query,source:'PREWRITE_HANDOFF'}:await aiQuestionForTerm({term:job.query,gl:loc.gl||'us',hl:loc.hl||'en',general:require('../growth-customer-questions.cjs').generalPage(job.url,job.query),...(engineDeps.questionFetch?{fetchImpl:engineDeps.questionFetch}:{})});
        if(aq)out.report.ai_question=aq}catch(e){}
       if(job.approved){
        const provider=engineDeps.groundedAnswer||groundedGeminiAnswer;
