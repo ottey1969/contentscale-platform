@@ -62361,9 +62361,12 @@ Return ONLY valid JSON, no markdown, no preamble.
     const clickPrompt=clickReview ? clickReview.prompt(publicBrief.targetUrl || _pwbSameContent?.url) : '';
     const answerGuide=publicBrief && !publicBrief.growthContext ? require('./prewrite-answer-basis.cjs') : null;
     const answerRules=answerGuide?.instructions || '';
+    // Why each H2 and each top opportunity beats the observed results, with checkable passages (owner 2026-12-18).
+    const sectionGuide=publicBrief && !publicBrief.growthContext ? require('./prewrite-section-basis.cjs') : null;
+    const mergeGuide=sectionGuide ? require('./prewrite-ai-merge.cjs') : null;
     const finalPrompt = prompt + '\n\nPRE-PUBLICATION AI WRITING RESEARCH:\n' + _pwbAiWritingPrompt + '\n\nFINAL TREATMENT CONTRACT (supersedes the narrower enum in the JSON example): content_decision.recommended_treatment MUST be one of OPTIMIZE_EXISTING_PAGE, EXPAND_EXISTING_PAGE or CREATE_NEW_PAGE. For OPTIMIZE_EXISTING_PAGE also return preserve_sections and surgical_changes [{"where":"exact current location","change":"focused change","why":"evidence","complete_when":"observable result"}]. For EXPAND_EXISTING_PAGE return preserve_sections and use page_blueprint only for justified additions. Never turn either existing-page mode into a full rewrite.' + '\n\nACTUAL GOOGLE SERP REQUEST SCOPE: '+JSON.stringify({country:_pwbSerpMarket.gl,language:_pwbSerpMarket.hl,requested_location:_pwbSerpLocation||null,location_applied:!!_pwbSerpLocation})+'; observed SERP URLs are from this request, not verified rankings for every city. Do not claim a different locale was searched.'
       + '\n\nWEBSITE AND DECISION EVIDENCE: ' + JSON.stringify(_pwbDecisionEvidence)
-      + clickPrompt + answerRules
+      + clickPrompt + answerRules + (sectionGuide ? sectionGuide.instructions : '') + (mergeGuide ? mergeGuide.instructions : '')
       + _pwbExpert.promptBlock(_pwbExpertInput)
       // Free Growth (owner 2026-12-16): the brief is for the checked page, with what Growth checked and the GRAAF findings.
       + (publicBrief&&publicBrief.growthContext?require('./growth-free/complete-brief.cjs').promptBlock(publicBrief.growthContext, _pwbOwnPages.find(p=>p.url===publicBrief.targetUrl)?.text):'')
@@ -62768,6 +62771,8 @@ ${claimsBlock.slice(0,2400)}`;
     const openingDiagnostic={};
     if(brief) delete brief.opening_review_reason;
     let proposedBasis=brief?.answer_basis;
+    const proposedSections=brief?.section_basis, proposedOpportunities=brief?.opportunities, proposedMerge=brief?.ai_answer_merge;
+    if(brief){ delete brief.section_basis; delete brief.opportunities; delete brief.ai_answer_merge; }
     if(brief) delete brief.opening_review_needed;
     if(brief) delete brief.answer_basis;
     if(brief&&_pwbParsed.how&&_pwbParsed.how!=='as_is')console.log('[prewrite-brief] JSON recovered: '+_pwbParsed.how+' | finish='+_pwbFinish);
@@ -63854,6 +63859,12 @@ ${sourceText}`;
         brief.opening_review_needed=true;
         brief.opening_review_reason=openingDiagnostic.reason || 'changed';
       }
+    }
+    if(sectionGuide){
+      const _sbOutline=Array.isArray(brief.definitive_outline)&&brief.definitive_outline.length?brief.definitive_outline:(brief.page_blueprint||[]);
+      brief.section_basis=sectionGuide.resolveSections(proposedSections,_sbOutline,top10,compScrapes,_pwbAiResearch?.observations);
+      brief.opportunities=sectionGuide.resolveOpportunities(proposedOpportunities,_sbOutline,top10,compScrapes,_pwbAiResearch?.observations);
+      brief.ai_answer_merge=mergeGuide.resolve(proposedMerge,_pwbAiResearch?.observations,_sbOutline);
     }
     delete brief.click_review;
     if(clickReview) brief.click_review=clickReview.report(_schemaTarget?.url,brief);
