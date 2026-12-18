@@ -214,6 +214,7 @@ test('GA4 journey uses ordered users on the selected host, isolated from channel
   const html=await run();
   assert.match(html,/Entry to customer · 4 \/ 100 \(4%\)/);
   assert.match(html,/Largest user drop · Entry → Enquiry/);
+  assert.match(html.split('id="step-6"')[1],/href="#step-4".*Entry → Enquiry · 80 of 100 dropped/);
   assert.match(html,/id="step-4".*Entry to sale · GA4.*first-party tracking/i);
   assert.match(html,/Largest user drop · Entry → Enquiry.*80%/);
   counts=[100,60,40,10];
@@ -315,4 +316,27 @@ test('Visitor Behaviour ranks affected sessions, preserves unknowns and avoids i
   assert.match(await run([signal('DeadClick',0,0)]),/No sessions/i);
   assert.match(await run([signal('DeadClick','',10)]),/No usable/);
   assert.match(await run([signal('QuickBackClick',4,20),signal('ExcessiveScroll',4,20)]),/Check first · QuickBackClick and ExcessiveScroll/);
+});
+
+test('Recommendations use current evidence, isolate cached Clarity and prioritise verification',async t=>{
+  const dashboard=require('../src/conversion-intelligence.cjs').report;
+  const env={CS_CI_NL_TRACKER_ID:'7',CS_CI_NL_CLARITY_TOKEN:'rec-test'};
+  const original=global.fetch,enabled=process.env.CS_SITE_CONVERSIONS;
+  t.after(()=>{global.fetch=original;if(enabled===undefined)delete process.env.CS_SITE_CONVERSIONS;else process.env.CS_SITE_CONVERSIONS=enabled});
+  process.env.CS_SITE_CONVERSIONS='true';
+  let calls=0;
+  global.fetch=async()=>{calls++;return {ok:true,json:async()=>[{metricName:'DeadClick',information:[{sessionsWithMetricCount:5,sessionsCount:40}]}]}};
+  const pool={query:async sql=>({rows:sql.includes('tracker_pages')?
+    [{query:'<test>',url:origin+'/page?secret',clicks:0,impressions:42}]:
+    sql.includes('cs_site_counts')?[{site:'nl.contentscale.site',event:'submit',page:'contact',hits:3}]:[]})};
+  const render=async(db,config)=> (await dashboard(db,'nl.contentscale.site',7,config)).split('id="step-6"')[1].split('<details>')[0];
+  const html=await render(pool,env);
+  assert.match(html,/href="#step-2".*Contact.*href="#step-3".*42.*href="#step-5".*DeadClick/);
+  assert.match(html,/&#60;test&#62;/);
+  assert.doesNotMatch(html,/secret|<test>/);
+  const cached=await render({},env);
+  assert.match(cached,/DeadClick/);
+  assert.doesNotMatch(cached,/42 impressions|href="#step-2"/);
+  assert.equal(calls,1);
+  assert.match(await render({},{}),/No evidence-based priority/);
 });

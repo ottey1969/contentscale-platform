@@ -54,7 +54,7 @@ function formCounts(data){
     .filter(g=>g.values.some(n=>n!==0));
   return {a,b,c,groups};
 }
-function trackingHealth(data,counts){
+function trackingHealth(data,counts,findings){
   const warnings=[];
   for(const [i,page] of pages.entries()){
     const rows=data.filter(r=>r.page===page);
@@ -66,6 +66,7 @@ function trackingHealth(data,counts){
     if(invalid(values))warnings.push(prefix+'Check missing or repeated events and the reporting window.');
     else if(values[1]>0&&!values[2])warnings.push(prefix+'No confirmations. Test delivery and the confirmation trigger.');
   }
+  if(warnings.length)findings[2]=warnings[0];
   if(!counts.groups.length)warnings.push('No form events. If you use Contact Form 7, verify the integration.');
   if(!warnings.length)warnings.push('No count anomalies detected. Run a controlled test to check for duplicates.');
   return '<p>First-party events by page type · Contact Form 7 starts → attempts → confirmations</p><ul>'+
@@ -108,7 +109,7 @@ function formAnalysis({a,b,c,groups},selected){
   return summary+table+finding+scenario;
 }
 const unavailable=html=>({html,health:html});
-async function reportWithHealth(pool,days,on=enabled(),selected,env=process.env){
+async function reportWithHealth(pool,days,on=enabled(),selected,env=process.env,findings={}){
   if(!on)return unavailable('<p>Site tracking disabled. Enable tracking in the app and connect your website. Analytics consent is required.</p>');
   try{
     const {rows}=await pool.query(`SELECT site,page,event,SUM(hits) AS hits FROM cs_site_counts
@@ -127,7 +128,7 @@ async function reportWithHealth(pool,days,on=enabled(),selected,env=process.env)
           return set.length?'<tr><th>'+pageNames[i]+'</th>'+cells(set,events)+'</tr>':'';
         }).join('')+'</tbody></table></article>';
       const counts=formCounts(data);
-      if(selected)health=trackingHealth(data,counts);
+      if(selected)health=trackingHealth(data,counts,findings);
       return heading+table+formAnalysis(counts,selected);
     }).join('');
     return {html,health};

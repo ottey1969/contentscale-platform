@@ -21,10 +21,11 @@ function rateLabel(rate){
   if(rate>0&&rate<0.01)return '<0.01%';
   return rate.toLocaleString('en-GB',{maximumFractionDigits:2})+'%';
 }
-function searchCheck(rows,site){
+function searchCheck(rows,site,findings){
   const candidate=rows.find(r=>queryRate(r)===0&&String(r.query||'').trim());
   if(!candidate)return '';
   const path=String(candidate.url).split(/[?#]/)[0];
+  findings[3]=path+' · “'+candidate.query+'” · '+number(candidate.impressions)+' impressions, zero clicks. Check position and search intent, then compare CTR at similar rankings.';
   const normalize=value=>String(value||'').trim().toLowerCase().replace(/\s+/g,' ');
   const advice=new Map([
     ['commercial','Help readers compare options with clear criteria and evidence before offering a quote.'],
@@ -41,7 +42,7 @@ function searchCheck(rows,site){
     '<p>'+hint+' Compare CTR for the same query and page at similar positions after the change.</p>'+
     '<a href="/owner/cro?site='+encodeURIComponent(site)+'#landing='+encodeURIComponent(path)+'">Open landing page in Quick Audit</a></section>';
 }
-async function tracker(pool,site,id){
+async function tracker(pool,site,id,findings){
   const heading='<h2>Visibility · Google Search Console</h2><p>Content Quality · GRAAF &nbsp; / &nbsp; Search Intent · Intelligence &nbsp; / &nbsp; Improvement · Proof &amp; History</p>';
   if(!/^[1-9]\d{0,9}$/.test(id||''))return heading+'<p>Connect the Tracker project for this domain to load data.</p>';
   try{
@@ -60,7 +61,7 @@ async function tracker(pool,site,id){
         AND (p.url='https://'||$2 OR p.url LIKE 'https://'||$2||'/%')
       ORDER BY q.impressions DESC NULLS LAST,p.id LIMIT 50`,[Number(id),site]);
     if(!rows.length)return heading+'<p>No matching Tracker pages. Check the project connection.</p>';
-    const next=searchCheck(rows,site);
+    const next=searchCheck(rows,site,findings);
     return heading+next+'<p>Up to 50 pages with one verified query per page from the latest GSC import. Snapshot dates are independent of the selected period.</p>'+
       table(['Page','Query · import (UTC)','Impressions','Clicks','Query CTR','Target keyword','Target intent · analysis (UTC)','Current GRAAF','GRAAF before change · verification (UTC)'],
         rows.map(r=>[String(r.url).split(/[?#]/)[0],r.query?r.query+' · '+date(r.imported_at):null,number(r.impressions),number(r.clicks),rateLabel(queryRate(r)),r.keyword,
@@ -90,7 +91,7 @@ const journeys={
     ['Purchase','purchase','Verify purchase events against orders. Check payment errors and mobile checkout before changing the offer.']
   ]
 };
-async function journey(site,property,options,scope,mode,path){
+async function journey(site,property,options,scope,mode,path,findings){
   const heading='<h3>Entry to sale · GA4</h3>';
   if(!mode)return heading+'<p>Choose a lead or shop funnel in the site configuration after verifying the events.</p>';
   if(!Object.hasOwn(journeys,mode) || (path && !/^[/][^?#\\\s]{0,500}$/.test(path)))
@@ -140,6 +141,7 @@ async function journey(site,property,options,scope,mode,path){
       ' did not reach the next step within the period.</p>';
     if(!end){
       const first=counts.indexOf(0);
+      findings[4]=transition(first)+' · Zero reached this step. Verify '+route[first][1]+' against source records before a test.';
       return report+finding+'<p>First zero · '+transition(first)+' · Verify '+route[first][1]+
         ' against the source records. Check that each required event fires and matches the same users before testing changes.</p>';
     }
@@ -150,10 +152,11 @@ async function journey(site,property,options,scope,mode,path){
       '. Check the group size before prioritising this step.</p>':'';
     const action=tied.length===1?'Investigate first · '+route[index][2]:
       'Compare the tied steps against CRM or order records before choosing a change.';
+    findings[4]=(sampled?'Sampled · ':'')+tied.map(d=>transition(d.i)+' · '+number(d.gap)+' of '+number(d.base)+' dropped').join(' / ')+'. '+action;
     return report+finding+comparison+'<p>'+action+'</p><p>Compare the full entry-to-sale rate over equivalent periods with equal follow-up time.</p>';
   }catch{return intro+'<p>Journey unavailable. Check GA4 funnel access and event configuration.</p>'}
 }
-async function ga4(site,days,property,env,prefix){
+async function ga4(site,days,property,env,prefix,findings){
   const heading='<h2>Acquisition &amp; Engagement · GA4</h2>';
   const result=(content,analysis='')=>({channels:heading+content,analysis});
   if(!/^\d+$/.test(property||'') || !env.CS_GA4_CLIENT_ID || !env.CS_GA4_CLIENT_SECRET || !env.CS_GA4_REFRESH_TOKEN)
@@ -169,7 +172,7 @@ async function ga4(site,days,property,env,prefix){
       json('https://analyticsdata.googleapis.com/v1beta/properties/'+property+':runReport',{
         ...options,body:JSON.stringify({...scope,dimensions:[{name:'sessionDefaultChannelGroup'}],
           metrics:['sessions','engagedSessions','userEngagementDuration'].map(name=>({name}))})}).catch(()=>null),
-      journey(site,property,options,scope,env[prefix+'GA4_FUNNEL'],env[prefix+'GA4_ENTRY'])
+      journey(site,property,options,scope,env[prefix+'GA4_FUNNEL'],env[prefix+'GA4_ENTRY'],findings)
     ]);
     if(!data)return result('<p>GA4 unavailable. Check property and access.</p>',analysis);
     if(!data.rows?.length)return result('<p>No GA4 data for this domain and period.</p>',analysis);
@@ -179,7 +182,7 @@ async function ga4(site,days,property,env,prefix){
     }))+'<p>GA4 uses the property time zone. Engagement time is an indicator of attention.</p>',analysis);
   }catch{return result('<p>GA4 unavailable. Check property and access.</p>')}
 }
-function behaviourReport(data){
+function behaviourReport(data,notes){
   const checks={
     deadclick:'Find elements that look clickable. Test whether a tap opens the expected destination.',
     rageclick:'Replay repeated taps. Check response time, overlays and feedback after the first tap.',
@@ -207,6 +210,8 @@ function behaviourReport(data){
     const leaders=signals.filter(item=>item.hits===top.hits);
     const summary=leaders.length===1&&top.total?
       number(top.hits)+' of '+number(top.total)+' sessions ('+top.rate+')':number(top.hits)+' affected sessions per signal';
+    notes[5]=leaders.map(item=>item.label).join(' and ')+' · '+summary+'. '+
+      (leaders.length===1?top.check:'Review recordings for each signal before choosing a page to test.');
     focus='<p><strong>Check first · '+leaders.map(item=>escape(item.label)).join(' and ')+'</strong> · '+escape(summary)+
       '. Filter recordings by signal, then compare pages and devices before changing the page.</p>';
   }else if(signals.every(item=>item.total===0))focus='<p>No sessions recorded for these signals.</p>';
@@ -217,31 +222,38 @@ function behaviourReport(data){
     (skipped?' Incomplete or inconsistent signals were excluded.':'')+'</small>';
 }
 const cache=new Map();
-async function clarity(site,token){
+async function clarity(site,token,findings){
   const heading='<h2>Behaviour · Microsoft Clarity</h2>';
   if(!token)return heading+'<p>Connect a separate Clarity project for this domain to investigate click issues.</p>';
   const key=require('node:crypto').createHash('sha256').update(site+token).digest('hex');
+  const unpack=async pending=>{
+    const {html,notes}=await pending;
+    Object.assign(findings,notes);
+    return html;
+  };
   const prior=cache.get(site);
-  if(prior?.key===key && Date.now()-prior.at<6*3600000)return prior.value;
+  if(prior?.key===key && Date.now()-prior.at<6*3600000)return unpack(prior.value);
   const value=(async()=>{
     try{
       const data=await json('https://www.clarity.ms/export-data/api/v1/project-live-insights?numOfDays=3',
         {headers:{Authorization:'Bearer '+token}});
-      return heading+'<p>Project level · last 3 days · retrieved '+new Date().toISOString().slice(0,16).replace('T',' ')+' UTC. Check the affected pages in Clarity.</p>'+
-        behaviourReport(data);
-    }catch{return heading+'<p>Clarity unavailable. Check project access.</p>'}
+      const notes={};
+      return {notes,html:heading+'<p>Project level · last 3 days · retrieved '+new Date().toISOString().slice(0,16).replace('T',' ')+' UTC. Check the affected pages in Clarity.</p>'+
+        behaviourReport(data,notes)};
+    }catch{return {html:heading+'<p>Clarity unavailable. Check project access.</p>'}}
   })();
   cache.set(site,{key,at:Date.now(),value});
-  return value;
+  return unpack(value);
 }
 async function report(pool,site,days,env=process.env){
   const project=conversions.projects(env).get(site);
   if(!project)throw Error('site');
+  const findings={};
   const prefix='CS_CI_'+project.key+'_';
   const fallback=project.goal||env[prefix+'GOAL']||'Define the main action and how to confirm it.';
   const [evidence,acquisition,behaviour,events,record]=await Promise.all([
-    tracker(pool,site,env[prefix+'TRACKER_ID']),ga4(site,days,env[prefix+'GA4_PROPERTY'],env,prefix),
-    clarity(site,env[prefix+'CLARITY_TOKEN']),conversions.reportWithHealth(pool,days,undefined,site,env),
+    tracker(pool,site,env[prefix+'TRACKER_ID'],findings),ga4(site,days,env[prefix+'GA4_PROPERTY'],env,prefix,findings),
+    clarity(site,env[prefix+'CLARITY_TOKEN'],findings),conversions.reportWithHealth(pool,days,undefined,site,env,findings),
     profiles.read(pool,site,project.key)]);
   const goal=record?.profile?.primary||fallback;
   const route=(record?.profile?.funnel||'').split('\n').join(' → ');
@@ -250,9 +262,14 @@ async function report(pool,site,days,env=process.env){
     '<details id="step-2"><summary>02 · Tracking Health</summary><h3>Automatic checks · '+days+' calendar days (UTC)</h3>'+events.health+'<h3>Manual checks</h3>'+
     ['Verify that tracking respects consent.','Trace a test enquiry through the form, Analytics and CRM.','Check for duplicate tags, domain changes and missing confirmations.','Compare date ranges, time zones and metric definitions.'].map(x=>'<p><label><input type="checkbox"> '+x+'</label></p>').join('')+
     '<small>Manual checks for this session only.</small></details><p>Start with the search query. Compare engagement by channel with contact actions. Sources use different counting methods and are independent at user level.</p>'+
-    '<div id="step-3"></div>' +evidence+acquisition.channels+'<div id="step-5"></div>'+behaviour+'<section id="step-4"><h2>04 · Conversion Funnel</h2>'+acquisition.analysis+'<h3>Conversion &amp; Drop-off · first-party tracking</h3><p>'+days+' calendar days (UTC). Consented data only. Clicks alone do not confirm enquiries.</p>'+events.html+'</section>'+worksheet(site,goal,days);
+    '<div id="step-3"></div>' +evidence+acquisition.channels+'<div id="step-5"></div>'+behaviour+'<section id="step-4"><h2>04 · Conversion Funnel</h2>'+acquisition.analysis+'<h3>Conversion &amp; Drop-off · first-party tracking</h3><p>'+days+' calendar days (UTC). Consented data only. Clicks alone do not confirm enquiries.</p>'+events.html+'</section>'+worksheet(site,goal,days,findings);
 }
-function worksheet(site,goal,days){
+function worksheet(site,goal,days,findings){
+  const sources={2:'Tracking · '+days+' days UTC',4:'GA4 funnel · '+days+' days',3:'GSC · latest import',5:'Clarity · 3 days'};
+  const items=[2,4,3,5].filter(step=>findings[step]).map(step=>
+    '<li><a href="#step-'+step+'">'+sources[step]+'</a> · '+escape(findings[step])+'</li>');
+  const advice=items.length?'<p>Suggested review order based on measurement reliability and proximity to the conversion goal.</p><ol>'+items.join('')+'</ol>':
+    '<p>No evidence-based priority yet. Check data availability and run a controlled conversion test.</p>';
   const questions=[
     ['1. Observation','Which page and step stand out? Record the source, period, counts and denominator.'],
     ['2. Alternative explanation','Check consent, tracking errors, traffic mix and mobile usage. What else could explain the difference?'],
@@ -262,7 +279,7 @@ function worksheet(site,goal,days){
     ['6. Decision','Keep, investigate further or roll back? Record the evidence and next review date.'],
   ];
   return '<section id="step-6" class="case" data-site="'+site+'"><h2>CRO worksheet · '+site+'</h2><p><span id="worksheetGoal">'+escape(goal)+'</span> · '+days+' days</p>'+
-    '<details><summary>How do I interpret these signals?</summary><ul>'+
+    '<h3>06 · Recommendations</h3>'+advice+'<details><summary>How do I interpret these signals?</summary><ul>'+
     '<li>Many impressions but few clicks? Check ranking, intent and title before editing the landing page.</li>'+
     '<li>Strong engagement but few contact actions? Review the next step on mobile and compare the path with your CRO audit.</li>'+
     '<li>Many attempts but few confirmations? Test validation, submission and tracking.</li>'+
