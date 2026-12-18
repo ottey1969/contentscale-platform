@@ -257,3 +257,24 @@ test('Tracking Health separates missing views, inconsistent steps, silence and u
   assert.match((await run([['view',5],['start',3],['submit',2],['sent',1]])).health,/no count anomalies/i);
   assert.match((await reportWithHealth({query:async()=>{throw Error()}},7,true,site)).health,/unavailable/i);
 });
+
+test('Traffic and Intent separates missing clicks from zero, computes query CTR and opens the correct audit',async()=>{
+  const dashboard=require('../src/conversion-intelligence.cjs').report;
+  const row=(query,impressions,clicks,intent='commercial',keyword=query)=>({
+    url:origin+'/'+query+'?private=1',query,impressions,clicks,intent,keyword,imported_at:'2026-01-01'
+  });
+  const render=rows=>dashboard({query:async sql=>({rows:sql.includes('tracker_pages')?rows:[]})},
+    'nl.contentscale.site',7,{CS_CI_NL_TRACKER_ID:'7'});
+  const html=await render([row('unknown',900,''),row('quote',500,'0'),row('example',80,2),row('rare',20000,1)]);
+  assert.match(html,/Check first.*500 impressions and no clicks/);
+  assert.match(html,/2\.5%/);
+  assert.match(html,/&#60;0\.01%/);
+  assert.match(html,/compare options/i);
+  assert.match(html,/meta description/i);
+  assert.ok(html.includes('/owner/cro?site=nl.contentscale.site#landing='+encodeURIComponent(origin+'/quote')));
+  assert.doesNotMatch(html,/private=1/);
+  assert.doesNotMatch(await render([row('empty',0,0),row('missing',200,null)]),/Check first|<td>0%/);
+  const mismatch=await render([row('learn',400,0,'commercial','quote')]);
+  assert.match(mismatch,/different target keyword/i);
+  assert.doesNotMatch(mismatch,/compare options/i);
+});

@@ -10,6 +10,37 @@ function navigation(days,selected){
   return '<nav class="periods" aria-label="Website">'+['',...conversions.projects().keys()].map(site=>
     '<a href="?days='+days+(site?'&amp;site='+site:'')+'"'+(selected===site?' aria-current="page"':'')+'>'+(site||'App overview')+'</a>').join('')+'</nav>';
 }
+function queryRate(row){
+  const counts=[row.clicks,row.impressions];
+  if(!counts.every(v=>/^[0-9]+$/.test(String(v))&&Number.isSafeInteger(Number(v))))return null;
+  const [clicks,impressions]=counts.map(Number);
+  return impressions>0&&clicks<=impressions?100*clicks/impressions:null;
+}
+function rateLabel(rate){
+  if(rate===null)return null;
+  if(rate>0&&rate<0.01)return '<0.01%';
+  return rate.toLocaleString('en-GB',{maximumFractionDigits:2})+'%';
+}
+function searchCheck(rows,site){
+  const candidate=rows.find(r=>queryRate(r)===0&&String(r.query||'').trim());
+  if(!candidate)return '';
+  const path=String(candidate.url).split(/[?#]/)[0];
+  const normalize=value=>String(value||'').trim().toLowerCase().replace(/\s+/g,' ');
+  const advice=new Map([
+    ['commercial','Help readers compare options with clear criteria and evidence before offering a quote.'],
+    ['informational','Answer the question first. Link the relevant answer to the next practical step.'],
+    ['transactional','Show availability, terms and the action needed to complete the request or purchase.'],
+    ['navigational','Check whether the title names the exact brand and destination.']
+  ]);
+  const match=normalize(candidate.query)===normalize(candidate.keyword);
+  const hint=!match&&candidate.keyword?'The intent analysis uses a different target keyword. Check this query separately.':
+    (match&&advice.get(normalize(candidate.intent)))||'Check which page types appear for this query before choosing a call to action.';
+  return '<section><b>Check first</b><p>'+escape(path)+' recorded for “'+escape(candidate.query)+'” '+
+    number(candidate.impressions)+' impressions and no clicks. GSC import · '+date(candidate.imported_at)+'</p>'+
+    '<p>Check ranking by device and country first. Compare the visible title and snippet with the top results. Test a title and meta description that promise a specific benefit the page delivers.</p>'+
+    '<p>'+hint+' Compare CTR for the same query and page at similar positions after the change.</p>'+
+    '<a href="/owner/cro?site='+encodeURIComponent(site)+'#landing='+encodeURIComponent(path)+'">Open landing page in Quick Audit</a></section>';
+}
 async function tracker(pool,site,id){
   const heading='<h2>Visibility · Google Search Console</h2><p>Content Quality · GRAAF &nbsp; / &nbsp; Search Intent · Intelligence &nbsp; / &nbsp; Improvement · Proof &amp; History</p>';
   if(!/^[1-9]\d{0,9}$/.test(id||''))return heading+'<p>Connect the Tracker project for this domain to load data.</p>';
@@ -29,11 +60,10 @@ async function tracker(pool,site,id){
         AND (p.url='https://'||$2 OR p.url LIKE 'https://'||$2||'/%')
       ORDER BY q.impressions DESC NULLS LAST,p.id LIMIT 50`,[Number(id),site]);
     if(!rows.length)return heading+'<p>No matching Tracker pages. Check the project connection.</p>';
-    const candidate=rows.find(r=>Number(r.impressions)>0 && r.clicks!=null && Number(r.clicks)===0);
-    const next=candidate?'<section><b>Check first</b><p>'+escape(String(candidate.url).split(/[?#]/)[0])+' recorded for “'+escape(candidate.query)+'” '+number(candidate.impressions)+' impressions and no clicks. Check ranking, search intent and the search result title before editing the page.</p></section>':'';
+    const next=searchCheck(rows,site);
     return heading+next+'<p>Up to 50 pages with one verified query per page from the latest GSC import. Snapshot dates are independent of the selected period.</p>'+
-      table(['Page','Query · import (UTC)','Impressions','Clicks','Target keyword','Intent · analysis (UTC)','Current GRAAF','GRAAF before change · verification (UTC)'],
-        rows.map(r=>[String(r.url).split(/[?#]/)[0],r.query?r.query+' · '+date(r.imported_at):null,number(r.impressions),number(r.clicks),r.keyword,
+      table(['Page','Query · import (UTC)','Impressions','Clicks','Query CTR','Target keyword','Target intent · analysis (UTC)','Current GRAAF','GRAAF before change · verification (UTC)'],
+        rows.map(r=>[String(r.url).split(/[?#]/)[0],r.query?r.query+' · '+date(r.imported_at):null,number(r.impressions),number(r.clicks),rateLabel(queryRate(r)),r.keyword,
           r.intent && r.intent!=='unknown'?r.intent+' · '+date(r.serp_spy_at):null,number(r.last_graaf_score),
           r.implementation_verified_at?number(r.implementation_before_graaf)+' · '+date(r.implementation_verified_at):'Unverified']))+
       '<p>Compare the query and intent with the offer. A higher GRAAF score alone cannot prove a conversion lift.</p>';
