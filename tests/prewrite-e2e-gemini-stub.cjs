@@ -16,9 +16,6 @@ const TEST_BRIEF = { test_stub: 'TEST reply from the e2e Gemini stub; not a real
   evidence: { trust_signals: ['TEST t1', 'TEST t2'], experience_to_include: 'TEST x', official_sources: ['https://example.org/a', 'https://example.org/b', 'TEST AI-only lead — https://example.com/ai-only-lead?utm_source=chatgpt.com'] },
   balance: { limitations: ['TEST limitation'] }, use_cases: [1, 2].map(i => ({ audience: 'TEST audience ' + i, scenario: 'TEST scenario', benefit: 'TEST benefit' })),
   // Owner 2026-12-18: why each H2 and opportunity beats the results; the passage is invented, so the server must drop it.
-  section_basis: [{ h2: H2[0], kind: 'observed', why: 'TEST why this section', sources: [{ rank: 1, excerpt: 'TEST passage that no ranking page contains anywhere.' }] }],
-  opportunities: [{ saw: 'TEST seen', add: 'TEST added', why: 'TEST reason', h2: H2[1], kind: 'confirmed', sources: [{ rank: 1, excerpt: 'TEST passage that no ranking page contains anywhere.' }] }],
-  ai_answer_merge: { points: [{ point: 'TEST point', h2: H2[0], sources: [{ engine: 'claude', excerpt: 'TEST passage that no AI answer contains anywhere.' }] }], merged_text: 'TEST merged text', place: H2[0] },
   conclusion: { recap: 'TEST recap', recommendation: 'TEST recommendation' }, action_plan: [1, 2, 3].map(i => ({ step: i, action: 'TEST action ' + i })) };
 const livePage = require('../src/growth-public-html-reader.cjs');
 const fetchPublic = livePage.fetchPublicGrowthHtml;
@@ -32,6 +29,12 @@ livePage.fetchPublicGrowthHtml = async (url, options) => {
   if (url === 'https://test-free-prewrite.example/robots.txt') return { html: 'User-agent: PerplexityBot\nDisallow: /\n', status: 200, final_url: url, retrieved_at: new Date().toISOString(), redirect_chain: [] };
   return fetchPublic(url, options);
 };
+// The separate evidence call (owner 2026-12-18): passages that no ranking page or AI answer contains.
+const TEST_EVIDENCE = {
+  section_basis: [{ h2: H2[0], kind: 'observed', why: 'TEST why this section', sources: [{ rank: 1, excerpt: 'TEST passage that no ranking page contains anywhere.' }] }],
+  opportunities: [{ saw: 'TEST seen', add: 'TEST added', why: 'TEST reason', h2: H2[1], kind: 'confirmed', sources: [{ rank: 1, excerpt: 'TEST passage that no ranking page contains anywhere.' }] }],
+  ai_answer_merge: { points: [{ point: 'TEST point', h2: H2[0], sources: [{ engine: 'claude', excerpt: 'TEST passage that no AI answer contains anywhere.' }] }], merged_text: 'TEST merged text', place: H2[0] },
+};
 globalThis.fetch = async function (url, init) {
   const u = String(url && url.url || url || '');
   if (/generativelanguage\.googleapis\.com\/v1beta\/models\/[^/]+:generateContent/.test(u)) {
@@ -39,7 +42,7 @@ globalThis.fetch = async function (url, init) {
     // The small "answer the People Also Ask questions" call: answer exactly the questions it was given (TEST text).
     const prompt = (() => { try { return JSON.parse(String(init && init.body || '{}')).contents[0].parts[0].text; } catch (e) { return ''; } })();
     const paa = /Answer each People Also Ask question/.test(prompt) ? (() => { try { return JSON.parse(prompt.split('QUESTIONS:\n')[1].split('\n\nBRIEF CONTEXT')[0]); } catch (e) { return []; } })() : null;
-    const text = paa ? JSON.stringify({ paa_questions: paa.map(({id,q}) => ({ id, support: TEST_BRIEF.opening_passage.direct_answer, a: 'TEST answer from the Brief for: ' + q })) }) : JSON.stringify(TEST_BRIEF);
+    const text = /Return the evidence for this content brief/.test(prompt) ? JSON.stringify(TEST_EVIDENCE) : paa ? JSON.stringify({ paa_questions: paa.map(({id,q}) => ({ id, support: TEST_BRIEF.opening_passage.direct_answer, a: 'TEST answer from the Brief for: ' + q })) }) : JSON.stringify(TEST_BRIEF);
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 } }), { status: 200, headers: { 'content-type': 'application/json' } });
   }
   if (/^https:\/\/google\.serper\.dev\/search/.test(u)) {
