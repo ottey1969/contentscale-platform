@@ -789,3 +789,26 @@ test('compare unit prices only for explicitly priced pack options in one currenc
   const unrelated=await storeProfile('€10 Free shipping and discounts over €50 <button>Buy now</button>');
   assert.equal(unrelated.shipping,undefined);
 });
+
+test('grouped pack choices use selectable weights and European suffix prices',async()=>{
+  const s=await storeProfile('€10<select><optgroup label="Packs"><option>1 kg – 32,00 €</option><option>250 g - €10</option><option aria-disabled="true">500 g - €12</option></optgroup><optgroup disabled><option>2 kg - €20</option></optgroup></select><button>Buy now</button>');
+  assert.deepEqual(s.weights,[250,1000]);
+  assert.deepEqual(s.unitPrices,{currency:'EUR',perKg:[40,32]});
+});
+test('grouped sizes distinguish inactive options from an empty placeholder',async()=>{
+  const form=options=>storeProfile('€25<select aria-label="Size"><option value="">Choose</option>'+options+'</select><button>Add to cart</button>');
+  const available='<optgroup label="Regular"><option>M</option></optgroup>';
+  assert.ok(!(await form(available)).evidence.includes('mixedOptions'));
+  for(const blocked of ['<optgroup disabled><option>L</option></optgroup>','<option aria-disabled="true">L</option>']){
+    const s=await form(available+blocked);
+    assert.ok(s.evidence.includes('mixedOptions'));
+    assert.equal(s.primary,'addCart');
+  }
+});
+test('suffix prices cannot imply a unit comparison across currencies or ambiguous weights',async()=>{
+  for(const extra of ['1 kg - 30 £','1 kg - 30 €</option><option>1000 g - 29 €']){
+    const s=await storeProfile('€10<select><option>250 g - 10 €</option><option>'+extra+'</option></select><button>Buy now</button>');
+    assert.deepEqual(s.weights,[250,1000]);
+    assert.equal(s.unitPrices,undefined);
+  }
+});

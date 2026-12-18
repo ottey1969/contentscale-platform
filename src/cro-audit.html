@@ -1014,6 +1014,35 @@
         chat:'Test een openingsvraag en meet relevante gesprekken.|Test an opening question and count qualified chats.|Prueba una pregunta inicial y mide conversaciones relevantes.',
         read:'Geef eerst antwoord en test een relevante vervolgstap.|Answer first and test a relevant next step.|Responde primero y prueba un siguiente paso relevante.'
       };
+      // Suggest a label only for an observed route. No implied impact or new offers.
+      function buttonTest(s){
+        const has=signal=>s.evidence.includes(signal);
+        const quote='Vraag een offerte aan|Request an estimate|Pedir presupuesto';
+        const urgent='Bel bij spoed|Call for urgent help|Llamar por una urgencia';
+        const variant=s.weights || s.grinds || has('sizeChoice') || has('colorChoice');
+        const options={
+          call:[s.intent==='urgent'?urgent:'Bel voor overleg|Call to discuss the job|Llamar para consultar','bij de dienst|beside the service|junto al servicio'],
+          quote:[quote,'na de werkomschrijving|after the scope of work|tras la descripción del trabajo'],
+          brief:['Ontvang mijn gratis brief|Get my free brief|Recibir mi brief gratuito','bij het voorbeeld|beside the sample|junto al ejemplo'],
+          request:['Vraag meer informatie|Ask for details|Pedir información','bij het aanbod|beside the offer|junto a la oferta'],
+          chat:['Stel je vraag via WhatsApp|Ask on WhatsApp|Consultar por WhatsApp','bij de contactopties|beside contact options|junto al contacto'],
+          activation:['Start mijn gratis proefperiode|Start my free trial|Iniciar mi prueba gratis','na de productuitleg|after the product overview|tras la descripción del producto'],
+          addCart:[variant?'Voeg mijn keuze toe|Add my selection|Añadir mi selección':'In winkelwagen|Add to basket|Añadir a la cesta',
+            variant?'na de laatste keuze|after the last selection|tras la última selección':'bij de prijs|beside the price|junto al precio'],
+          beginCheckout:[s.intent==='basket'?'Naar afrekenen|Proceed to checkout|Ir al pago':'Nu kopen|Buy now|Comprar ahora','bij het totaalbedrag|beside the total|junto al importe total'],
+          notify:['Meld mij wanneer beschikbaar|Notify me when available|Avisarme cuando esté disponible','bij de voorraadstatus|beside availability|junto a la disponibilidad']
+        };
+        const mixed=s.intent==='mixed' && has('phone') && has('estimate');
+        const option=options[s.primary];
+        if(!mixed && !option) return '';
+        const priority=has('mixedOptions') || has('inactive') ?
+          tr('Controleer eerst welke varianten bestelbaar zijn.|First verify which variants can be ordered.|Comprueba primero qué variantes se pueden pedir.') :
+          mixed ? tr('Splits eerst de twee contactroutes.|Separate the two contact routes first.|Separa primero las dos vías de contacto.') :
+          s.secondary ? tr('Test eerst het hoofddoel.|Test the primary goal first.|Prueba primero el objetivo principal.') : '';
+        const copy=mixed ? '“'+tr(urgent)+'” / “'+tr(quote)+'”' : '“'+tr(option[0])+'”';
+        const placement=mixed ? tr('bovenaan bij contact|at the top of contact options|al inicio de las opciones de contacto') : tr(option[1]);
+        return (priority ? priority+' ' : '')+tr('Knoptekst om te testen|Button copy to test|Texto de botón para probar')+' · '+copy+' · '+placement;
+      }
       const groups = new Map();
       pages.forEach((page,i)=>{
         const s=page.strategy;
@@ -1074,6 +1103,7 @@
         summaries.push([
           tr('Hypothese over zoekintentie|Search intent hypothesis|Hipótesis de intención de búsqueda')+' '+refs.join(', '),
           [label(s.model),label(s.intent),evidence && '('+evidence+')',
+           buttonTest(s),
            goals.length && tr('Hoofddoel|Primary goal|Objetivo principal')+' · '+goals[0],
            goals[1] && tr('Tweede doel|Secondary goal|Objetivo secundario')+' · '+goals[1],
            s.intent==='mixed' && s.routes.map(label).join(' / '),
