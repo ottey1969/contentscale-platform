@@ -124,11 +124,11 @@ const READY = require('./prewrite-ai-readiness.cjs');
 const PLAIN = require('./prewrite-plain-language.cjs');
 // Free Growth (owner 2026-12-18): the same writer brief for an existing page. What stays, and what changes where.
 const PAGE_T = {
-  en: { needs: 'What the AI systems need to cite this page', keep: 'Keep as it is', change: 'Change on the page', under: 'Under “§”', twoPages: 'Two ranking pages cover this topic and this page does not (checked by Growth).', graaf: 'GRAAF ContentScore', graafOf: '§/100', why: 'Why', done: 'Done when', checked: 'Checked by Growth',
+  en: { rankNow: 'This page is #§ in Google for this keyword. Keep what earns the clicks; change the title only when the new one is clearly stronger.', compete: 'Your own pages that compete for this keyword', ranks: 'Google #§', needs: 'What the AI systems need to cite this page', keep: 'Keep as it is', change: 'Change on the page', under: 'Under “§”', twoPages: 'Two ranking pages cover this topic and this page does not (checked by Growth).', graaf: 'GRAAF ContentScore', graafOf: '§/100', why: 'Why', done: 'Done when', checked: 'Checked by Growth',
     steps: 'Make the # changes under "Change on the page".', step1: 'Make the change under "Change on the page".', plain: 'Plain language', plainFix: 'Hollow words in §: % — name the concrete thing instead.' },
-  nl: { needs: 'Wat AI-systemen nodig hebben om deze pagina te citeren', keep: 'Behouden', change: 'Aanpassen op de pagina', under: 'Onder “§”', twoPages: 'Twee pagina’s die scoren behandelen dit onderwerp en deze pagina niet (gecontroleerd door Growth).', graaf: 'GRAAF ContentScore', graafOf: '§/100', why: 'Waarom', done: 'Klaar als', checked: 'Gecontroleerd door Growth',
+  nl: { rankNow: 'Deze pagina staat op #§ in Google voor dit zoekwoord. Behoud wat de klikken oplevert; verander de titel alleen als de nieuwe duidelijk sterker is.', compete: 'Eigen pagina’s die concurreren om dit zoekwoord', ranks: 'Google #§', needs: 'Wat AI-systemen nodig hebben om deze pagina te citeren', keep: 'Behouden', change: 'Aanpassen op de pagina', under: 'Onder “§”', twoPages: 'Twee pagina’s die scoren behandelen dit onderwerp en deze pagina niet (gecontroleerd door Growth).', graaf: 'GRAAF ContentScore', graafOf: '§/100', why: 'Waarom', done: 'Klaar als', checked: 'Gecontroleerd door Growth',
     steps: 'Voer de # aanpassingen onder "Aanpassen op de pagina" uit.', step1: 'Voer de aanpassing onder "Aanpassen op de pagina" uit.', plain: 'Gewone taal', plainFix: 'Holle woorden in §: % — noem het concrete in plaats daarvan.' },
-  es: { needs: 'Lo que los sistemas de IA necesitan para citar esta página', keep: 'Mantener', change: 'Cambiar en la página', under: 'En “§”', twoPages: 'Dos páginas que posicionan tratan este tema y esta página no (comprobado por Growth).', graaf: 'GRAAF ContentScore', graafOf: '§/100', why: 'Por qué', done: 'Listo cuando', checked: 'Comprobado por Growth',
+  es: { rankNow: 'Esta página está en el puesto #§ de Google para esta palabra clave. Mantenga lo que trae los clics; cambie el título solo si el nuevo es claramente mejor.', compete: 'Páginas propias que compiten por esta palabra clave', ranks: 'Google #§', needs: 'Lo que los sistemas de IA necesitan para citar esta página', keep: 'Mantener', change: 'Cambiar en la página', under: 'En “§”', twoPages: 'Dos páginas que posicionan tratan este tema y esta página no (comprobado por Growth).', graaf: 'GRAAF ContentScore', graafOf: '§/100', why: 'Por qué', done: 'Listo cuando', checked: 'Comprobado por Growth',
     steps: 'Haz los # cambios de "Cambiar en la página".', step1: 'Haz el cambio de "Cambiar en la página".', plain: 'Lenguaje claro', plainFix: 'Palabras vacías en §: % — nombra lo concreto en su lugar.' }
 };
 // "What to do" as concrete steps from the brief's own checks (owner 2026-12-18: "holle taal").
@@ -367,8 +367,9 @@ function build(brief, options = {}) {
   }
   needs.sort((x, y) => y.systems.length - x.systems.length); needs.splice(6);
   const ready = readiness(b, READY_T[lang], answer ? answer.text : '');
-  // Hollow words in the H2s, the SEO title or the H1 (owner 2026-12-18: "Immerse Yourself in Mindelo's Music Scene").
-  const hollowIn = [...sections.map(x => x.h2), meta.title, meta.h1].filter(Boolean).map(x => ({ x, w: PLAIN.hollow(x, lang) })).filter(y => y.w.length);
+  // Hollow words in the H2s, the SEO title, the meta description or the H1 (owner 2026-12-18: "Immerse Yourself in Mindelo's
+  // Music Scene"; "Master content at scale with our comprehensive blueprint").
+  const hollowIn = [...sections.map(x => x.h2), meta.title, meta.description, meta.h1].filter(Boolean).map(x => ({ x, w: PLAIN.hollow(x, lang) })).filter(y => y.w.length);
   if (hollowIn.length) ready.push({ check: pt.plain, status: 'fix', text: hollowIn.slice(0, 3).map(y => pt.plainFix.replace('§', '"' + y.x + '"').replace('%', y.w.join(', '))).join(' ') });
 
   // "What to do": the fixes the checks found, what the top 10 covers that the plan lacks, where the combined AI text goes,
@@ -387,7 +388,12 @@ function build(brief, options = {}) {
   for (const x of decision.steps) if (!PLAIN.genericStep(x, specifics) && !steps.some(y => same(y, x))) steps.push(x);
   decision.steps = steps.slice(0, 5);
 
-  const view = { language: lang, labels: t, aiLabels: AI_T[lang], readyLabels: READY_T[lang], pageLabels: pt, page, needs, ready, decision, meta, answer, tldr, sections, facts, entities: ents, faq, optionalQuestions, schema, coverage, coverageGaps, opportunities: opps, ai };
+  // The own page Google already ranks, and the own pages that compete with it (owner 2026-12-18, "content at scale").
+  const own = b.ranking_owner;
+  if (!create && own && own.url && require('./prewrite-existing-page.cjs').sameUrl(options.targetUrl || decision.url, own.url)) decision.ranking = pt.rankNow.replace('§', own.rank);
+  const cb = b.cannibalization;
+  const compete = cb && arr(cb.pages).length ? { pages: arr(cb.pages).map(p => ({ url: clean(p.url), rank: Number(p.rank) || null })).filter(p => p.url), advice: clean(cb.advice) } : null;
+  const view = { language: lang, labels: t, aiLabels: AI_T[lang], readyLabels: READY_T[lang], pageLabels: pt, page, compete, needs, ready, decision, meta, answer, tldr, sections, facts, entities: ents, faq, optionalQuestions, schema, coverage, coverageGaps, opportunities: opps, ai };
   // Free Growth keeps its rule: a ranking page is research only and never a link, not even a research link.
   if (options.growth) (function strip(x) { if (Array.isArray(x)) return x.forEach(strip); if (!x || typeof x !== 'object') return; if (x.research === true) x.url = ''; Object.values(x).forEach(strip); })(view);
   return view;
@@ -475,7 +481,9 @@ function text(v) {
   const src = list => arr(list).map(r => '  - ' + r.label + (r.url ? ' (' + r.url + (r.research ? ', ' + t.researchNote.replace(/[.:].*$/, '') : '') + ')' : '') + (r.excerpt ? ': “' + r.excerpt + '”' : '')).join('\n');
   out.push('# ' + t.decision, v.decision.action + (v.decision.url ? ': ' + v.decision.url : ''));
   for (const c of v.decision.conclusions) out.push('- ' + c.label + ': ' + c.text + st(c.status));
+  if (v.decision.ranking) out.push(v.decision.ranking);
   arr(v.decision.steps).forEach((x, i) => out.push((i + 1) + '. ' + x));
+  if (v.compete) out.push('', '# ' + v.pageLabels.compete, ...v.compete.pages.map(p => '- ' + p.url + (p.rank ? ' (' + v.pageLabels.ranks.replace('§', p.rank) + ')' : '')), v.compete.advice);
   if (v.page) {
     const pl = v.pageLabels;
     if (v.page.keep.length) out.push('', '# ' + pl.keep, ...v.page.keep.map(x => '- ' + x));
