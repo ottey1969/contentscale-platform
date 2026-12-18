@@ -182,15 +182,25 @@ function holdsTerm(question,term){
  const core=foldWord(term).split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>=3&&!TERM_FILLER.has(w));
  return core.every(w=>qw.some(x=>x.startsWith(w.slice(0,Math.min(6,w.length)))&&x.length<=w.length+3));
 }
-async function aiQuestionForTerm({term,gl='us',hl='en',key,fetchImpl,now=Date.now()}={}){
+// A homepage covers the whole topic (owner 2026-12-18: for the homepage and "content
+// at scale" the AI systems were asked "How much does content at scale cost?", and every answer, and so the brief, was about
+// price). There a question that narrows the term to price, a comparison, "best", "free" or a tool is not the page's topic.
+const NARROWING=/\b(?:cost|costs|price|prices|pricing|cheap|cheapest|fee|fees|rate|rates|kost|kosten|prijs|prijzen|tarief|tarieven|goedkoop|cuesta|cuestan|cuanto|cuánto|precio|precios|tarifa|tarifas|barato|best|top|beste|mejor|mejores|free|gratis|vs|versus|alternative|alternatives|alternatief|alternativa|alternativas|detector|checker|tool|tools|app|software|login|review|reviews)\b/i;
+function narrows(question,term){const tw=new Set(foldWord(term).split(/[^\p{L}\p{N}]+/u));return foldWord(question).split(/[^\p{L}\p{N}]+/u).some(w=>w&&!tw.has(w)&&NARROWING.test(w))}
+// The homepage: it carries the brand and the whole topic. A service page whose address holds the term keeps the most popular
+// Google question, a price question included (owner 2026-11-12: "roof repair lodi nj", "consultor geo").
+function generalPage(url){
+ try{return !new URL(url).pathname.replace(/\/+$/,'')}catch(e){return false}
+}
+async function aiQuestionForTerm({term,gl='us',hl='en',key,fetchImpl,now=Date.now(),general=false}={}){
  const t=clean(term).slice(0,100);
  if(!t||isQuestion(t)||t.split(' ').length>12)return null;
- const ck=gl+'|'+hl+'|'+t.toLowerCase(),hit=termQuestionCache.get(ck);
+ const ck=gl+'|'+hl+'|'+t.toLowerCase()+(general?'|general':''),hit=termQuestionCache.get(ck);
  if(hit&&now-hit.at<86400000)return hit.value;
  let value=null;
  try{
   const g=await googleWithFallback({query:t,gl,hl,key,fetchImpl});
-  const onTerm=(g.questions||[]).filter(q=>holdsTerm(q.text,t));
+  const onTerm=(g.questions||[]).filter(q=>holdsTerm(q.text,t)&&!(general&&narrows(q.text,t)));
   const real=onTerm.filter(q=>isQuestion(q.text));
   const ranked=rankQuestions(real.length?real:onTerm,{offer:{h1:[],h2:[],title:''},seed:t});
   const best=(ranked.questions||[]).find(q=>q.priority==='OBSERVED_GOOGLE')||null;
@@ -250,4 +260,4 @@ async function discoverCustomerQuestions({ url = '', html = '', keyword = '', gl
     note: 'Best matching Google-observed question first (People Also Ask or Related Searches). Emergency-service questions must preserve urgent service intent; generic questions are excluded from those choices. AI fallbacks are labelled, never counted as proven searches. Relevance is based on the page topic, not measured search volume. You can always edit the question. Search Console is optional.' };
 }
 
-module.exports = { otherLanguage, serperKey, aiQuestionForTerm, isQuestion, notCustomer, discoverCustomerQuestions, pageOffer, fromGoogle, fromAi, searchable, rankQuestions };
+module.exports = { generalPage, narrows, otherLanguage, serperKey, aiQuestionForTerm, isQuestion, notCustomer, discoverCustomerQuestions, pageOffer, fromGoogle, fromAi, searchable, rankQuestions };
