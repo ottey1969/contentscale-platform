@@ -304,6 +304,30 @@
     const steps = document.createElement('ol');
     for (const x of v.decision.steps || []) addText(steps, 'li', x);
     if (steps.children.length) box.append(steps);
+    if (v.page) {
+      // Existing page: what stays and what changes where (Free Growth, owner 2026-12-18).
+      const pl = v.pageLabels;
+      if (v.page.keep.length) { head(pl.keep); const l = document.createElement('ul'); for (const x of v.page.keep) addText(l, 'li', x); box.append(l); }
+      if (v.page.changes.length) {
+        head(pl.change);
+        const ol = document.createElement('ol'); ol.className = 'wb-changes';
+        for (const c of v.page.changes) {
+          const li = document.createElement('li');
+          if (c.whereText) addText(li, 'strong', c.whereText + ': ');
+          li.append(c.change);
+          if (c.status) { li.append(' '); addText(li, 'span', pl.checked).className = 'wb-status wb-observed'; }
+          if (c.why || c.done) { const dl = document.createElement('dl'); if (c.why) { addText(dl, 'dt', pl.why); addText(dl, 'dd', c.why); } if (c.done) { addText(dl, 'dt', pl.done); addText(dl, 'dd', c.done); } li.append(dl); }
+          ol.append(li);
+        }
+        box.append(ol);
+      }
+      if (v.page.graaf) {
+        head(pl.graaf + (v.page.graaf.score != null ? ' ' + pl.graafOf.replace('§', v.page.graaf.score) : ''));
+        const l = document.createElement('ul');
+        for (const r of v.page.graaf.items) { const li = addText(l, 'li', ''); addText(li, 'strong', r.title); if (r.action) li.append(': ' + r.action); }
+        if (l.children.length) box.append(l);
+      }
+    }
     head(t.meta);
     pairs([[t.title, v.meta.title], [t.description, v.meta.description], [t.h1, v.meta.h1], [t.slug, v.meta.slug],
       [t.leader, v.meta.leader?.title || ''], [t.common, v.meta.common.join(', ')]]);
@@ -317,6 +341,13 @@
       if (v.answer.check) addText(box, 'p', t.check).className = 'note';
     }
     if (v.tldr.length) { head(t.tldr); const l = document.createElement('ul'); for (const x of v.tldr) addText(l, 'li', x); box.append(l); }
+    if (v.needs && v.needs.length) {
+      // What each AI system needs to cite this page, once per need (owner 2026-12-18).
+      head(v.pageLabels.needs);
+      const l = document.createElement('ul');
+      for (const n of v.needs) { const li = addText(l, 'li', n.need + ' '); addText(li, 'span', n.systems.join(', ')).className = 'note'; }
+      box.append(l);
+    }
     if (v.ai) {
       // The five AI systems: form per system, the points with how many systems show them, and one combined text.
       const a = v.aiLabels;
@@ -457,12 +488,44 @@
     }
   }
 
+  // Free Growth: the ranking pages serve another audience than this page (owner 2026-12-16, "melden + betere zoekvraag").
+  function audienceWarning(b, t, options) {
+    const arr = value => Array.isArray(value) ? value.filter(x => x !== null && x !== undefined && x !== '') : [];
+    const str = value => typeof value === 'string' ? value.trim() : '';
+    const textOf = x => typeof x === 'string' ? x : (x && (x.name || x.text || x.value || x.title || x.url || x.question || x.q)) || '';
+    const audience = b && b.growth_audience_check;
+    if (!(audience && audience.same_audience === false && t && t.audience)) return null;
+    const warn = document.createElement('div'); warn.className = 'not-passed audience-check';
+    addText(warn, 'strong', t.audience);
+    const dl = document.createElement('dl');
+    for (const [k, v] of [[t.audiencePage, str(audience.page_audience)], [t.audienceRanking, str(audience.ranking_audience)]]) if (k && v) { addText(dl, 'dt', k); addText(dl, 'dd', v); }
+    if (dl.children.length) warn.append(dl);
+    if (str(audience.why)) addText(warn, 'p', audience.why);
+    addText(warn, 'p', t.audienceAdvice);
+    const queries = arr(audience.better_queries).map(textOf).filter(Boolean);
+    if (queries.length) {
+      addText(warn, 'p', t.betterQueries + ':');
+      const ul = document.createElement('ul');
+      for (const q of queries) {
+        const li = document.createElement('li');
+        const href = typeof options.questionLink === 'function' ? options.questionLink(q) : '';
+        if (href) { const a = addText(li, 'a', q); a.href = href; } else li.textContent = q;
+        ul.append(li);
+      }
+      warn.append(ul);
+    }
+    return warn;
+  }
+
   function renderReadable(editor, result, target, options = {}) {
     const box = target || element('brief-readable'), t = window.prewriteReadable;
     if (!box || !t) return;
-    if (result && result.writer && !result.growth && !options.research) {
+    if (result && result.writer && !options.research) {
       box.replaceChildren();
       renderWriter(result.writer, box);
+      // Free Growth (owner 2026-12-18): the same writer brief for the existing page; the audience warning on top.
+      const warn = audienceWarning(Object.assign({}, editor || {}, result.brief || {}), t, options);
+      if (warn) box.prepend(warn);
       const research = document.createElement('details'); research.className = 'wb-research';
       addText(research, 'summary', result.writer.labels.researchTitle);
       const inner = document.createElement('div'); research.append(inner); box.append(research);
@@ -485,27 +548,8 @@
     const flags = arr(b.brief_review?.flags).map(f => f && f.message).filter(Boolean);
     if (flags.length && t.review) { section(t.review); list(flags); }
     // Free Growth: the ranking pages serve another audience than this page (owner 2026-12-16, "melden + betere zoekvraag").
-    const audience = b.growth_audience_check;
-    if (audience && audience.same_audience === false && t.audience) {
-      const warn = document.createElement('div'); warn.className = 'not-passed audience-check';
-      addText(warn, 'strong', t.audience);
-      if (str(audience.page_audience) || str(audience.ranking_audience)) pairs([[t.audiencePage, str(audience.page_audience)], [t.audienceRanking, str(audience.ranking_audience)]], warn);
-      if (str(audience.why)) addText(warn, 'p', audience.why);
-      addText(warn, 'p', t.audienceAdvice);
-      const queries = arr(audience.better_queries).map(textOf).filter(Boolean);
-      if (queries.length) {
-        addText(warn, 'p', t.betterQueries + ':');
-        const ul = document.createElement('ul');
-        for (const q of queries) {
-          const li = document.createElement('li');
-          const href = typeof options.questionLink === 'function' ? options.questionLink(q) : '';
-          if (href) { const a = addText(li, 'a', q); a.href = href; } else li.textContent = q;
-          ul.append(li);
-        }
-        warn.append(ul);
-      }
-      box.append(warn);
-    }
+    // With the writer brief on top it is shown there, not again in the folded research.
+    if (!(options.research && result.writer)) { const warn = audienceWarning(b, t, options); if (warn) box.append(warn); }
     const tr=(en,nl,es)=>({nl,es})[String(result.language||lang).slice(0,2)]||en;
     const review=b.click_review;
     const angles={

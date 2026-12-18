@@ -102,6 +102,12 @@ test('Free Growth: the result is one complete brief, made for the checked page, 
     assert.match(text, /Under “What is content at scale\?”/);
     assert.match(text, /Add a direct answer under the H1/);
     assert.match(text, /A definition of scaled content abuse/);
+    // The writer brief for the existing page (owner 2026-12-18): what stays, what changes where, what the AI systems need,
+    // the GRAAF findings; the earlier Growth report is folded under "Research and sources".
+    for (const h of ['Keep as it is', 'Change on the page', 'What the AI systems need to cite this page', 'GRAAF ContentScore 64/100']) assert.match(text, new RegExp(h.replace(/[/]/g, '\\/')), h);
+    assert.match(text, /Under “What is content at scale\?”: Add how a brief and a human review keep quality/);
+    assert.doesNotMatch(text, /Under “Under/, 'the place is said once');
+    assert.equal(await box.locator('details.wb-research').count(), 1);
     // Another audience in Google: said, with a better search that starts a new check.
     assert.match(text, /Google shows pages for another audience/);
     const better = box.locator('.audience-check a', { hasText: 'content at scale for SEO' });
@@ -113,11 +119,13 @@ test('Free Growth: the result is one complete brief, made for the checked page, 
     // Copy and Download give the full brief with the instructions for the page.
     const dl = p.waitForEvent('download'); await p.click('#cbDownload'); const file = await dl;
     const body = require('node:fs').readFileSync(await file.path(), 'utf8');
-    assert.match(body, /^EXPAND https:\/\/contentscale-test\.example\//);
+    // Owner 2026-12-18: Copy and Download start with the writer brief (as in Free Pre-Write); the instructions follow.
+    assert.match(body, /^# What to do\nExpand the existing page: https:\/\/contentscale-test\.example\//);
+    assert.match(body, /\n---\n\nEXPAND https:\/\/contentscale-test\.example\//);
     assert.match(body, /growth_context/);
     await p.click('#cbCopy');
     await p.locator('#cbCopyStatus', { hasText: 'Copied' }).waitFor({ timeout: 5000 });
-    assert.match(await p.evaluate(() => navigator.clipboard.readText()), /^EXPAND https:\/\/contentscale-test\.example\//);
+    assert.match(await p.evaluate(() => navigator.clipboard.readText()), /^# What to do\nExpand the existing page: https:\/\/contentscale-test\.example\/[\s\S]*\n---\n\nEXPAND https:\/\/contentscale-test\.example\//);
 
     // No topic picker, AI writing, CMS package or the old Growth brief export on the page.
     for (const id of ['#stepReview', '#stepPrepare', '#pkg', '#briefExport', '#briefCopyAll', '#growthPriorities', '#freeNextAction'])

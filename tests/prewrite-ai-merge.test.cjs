@@ -74,3 +74,10 @@ test('the generator is asked for ai_answer_merge on free briefs', () => {
   assert.match(require('fs').readFileSync(require('path').join(__dirname, '../src/prewrite-evidence-call.cjs'), 'utf8'), /mergeGuide\.instructions/);
   assert.match(merge.instructions, /ai_answer_merge/);
 });
+
+test('Free Growth gets the evidence too, and a dropped combined text gets one retry (owner 2026-12-18)', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../src/index.js'), 'utf8');
+  assert.match(src, /const sectionGuide=publicBrief \? require\('\.\/prewrite-section-basis\.cjs'\) : null;/);
+  assert.match(src, /_pwbRecordUsage\('ai_merge_text'/);
+  assert.match(src, /if\(_again\.merged\)brief\.ai_answer_merge\.merged=_again\.merged;/);
+});
