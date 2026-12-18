@@ -164,16 +164,16 @@ async function report(pool,site,days,env=process.env){
   const fallback=project.goal||env[prefix+'GOAL']||'Define the main action and how to confirm it.';
   const [evidence,acquisition,behaviour,events,record]=await Promise.all([
     tracker(pool,site,env[prefix+'TRACKER_ID']),ga4(site,days,env[prefix+'GA4_PROPERTY'],env,prefix),
-    clarity(site,env[prefix+'CLARITY_TOKEN']),conversions.report(pool,days,undefined,site,env),
+    clarity(site,env[prefix+'CLARITY_TOKEN']),conversions.reportWithHealth(pool,days,undefined,site,env),
     profiles.read(pool,site,project.key)]);
   const goal=record?.profile?.primary||fallback;
   const route=(record?.profile?.funnel||'').split('\n').join(' → ');
   return '<h2>'+site+'</h2><p><b>Conversion goal</b> · <span id="profileGoal">'+escape(goal)+'</span></p><p id="profileRoute">'+escape(route)+'</p>'+
     '<div id="step-1"></div>'+profiles.render(record,site,fallback,escape)+
-    '<details id="step-2"><summary>02 · Tracking Health</summary><p>Check each website before drawing conclusions.</p>'+
+    '<details id="step-2"><summary>02 · Tracking Health</summary><h3>Automatic checks · '+days+' calendar days (UTC)</h3>'+events.health+'<h3>Manual checks</h3>'+
     ['Verify that tracking respects consent.','Trace a test enquiry through the form, Analytics and CRM.','Check for duplicate tags, domain changes and missing confirmations.','Compare date ranges, time zones and metric definitions.'].map(x=>'<p><label><input type="checkbox"> '+x+'</label></p>').join('')+
     '<small>Manual checks for this session only.</small></details><p>Start with the search query. Compare engagement by channel with contact actions. Sources use different counting methods and are independent at user level.</p>'+
-    '<div id="step-3"></div>'+evidence+acquisition+'<div id="step-5"></div>'+behaviour+'<h2 id="step-4">Conversion &amp; Drop-off · first-party tracking</h2><p>'+days+' calendar days (UTC). Consented data only. Clicks alone do not confirm enquiries.</p>'+events+worksheet(site,goal,days);
+    '<div id="step-3"></div>'+evidence+acquisition+'<div id="step-5"></div>'+behaviour+'<h2 id="step-4">Conversion &amp; Drop-off · first-party tracking</h2><p>'+days+' calendar days (UTC). Consented data only. Clicks alone do not confirm enquiries.</p>'+events.html+worksheet(site,goal,days);
 }
 function worksheet(site,goal,days){
   const questions=[

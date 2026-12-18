@@ -122,6 +122,7 @@ test('custom websites use separate goals and permit only configured origins on t
   await post('example.org').expect('Access-Control-Allow-Origin','https://example.org').expect(204);
   assert.deepEqual(writes.at(-1),['example.org','home','view']);
   const html=await require('../src/conversion-intelligence.cjs').report({},'example.org',7,env);
+  assert.match(html,/id="step-2".*Automatic checks · 7 calendar days.*Manual checks/);
   assert.match(html,/Offerte &#60;test&#62;/);
   assert.match(html,/Hypothesis/);
   assert.doesNotMatch(html,/<test>/);
@@ -234,4 +235,25 @@ test('GA4 journey uses ordered users on the selected host, isolated from channel
   assert.match(failed,/Organic Search/);
   assert.match(failed,/Journey unavailable/);
   assert.doesNotMatch(failed,/private/);
+});
+
+test('Tracking Health separates missing views, inconsistent steps, silence and unavailable counts',async()=>{
+  const {reportWithHealth}=require('../src/site-conversions.cjs');
+  const site='contentscale.site';
+  let calls=0;
+  const run=(data,on=true)=>reportWithHealth({query:async()=>{
+    calls++;
+    return {rows:data.map(([event,hits,page='contact',domain=site])=>({site:domain,page,event,hits}))};
+  }},7,on,site);
+  const result=await run([['start',2],['submit',3],['sent',1],['view',50,'home'],['view',5,'contact','nl.contentscale.site']]);
+  assert.equal(calls,1);
+  assert.match(result.health,/Contact.*no page views/i);
+  assert.match(result.health,/2 → 3 → 1/);
+  assert.match(result.html,/Incomplete sequence/);
+  assert.match((await run([['view',5],['submit',2],['start',3]])).health,/no confirmations/i);
+  assert.match((await run([['view',5]])).health,/no form events/i);
+  assert.match((await run([])).health,/no data/i);
+  assert.match((await run([],false)).health,/disabled/i);
+  assert.match((await run([['view',5],['start',3],['submit',2],['sent',1]])).health,/no count anomalies/i);
+  assert.match((await reportWithHealth({query:async()=>{throw Error()}},7,true,site)).health,/unavailable/i);
 });
