@@ -290,3 +290,29 @@ test('Traffic and Intent separates missing clicks from zero, computes query CTR 
   assert.match(mismatch,/different target keyword/i);
   assert.doesNotMatch(mismatch,/compare options/i);
 });
+
+test('Visitor Behaviour ranks affected sessions, preserves unknowns and avoids invented page attribution',async t=>{
+  const dashboard=require('../src/conversion-intelligence.cjs').report;
+  const original=global.fetch;
+  t.after(()=>{global.fetch=original});
+  const signal=(metricName,sessionsWithMetricCount,sessionsCount)=>({metricName,information:[{sessionsWithMetricCount,sessionsCount}]});
+  let calls=0;
+  const run=async data=>{
+    global.fetch=async url=>{
+      assert.match(url,/clarity.ms.*numOfDays=3/);
+      return {ok:true,json:async()=>data};
+    };
+    return dashboard({},'nl.contentscale.site',30,{CS_CI_NL_CLARITY_TOKEN:'fixture-'+(++calls)});
+  };
+  const html=await run([signal('DeadClickCount','3','12'),signal('RageClickCount',5,12),
+    signal('QuickBackClick',2),signal('ExcessiveScroll',40,12)]);
+  assert.match(html,/Check first · RageClickCount.*5 of 12.*41.67%/);
+  assert.match(html,/DeadClickCount.*25%.*clickable/i);
+  assert.match(html,/QuickBackClick<\/td><td>2<\/td><td>—<\/td><td>—/);
+  assert.doesNotMatch(html,/333.33%|NaN|Infinity/);
+  assert.match(html,/sessions can overlap/i);
+  assert.doesNotMatch(await run([signal('DeadClick',0,12)]),/Check first/);
+  assert.match(await run([signal('DeadClick',0,0)]),/No sessions/i);
+  assert.match(await run([signal('DeadClick','',10)]),/No usable/);
+  assert.match(await run([signal('QuickBackClick',4,20),signal('ExcessiveScroll',4,20)]),/Check first · QuickBackClick and ExcessiveScroll/);
+});
