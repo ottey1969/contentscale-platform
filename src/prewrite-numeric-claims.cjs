@@ -199,4 +199,27 @@ function alignActionPlan(brief, language) {
   brief.action_plan = [{ action: EXPAND_TEXT[lang](url) }].concat(kept);
   return before - kept.length;
 }
-module.exports = { currencyOf, alignActionPlan, claimsOf, numbersIn, supportCorpus, unverifiedNumbers, isSelfPromo, findOnPage, verifyOnPages, removeUnverified };
+// After removal, too few key takeaways or quick facts are filled from the brief's own section sentences without a number
+// (owner 2026-12-18: on the homepage brief for "content at scale" every takeaway with a price was removed, one was left, and
+// the brief failed its check on ai_answer and quick_facts). Nothing new is written; each sentence is already in the brief.
+function refillAfterRemoval(brief) {
+  const added = { key_takeaways: 0, quick_facts: 0 };
+  if (!brief || typeof brief !== 'object') return added;
+  const norm = t => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const usable = t => typeof t === 'string' && t.trim().length >= 20 && !/\d/.test(t);
+  const outline = Array.isArray(brief.definitive_outline) && brief.definitive_outline.length ? brief.definitive_outline : Array.isArray(brief.page_blueprint) ? brief.page_blueprint : [];
+  const hooks = outline.filter(s => s && typeof s.h2 === 'string' && usable(s.citation_hook)).map(s => ({ h2: s.h2.trim(), text: s.citation_hook.trim() }));
+  const aa = brief.ai_answer;
+  if (aa && typeof aa === 'object') {
+    const list = (Array.isArray(aa.key_takeaways) ? aa.key_takeaways : []).filter(x => typeof x === 'string' && x.trim());
+    const seen = new Set([...list, aa.direct_answer].map(norm));
+    for (const h of hooks) { if (list.length >= 3) break; if (seen.has(norm(h.text))) continue; list.push(h.text); seen.add(norm(h.text)); added.key_takeaways++; }
+    aa.key_takeaways = list;
+  }
+  const facts = (Array.isArray(brief.quick_facts) ? brief.quick_facts : []).filter(f => f && typeof f === 'object' && f.label && f.value);
+  const seenFacts = new Set(facts.map(f => norm(f.value)));
+  for (const h of hooks) { if (facts.length >= 3) break; if (seenFacts.has(norm(h.text))) continue; facts.push({ label: h.h2, value: h.text }); seenFacts.add(norm(h.text)); added.quick_facts++; }
+  brief.quick_facts = facts;
+  return added;
+}
+module.exports = { refillAfterRemoval, currencyOf, alignActionPlan, claimsOf, numbersIn, supportCorpus, unverifiedNumbers, isSelfPromo, findOnPage, verifyOnPages, removeUnverified };

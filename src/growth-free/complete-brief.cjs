@@ -8,6 +8,7 @@
 // On a homepage these are site-search and breadcrumb markup, not something a homepage needs (owner review 2026-12-16).
 const HOME_SCHEMA_NOISE = /^structured data:\s*(?:breadcrumblist|readaction|entrypoint|searchaction)\b/i;
 const isHome = url => { try { return new URL(url).pathname.replace(/\/+$/, '') === ''; } catch { return false; } };
+const fold = v => String(v == null ? '' : v).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const text = (v, n = 300) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
 
 // What Growth already knows, in the shape the generator reads.
@@ -127,9 +128,12 @@ function questionBlock(question, { keyword, growthContext } = {}) {
     'The page must answer this question directly and early (in the direct answer / first section), in the customer\'s words. Put it first in paa_questions. The KEYWORD stays the page\'s target keyword.';
 }
 const PLAN_TEXT = {
-  en: { where: 'New section on this page', add: (h, p) => 'Add the section "' + h + '"' + (p ? ': ' + p : '.'), why: 'In the brief\'s plan for this keyword; the page does not have this section yet.', done: h => 'The page has the section "' + h + '".' },
-  nl: { where: 'Nieuwe sectie op deze pagina', add: (h, p) => 'Voeg de sectie "' + h + '" toe' + (p ? ': ' + p : '.'), why: 'Staat in het plan van de brief voor dit zoekwoord; de pagina heeft deze sectie nog niet.', done: h => 'De pagina heeft de sectie "' + h + '".' },
-  es: { where: 'Nueva sección en esta página', add: (h, p) => 'Añada la sección "' + h + '"' + (p ? ': ' + p : '.'), why: 'Está en el plan del brief para esta palabra clave; la página aún no tiene esta sección.', done: h => 'La página tiene la sección "' + h + '".' }
+  en: { where: 'New section on this page', add: (h, p) => 'Add the section "' + h + '"' + (p ? ': ' + p : '.'), why: 'In the brief\'s plan for this keyword; the page does not have this section yet.', done: h => 'The page has the section "' + h + '".',
+    under: h => 'Under “' + h + '”', deepen: c => 'Deepen this section: cover ' + c.join('; ') + '.', deepenWhy: h => 'The brief\'s plan for "' + h + '" covers these points.', covered: h => 'The section “' + h + '” covers each point in its own words.' },
+  nl: { where: 'Nieuwe sectie op deze pagina', add: (h, p) => 'Voeg de sectie "' + h + '" toe' + (p ? ': ' + p : '.'), why: 'Staat in het plan van de brief voor dit zoekwoord; de pagina heeft deze sectie nog niet.', done: h => 'De pagina heeft de sectie "' + h + '".',
+    under: h => 'Onder “' + h + '”', deepen: c => 'Verdiep deze sectie: behandel ' + c.join('; ') + '.', deepenWhy: h => 'Het plan van de brief voor "' + h + '" behandelt deze punten.', covered: h => 'De sectie “' + h + '” behandelt elk punt in eigen woorden.' },
+  es: { where: 'Nueva sección en esta página', add: (h, p) => 'Añada la sección "' + h + '"' + (p ? ': ' + p : '.'), why: 'Está en el plan del brief para esta palabra clave; la página aún no tiene esta sección.', done: h => 'La página tiene la sección "' + h + '".',
+    under: h => 'En “' + h + '”', deepen: c => 'Profundice esta sección: trate ' + c.join('; ') + '.', deepenWhy: h => 'El plan del brief para "' + h + '" trata estos puntos.', covered: h => 'La sección “' + h + '” trata cada punto con sus propias palabras.' }
 };
 // Sections of the brief's plan that the existing page does not have yet (most of the H2's words are not in its headings).
 function planChanges(brief, ctx, research, existing, lang) {
@@ -138,14 +142,32 @@ function planChanges(brief, ctx, research, existing, lang) {
   const have = Q.stems([own && own.h1, own && own.heading].map(x => text(x, 4000)).join(' '));
   const done = Q.stems(existing.map(c => [c.where, c.change].join(' ')).join(' '));
   const outline = Array.isArray(brief.definitive_outline) && brief.definitive_outline.length ? brief.definitive_outline : Array.isArray(brief.page_blueprint) ? brief.page_blueprint : [];
-  const t = PLAN_TEXT[lang] || PLAN_TEXT.en, out = [];
+  const t = PLAN_TEXT[lang] || PLAN_TEXT.en, out = [], deepen = [];
   for (const section of outline) {
     const h2 = text(section && section.h2, 200);
     const want = [...Q.stems(h2)];
     if (!h2 || !want.length) continue;
     const share = set => want.filter(w => set.has(w)).length >= Math.ceil(want.length * 0.6);
-    if (share(have) || share(done)) continue;
+    if (share(done)) continue;
+    if (share(have)) { deepen.push(section); continue; }
     out.push({ where: t.where, change: t.add(h2, text(section.purpose, 300)), why: t.why, complete_when: t.done(h2), source: 'brief_plan' });
+  }
+  // The page already has these sections: what the plan says they must cover becomes a change under the page's own heading
+  // (owner 2026-12-18: the homepage had most sections, so only two changes were left and the brief did not pass).
+  const headings = [...(ctx.keep_sections || []), ...(Array.isArray(brief.preserve_sections) ? brief.preserve_sections : [])]
+    .map(h => text(typeof h === 'string' ? h : h && (h.section || h.h2 || h.heading), 200)).filter(Boolean);
+  for (const section of deepen) {
+    const h2 = text(section.h2, 200), cover = (Array.isArray(section.cover) ? section.cover : []).map(c => text(typeof c === 'string' ? c : c && (c.text || c.topic), 160)).filter(Boolean).slice(0, 4);
+    if (!cover.length) continue;
+    const want = [...Q.stems(h2)];
+    // Equal on the main words: the heading that shares more short words too ("AI") is the place.
+    const SMALL = new Set('at in of to is on the and or for an de het een van en la el los las y por para what how why wat hoe qué cómo'.split(' '));
+    const short = v => new Set(fold(v).split(' ').filter(w => w.length >= 2 && !SMALL.has(w)));
+    const mine = short(h2);
+    const own = headings.map(h => ({ h, n: want.filter(w => Q.stems(h).has(w)).length, m: [...short(h)].filter(w => mine.has(w)).length }))
+      .sort((a, b) => (b.n - a.n) || (b.m - a.m))[0];
+    const place = own && own.n >= Math.ceil(want.length * 0.6) ? own.h : h2;
+    out.push({ where: t.under(place), change: t.deepen(cover), why: t.deepenWhy(h2), complete_when: t.covered(place), source: 'brief_plan' });
   }
   return out;
 }
@@ -181,6 +203,14 @@ function applyTarget(brief, ctx, research) {
   const now = (Array.isArray(brief.surgical_changes) ? brief.surgical_changes : []).filter(c => c && typeof c === 'object' && text(c.where) && text(c.change));
   if (now.length < 3) brief.surgical_changes = [...now, ...planChanges(brief, ctx, research, now, lang).slice(0, 5 - now.length)];
   if (!Array.isArray(brief.preserve_sections) || !brief.preserve_sections.length) brief.preserve_sections = (ctx.keep_sections || []).slice(0, 8);
+  // The Google question Growth asked is one question on the page, not its main question (owner 2026-12-18: the homepage
+  // brief for "content at scale" kept "How much does content at scale cost?" as its primary question).
+  const aq = text(ctx.ai_question, 300), kw = text(brief.keyword, 300);
+  const aa = brief.ai_answer && typeof brief.ai_answer === 'object' ? brief.ai_answer : null;
+  if (aa && aq && kw && !text(ctx.customer_question) && fold(aa.primary_question) === fold(aq) && fold(aq) !== fold(kw)) {
+    aa.primary_question = kw;
+    aa.secondary_questions = [aq, ...(Array.isArray(aa.secondary_questions) ? aa.secondary_questions : []).filter(q => fold(q) !== fold(aq))].slice(0, 7);
+  }
   // The homepage keeps its H1: it carries the brand and the main topic (owner 2026-12-16: the question became the homepage H1).
   // So does a page about another topic than the question: its H1 is not rewritten to a question it was never about.
   if (isHome(ctx.page_url) || (fit && fit.state === 'page_other_topic')) {
