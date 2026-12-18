@@ -6,6 +6,23 @@
 // pages that compete with it (cannibalisation), with what to do about them.
 const { marketOf, normUrl, sameUrl } = require('./prewrite-existing-page.cjs');
 
+const SYSTEMS = { google_aio: 'Google AI Overview', chatgpt: 'ChatGPT', perplexity: 'Perplexity', claude: 'Claude', copilot: 'Copilot' };
+// Which AI systems cite this exact page in the answers of this brief, and which checked systems do not (owner 2026-12-18:
+// Google AI Overview linked contentscale.site/content-at-scale/ for "What does content at scale mean?").
+function citedBy(brief, url) {
+  const b = brief && typeof brief === 'object' ? brief : {};
+  const cited = [], notCited = [];
+  for (const [key, label] of Object.entries(SYSTEMS)) {
+    const row = b.ai_systems_analysis && b.ai_systems_analysis[key];
+    const urls = [].concat(row && Array.isArray(row.exact_page_citations) ? row.exact_page_citations : [],
+      row && Array.isArray(row.citation_sources) ? row.citation_sources.map(x => x && x.exact_url) : [],
+      (Array.isArray(b.ai_source_leads) ? b.ai_source_leads : []).filter(l => l && l.system === key).map(l => l.url))
+      .map(x => typeof x === 'string' ? x : x && (x.url || x.exact_url)).filter(Boolean);
+    if (urls.some(u => sameUrl(u, url))) cited.push(label);
+    else if (row && row.checked === true) notCited.push(label);
+  }
+  return { cited, notCited };
+}
 const host = url => { try { return new URL(url).hostname.toLowerCase().replace(/^www\./, ''); } catch (e) { return ''; } };
 const pathOf = url => { try { return new URL(url).pathname || '/'; } catch (e) { return ''; } };
 
@@ -33,6 +50,11 @@ const ADVICE = {
   en: o => 'These pages of your site target the same keyword. Give each its own question (for example a definition, a comparison or a news page), link from each to ' + o + ' with the keyword as anchor text, and do not optimise them for the keyword itself. A page without its own question: merge it into ' + o + ' and redirect it (301).',
   nl: o => 'Deze pagina’s van uw site richten zich op hetzelfde zoekwoord. Geef elke pagina een eigen vraag (bijvoorbeeld een definitie, een vergelijking of een nieuwspagina), link vanaf elke pagina naar ' + o + ' met het zoekwoord als linktekst, en optimaliseer ze niet op het zoekwoord zelf. Een pagina zonder eigen vraag: voeg hem samen met ' + o + ' en stuur hem door (301).',
   es: o => 'Estas páginas de su sitio apuntan a la misma palabra clave. Dé a cada una su propia pregunta (por ejemplo una definición, una comparación o una noticia), enlace desde cada una a ' + o + ' con la palabra clave como texto del enlace y no las optimice para la palabra clave. Una página sin pregunta propia: fusiónela con ' + o + ' y rediríjala (301).'
+};
+const CITED = {
+  en: 'A page an AI system already cites is not a competitor to remove: keep its own role (for example the definition or the name change), keep it accurate and dated, and link it and the main page to each other.',
+  nl: 'Een pagina die een AI-systeem al citeert is geen concurrent om weg te halen: behoud haar eigen rol (bijvoorbeeld de definitie of de naamswijziging), houd haar juist en gedateerd, en laat haar en de hoofdpagina naar elkaar linken.',
+  es: 'Una página que un sistema de IA ya cita no es una competidora que haya que quitar: mantenga su propio papel (por ejemplo la definición o el cambio de nombre), manténgala correcta y fechada, y enlace entre ella y la página principal.'
 };
 const NO_OWNER = {
   en: 'These pages of your site target the same keyword and none of them is in the top 10 yet. Choose one page for the keyword and link the others to it.',
@@ -87,16 +109,19 @@ function applyRankingOwner(brief, { organic, ownOrigin, region, sameIntent, fixe
   (fixedTarget ? ranking : ranking.slice(1)).forEach(r => add(r.url, r.rank, 'ranks'));
   candidates.forEach(x => add(x.url, null, 'address'));
   if (brief.content_decision && brief.content_decision.previous_existing_url) add(brief.content_decision.previous_existing_url, null, 'address');
+  // A page an AI system already cites keeps its own role: it is not optimised away (owner 2026-12-18).
+  for (const p of pages) { const c = citedBy(brief, p.url).cited; if (c.length) p.cited_by = c; }
   if (pages.length) {
     const ownerUrl = focus || null;
     brief.cannibalization = {
       owner: ownerUrl ? { url: ownerUrl, rank: owner && sameUrl(owner.url, ownerUrl) ? owner.rank : null } : null,
       pages: pages.slice(0, 6),
-      advice: ownerUrl ? ADVICE[lang](ownerUrl) : NO_OWNER[lang]
+      advice: ownerUrl ? ADVICE[lang](ownerUrl) : NO_OWNER[lang],
+      ...(pages.some(p => p.cited_by) ? { cited_advice: CITED[lang] } : {})
     };
     if (brief.content_decision) brief.content_decision.cannibalization_risk = 'high';
   }
   return brief;
 }
 
-module.exports = { ownRanking, applyRankingOwner };
+module.exports = { ownRanking, applyRankingOwner, citedBy, SYSTEMS };

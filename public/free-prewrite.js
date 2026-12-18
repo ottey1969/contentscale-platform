@@ -309,9 +309,19 @@
       // Own pages that compete for the keyword (owner 2026-12-18).
       head(v.pageLabels.compete);
       const l = document.createElement('ul');
-      for (const p of v.compete.pages) addText(l, 'li', p.url + (p.rank ? ' (' + v.pageLabels.ranks.replace('§', p.rank) + ')' : ''));
+      for (const p of v.compete.pages) addText(l, 'li', p.url + (p.rank ? ' (' + v.pageLabels.ranks.replace('§', p.rank) + ')' : '')
+        + (p.cited && p.cited.length ? ' — ' + v.pageLabels.citedPage.replace('§', p.cited.join(', ')) : ''));
       box.append(l);
       if (v.compete.advice) addText(box, 'p', v.compete.advice);
+      if (v.compete.citedAdvice) addText(box, 'p', v.compete.citedAdvice);
+    }
+    if (v.answered && v.answered.length) {
+      // Questions the page already answers: no writing task, with which AI systems cite the page (owner 2026-12-18).
+      head(v.pageLabels.answered);
+      const l = document.createElement('ul');
+      for (const a of v.answered) addText(l, 'li', a.q + ' (' + v.pageLabels.answeredUnder.replace('§', a.where) + ')'
+        + (a.cited.length ? '; ' + v.pageLabels.citedBy.replace('§', a.cited.join(', ')) : '') + (a.notCited.length ? '; ' + v.pageLabels.notCitedBy.replace('§', a.notCited.join(', ')) : ''));
+      box.append(l);
     }
     if (v.page) {
       // Existing page: what stays and what changes where (Free Growth, owner 2026-12-18).

@@ -198,3 +198,27 @@ test('sections the page already has: what the plan says they must cover becomes 
     ['Under “How AI helps you scale content”', 'Deepen this section: cover Drafting; Human review.']]);
   assert.equal(cb.surgicalCoverage(brief, ctx).ok, true);
 });
+
+// Owner 2026-12-18: "als deze al beantwoord is … zou het niet moeten verschijnen of verschijnen en afvallen tonen". A question
+// the page answers is no writing task; for the question asked of the AI systems, the brief shows who cites the page, and
+// where they do not, one change makes the answer citeable.
+test('a question the page already answers: listed apart, with the AI systems that do and do not cite the page', () => {
+  const ctx = cb.growthContext({ url: 'https://contentscale.site/', aiQuestion: 'What is content at scale?', priorities: { items: [], keep: [{ heading: 'What is content at scale?' }, { heading: 'Can ContentScale Recover Lost SEO Traffic?' }] }, scan: null });
+  const brief = cb.applyTarget({ language: 'en', keyword: 'content at scale',
+    content_decision: { recommended_treatment: 'EXPAND_EXISTING_PAGE', closest_existing_url: 'https://contentscale.site/' },
+    surgical_changes: [1, 2, 3].map(i => ({ where: 'Under “Can ContentScale Recover Lost SEO Traffic?”', change: 'Change ' + i, why: 'x', complete_when: 'y' })),
+    paa_questions: [{ q: 'What is content at scale?', a: 'x' }, { q: 'How much does content at scale cost?', a: 'y' }],
+    ai_source_leads: [{ url: 'https://contentscale.site/content-at-scale/', system: 'google_aio' }],
+    ai_systems_analysis: { google_aio: { checked: true }, perplexity: { checked: true } } },
+    ctx, { pages: [], reads: [], answers: {}, own: '', url: 'https://contentscale.site/', ownPages: [{ url: 'https://contentscale.site/', h1: 'Content at Scale Done Right', heading: 'What is content at scale? Can ContentScale Recover Lost SEO Traffic?' }] });
+  assert.deepEqual(brief.answered_on_page, [{ q: 'What is content at scale?', where: 'What is content at scale?', cited_by: [], not_cited_by: ['Google AI Overview', 'Perplexity'] }]);
+  const added = brief.surgical_changes.find(c => c.source === 'answered_not_cited');
+  assert.equal(added.where, 'Under “What is content at scale?”');
+  assert.match(added.change, /^Start with a direct answer to "What is content at scale\?" in 40 to 60 words/);
+  assert.equal(added.why, 'Your page answers this question, but Google AI Overview, Perplexity do not cite it.');
+  // The writer brief: not in the FAQ to write, listed under "Already answered on your page".
+  const view = require('../src/prewrite-writer-view.cjs');
+  const v = view.build(brief, { language: 'en', targetUrl: 'https://contentscale.site/', growth: true });
+  assert.ok(!v.faq.some(x => /What is content at scale/.test(x.q)));
+  assert.match(view.text(v), /# Already answered on your page\n- What is content at scale\? \(under “What is content at scale\?”\); not cited by Google AI Overview, Perplexity/);
+});

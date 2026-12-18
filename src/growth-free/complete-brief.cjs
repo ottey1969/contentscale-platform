@@ -171,6 +171,39 @@ function planChanges(brief, ctx, research, existing, lang) {
   }
   return out;
 }
+const ANSWERED_TEXT = {
+  en: { under: h => 'Under “' + h + '”', change: q => 'Start with a direct answer to "' + q + '" in 40 to 60 words that stands on its own: the answer first, then one concrete example.',
+    why: s => 'Your page answers this question, but ' + s.join(', ') + ' do not cite it.', done: 'The first 40 to 60 words under this heading answer the question on their own.' },
+  nl: { under: h => 'Onder “' + h + '”', change: q => 'Begin met een direct antwoord op "' + q + '" in 40 tot 60 woorden dat op zichzelf staat: eerst het antwoord, dan één concreet voorbeeld.',
+    why: s => 'Uw pagina beantwoordt deze vraag, maar ' + s.join(', ') + ' citeren haar niet.', done: 'De eerste 40 tot 60 woorden onder deze kop beantwoorden de vraag op zichzelf.' },
+  es: { under: h => 'En “' + h + '”', change: q => 'Empiece con una respuesta directa a "' + q + '" en 40 a 60 palabras que se sostenga sola: primero la respuesta, luego un ejemplo concreto.',
+    why: s => 'Su página responde a esta pregunta, pero ' + s.join(', ') + ' no la citan.', done: 'Las primeras 40 a 60 palabras bajo este encabezado responden la pregunta por sí solas.' }
+};
+// Questions of this brief the page already answers: a heading of the page holds the question (or nearly all its words).
+// For the Google question Growth asked the AI systems, which checked systems cite the page and which do not.
+function answeredOnPage(brief, ctx, research) {
+  const Q = require('../prewrite-quality.cjs');
+  const own = (research && Array.isArray(research.ownPages) ? research.ownPages : []).find(p => p && p.url === ctx.page_url);
+  const headings = [...(ctx.keep_sections || []), ...(Array.isArray(brief.preserve_sections) ? brief.preserve_sections : [])]
+    .map(h => text(typeof h === 'string' ? h : h && (h.section || h.h2 || h.heading), 200)).filter(Boolean);
+  const joined = ' ' + fold([own && own.h1, own && own.heading].filter(Boolean).join(' ')) + ' ';
+  const aq = text(ctx.ai_question, 300);
+  const questions = [aq, ...(Array.isArray(brief.paa_questions) ? brief.paa_questions.map(x => x && (x.q || x.question)) : []),
+    ...(Array.isArray(brief.people_also_ask) ? brief.people_also_ask.map(x => typeof x === 'string' ? x : x && x.question) : [])]
+    .map(q => text(q, 300)).filter(Boolean).filter((q, i, all) => all.findIndex(x => fold(x) === fold(q)) === i);
+  const out = [];
+  for (const q of questions) {
+    const want = [...Q.stems(q)];
+    let where = headings.find(h => fold(h) === fold(q)) || '';
+    if (!where && want.length >= 2) where = headings.find(h => { const have = Q.stems(h); return want.filter(w => have.has(w)).length >= Math.ceil(want.length * 0.8); }) || '';
+    if (!where && fold(q).split(' ').length >= 3 && joined.includes(' ' + fold(q) + ' ')) where = q;
+    if (!where) continue;
+    const row = { q, where };
+    if (aq && fold(q) === fold(aq)) { const c = require('../prewrite-ranking-owner.cjs').citedBy(brief, ctx.page_url); row.cited_by = c.cited; row.not_cited_by = c.notCited; }
+    out.push(row);
+  }
+  return out.slice(0, 8);
+}
 // After generation: the brief is for the Growth page, whatever the model chose, and carries what Growth checked.
 function applyTarget(brief, ctx, research) {
   if (!brief || typeof brief !== 'object' || !ctx || !ctx.page_url) return brief;
@@ -203,6 +236,19 @@ function applyTarget(brief, ctx, research) {
   const now = (Array.isArray(brief.surgical_changes) ? brief.surgical_changes : []).filter(c => c && typeof c === 'object' && text(c.where) && text(c.change));
   if (now.length < 3) brief.surgical_changes = [...now, ...planChanges(brief, ctx, research, now, lang).slice(0, 5 - now.length)];
   if (!Array.isArray(brief.preserve_sections) || !brief.preserve_sections.length) brief.preserve_sections = (ctx.keep_sections || []).slice(0, 8);
+  // Questions the page already answers are no writing task; the Google question Growth asked shows which AI systems cite the
+  // page for it, and a change makes the answer citeable where they do not (owner 2026-12-18).
+  const answered = answeredOnPage(brief, ctx, research);
+  if (answered.length) {
+    brief.answered_on_page = answered;
+    const t = ANSWERED_TEXT[lang] || ANSWERED_TEXT.en;
+    const current = Array.isArray(brief.surgical_changes) ? brief.surgical_changes : [];
+    for (const a of answered.filter(x => x.not_cited_by && x.not_cited_by.length)) {
+      if (current.length >= 10 || current.some(c => c && c.source === 'answered_not_cited' && c.question === a.q)) continue;
+      current.push({ where: t.under(a.where), change: t.change(a.q), why: t.why(a.not_cited_by), complete_when: t.done, source: 'answered_not_cited', question: a.q });
+    }
+    brief.surgical_changes = current;
+  }
   // The Google question Growth asked is one question on the page, not its main question (owner 2026-12-18: the homepage
   // brief for "content at scale" kept "How much does content at scale cost?" as its primary question).
   const aq = text(ctx.ai_question, 300), kw = text(brief.keyword, 300);
@@ -337,4 +383,4 @@ function aiEvidence(rows, question) {
   return out;
 }
 
-module.exports = { questionBlock, planChanges, surgicalCoverage, targetFit, strategy, growthContext, promptBlock, applyTarget, audienceCheck, cleanAnswer, aiEvidence, isHome, HOME_SCHEMA_NOISE };
+module.exports = { answeredOnPage, questionBlock, planChanges, surgicalCoverage, targetFit, strategy, growthContext, promptBlock, applyTarget, audienceCheck, cleanAnswer, aiEvidence, isHome, HOME_SCHEMA_NOISE };
