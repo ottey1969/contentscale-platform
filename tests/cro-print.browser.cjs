@@ -597,3 +597,26 @@ test('local Business Profile uses only matching audit evidence and preserves own
   assert.equal(await value('profileGoal'),'Owner goal');
   assert.equal(await value('profileModel'),'Local services');
 });
+
+test('connected Business Profile previews same-site suggestions and fills only empty fields on request',async t=>{
+  const browser=await require('puppeteer').launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',args:['--no-sandbox']});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  const profile=require('../src/conversion-profile.cjs');
+  const html=require('../src/cro-workspace.cjs').shell('metrics')+
+    profile.render({version:3,profile:{audience:'Owners'}},'nl.contentscale.site','',s=>s)+
+    '<script>window.addEventListener("DOMContentLoaded",'+profile.bindProfile.toString()+')</script>';
+  await page.setRequestInterception(true);
+  page.on('request',req=>req.isNavigationRequest()?req.respond({contentType:'text/html',body:html}):req.abort());
+  await page.evaluateOnNewDocument(()=>{
+    const scan=(host,model,primary)=>({start:'https://'+host+'/',pages:[{url:'https://'+host+'/offer',strategy:{model,primary}}]});
+    localStorage['cs-cro-v1']=JSON.stringify([scan('contentscale.site','shop','purchase'),scan('nl.contentscale.site','saas','activation')]);
+  });
+  await page.goto('https://example.org/owner/metrics?site=nl.contentscale.site#step-1');
+  const values=()=>page.$eval('#profile',f=>[f.elements.model.value,f.elements.primary.value,f.elements.audience.value,f.dataset.version]);
+  assert.deepEqual(await values(),['','','Owners','3']);
+  assert.match(await page.$eval('#profileSuggestion',e=>e.textContent),/nl\.contentscale\.site\/offer/);
+  await page.type('#profile [name=model]','Owner model');
+  await page.click('#profileSuggestion button');
+  assert.deepEqual(await values(),['Owner model','Trial account activated','Owners','3']);
+});
