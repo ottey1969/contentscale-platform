@@ -2028,13 +2028,17 @@ function registerFreeGrowth(app,pool,{completeBrief=null,config=freeGrowthConfig
        }catch(e){auto={status:'PROVIDER_UNAVAILABLE'};}
        out.report.automatic_ai_answers={gemini:{status:auto.status,source:auto.source||null,model:auto.model||null},note:'Only connected providers count as checked. Gemini Google Search grounding is not a Google AI Overview. Other engines are unchecked until their own answers are provided.'};
       }
+      // Owner 2026-12-18: the brief starts after DONE (the GRAAF scan runs first); until it has its key, the result page waits
+      // instead of saying "could not be made", and a second start is refused.
+      if(completeBrief)briefStarting.add(job.id);
       await storage.setStatus(pool,job.id,{status:'DONE',decision:summary.decision,summary,report:out.report});
       // The scan that decided "keep the text" is also the first GRAAF measurement of this check.
       if(noRewriteScan)await storage.appendContentScore(pool,{checkId:job.id,result:noRewriteScan}).catch(()=>{});
       // The complete brief starts by itself; the result page shows its progress (owner 2026-12-16).
-      if(completeBrief)storage.getCheckById(pool,job.id).then(startCompleteBrief).catch(e=>console.warn('[free-growth] complete brief not started',String(e&&e.code||e&&e.message||'unknown').slice(0,80)));
+      if(completeBrief)storage.getCheckById(pool,job.id).then(startCompleteBrief).catch(e=>console.warn('[free-growth] complete brief not started',String(e&&e.code||e&&e.message||'unknown').slice(0,80))).finally(()=>briefStarting.delete(job.id));
      }
     }catch(e){
+     briefStarting.delete(job.id);
      console.warn('[free-growth] check failed',String(e&&e.code||e&&e.message||'unknown').slice(0,80));
      await storage.setStatus(pool,job.id,{status:'FAILED',error_code:'RESEARCH_FAILED'}).catch(()=>{});
      if(job.inviteId)await storage.refundInvite(pool,job.inviteId).catch(()=>{});
@@ -2411,7 +2415,14 @@ function registerFreeGrowth(app,pool,{completeBrief=null,config=freeGrowthConfig
  const BRIEF_MAX=3;
  const briefLangOf=row=>{const hl=String(row.report?.search_discovery?.search_locale?.hl||'').slice(0,2).toLowerCase();return FORM_LANGS.includes(hl)?hl:FORM_LANGS.includes(row.ui_lang)?row.ui_lang:'en'};
  const briefRegionOf=row=>String(row.report?.search_discovery?.search_locale?.gl||row.market?.countries?.[0]||'us').slice(0,2).toLowerCase();
+ // Checks whose complete brief is starting (scan, AI answers) but has no key yet.
+ const briefStarting=new Set();
  async function startCompleteBrief(row){
+  if(!row)return null;
+  briefStarting.add(row.id);
+  try{return await startCompleteBriefNow(row)}finally{briefStarting.delete(row.id)}
+ }
+ async function startCompleteBriefNow(row){
   if(!completeBrief||!row||row.status!=='DONE'||Number(row.brief_requests||0)>=BRIEF_MAX)return null;
   const aiPart=await aiFor(row).catch(()=>null);
   const cq=row.report?.customer_question?.text||'';
@@ -2541,7 +2552,7 @@ function registerFreeGrowth(app,pool,{completeBrief=null,config=freeGrowthConfig
  app.get(apiPath+'/checks/:id/brief',async(req,res)=>{
   const row=await load(req,res);if(!row)return;
   if(!completeBrief)return res.json({success:true,state:'UNAVAILABLE'});
-  if(!row.brief_key)return res.json({success:true,state:row.status==='DONE'?'NOT_STARTED':'WAITING',remaining:BRIEF_MAX-Number(row.brief_requests||0)});
+  if(!row.brief_key)return res.json({success:true,state:row.status==='DONE'&&!briefStarting.has(row.id)?'NOT_STARTED':'WAITING',remaining:BRIEF_MAX-Number(row.brief_requests||0)});
   try{const b=await require('../free-prewrite.cjs').growthBriefResult(pool,row.brief_key);
    if(!b)return res.json({success:true,state:'NOT_STARTED',remaining:BRIEF_MAX-Number(row.brief_requests||0)});
    res.json({success:true,state:b.status==='generating'?'GENERATING':b.target?'READY':'FAILED',remaining:BRIEF_MAX-Number(row.brief_requests||0),brief:b})}
@@ -2552,6 +2563,7 @@ function registerFreeGrowth(app,pool,{completeBrief=null,config=freeGrowthConfig
   const row=await load(req,res);if(!row)return;
   if(!completeBrief)return res.status(409).json({success:false,error:'The complete brief is not available here.'});
   if(row.status!=='DONE')return res.status(409).json({success:false,error:'Research has not finished'});
+  if(briefStarting.has(row.id))return res.status(409).json({success:false,code:'BRIEF_RUNNING',error:'The brief is still being made.'});
   if(Number(row.brief_requests||0)>=BRIEF_MAX)return res.status(429).json({success:false,code:'BRIEF_LIMIT',error:'This check already made '+BRIEF_MAX+' briefs. Start a new check for another brief.'});
   if(row.brief_key){try{const b=await require('../free-prewrite.cjs').growthBriefResult(pool,row.brief_key);if(b&&b.status==='generating')return res.status(409).json({success:false,code:'BRIEF_RUNNING',error:'The brief is still being made.'})}catch(e){}}
   try{const started=await startCompleteBrief(row);if(!started)return res.status(429).json({success:false,code:'BRIEF_LIMIT',error:'No brief left for this check.'});res.status(202).json({success:true})}
