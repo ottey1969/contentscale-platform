@@ -36,7 +36,7 @@ test('the writer brief first, in writing order; the research folded; much shorte
 
     const { page, box, errors } = await open(browser, base, true);
     const headings = await box.locator(':scope > h3').allInnerTexts();
-    const want = ['What to do', 'Title, description and H1', 'Direct answer: start the page with this', 'TL;DR', 'H2 plan', 'Top 10 and our plan',
+    const want = ['What to do', 'Title, description and H1', 'Direct answer: start the page with this', 'TL;DR', 'AI systems: what they show and the text that combines it', 'H2 plan', 'Top 10 and our plan',
       'Researched facts and quotes', 'Entities', 'FAQ and People Also Ask', 'Schema markup', 'Top opportunities: why our page can be better'];
     let at = -1; for (const h of want) { const i = headings.findIndex(x => x.startsWith(h)); assert.ok(i > at, '"' + h + '" in order in ' + JSON.stringify(headings)); at = i; }
 
@@ -48,13 +48,27 @@ test('the writer brief first, in writing order; the research folded; much shorte
     const text = await box.innerText();
     // "Research extensively. Show selectively." What the writer must read is far less than the old report of the same brief,
     // and never more than what the old report already showed unfolded.
-    assert.ok(text.length < oldAll * 0.5, 'visible ' + text.length + ' of ' + oldAll + ' characters in the old report');
-    assert.ok(text.length <= oldText.length, 'visible ' + text.length + ', old unfolded ' + oldText.length);
+    // The AI-systems block is new content the old report never had (owner 2026-12-18): measured on its own and capped,
+    // so the rest of the brief keeps its reduction.
+    const aiLen = await box.evaluate(b => { let on = false, n = 0; for (const x of b.children) { if (x.tagName === 'H3') on = x.textContent.startsWith('AI systems'); if (on) n += x.tagName === 'DETAILS' ? x.querySelector('summary').innerText.length : x.innerText.length; } return n; });
+    assert.ok(aiLen > 0 && aiLen <= 1100, 'AI systems block ' + aiLen + ' characters');
+    assert.ok(text.length - aiLen < oldAll * 0.5, 'visible ' + (text.length - aiLen) + ' of ' + oldAll + ' characters in the old report');
+    assert.ok(text.length - aiLen <= oldText.length, 'visible ' + (text.length - aiLen) + ', old unfolded ' + oldText.length);
     for (const s of ['Things to Do in Mindelo, Cape Verde – 1-Day Itinerary', 'With one day, combine the markets', 'How to spend one day in Mindelo',
       'A day in Mindelo can combine the markets, Laginha Beach and live morna music.', 'Not in our plan yet', '“Morna is the soul of Cape Verde.” — Cesária Évora',
       'Is Mindelo safe?', 'Google PAA', 'Article', 'A one-day walking route']) assert.ok(text.includes(s), s);
     for (const s of ['Stay one night.', 'Has six hours in port.', 'Local guide quotes.']) assert.ok(!text.includes(s), 'folded: ' + s);
     assert.ok(text.includes('Write the page.'), 'the action plan stays under What to do');
+    // Five AI systems: form per system, points with how many show them, the combined text and where it goes.
+    for (const s of ['4 of 5 AI systems checked.', 'Not checked Microsoft Copilot', 'Use a list of 5 items (2/4 answer with a list).',
+      'Name who said it: author, expert or organisation (Perplexity).', 'Mercado Municipal in the morning', '2/4 · ChatGPT Search, Perplexity',
+      'Combined text: place it in How to spend one day in Mindelo',
+      'With a spare day, take the morning ferry to Santo Antão.', 'Covers 4 of 4 points.']) assert.ok(text.includes(s), s);
+    const per = box.locator('details', { has: page.locator(':scope > summary', { hasText: 'Per AI system' }) });
+    await per.locator(':scope > summary').click();
+    const perText = await per.innerText();
+    for (const s of ['Numbered list of 5', 'Prose', '“According to travel writer Ana Lopes, the carnival”']) assert.ok(perText.includes(s), 'per system: ' + s);
+    assert.equal((text.match(/Optional questions outside the main topic/g) || []).length, (await box.locator('h4', { hasText: 'Optional questions' }).count()) && 1, 'optional questions once, not after every FAQ');
     assert.ok(text.includes('Observed') && text.includes('Potential gap') && text.includes('Verified') && text.includes('Needs verification'), 'statuses are shown');
 
     // The evidence behind a section opens on click, with the passage and a link to inspect (research only).

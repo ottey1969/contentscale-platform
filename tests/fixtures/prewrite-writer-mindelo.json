@@ -465,5 +465,158 @@
    ]
   }
  ],
- "aio_citation_gap": "The AI Overview cites guides with a day plan; add one."
+ "aio_citation_gap": "The AI Overview cites guides with a day plan; add one.",
+ "ai_answer_merge": {
+  "checked": 4,
+  "engines": [
+   {
+    "engine": "google",
+    "label": "Google AI Overviews / Gemini",
+    "checked": true,
+    "shape": "prose",
+    "items": 0,
+    "words": 23,
+    "numbers": false,
+    "sources": 1,
+    "truncated": false,
+    "attribution": ""
+   },
+   {
+    "engine": "chatgpt",
+    "label": "ChatGPT Search",
+    "checked": true,
+    "shape": "list",
+    "items": 4,
+    "words": 18,
+    "numbers": false,
+    "sources": 1,
+    "truncated": false,
+    "attribution": ""
+   },
+   {
+    "engine": "perplexity",
+    "label": "Perplexity",
+    "checked": true,
+    "shape": "steps",
+    "items": 5,
+    "words": 56,
+    "numbers": false,
+    "sources": 3,
+    "truncated": false,
+    "attribution": "According to travel writer Ana Lopes, the carnival"
+   },
+   {
+    "engine": "claude",
+    "label": "Claude",
+    "checked": true,
+    "shape": "prose",
+    "items": 0,
+    "words": 28,
+    "numbers": false,
+    "sources": 0,
+    "truncated": false,
+    "attribution": ""
+   },
+   {
+    "engine": "copilot",
+    "label": "Microsoft Copilot",
+    "checked": false
+   }
+  ],
+  "points": [
+   {
+    "point": "Mercado Municipal in the morning",
+    "h2": "How to spend one day in Mindelo",
+    "engines": [
+     "google",
+     "chatgpt",
+     "perplexity",
+     "claude"
+    ],
+    "sources": [
+     {
+      "engine": "google",
+      "excerpt": "Visit the Mercado Municipal, relax at Laginha Beach"
+     },
+     {
+      "engine": "chatgpt",
+      "excerpt": "Mercado Municipal for local produce"
+     },
+     {
+      "engine": "perplexity",
+      "excerpt": "Visit the Mercado Municipal in the morning."
+     },
+     {
+      "engine": "claude",
+      "excerpt": "Start at the Mercado Municipal, spend the afternoon"
+     }
+    ]
+   },
+   {
+    "point": "Live morna music at night",
+    "h2": "Live morna music in Mindelo",
+    "engines": [
+     "google",
+     "chatgpt",
+     "perplexity",
+     "claude"
+    ],
+    "sources": [
+     {
+      "engine": "google",
+      "excerpt": "hear morna music in the evening"
+     },
+     {
+      "engine": "chatgpt",
+      "excerpt": "Live morna music in the evening"
+     },
+     {
+      "engine": "perplexity",
+      "excerpt": "Hear live morna music in the old town."
+     },
+     {
+      "engine": "claude",
+      "excerpt": "end the day with live morna music in a bar"
+     }
+    ]
+   },
+   {
+    "point": "Monte Verde viewpoint",
+    "h2": "How to spend one day in Mindelo",
+    "engines": [
+     "chatgpt",
+     "perplexity"
+    ],
+    "sources": [
+     {
+      "engine": "chatgpt",
+      "excerpt": "Monte Verde viewpoint"
+     },
+     {
+      "engine": "perplexity",
+      "excerpt": "Walk up Monte Verde for the view."
+     }
+    ]
+   },
+   {
+    "point": "Ferry day trip to Santo Antão",
+    "h2": "direct_answer",
+    "engines": [
+     "perplexity"
+    ],
+    "sources": [
+     {
+      "engine": "perplexity",
+      "excerpt": "Take the ferry to Santo Antão."
+     }
+    ]
+   }
+  ],
+  "merged": {
+   "text": "Spend one day in Mindelo on foot: the Mercado Municipal in the morning, a swim at Laginha Beach and the Monte Verde viewpoint in the afternoon, and live morna music at night. With a spare day, take the morning ferry to Santo Antão.",
+   "place": "How to spend one day in Mindelo",
+   "covered": 4,
+   "missing": []
+  }
+ }
 }

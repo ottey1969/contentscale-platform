@@ -285,10 +285,10 @@
     const badge = (parent, status) => { if (status && t.status[status]) addText(parent, 'span', t.status[status]).className = 'wb-status wb-' + status; };
     const head = (text, status) => { const h = addText(box, 'h3', text); badge(h, status); return h; };
     const pairs = rows => { const dl = document.createElement('dl'); for (const [k, val] of rows) if (k && val) { addText(dl, 'dt', k); addText(dl, 'dd', val); } if (dl.children.length) box.append(dl); return dl; };
-    const evidence = (parent, sources, label) => {
+    const evidence = (parent, sources, label, short) => {
       if (!arr(sources).length) return;
       const d = document.createElement('details'); d.className = 'wb-evidence';
-      addText(d, 'summary', label + ' · ' + sources.map(s => s.label).join(' · '));
+      addText(d, 'summary', short ? label : label + ' · ' + sources.map(s => s.label).join(' · '));
       for (const s of sources) {
         if (s.url) { const a = addText(d, 'a', s.label + ' ↗'); a.href = s.url; a.target = '_blank'; a.rel = 'noopener noreferrer nofollow'; if (s.research) addText(d, 'small', ' ' + t.researchNote); }
         else addText(d, 'strong', s.label);
@@ -317,6 +317,44 @@
       if (v.answer.check) addText(box, 'p', t.check).className = 'note';
     }
     if (v.tldr.length) { head(t.tldr); const l = document.createElement('ul'); for (const x of v.tldr) addText(l, 'li', x); box.append(l); }
+    if (v.ai) {
+      // The five AI systems: form per system, the points with how many systems show them, and one combined text.
+      const a = v.aiLabels;
+      head(a.title);
+      addText(box, 'p', a.checked.replace('§', v.ai.checked)).className = 'note';
+      const grid = (cols, rows, parent) => {
+        const wrap = document.createElement('div'); wrap.className = 'readable-table'; const tb = document.createElement('table');
+        const tr = addText(tb, 'tr', ''); for (const h of cols) addText(tr, 'th', h);
+        for (const r of rows) { const row = addText(tb, 'tr', ''); r(row); }
+        wrap.append(tb); (parent || box).append(wrap); return tb;
+      };
+      const notChecked = v.ai.engines.filter(e => !e.checked).map(e => e.label);
+      if (notChecked.length) { const p = addText(box, 'p', ''); addText(p, 'span', a.notChecked).className = 'wb-status wb-potential'; p.append(' ' + notChecked.join(', ')); }
+      // The measured form per system, folded: the conclusions are in "How to write it".
+      const per = document.createElement('details'); addText(per, 'summary', a.perSystem); box.append(per);
+      grid([a.system, a.form, a.sources, a.who], v.ai.engines.filter(e => e.checked).map(e => row => {
+        addText(row, 'td', e.label);
+        addText(row, 'td', e.form + ' · ' + e.words + ' ' + a.words.toLowerCase());
+        addText(row, 'td', String(e.sources));
+        addText(row, 'td', e.who ? '“' + e.who + '”' : '—');
+      }), per);
+      if (v.ai.style.length) { addText(box, 'h4', a.write); const l = document.createElement('ul'); for (const x of v.ai.style) addText(l, 'li', x); box.append(l); }
+      if (v.ai.points.length) {
+        const tb = grid([a.point, a.shownBy, a.place], v.ai.points.map(p => row => {
+          const c = addText(row, 'td', p.point); evidence(c, p.sources, t.source, true);
+          addText(row, 'td', p.count + '/' + v.ai.checked + (p.systems.length ? ' · ' + p.systems.join(', ') : ''));
+          addText(row, 'td', p.place || a.direct);
+        }));
+        tb.className = 'wb-ai-points';
+      }
+      if (v.ai.merged) {
+        const m = v.ai.merged;
+        addText(box, 'h4', a.merged + ' ' + (m.place || a.direct));
+        addText(box, 'blockquote', m.text).className = 'wb-quote wb-merged';
+        const p = addText(box, 'p', a.covered.replace('§', m.covered).replace('#', m.total)); badge(p, 'recommended');
+        if (m.missing.length) { const q = addText(box, 'p', ''); addText(q, 'strong', a.missing + ': '); q.append(m.missing.join('; ')); }
+      }
+    }
     if (v.sections.length) {
       head(t.plan);
       v.sections.forEach((s, i) => {
@@ -379,12 +417,12 @@
         const h = addText(box, 'h4', q.q); addText(h, 'small', ' · ' + q.origin); badge(h, q.status);
         addText(box, 'p', q.a);
         if (q.url) evidence(box, [{ label: (q.research ? 'Google' : (new URL(q.url).hostname.replace(/^www\./, ''))), url: q.url, excerpt: q.excerpt, research: q.research }], t.source);
-        if (arr(v.optionalQuestions).length) {
+      }
+      if (arr(v.optionalQuestions).length) {
         addText(box, 'h4', t.optional);
         const l = document.createElement('ul'); for (const q of v.optionalQuestions) addText(l, 'li', q); box.append(l);
         addText(box, 'p', t.optionalNote).className = 'note';
       }
-    }
     }
     if (v.schema && (v.schema.add.length || v.schema.existing.length)) {
       head(t.schema);
