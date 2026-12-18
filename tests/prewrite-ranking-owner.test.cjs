@@ -76,3 +76,20 @@ test('ownRanking: own host only, www ignored, other markets out, best rank first
     { rank: 3, url: 'https://es.contentscale.site/b/' }, { rank: 1, url: 'https://other.com/' }], 'https://contentscale.site', { region: 'us' });
   assert.deepEqual(r.map(x => x.rank), [2, 5]);
 });
+
+test('an own page an AI system already cites is marked, with advice to keep its role (owner 2026-12-18)', () => {
+  // Google AI Overview linked /content-at-scale/ for "What does content at scale mean?".
+  const b = brief();
+  b.ai_source_leads = [{ url: 'https://contentscale.site/content-at-scale/', system: 'google_aio' }];
+  b.ai_systems_analysis = { google_aio: { checked: true }, perplexity: { checked: true, citation_sources: [{ exact_url: 'https://www.mediavalet.com/y' }] } };
+  run(b);
+  const page = b.cannibalization.pages.find(p => p.url === 'https://contentscale.site/content-at-scale/');
+  assert.deepEqual(page.cited_by, ['Google AI Overview']);
+  assert.match(b.cannibalization.cited_advice, /^A page an AI system already cites is not a competitor to remove/);
+  const { citedBy } = require('../src/prewrite-ranking-owner.cjs');
+  assert.deepEqual(citedBy(b, 'https://contentscale.site/'), { cited: [], notCited: ['Google AI Overview', 'Perplexity'] });
+  // No AI citation: no mark and no extra advice.
+  const plain = run(brief());
+  assert.ok(plain.cannibalization.pages.every(p => !p.cited_by));
+  assert.equal(plain.cannibalization.cited_advice, undefined);
+});
