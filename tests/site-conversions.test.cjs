@@ -122,6 +122,7 @@ test('custom websites use separate goals and permit only configured origins on t
   await post('example.org').expect('Access-Control-Allow-Origin','https://example.org').expect(204);
   assert.deepEqual(writes.at(-1),['example.org','home','view']);
   const html=await require('../src/conversion-intelligence.cjs').report({},'example.org',7,env);
+  assert.match(html,/id="step-2".*Automatic checks · 7 calendar days.*Manual checks/);
   assert.match(html,/Offerte &#60;test&#62;/);
   assert.match(html,/Hypothesis/);
   assert.doesNotMatch(html,/<test>/);
@@ -213,6 +214,19 @@ test('GA4 journey uses ordered users on the selected host, isolated from channel
   const html=await run();
   assert.match(html,/Entry to customer · 4 \/ 100 \(4%\)/);
   assert.match(html,/Largest user drop · Entry → Enquiry/);
+  assert.match(html.split('id="step-6"')[1],/href="#step-4".*Entry → Enquiry · 80 of 100 dropped/);
+  assert.match(html,/id="step-4".*Entry to sale · GA4.*first-party tracking/i);
+  assert.match(html,/Largest user drop · Entry → Enquiry.*80%/);
+  counts=[100,60,40,10];
+  const split=await run();
+  assert.match(split,/Largest user drop · Entry → Enquiry/);
+  assert.match(split,/Highest drop rate · Qualified → Customer.*30 of 40.*75%/);
+  counts=[100,60,40,0];
+  const zero=await run();
+  assert.match(zero,/First zero.*Qualified → Customer.*close_convert_lead/);
+  assert.doesNotMatch(zero,/Investigate first/);
+  counts=[100,90,80,70];
+  assert.match(await run(),/Tied.*Entry → Enquiry.*Enquiry → Qualified.*Qualified → Customer/);
   assert.equal(body.funnel.isOpenFunnel,false);
   assert.equal(body.dimensionFilter.filter.stringFilter.value,'nl.contentscale.site');
   assert.equal(body.dateRanges[0].startDate,'29daysAgo');
@@ -234,4 +248,134 @@ test('GA4 journey uses ordered users on the selected host, isolated from channel
   assert.match(failed,/Organic Search/);
   assert.match(failed,/Journey unavailable/);
   assert.doesNotMatch(failed,/private/);
+});
+
+test('Tracking Health separates missing views, inconsistent steps, silence and unavailable counts',async()=>{
+  const {reportWithHealth}=require('../src/site-conversions.cjs');
+  const site='contentscale.site';
+  let calls=0;
+  const run=(data,on=true)=>reportWithHealth({query:async()=>{
+    calls++;
+    return {rows:data.map(([event,hits,page='contact',domain=site])=>({site:domain,page,event,hits}))};
+  }},7,on,site);
+  const result=await run([['start',2],['submit',3],['sent',1],['view',50,'home'],['view',5,'contact','nl.contentscale.site']]);
+  assert.equal(calls,1);
+  assert.match(result.health,/Contact.*no page views/i);
+  assert.match(result.health,/2 → 3 → 1/);
+  assert.match(result.html,/Incomplete sequence/);
+  assert.match((await run([['view',5],['submit',2],['start',3]])).health,/no confirmations/i);
+  assert.match((await run([['view',5]])).health,/no form events/i);
+  assert.match((await run([])).health,/no data/i);
+  assert.match((await run([],false)).health,/disabled/i);
+  assert.match((await run([['view',5],['start',3],['submit',2],['sent',1]])).health,/no count anomalies/i);
+  assert.match((await reportWithHealth({query:async()=>{throw Error()}},7,true,site)).health,/unavailable/i);
+});
+
+test('Traffic and Intent separates missing clicks from zero, computes query CTR and opens the correct audit',async()=>{
+  const dashboard=require('../src/conversion-intelligence.cjs').report;
+  const row=(query,impressions,clicks,intent='commercial',keyword=query)=>({
+    url:origin+'/'+query+'?private=1',query,impressions,clicks,intent,keyword,imported_at:'2026-01-01'
+  });
+  const render=rows=>dashboard({query:async sql=>({rows:sql.includes('tracker_pages')?rows:[]})},
+    'nl.contentscale.site',7,{CS_CI_NL_TRACKER_ID:'7'});
+  const html=await render([row('unknown',900,''),row('quote',500,'0'),row('example',80,2),row('rare',20000,1)]);
+  assert.match(html,/Check first.*500 impressions and no clicks/);
+  assert.match(html,/2\.5%/);
+  assert.match(html,/&#60;0\.01%/);
+  assert.match(html,/compare options/i);
+  assert.match(html,/meta description/i);
+  assert.ok(html.includes('/owner/cro?site=nl.contentscale.site#landing='+encodeURIComponent(origin+'/quote')));
+  assert.doesNotMatch(html,/private=1/);
+  assert.doesNotMatch(await render([row('empty',0,0),row('missing',200,null)]),/Check first|<td>0%/);
+  const mismatch=await render([row('learn',400,0,'commercial','quote')]);
+  assert.match(mismatch,/different target keyword/i);
+  assert.doesNotMatch(mismatch,/compare options/i);
+});
+
+test('Visitor Behaviour ranks affected sessions, preserves unknowns and avoids invented page attribution',async t=>{
+  const dashboard=require('../src/conversion-intelligence.cjs').report;
+  const original=global.fetch;
+  t.after(()=>{global.fetch=original});
+  const signal=(metricName,sessionsWithMetricCount,sessionsCount)=>({metricName,information:[{sessionsWithMetricCount,sessionsCount}]});
+  let calls=0;
+  const run=async data=>{
+    global.fetch=async url=>{
+      assert.match(url,/clarity.ms.*numOfDays=3/);
+      return {ok:true,json:async()=>data};
+    };
+    return dashboard({},'nl.contentscale.site',30,{CS_CI_NL_CLARITY_TOKEN:'fixture-'+(++calls)});
+  };
+  const html=await run([signal('DeadClickCount','3','12'),signal('RageClickCount',5,12),
+    signal('QuickBackClick',2),signal('ExcessiveScroll',40,12)]);
+  assert.match(html,/Check first · RageClickCount.*5 of 12.*41.67%/);
+  assert.match(html,/DeadClickCount.*25%.*clickable/i);
+  assert.match(html,/QuickBackClick<\/td><td>2<\/td><td>—<\/td><td>—/);
+  assert.doesNotMatch(html,/333.33%|NaN|Infinity/);
+  assert.match(html,/sessions can overlap/i);
+  assert.doesNotMatch(await run([signal('DeadClick',0,12)]),/Check first/);
+  assert.match(await run([signal('DeadClick',0,0)]),/No sessions/i);
+  assert.match(await run([signal('DeadClick','',10)]),/No usable/);
+  assert.match(await run([signal('QuickBackClick',4,20),signal('ExcessiveScroll',4,20)]),/Check first · QuickBackClick and ExcessiveScroll/);
+});
+
+test('Recommendations use current evidence, isolate cached Clarity and prioritise verification',async t=>{
+  const dashboard=require('../src/conversion-intelligence.cjs').report;
+  const env={CS_CI_NL_TRACKER_ID:'7',CS_CI_NL_CLARITY_TOKEN:'rec-test'};
+  const original=global.fetch,enabled=process.env.CS_SITE_CONVERSIONS;
+  t.after(()=>{global.fetch=original;if(enabled===undefined)delete process.env.CS_SITE_CONVERSIONS;else process.env.CS_SITE_CONVERSIONS=enabled});
+  process.env.CS_SITE_CONVERSIONS='true';
+  let calls=0;
+  global.fetch=async()=>{calls++;return {ok:true,json:async()=>[{metricName:'DeadClick',information:[{sessionsWithMetricCount:5,sessionsCount:40}]}]}};
+  const pool={query:async sql=>({rows:sql.includes('tracker_pages')?
+    [{query:'<test>',url:origin+'/page?secret',clicks:0,impressions:42}]:
+    sql.includes('cs_site_counts')?[{site:'nl.contentscale.site',event:'submit',page:'contact',hits:3}]:[]})};
+  const render=async(db,config)=> (await dashboard(db,'nl.contentscale.site',7,config)).split('id="step-6"')[1].split('<details>')[0];
+  const html=await render(pool,env);
+  assert.match(html,/href="#step-2".*Contact.*href="#step-3".*42.*href="#step-5".*DeadClick/);
+  assert.match(html,/&#60;test&#62;/);
+  assert.doesNotMatch(html,/secret|<test>/);
+  const cached=await render({},env);
+  assert.match(cached,/DeadClick/);
+  assert.doesNotMatch(cached,/42 impressions|href="#step-2"/);
+  assert.equal(calls,1);
+  assert.match(await render({},{}),/No evidence-based priority/);
+});
+
+test('CRO snapshots require owner consent, encrypt text, expire and support revocation',async()=>{
+  const app=express(), key='x'.repeat(32),exp=String(Date.now()+60000);
+  const cookie='gf_admin='+exp+'.'+require('../src/owner-session.cjs').sign(key,exp);
+  let row;
+  const pool={query:async(sql,args)=>{
+    if(sql.startsWith('INSERT INTO cs_cro_shares')){
+      row={site:args[0],digest:args[1],payload:args[2],expires:new Date(Date.now()+3600000)};
+      return {rows:[row]};
+    }
+    if(sql.startsWith('DELETE FROM cs_cro_shares WHERE site')&&row?.digest===args[1])row=null;
+    if(sql.startsWith('SELECT')){
+      assert.match(sql,/expires > now\(\)/);
+      return {rows:row&&row.expires>Date.now()&&[row.site,row.digest].includes(args[0])?[row]:[]};
+    }
+    return {rows:[]};
+  }};
+  require('../src/owner-metrics.cjs').register(app,pool,key);
+  const api='/api/owner/cro-share';
+  const call=body=>request(app).post(api).set('Cookie',cookie).set('Sec-Fetch-Site','same-origin').set('X-CS-Share','1').send({site:'example.org',...body});
+  await request(app).post(api).send({}).expect(404);
+  await request(app).post(api).set('Cookie',cookie).send({}).expect(403);
+  await call({op:'create',text:'name@example.org'}).expect(400);
+  const made=(await call({op:'create',text:'Form starts 42'}).expect(200)).body;
+  assert.doesNotMatch(JSON.stringify(row),/Form starts/);
+  assert.match(made.path,/^\/cro-share\/[\da-f]{64}$/);
+  const view=await request(app).get(made.path).expect(200);
+  assert.match(view.headers['cache-control'],/no-store/);
+  assert.match(view.headers['content-type'],/text\/plain/);
+  assert.match(view.text,/Form starts 42/);
+  const active=(await call({op:'status'})).body;
+  assert.equal(active.digest,row.digest);
+  assert.ok(!active.path&&!active.payload);
+  row.expires=new Date(0);
+  await request(app).get(made.path).expect(404);
+  row.expires=new Date(Date.now()+60000);
+  await call({op:'revoke',digest:active.digest}).expect(200);
+  await request(app).get(made.path).expect(404);
 });

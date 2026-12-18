@@ -13,7 +13,7 @@ const steps=[
 ];
 const style=fs.readFileSync(__dirname+'/cro-workspace.css','utf8');
 const scenarios=fs.readFileSync(__dirname+'/cro-scenarios.js','utf8');
-const script=fs.readFileSync(__dirname+'/cro-calculator.js','utf8')+fs.readFileSync(__dirname+'/cro-workspace.js','utf8');
+const script=fs.readFileSync(__dirname+'/cro-share.js','utf8')+fs.readFileSync(__dirname+'/cro-calculator.js','utf8')+fs.readFileSync(__dirname+'/cro-workspace.js','utf8');
 const brand='<a class="csLogo" href="/owner"><i></i>ContentScale</a>';
 const avatar='<span class="csAvatar">CS</span>';
 const link=(i)=>'<a data-step="'+i+'" href="/owner/cro'+(i?'/dashboard#step-'+i:'')+'"><b>'+(i?'0'+i:'⌕')+'</b>'+steps[i][0]+'</a>';
