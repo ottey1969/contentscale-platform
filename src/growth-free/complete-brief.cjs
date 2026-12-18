@@ -194,9 +194,13 @@ function answeredOnPage(brief, ctx, research) {
   const out = [];
   for (const q of questions) {
     const want = [...Q.stems(q)];
+    // The heading that is the question first; then the question word for word in the page's headings; then a heading with
+    // nearly the same words, counted both ways (owner 2026-12-18: "What is content at scale?" was placed under "What Is the
+    // Content Scale GRAAF Framework?", which shares its two main words but is another question).
     let where = headings.find(h => fold(h) === fold(q)) || '';
-    if (!where && want.length >= 2) where = headings.find(h => { const have = Q.stems(h); return want.filter(w => have.has(w)).length >= Math.ceil(want.length * 0.8); }) || '';
     if (!where && fold(q).split(' ').length >= 3 && joined.includes(' ' + fold(q) + ' ')) where = q;
+    if (!where && want.length >= 2) where = headings.map(h => { const have = [...Q.stems(h)]; const n = want.filter(w => have.includes(w)).length; return { h, r: n / Math.max(want.length, have.length) }; })
+      .filter(x => x.r >= 0.8).sort((a, b) => b.r - a.r).map(x => x.h)[0] || '';
     if (!where) continue;
     const row = { q, where };
     if (aq && fold(q) === fold(aq)) { const c = require('../prewrite-ranking-owner.cjs').citedBy(brief, ctx.page_url); row.cited_by = c.cited; row.not_cited_by = c.notCited; }
@@ -383,4 +387,24 @@ function aiEvidence(rows, question) {
   return out;
 }
 
-module.exports = { answeredOnPage, questionBlock, planChanges, surgicalCoverage, targetFit, strategy, growthContext, promptBlock, applyTarget, audienceCheck, cleanAnswer, aiEvidence, isHome, HOME_SCHEMA_NOISE };
+// The AI citations of the question asked of the AI systems, from the final brief: the AI analysis is completed after the
+// brief was fitted to the page (owner 2026-12-18: only two of the five checked systems were listed).
+function refreshAnswered(brief) {
+  const url = brief && brief.growth_context && brief.growth_context.page_url;
+  if (!url || !Array.isArray(brief.answered_on_page)) return brief;
+  const lang = ['nl', 'es'].includes(String(brief.language || '').slice(0, 2)) ? String(brief.language).slice(0, 2) : 'en';
+  const t = ANSWERED_TEXT[lang] || ANSWERED_TEXT.en;
+  for (const a of brief.answered_on_page) {
+    if (!a || !Array.isArray(a.cited_by)) continue;
+    const c = require('../prewrite-ranking-owner.cjs').citedBy(brief, url);
+    a.cited_by = c.cited; a.not_cited_by = c.notCited;
+    const changes = Array.isArray(brief.surgical_changes) ? brief.surgical_changes : [];
+    const i = changes.findIndex(x => x && x.source === 'answered_not_cited' && x.question === a.q);
+    if (i >= 0 && !c.notCited.length) changes.splice(i, 1);
+    else if (i >= 0) changes[i].why = t.why(c.notCited);
+    else if (c.notCited.length && changes.length < 10) changes.push({ where: t.under(a.where), change: t.change(a.q), why: t.why(c.notCited), complete_when: t.done, source: 'answered_not_cited', question: a.q });
+    brief.surgical_changes = changes;
+  }
+  return brief;
+}
+module.exports = { refreshAnswered, answeredOnPage, questionBlock, planChanges, surgicalCoverage, targetFit, strategy, growthContext, promptBlock, applyTarget, audienceCheck, cleanAnswer, aiEvidence, isHome, HOME_SCHEMA_NOISE };

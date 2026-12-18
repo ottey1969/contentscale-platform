@@ -2021,8 +2021,12 @@ function registerFreeGrowth(app,pool,{completeBrief=null,config=freeGrowthConfig
        // A provider timeout or unavailable key must never turn a successful page check into FAILED.
        let auto;
        try{
-        auto=await provider({query:out.report.ai_question?.text||job.query||out.report?.editorial_decision_gate?.focus_query,pageUrl:job.url,fetchImpl:engineDeps.answerFetch||global.fetch});
-        if(auto.status==='SUCCESS'&&auto.parsed?.validation_status!=='invalid'){
+        // A pasted Google answer is the evidence; the automatic one never replaces it (owner 2026-12-18: the Google AI Overview
+        // answer pasted on the form, which cites the site, was overwritten by the automatic Gemini answer).
+        const pasted=(await storage.listAiAnswers(pool,job.id).catch(()=>[])).some(a=>a&&a.engine==='google_aio');
+        if(pasted)auto={status:'MANUAL_ANSWER_KEPT',source:'manual'};
+        else auto=await provider({query:out.report.ai_question?.text||job.query||out.report?.editorial_decision_gate?.focus_query,pageUrl:job.url,fetchImpl:engineDeps.answerFetch||global.fetch});
+        if(!pasted&&auto.status==='SUCCESS'&&auto.parsed?.validation_status!=='invalid'){
          await storage.saveAiAnswer(pool,{checkId:job.id,engine:auto.engine,rawText:auto.raw,parsed:auto.parsed});
         }
        }catch(e){auto={status:'PROVIDER_UNAVAILABLE'};}

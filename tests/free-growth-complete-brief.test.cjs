@@ -222,3 +222,26 @@ test('a question the page already answers: listed apart, with the AI systems tha
   assert.ok(!v.faq.some(x => /What is content at scale/.test(x.q)));
   assert.match(view.text(v), /# Already answered on your page\n- What is content at scale\? \(under “What is content at scale\?”\); not cited by Google AI Overview, Perplexity/);
 });
+
+// Owner 2026-12-18, live: "What is content at scale?" was placed under "What Is the Content Scale GRAAF Framework?", and only
+// two of the five checked AI systems were listed, because the AI analysis is completed after the brief is fitted to the page.
+test('an answered question goes under the heading that is the question, and its AI citations come from the final brief', () => {
+  const ctx = cb.growthContext({ url: 'https://contentscale.site/', aiQuestion: 'What is content at scale?', priorities: { items: [], keep: [{ heading: 'What Is the Content Scale GRAAF Framework?' }, { heading: 'Can ContentScale Recover Lost SEO Traffic?' }] }, scan: null });
+  const brief = cb.applyTarget({ language: 'en', keyword: 'content at scale',
+    content_decision: { recommended_treatment: 'EXPAND_EXISTING_PAGE', closest_existing_url: 'https://contentscale.site/' },
+    surgical_changes: [1, 2, 3].map(i => ({ where: 'Under “Can ContentScale Recover Lost SEO Traffic?”', change: 'Change ' + i, why: 'x', complete_when: 'y' })),
+    ai_systems_analysis: { google_aio: { checked: true } } },
+    ctx, { pages: [], reads: [], answers: {}, own: '', url: 'https://contentscale.site/', ownPages: [{ url: 'https://contentscale.site/', h1: 'Content at Scale Done Right', heading: 'What is content at scale? What Is the Content Scale GRAAF Framework?' }] });
+  assert.equal(brief.answered_on_page[0].where, 'What is content at scale?');
+  assert.deepEqual(brief.answered_on_page[0].not_cited_by, ['Google AI Overview']);
+  // Later the analysis has all five systems; Google cites the page.
+  brief.ai_systems_analysis = { google_aio: { checked: true, exact_page_citations: ['https://contentscale.site/'] }, chatgpt: { checked: true }, perplexity: { checked: true }, claude: { checked: true }, copilot: { checked: true } };
+  cb.refreshAnswered(brief);
+  assert.deepEqual(brief.answered_on_page[0].cited_by, ['Google AI Overview']);
+  assert.deepEqual(brief.answered_on_page[0].not_cited_by, ['ChatGPT', 'Perplexity', 'Claude', 'Copilot']);
+  assert.equal(brief.surgical_changes.find(c => c.source === 'answered_not_cited').why, 'Your page answers this question, but ChatGPT, Perplexity, Claude, Copilot do not cite it.');
+  // All five cite it: the citeable-answer change is no longer needed.
+  for (const k of ['chatgpt', 'perplexity', 'claude', 'copilot']) brief.ai_systems_analysis[k].exact_page_citations = ['https://contentscale.site/'];
+  cb.refreshAnswered(brief);
+  assert.equal(brief.surgical_changes.filter(c => c.source === 'answered_not_cited').length, 0);
+});
