@@ -195,6 +195,10 @@ test('Pre-Write research through the real server routes', { skip, timeout: 18000
       assert.equal(typeof full.link_research.page_reader.enabled, 'boolean');
       assert.ok((full.paa_questions || []).every(x => !/provided context|does not contain information/i.test(String(x.a || ''))));
     }
+    // AI readiness with a website: the site's own robots.txt is read and the blocked AI search bot is named.
+    assert.match(String(full.ai_readiness && full.ai_readiness.url), /^https:\/\/test-free-prewrite\.example\//, JSON.stringify(full.ai_readiness));
+    assert.equal(full.ai_readiness.crawlers.state, 'read');
+    assert.deepEqual(full.ai_readiness.crawlers.systems.map(x => x.engine + ':' + x.status), ['google:allowed', 'chatgpt:allowed', 'perplexity:blocked', 'claude:allowed', 'copilot:allowed']);
     assert.equal(Number((await db.query('SELECT COUNT(*) FROM tracker_clients')).rows[0].count), beforePublic);
     // Owner 2026-12-10: research only (no website) runs the same generator to the end without reading any website.
     const roKey = crypto.randomBytes(32).toString('hex');
@@ -237,6 +241,10 @@ test('Pre-Write research through the real server routes', { skip, timeout: 18000
     assert.equal(roRow.brief_json.ai_answer_merge.engines.length, 5);
     assert.deepEqual(roRow.brief_json.ai_answer_merge.points, [], 'the invented AI point was dropped');
     assert.equal(roRow.brief_json.ai_answer_merge.merged, null, 'no combined text without observed points');
+    // AI readiness: without a website nothing is read (no robots.txt request), the brief says what to check on publication.
+    assert.ok(fs.readFileSync(capture, 'utf8').includes('within 60 words'), 'the generator is asked for an answer up front');
+    assert.deepEqual(roRow.brief_json.ai_readiness, { url: null, crawlers: null, trust: { page: '', author: '', modified: '', article: false, person: false }, existing_page: false });
+    assert.equal(ro.writer.ready[0].status, 'check');
     assert.ok(fs.readFileSync(capture, 'utf8').includes(roKeyword), 'the research-only route reaches the model');
   } finally {
     app.kill(); try { await db.end(); } catch (e) {} fs.rmSync(built, { force: true }); fs.rmSync(capture, { force: true });
