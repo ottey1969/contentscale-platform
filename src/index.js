@@ -63624,6 +63624,7 @@ ${sourceText}`;
     // Last resort after the repair: sentences and outline sections that still name a competitor are removed.
     const _pwbStillNamed=_pwbQuality.competitorFields(brief,_pwbBrands);
     const _pwbScrubbed=_pwbStillNamed.length?_pwbQuality.scrubCompetitorSentences(brief,_pwbBrands):0;
+    if(_pwbScrubbed)require('./prewrite-numeric-claims.cjs').refillAfterRemoval(brief);
     brief.competitor_name_check={brands_checked:_pwbBrands.length,repaired_fields:_pwbCompetitorKeys,fields_after_repair:_pwbStillNamed,sentences_removed:_pwbScrubbed};
     _pwbQuality.alignH1(brief);
     if(_pwbDesiredSlug&&String(brief.content_decision.recommended_treatment||'').toUpperCase()==='CREATE_NEW_PAGE'){
@@ -63795,9 +63796,10 @@ ${sourceText}`;
       const _res=_nc.verifyOnPages(_un0,_pages,{onTopic:p=>_rel({keyword:keyword,title:p.title||'',text:p.text||'',excerpt:''}).relevant});
       brief.price_facts=_res.verified.filter(x=>x.kind!=='measurement').map(x=>({number:x.number,amount:x.text,evidence_text:x.excerpt,source_url:x.source_url,source_title:x.source_title,verification:'source_verified_on_page',note:'Found as written on this page. A published price of one provider or one market review, not a market standard: attribute it to the source.'}));
       const _removed=_nc.removeUnverified(brief,_res.left);
+      const _refilled=_nc.refillAfterRemoval(brief);
       // Sizes, weights and volumes (owner 2026-12-14): the same check, kept apart from prices.
       brief.measurement_facts=_res.verified.filter(x=>x.kind==='measurement').map(x=>({number:x.number,measurement:x.text,evidence_text:x.excerpt,source_url:x.source_url,source_title:x.source_title,verification:'source_verified_on_page',note:'Found as written on this page: a specification of one product or provider. Attribute it to the source; it is not a general standard.'}));
-      brief.numeric_claims_check={checked_at:new Date().toISOString(),pages_checked:_pages.map(x=>x.url),verified:brief.price_facts.length+brief.measurement_facts.length,removed:_removed,
+      brief.numeric_claims_check={checked_at:new Date().toISOString(),pages_checked:_pages.map(x=>x.url),verified:brief.price_facts.length+brief.measurement_facts.length,removed:_removed,refilled:_refilled,
        rule:'Money amounts, percentages and measurements in the opening, AI answer, quick facts, citation hooks and FAQ answers need a verified source. Found on a source page: kept as a price or measurement fact with its excerpt. Not found: removed from the copy.'};
      }
      _nc.alignActionPlan(brief,language);
