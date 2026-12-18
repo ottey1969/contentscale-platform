@@ -174,3 +174,26 @@ test('owner 2026-11-12: autocomplete keeps whole keyword words only, and a searc
   assert.equal(out.selection_source, 'AI_SUGGESTION');
   assert.match(out.questions.find(q => q.source === 'GOOGLE_AUTOCOMPLETE').label, /search phrase, not a question/);
 });
+
+// Owner 2026-12-18: for the homepage and "content at scale" the AI systems were asked "How much does content at scale
+// cost?", so every answer, and the whole brief, was about price. A homepage asks a
+// question about the whole topic.
+test('a homepage: no question that narrows the term to price, "best", "free" or a tool', async () => {
+  const google = { peopleAlsoAsk: [{ question: 'How much does content at scale cost?' }, { question: 'What is the best content at scale tool?' }, { question: 'What does content at scale mean?' }] };
+  const { generalPage } = require('../src/growth-customer-questions.cjs');
+  assert.equal(generalPage('https://contentscale.site/', 'content at scale'), true);
+  // A page whose address holds the term is a service or topic page: it keeps the most popular question (owner 2026-11-12).
+  assert.equal(generalPage('https://contentscale.site/content-at-scale/', 'content at scale'), false);
+  assert.equal(generalPage('https://acme-roofing.example/roof-repair-lodi-nj/', 'roof repair lodi nj'), false);
+  const general = await aiQuestionForTerm({ term: 'content at scale', gl: 'us', hl: 'en', key: 'TEST', now: 100, general: true, fetchImpl: serper(google) });
+  assert.equal(general.text, 'What does content at scale mean?');
+  // A specific page keeps the most popular Google question, as before.
+  const specific = await aiQuestionForTerm({ term: 'content at scale', gl: 'us', hl: 'en', key: 'TEST', now: 100, fetchImpl: serper(google) });
+  assert.equal(specific.text, 'How much does content at scale cost?');
+  // Only narrowing questions: the term itself is asked.
+  assert.equal(await aiQuestionForTerm({ term: 'content at scale', gl: 'nl', hl: 'en', key: 'TEST', now: 100, general: true,
+    fetchImpl: serper({ peopleAlsoAsk: [{ question: 'How much does content at scale cost?' }] }) }), null);
+  // A term that is itself about price keeps its price question.
+  const price = await aiQuestionForTerm({ term: 'content at scale cost', gl: 'us', hl: 'en', key: 'TEST', now: 100, general: true, fetchImpl: serper(google) });
+  assert.equal(price.text, 'How much does content at scale cost?');
+});
