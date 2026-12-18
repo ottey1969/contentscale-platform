@@ -557,3 +557,43 @@ test('Quick Audit recognizes a purchase action inserted by JavaScript in a local
   assert.equal(result.pages[0].strategy.primary,'addCart');
   assert.ok(result.pages[0].strategy.evidence.includes('renderedAction'));
 });
+
+test('local Business Profile uses only matching audit evidence and preserves owner input',async t=>{
+  const browser=await require('puppeteer').launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',args:['--no-sandbox']});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  let html;
+  require('../src/cro-workspace.cjs').register({get(path,guard,handler){
+    if(path==='/owner/cro/dashboard')handler({}, {send:value=>html=value});
+  }},()=>{});
+  await page.setRequestInterception(true);
+  page.on('request',req=>req.isNavigationRequest()?req.respond({contentType:'text/html',body:html}):req.abort());
+  await page.goto('https://example.org/owner/cro/dashboard?site=example.org#step-1');
+  await page.evaluate(()=>{
+    localStorage['cro-domains']='["example.org"]';
+    localStorage['cro-local-example.org-1']=JSON.stringify('Existing note');
+    const audit=(host,model)=>({start:'https://'+host+'/',pages:[{url:'https://'+host+'/offer',strategy:{model,primary:'quote'}}]});
+    localStorage['cs-cro-v1']=JSON.stringify([audit('shop.example.org','shop'),audit('example.org','local')]);
+  });
+  await page.reload();
+  const value=id=>page.$eval('#'+id,e=>e.value);
+  assert.equal(await value('profileModel'),'Local services');
+  assert.ok((await page.$eval('#localCase',e=>e.innerText)).includes('https://example.org/offer'));
+  assert.equal(await page.$eval('#localCase textarea',e=>e.value),'Existing note');
+  assert.equal(await value('profileGoal'),'Qualified quote request received');
+  await page.evaluate(()=>{
+    const rows=JSON.parse(localStorage['cs-cro-v1']);
+    rows[1].pages.push({url:'https://example.org/shop',strategy:{model:'shop',primary:'purchase'}});
+    localStorage['cs-cro-v1']=JSON.stringify(rows);
+  });
+  await page.reload();
+  assert.equal(await value('profileGoal'),'');
+  assert.equal(await value('profileModel'),'');
+  await page.type('#profileModel','Local services');
+  await page.type('#profileGoal','Owner goal');
+  await page.click('#localCase button');
+  await page.evaluate(()=>localStorage.removeItem('cs-cro-v1'));
+  await page.reload();
+  assert.equal(await value('profileGoal'),'Owner goal');
+  assert.equal(await value('profileModel'),'Local services');
+});
