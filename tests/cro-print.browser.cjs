@@ -620,3 +620,32 @@ test('connected Business Profile previews same-site suggestions and fills only e
   await page.click('#profileSuggestion button');
   assert.deepEqual(await values(),['Owner model','Trial account activated','Owners','3']);
 });
+
+test('Tracking Health distinguishes missing, repeated and invalid events for both project types',async t=>{
+  const browser=await require('puppeteer').launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',args:['--no-sandbox']});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  const workspace=require('../src/cro-workspace.cjs');
+  let dashboard;
+  workspace.register({get(path,guard,handler){
+    if(path==='/owner/cro/dashboard')handler({}, {send:value=>dashboard=value});
+  }},()=>{});
+  await page.evaluateOnNewDocument(()=>localStorage['cro-domains']='["example.org"]');
+  await page.setRequestInterception(true);
+  page.on('request',req=>req.isNavigationRequest()?req.respond({contentType:'text/html',body:req.url().includes('/metrics')?
+    workspace.shell('metrics')+'<details id="step-2"><summary>Tracking</summary></details>':dashboard}):req.abort());
+  for(const path of ['metrics?site=contentscale.site','cro/dashboard?site=example.org']){
+    await page.goto('https://example.org/owner/'+path+'#step-2');
+    const check=(...counts)=>page.$eval('#trackingTest',(panel,values)=>{
+      panel.querySelectorAll('input').forEach((el,i)=>{el.value=values[i]??'';el.dispatchEvent(new Event('input'));});
+      return panel.querySelector('output').textContent;
+    },counts);
+    assert.match(await check(1,1),/incomplete/i);
+    assert.match(await check(1,2,0),/duplicate/i);
+    assert.match(await check(1,0,0),/missing/i);
+    assert.match(await check(0,1,0),/no confirmed/i);
+    assert.match(await check(2,2,1),/duplicate.*duplicate.*failed attempt/i);
+    assert.match(await check(1,1,0),/match for this test/i);
+    assert.match(await check(1,-1,0),/whole numbers/i);
+  }
+});
