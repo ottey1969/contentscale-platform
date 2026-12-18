@@ -43,6 +43,19 @@ const shopControls = {
 function shopControl(label) {
   return Object.keys(shopControls).find(key=>shopControls[key].test(label.trim()));
 }
+// Keep availability and price comparisons on the same set of non-placeholder options.
+function* productOptions(select){
+  const inactive=node=>node.attrs.some(x=>x.name==='disabled' ||
+    (x.name==='aria-disabled' && x.value.toLowerCase()==='true'));
+  for(const child of select.childNodes||[]){
+    const group=child.tagName==='optgroup';
+    const blocked=group && inactive(child);
+    for(const item of group ? child.childNodes : [child]){
+      if(item.tagName!=='option' || item.attrs.some(x=>x.name==='value' && !x.value.trim())) continue;
+      yield {item,disabled:blocked || inactive(item)};
+    }
+  }
+}
 // Only store derived values. A range alone does not link a price to a variant.
 function purchaseChoices(){
   let weights,grinds,unitPrices;
@@ -50,10 +63,10 @@ function purchaseChoices(){
   const currencies={'€':'EUR','£':'GBP'};
   function select(node){
     const sizes=new Set(),types=new Set(),priced=[];
-    for(const item of node.childNodes||[]){
-      if(item.tagName!=='option' || item.attrs.some(x=>x.name==='disabled' ||
-        (x.name==='value' && x.value==='') || (x.name==='aria-disabled' && x.value==='true'))) continue;
-      const text=anchor(item,{}).trim().toLowerCase();
+    for(const {item,disabled} of productOptions(node)){
+      if(disabled) continue;
+      const text=anchor(item,{}).trim().toLowerCase()
+        .replace(/([-–:]\s*)(\d{1,6}(?:[.,]\d{1,2})?)\s*([€£])$/,'$1$3$2');
       const match=/^(\d{1,5}(?:[.,]\d{1,3})?)\s*(kg|g|gram|grams|gramos)(?:\s*[-–:]\s*([€£])\s*(\d{1,6}(?:[.,]\d{1,2})?))?$/.exec(text);
       if(match && number(match[1])>0){
         const grams=Number((number(match[1])*(match[2]==='kg'?1000:1)).toFixed(3));
@@ -114,10 +127,7 @@ function strategySample() {
       if(color) signals.add('colorChoice');
       if(size || color) {
         if(tag==='select') {
-          for(const option of node.childNodes || []) {
-            if(option.tagName!=='option' || option.attrs.some(x=>x.name==='value' && !x.value)) continue;
-            availability.add(disabled || option.attrs.some(x=>x.name==='disabled'));
-          }
+          for(const option of productOptions(node)) availability.add(disabled || option.disabled);
         } else if(tag==='button' || a.type==='radio') availability.add(disabled);
       }
     }
