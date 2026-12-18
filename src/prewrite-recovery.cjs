@@ -1,4 +1,5 @@
 'use strict';
+const { contains } = require('./prewrite-passage.cjs');
 
 async function retrySearch(search, run) {
   await Promise.all(['statistics','expert_quotes'].map(async kind => {
@@ -19,32 +20,36 @@ function coverage(meta, candidates, checked, limit, verified) {
 }
 
 // IDs belong to the submitted questions. Never let a generated rewrite replace a question or an earlier answer.
-function mergeAnswers(existing, questions, rows, context, sources = {}, lang = "en") {
+function mergeAnswers(existing, questions, rows, context, sources = {}, lang = "en", rejected = null) {
   const result = Array.isArray(existing) ? existing.slice() : [];
   const used = new Set();
   const numbers = s => s.match(/\d+(?:[.,]\d+)*%?/g) || [];
+  // Owner 2026-12-18: the reason each answer was dropped, when the caller asks for it.
+  const drop = (id, reason) => { if (Array.isArray(rejected) && questions[id-1]) rejected.push({ q: questions[id-1], reason }); };
   for (const row of Array.isArray(rows) ? rows : []) {
     const id = row?.id;
     if (!Number.isInteger(id) || !questions[id-1] || used.has(id)) continue;
     if (preference(questions[id-1])) {
       const pair = comparison(questions[id-1],row.choices,sources[id-1],lang);
-      if (pair) { result.push(pair); used.add(id); }
+      if (pair) { result.push(pair); used.add(id); } else drop(id, 'no_supported_comparison');
       continue;
     }
-    if (typeof row.a !== 'string' || typeof row.support !== 'string') continue;
+    if (typeof row.a !== 'string' || typeof row.support !== 'string') { drop(id, 'no_answer'); continue; }
     const a = row.a.trim(), support = row.support.trim();
-    if (!a || /^insufficient_data$/i.test(a) || support.length < 8) continue;
+    if (!a || /^insufficient_data$/i.test(a) || support.length < 8) { drop(id, 'no_answer'); continue; }
     const source = sources[id-1];
-    const fromPage = source?.text.includes(support);
-    if (!fromPage && (safety(questions[id-1]) || !context.includes(support))) continue;
+    // The same words in the same order; quote and dash styles, markdown and case do not count (src/prewrite-passage.cjs).
+    const fromPage = !!source && contains(source.text, support);
+    if (!fromPage && (safety(questions[id-1]) || !contains(context, support))) { drop(id, 'support_not_found'); continue; }
     if (safety(questions[id-1])) {
       // A country advisory cannot establish conditions in a named city it never mentions.
       const names = questions[id-1].split(/\s+/).slice(1).filter(w=>/^\p{Lu}/u.test(w))
         .map(w=>w.toLowerCase().replace(/[^\p{L}]/gu,'')).filter(w=>w.length>=3);
-      if (names.some(w=>a.toLowerCase().includes(w) && !support.toLowerCase().includes(w))) continue;
-      if (/\b(is safe|completely safe|risk.free|is veilig|es segur[oa]|sin riesgo)\b/i.test(a)) continue;
+      if (names.some(w=>a.toLowerCase().includes(w) && !support.toLowerCase().includes(w))) { drop(id, 'safety_city'); continue; }
+      if (/\b(is safe|completely safe|risk.free|is veilig|es segur[oa]|sin riesgo)\b/i.test(a)) { drop(id, 'safety_claim'); continue; }
     }
-    if (numbers(a).some(n => !numbers(support).includes(n)) || /https?:\/\//i.test(a)) continue;
+    if (numbers(a).some(n => !numbers(support).includes(n))) { drop(id, 'new_number'); continue; }
+    if (/https?:\/\//i.test(a)) { drop(id, 'url'); continue; }
     result.push({q:questions[id-1],a,...(fromPage ? {source_url:source.url,source_excerpt:support} : {})});
     used.add(id);
   }
