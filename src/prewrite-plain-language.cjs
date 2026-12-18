@@ -7,12 +7,16 @@ const HOLLOW = {
   en: ['rich tapestry', 'tapestry', 'vibrant', 'captivating', 'soulful', 'immerse yourself', 'immersing yourself', 'unforgettable',
     'breathtaking', 'hidden gem', 'something for everyone', 'nestled', 'bustling', 'picturesque', 'stunning', 'charming',
     'world-class', 'delve', 'embark', 'plethora', 'myriad', 'a testament to', 'boasts', 'look no further', 'plenty to discover',
-    'promises a', 'in the heart of', 'truly unique', 'second to none', 'must-see', 'enchanting', 'magical', 'lively', 'beautiful'],
+    'promises a', 'in the heart of', 'truly unique', 'second to none', 'must-see', 'enchanting', 'magical', 'lively', 'beautiful',
+    // Marketing words (owner 2026-12-18, "content at scale": "Master content at scale with our comprehensive blueprint").
+    'comprehensive', 'ultimate guide', 'unlock', 'unleash', 'seamless', 'seamlessly', 'cutting-edge', 'game-changer', 'game changer', 'revolutionize', 'supercharge', 'elevate your'],
   nl: ['bruisend', 'bruisende', 'onvergetelijk', 'onvergetelijke', 'adembenemend', 'adembenemende', 'verborgen parel', 'voor ieder wat wils',
     'een waar paradijs', 'betoverend', 'betoverende', 'sfeervol', 'sfeervolle', 'dompel je onder', 'laat je verrassen', 'uniek in zijn soort',
-    'in het hart van', 'magisch', 'magische', 'levendig', 'levendige', 'prachtig', 'prachtige'],
+    'in het hart van', 'magisch', 'magische', 'levendig', 'levendige', 'prachtig', 'prachtige',
+    'uitgebreide gids', 'ultieme gids', 'naadloos', 'naadloze', 'baanbrekend', 'baanbrekende', 'revolutionair', 'revolutionaire'],
   es: ['vibrante', 'inolvidable', 'impresionante', 'joya escondida', 'para todos los gustos', 'sumérgete', 'rico tapiz', 'cautivador',
-    'cautivadora', 'encantador', 'encantadora', 'mágico', 'mágica', 'en el corazón de', 'sin igual', 'de ensueño', 'animado', 'animada', 'hermoso', 'hermosa', 'precioso', 'preciosa']
+    'cautivadora', 'encantador', 'encantadora', 'mágico', 'mágica', 'en el corazón de', 'sin igual', 'de ensueño', 'animado', 'animada', 'hermoso', 'hermosa', 'precioso', 'preciosa',
+    'guía definitiva', 'guía completa', 'sin fisuras', 'revolucionario', 'revolucionaria', 'de vanguardia']
 };
 
 const fold = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');

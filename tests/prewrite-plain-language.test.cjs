@@ -43,3 +43,11 @@ test('the generator asks for plain language and cleans the direct answer', () =>
   assert.match(src, /plainGuide\.acceptRewrite\(/);
   assert.match(src, /_pwbRecordUsage\('plain_opening'/);
 });
+
+test('marketing hollow words are found (owner 2026-12-18, "content at scale")', () => {
+  const plain = require('../src/prewrite-plain-language.cjs');
+  assert.deepEqual(plain.hollow('Master content at scale with our comprehensive blueprint.', 'en'), ['comprehensive']);
+  assert.deepEqual(plain.hollow('De ultieme gids voor naadloze workflows', 'nl'), ['ultieme gids', 'naadloze']);
+  assert.deepEqual(plain.hollow('La guía definitiva', 'es'), ['guía definitiva']);
+  assert.deepEqual(plain.hollow('Content at scale: what it means in 2026', 'en'), []);
+});

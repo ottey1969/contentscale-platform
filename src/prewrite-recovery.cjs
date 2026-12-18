@@ -279,3 +279,25 @@ function activityIntent(keyword, intent, formats) {
     evidence:[...intent.evidence,'Activity discovery query. Plan the visit first, compare paid options second.']};
 }
 module.exports.activityIntent=activityIntent;
+
+// A People Also Ask question about another subject (owner 2026-12-18, "content at scale": Google asked "Is scale AI still
+// growing?", about the company Scale AI). The model marks such a question {"id":n,"off_topic":true}; it is accepted only when
+// the question lacks a main word of the keyword, so a hard question about the topic itself ("How much does content at scale
+// cost?") can never be set aside this way.
+const { coreWords } = require('./prewrite-existing-page.cjs');
+function offTopic(questions, rows, keyword) {
+  const fold = s => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const list = s => fold(s).split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 3);
+  const core = coreWords(list(keyword));
+  if (!core.length) return [];
+  const out = [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const q = Number.isInteger(row?.id) ? questions[row.id - 1] : null;
+    if (!q || row.off_topic !== true || out.some(x => x.q === q)) continue;
+    const text = ' ' + list(q).join(' ') + ' ';
+    const missing = core.filter(w => !text.includes(' ' + w.slice(0, 6)));
+    if (missing.length) out.push({ q, reason: String(row.reason || '').replace(/\s+/g, ' ').trim().slice(0, 160), missing });
+  }
+  return out;
+}
+module.exports.offTopic = offTopic;

@@ -273,3 +273,31 @@ test('"use a list of N items" takes the usual list size of the answers, not the 
   const style = view.build(b, { language: 'en' }).ai.style;
   assert.ok(style.some(x => /^Use a list of 10 items \(5\/5 answer with a list\)\.$/.test(x)), JSON.stringify(style));
 });
+
+test('hollow marketing words in the meta description are a fix too (owner 2026-12-18, "content at scale")', () => {
+  const b = JSON.parse(JSON.stringify(BRIEF));
+  b.meta_package.meta_description = 'Master content at scale with our comprehensive blueprint. Learn strategies, workflows, and governance.';
+  const row = view.build(b, { language: 'en' }).ready.find(x => x.check === 'Plain language');
+  assert.equal(row.status, 'fix');
+  assert.match(row.text, /comprehensive/);
+});
+
+test('the own page Google ranks is named in What to do; competing own pages are listed with what to do', () => {
+  // Owner 2026-12-18: the homepage ranks #1 for "content at scale"; /content-at-scale/ and two more pages target it too.
+  const b = JSON.parse(JSON.stringify(BRIEF));
+  b.content_decision = { recommended_treatment: 'EXPAND_EXISTING_PAGE', closest_existing_url: 'https://contentscale.site/' };
+  b.ranking_owner = { url: 'https://contentscale.site/', rank: 1 };
+  b.cannibalization = { owner: { url: 'https://contentscale.site/', rank: 1 },
+    pages: [{ url: 'https://contentscale.site/content-at-scale/', rank: null, why: ['address'] }, { url: 'https://contentscale.site/content-scale-vs-content-at-scale/', rank: 7, why: ['ranks'] }],
+    advice: 'These pages of your site target the same keyword.' };
+  const v = view.build(b, { language: 'en' });
+  assert.match(v.decision.ranking, /^This page is #1 in Google for this keyword\./);
+  assert.deepEqual(v.compete.pages.map(p => [p.url, p.rank]), [['https://contentscale.site/content-at-scale/', null], ['https://contentscale.site/content-scale-vs-content-at-scale/', 7]]);
+  const txt = view.text(v);
+  assert.match(txt, /# Your own pages that compete for this keyword\n- https:\/\/contentscale\.site\/content-at-scale\/\n- https:\/\/contentscale\.site\/content-scale-vs-content-at-scale\/ \(Google #7\)\nThese pages/);
+  assert.ok(txt.indexOf('This page is #1') < txt.indexOf('# Your own pages'));
+  // Another page than the ranking one: no ranking line.
+  b.content_decision.closest_existing_url = 'https://contentscale.site/content-at-scale/';
+  assert.equal(view.build(b, { language: 'en' }).decision.ranking, undefined);
+  assert.equal(view.build(BRIEF, { language: 'en' }).compete, null);
+});
