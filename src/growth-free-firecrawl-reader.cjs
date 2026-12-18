@@ -9,7 +9,9 @@ const {fetchPublicGrowthHtml,validateUrl,publicV4,RESEARCH_FETCH}=require('./gro
 const {firecrawlManager,createFirecrawlManager}=require('./firecrawl-manager.cjs');
 const DEFAULT_LIMIT=6;
 // Refusals (401/403/406/429) and missing pages (404, 410, any other 4xx except a 408 timeout) never go to Firecrawl.
-const NOT_FOR_FIRECRAWL=/^HTTP_(?!408$)4\d\d$/;
+// A refusal (4xx except 408) stays a refusal; a file that is not HTML (a PDF, an image) is never sent to Firecrawl, which
+// bills a parsed PDF per page (owner 2026-12-18: 368 credits for 5 jobs).
+const NOT_FOR_FIRECRAWL=/^(?:HTTP_(?!408$)4\d\d|NOT_HTML)$/;
 const visibleChars=html=>String(html||'').replace(/<(script|style|noscript|template)[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&[a-z#0-9]+;/gi,' ').replace(/\s+/g,' ').trim().length;
 // The native page is insufficient on a 5xx or when its visible text is too thin (a JavaScript shell). A bot check is a
 // refusal: it is respected, so it is never "insufficient".
@@ -80,7 +82,8 @@ function createFreeGrowthFirecrawlReader({
       const response=await fetchImpl('https://api.firecrawl.dev/v2/scrape',{
        method:'POST',
        headers:{Authorization:'Bearer '+String(ctx.apiKey||env.FIRECRAWL_API_KEY).trim(),'Content-Type':'application/json'},
-       body:JSON.stringify({url:url.href,formats:['html'],onlyMainContent:false,maxAge:0}),
+       // parsers: [] — a PDF that slips through is returned unparsed: 1 credit (up to 10 MB) instead of one per page.
+       body:JSON.stringify({url:url.href,formats:['html'],onlyMainContent:false,maxAge:0,parsers:[]}),
        signal:controller.signal
       });
       if(!response.ok)throw Object.assign(Error('FIRECRAWL_HTTP_'+response.status),{code:'FIRECRAWL_HTTP_'+response.status});
