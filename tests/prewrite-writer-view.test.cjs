@@ -230,3 +230,46 @@ test('ready for the five AI systems: a blocked bot is named with its rule; no we
   assert.match(txt, /- Reachable \[Fix\]: Blocked: Perplexity/);
   assert.equal(view.build({ ...b, language: 'nl' }).ready[0].check, 'Bereikbaar', 'the brief language decides');
 });
+
+test('Free Growth: the writer brief for an existing page keeps sections, lists the changes per place, and counts the page', () => {
+  // Owner 2026-12-18: "de bestaande moet alles doen om betere content te geven".
+  const b = JSON.parse(JSON.stringify(BRIEF));
+  b.content_decision = { recommended_treatment: 'EXPAND_EXISTING_PAGE', closest_existing_url: 'https://contentscale.site/mindelo/' };
+  b.preserve_sections = ['What is Mindelo known for?', { section: 'Getting there' }];
+  b.surgical_changes = [
+    { where: 'What is Mindelo known for?', change: 'Add a direct answer under the H1.', why: 'GRAAF: no direct answer.', complete_when: 'The first 60 words answer the question.' },
+    { where: 'Getting there', change: 'Add the ferry operators with the daily crossing to Porto Novo.', why: 'Two ranking pages cover this.', complete_when: 'The section names the ferry.', source: 'growth_verified' },
+    { where: 'x', change: '' }];
+  b.competitor_table = [{ rank: 4, what_they_have: 'The ferry operators with the daily crossing to Porto Novo.', exact_url: 'https://rank.example/ferry' }];
+  const v = view.build(b, { language: 'en', targetUrl: 'https://contentscale.site/mindelo/', growth: true });
+  assert.equal(v.decision.action, 'Expand the existing page'); assert.equal(v.decision.url, 'https://contentscale.site/mindelo/');
+  assert.deepEqual(v.page.keep, ['What is Mindelo known for?', 'Getting there']);
+  assert.deepEqual(v.page.changes.map(c => [c.where, c.status]), [['What is Mindelo known for?', ''], ['Getting there', 'observed']]);
+  assert.ok(v.decision.steps.includes('Make the 2 changes under "Change on the page".'), JSON.stringify(v.decision.steps));
+  assert.equal(v.coverage[0].inPlan, 'Getting there', 'the top-10 topic is covered by a change on the page');
+  const txt = view.text(v);
+  assert.match(txt, /# Keep as it is\n- What is Mindelo known for\?\n- Getting there/);
+  assert.match(txt, /2\. Under “Getting there”: Add the ferry operators with the daily crossing to Porto Novo\. \[Checked by Growth\]\n   Why: Two ranking pages cover this\.\n   Done when: The section names the ferry\./);
+  assert.ok(txt.indexOf('# Change on the page') < txt.indexOf('# Title'), 'right after What to do');
+  assert.equal(view.build(BRIEF, { language: 'en' }).page, null, 'a new page has no Keep/Change');
+});
+
+test('hollow words in an H2, the SEO title or the H1 are a fix', () => {
+  const b = JSON.parse(JSON.stringify(BRIEF));
+  b.definitive_outline[0].h2 = "Immerse Yourself in Mindelo's Music Scene";
+  const row = view.build(b, { language: 'en' }).ready.find(x => x.check === 'Plain language');
+  assert.equal(row.status, 'fix');
+  assert.match(row.text, /Hollow words in "Immerse Yourself in Mindelo's Music Scene": immerse yourself/);
+  assert.equal(view.build(BRIEF, { language: 'en' }).ready.find(x => x.check === 'Plain language'), undefined);
+});
+
+test('"use a list of N items" takes the usual list size of the answers, not the longest', () => {
+  const merge = require('../src/prewrite-ai-merge.cjs');
+  const list = n => 'Things:\n' + Array.from({ length: n }, (_, i) => '- item ' + i + ' in Mindelo').join('\n');
+  const o = (engine, n) => ({ engine, checked: true, validation_status: 'valid', answer_excerpt: list(n), source_urls: [] });
+  const b = JSON.parse(JSON.stringify(BRIEF));
+  b.ai_answer_merge = merge.resolve({ points: [{ point: 'Item zero', h2: 'direct_answer', sources: [{ engine: 'google', excerpt: 'item 0 in Mindelo' }] }] },
+    [o('google', 7), o('chatgpt', 21), o('perplexity', 10), o('claude', 10), o('copilot', 7)], b.definitive_outline);
+  const style = view.build(b, { language: 'en' }).ai.style;
+  assert.ok(style.some(x => /^Use a list of 10 items \(5\/5 answer with a list\)\.$/.test(x)), JSON.stringify(style));
+});
