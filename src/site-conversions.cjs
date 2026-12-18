@@ -46,14 +46,34 @@ function register(app,pool,on=enabled(),env=process.env){
   });
 }
 const pageNames=['Homepage','Informational','Services','Contact','Other'];
-function formAnalysis(data,selected){
+const invalid=([x,y,z])=>![x,y,z].every(Number.isSafeInteger)||x<y||y<z||z<0;
+function formCounts(data){
   const counts=set=>['start','submit','sent'].map(event=>set.reduce((n,r)=>n+(r.event===event?Number(r.hits):0),0));
   const [a,b,c]=counts(data);
   const groups=pages.map((page,i)=>({label:pageNames[i],values:counts(data.filter(r=>r.page===page))}))
     .filter(g=>g.values.some(n=>n!==0));
+  return {a,b,c,groups};
+}
+function trackingHealth(data,counts){
+  const warnings=[];
+  for(const [i,page] of pages.entries()){
+    const rows=data.filter(r=>r.page===page);
+    if(rows.some(r=>r.event!=='view'&&Number(r.hits)>0)&&!rows.some(r=>r.event==='view'&&Number(r.hits)>0))
+      warnings.push(pageNames[i]+' · Actions but no page views. Check the view trigger and consent timing.');
+  }
+  for(const {label,values} of counts.groups){
+    const prefix=label+' · '+values.join(' → ')+'. ';
+    if(invalid(values))warnings.push(prefix+'Check missing or repeated events and the reporting window.');
+    else if(values[1]>0&&!values[2])warnings.push(prefix+'No confirmations. Test delivery and the confirmation trigger.');
+  }
+  if(!counts.groups.length)warnings.push('No form events. If you use Contact Form 7, verify the integration.');
+  if(!warnings.length)warnings.push('No count anomalies detected. Run a controlled test to check for duplicates.');
+  return '<p>First-party events by page type · Contact Form 7 starts → attempts → confirmations</p><ul>'+
+    warnings.map(w=>'<li>'+w+'</li>').join('')+'</ul>';
+}
+function formAnalysis({a,b,c,groups},selected){
   const heading='<h3>Drop-off · Contact Form 7</h3>';
   if(!groups.length)return heading+'<p>No form starts recorded. Check the Contact Form 7 integration.</p>';
-  const invalid=([x,y,z])=>![x,y,z].every(Number.isSafeInteger)||x<y||y<z||z<0;
   const summary=heading+'<p>Started '+a+' → attempted '+b+' → confirmed '+c+'.</p>'+
     '<small>Each action counts once per page load. These are event counts, not linked journeys or unique leads. Consent, repeat visits and tracking gaps can affect the differences.</small>'+
     '<details><summary>Check counts by page type</summary><ul>'+groups.map(({label,values})=>
@@ -87,12 +107,14 @@ function formAnalysis(data,selected){
     '<output aria-live="polite"></output></details>':'';
   return summary+table+finding+scenario;
 }
-async function report(pool,days,on=enabled(),selected,env=process.env){
-  if(!on)return '<p>Site tracking disabled. Enable tracking in the app and connect your website. Analytics consent is required.</p>';
+const unavailable=html=>({html,health:html});
+async function reportWithHealth(pool,days,on=enabled(),selected,env=process.env){
+  if(!on)return unavailable('<p>Site tracking disabled. Enable tracking in the app and connect your website. Analytics consent is required.</p>');
   try{
     const {rows}=await pool.query(`SELECT site,page,event,SUM(hits) AS hits FROM cs_site_counts
       WHERE day BETWEEN ${today}-($1::int-1) AND ${today} GROUP BY site,page,event`,[days]);
-    return [...projects(env).keys()].filter(s=>!selected||s===selected).map(site=>{
+    let health='<p>No data for this period yet.</p>';
+    const html=[...projects(env).keys()].filter(s=>!selected||s===selected).map(site=>{
       const data=rows.filter(r=>r.site===site && pages.includes(r.page) && Object.hasOwn(labels,r.event));
       const heading='<h3>'+site+'</h3>';
       if(!data.length)return heading+'<p>No data for this period yet.</p>';
@@ -104,8 +126,12 @@ async function report(pool,days,on=enabled(),selected,env=process.env){
           const set=data.filter(r=>r.page===p);
           return set.length?'<tr><th>'+pageNames[i]+'</th>'+cells(set,events)+'</tr>':'';
         }).join('')+'</tbody></table></article>';
-      return heading+table+formAnalysis(data,selected);
+      const counts=formCounts(data);
+      if(selected)health=trackingHealth(data,counts);
+      return heading+table+formAnalysis(counts,selected);
     }).join('');
-  }catch(e){return e.code==='42P01'?'<p>No data yet.</p>':'<p>Website metrics unavailable.</p>'}
+    return {html,health};
+  }catch(e){return unavailable(e.code==='42P01'?'<p>No data yet.</p>':'<p>Website metrics unavailable.</p>')}
 }
-module.exports={sites,projects,register,report};
+async function report(...args){return (await reportWithHealth(...args)).html}
+module.exports={sites,projects,register,report,reportWithHealth};
