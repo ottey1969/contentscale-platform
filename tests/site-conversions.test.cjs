@@ -214,6 +214,18 @@ test('GA4 journey uses ordered users on the selected host, isolated from channel
   const html=await run();
   assert.match(html,/Entry to customer · 4 \/ 100 \(4%\)/);
   assert.match(html,/Largest user drop · Entry → Enquiry/);
+  assert.match(html,/id="step-4".*Entry to sale · GA4.*first-party tracking/i);
+  assert.match(html,/Largest user drop · Entry → Enquiry.*80%/);
+  counts=[100,60,40,10];
+  const split=await run();
+  assert.match(split,/Largest user drop · Entry → Enquiry/);
+  assert.match(split,/Highest drop rate · Qualified → Customer.*30 of 40.*75%/);
+  counts=[100,60,40,0];
+  const zero=await run();
+  assert.match(zero,/First zero.*Qualified → Customer.*close_convert_lead/);
+  assert.doesNotMatch(zero,/Investigate first/);
+  counts=[100,90,80,70];
+  assert.match(await run(),/Tied.*Entry → Enquiry.*Enquiry → Qualified.*Qualified → Customer/);
   assert.equal(body.funnel.isOpenFunnel,false);
   assert.equal(body.dimensionFilter.filter.stringFilter.value,'nl.contentscale.site');
   assert.equal(body.dateRanges[0].startDate,'29daysAgo');

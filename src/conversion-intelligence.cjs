@@ -131,16 +131,33 @@ async function journey(site,property,options,scope,mode,path){
     const report=intro+(sampled?'<p>Sampled GA4 data. Treat differences as estimates.</p>':'')+totals+
       table(['Stage','Active users','Progression','User drop','Drop %'],rows);
     if(!largest)return report+'<p>No measured user drop.</p>';
-    const finding='<h4>Largest user drop · '+route[index-1][0]+' → '+route[index][0]+'</h4><p>'+
-      number(largest)+' of '+number(counts[index-1])+' users did not reach the next step within the period.</p>';
-    if(!end)return report+finding+'<p>Check that each required event fires and matches the same users before testing changes.</p>';
-    return report+finding+'<p>Investigate first · '+route[index][2]+'</p><p>Compare the full entry-to-sale rate over equivalent periods with equal follow-up time.</p>';
+    const transition=i=>route[i-1][0]+' → '+route[i][0];
+    const drops=counts.slice(1).map((n,j)=>({i:j+1,gap:counts[j]-n,base:counts[j]})).filter(d=>d.gap>0);
+    const tied=drops.filter(d=>d.gap===largest);
+    const finding='<h4>'+(tied.length>1?'Tied for largest user drop':'Largest user drop')+' · '+
+      tied.map(d=>transition(d.i)).join(' / ')+'</h4><p>'+
+      tied.map(d=>number(d.gap)+' of '+number(d.base)+' users ('+pct(d.gap,d.base)+')').join(' / ')+
+      ' did not reach the next step within the period.</p>';
+    if(!end){
+      const first=counts.indexOf(0);
+      return report+finding+'<p>First zero · '+transition(first)+' · Verify '+route[first][1]+
+        ' against the source records. Check that each required event fires and matches the same users before testing changes.</p>';
+    }
+    const maxRate=Math.max(...drops.map(d=>d.gap/d.base));
+    const rates=drops.filter(d=>d.gap/d.base===maxRate);
+    const comparison=rates.some(d=>d.gap!==largest)?'<p>Highest drop rate · '+
+      rates.map(d=>transition(d.i)+' · '+number(d.gap)+' of '+number(d.base)+' ('+pct(d.gap,d.base)+')').join(' / ')+
+      '. Check the group size before prioritising this step.</p>':'';
+    const action=tied.length===1?'Investigate first · '+route[index][2]:
+      'Compare the tied steps against CRM or order records before choosing a change.';
+    return report+finding+comparison+'<p>'+action+'</p><p>Compare the full entry-to-sale rate over equivalent periods with equal follow-up time.</p>';
   }catch{return intro+'<p>Journey unavailable. Check GA4 funnel access and event configuration.</p>'}
 }
 async function ga4(site,days,property,env,prefix){
   const heading='<h2>Acquisition &amp; Engagement · GA4</h2>';
+  const result=(content,analysis='')=>({channels:heading+content,analysis});
   if(!/^\d+$/.test(property||'') || !env.CS_GA4_CLIENT_ID || !env.CS_GA4_CLIENT_SECRET || !env.CS_GA4_REFRESH_TOKEN)
-    return heading+'<p>Connect a GA4 property with read-only access.</p>';
+    return result('<p>Connect a GA4 property with read-only access.</p>');
   try{
     const auth=await json('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({
       grant_type:'refresh_token',client_id:env.CS_GA4_CLIENT_ID,client_secret:env.CS_GA4_CLIENT_SECRET,refresh_token:env.CS_GA4_REFRESH_TOKEN})});
@@ -154,13 +171,13 @@ async function ga4(site,days,property,env,prefix){
           metrics:['sessions','engagedSessions','userEngagementDuration'].map(name=>({name}))})}).catch(()=>null),
       journey(site,property,options,scope,env[prefix+'GA4_FUNNEL'],env[prefix+'GA4_ENTRY'])
     ]);
-    if(!data)return heading+'<p>GA4 unavailable. Check property and access.</p>'+analysis;
-    if(!data.rows?.length)return heading+'<p>No GA4 data for this domain and period.</p>'+analysis;
-    return heading+table(['Channel','Sessions','Engaged sessions','Engagement time per session (seconds)'],data.rows.map(r=>{
+    if(!data)return result('<p>GA4 unavailable. Check property and access.</p>',analysis);
+    if(!data.rows?.length)return result('<p>No GA4 data for this domain and period.</p>',analysis);
+    return result(table(['Channel','Sessions','Engaged sessions','Engagement time per session (seconds)'],data.rows.map(r=>{
       const [sessions,engaged,duration]=r.metricValues.map(v=>Number(v.value));
       return [r.dimensionValues[0].value,number(sessions),number(engaged),sessions?number(duration/sessions):'—'];
-    }))+'<p>GA4 uses the property time zone. Engagement time is an indicator of attention.</p>'+analysis;
-  }catch{return heading+'<p>GA4 unavailable. Check property and access.</p>'}
+    }))+'<p>GA4 uses the property time zone. Engagement time is an indicator of attention.</p>',analysis);
+  }catch{return result('<p>GA4 unavailable. Check property and access.</p>')}
 }
 const cache=new Map();
 async function clarity(site,token){
@@ -203,7 +220,7 @@ async function report(pool,site,days,env=process.env){
     '<details id="step-2"><summary>02 · Tracking Health</summary><h3>Automatic checks · '+days+' calendar days (UTC)</h3>'+events.health+'<h3>Manual checks</h3>'+
     ['Verify that tracking respects consent.','Trace a test enquiry through the form, Analytics and CRM.','Check for duplicate tags, domain changes and missing confirmations.','Compare date ranges, time zones and metric definitions.'].map(x=>'<p><label><input type="checkbox"> '+x+'</label></p>').join('')+
     '<small>Manual checks for this session only.</small></details><p>Start with the search query. Compare engagement by channel with contact actions. Sources use different counting methods and are independent at user level.</p>'+
-    '<div id="step-3"></div>'+evidence+acquisition+'<div id="step-5"></div>'+behaviour+'<h2 id="step-4">Conversion &amp; Drop-off · first-party tracking</h2><p>'+days+' calendar days (UTC). Consented data only. Clicks alone do not confirm enquiries.</p>'+events.html+worksheet(site,goal,days);
+    '<div id="step-3"></div>' +evidence+acquisition.channels+'<div id="step-5"></div>'+behaviour+'<section id="step-4"><h2>04 · Conversion Funnel</h2>'+acquisition.analysis+'<h3>Conversion &amp; Drop-off · first-party tracking</h3><p>'+days+' calendar days (UTC). Consented data only. Clicks alone do not confirm enquiries.</p>'+events.html+'</section>'+worksheet(site,goal,days);
 }
 function worksheet(site,goal,days){
   const questions=[
