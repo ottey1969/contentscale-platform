@@ -283,6 +283,16 @@
         opacity: 0.5;
       }
     }
+    .sheet .pageTest td {background:#f1f7fb;color:#18304b;padding:8px 12px;line-height:1.45}
+    .sheet tr:has(+ .pageTest) {break-after:avoid}
+    @media screen {
+      tr.filtered + .pageTest {display:none}
+      tr.omit + .pageTest {opacity:.5}
+    }
+    @media print {
+      tr.omit + .pageTest {display:none!important}
+      .sheet .pageTest td {font-size:8pt;padding:1.5mm}
+    }
     @page {
       size: A4;
       margin: 14mm 11mm;
@@ -1043,6 +1053,41 @@
         const placement=mixed ? tr('bovenaan bij contact|at the top of contact options|al inicio de las opciones de contacto') : tr(option[1]);
         return (priority ? priority+' ' : '')+tr('Knoptekst om te testen|Button copy to test|Texto de botón para probar')+' · '+copy+' · '+placement;
       }
+      function pageTest(p){
+        const s=p.strategy;
+        const check=tr('Eerst controleren|Check first|Verificar primero');
+        const test=tr('Eerste test|First test|Primera prueba');
+        if(p.partial) return [check,tr('Onvolledige HTML. Controleer de actie in de geladen pagina op mobiel en desktop.|Partial HTML. Check the action on the rendered page on mobile and desktop.|HTML parcial. Comprueba la acción en la página cargada en móvil y escritorio.')];
+        if(s?.check==='checkButton') return [check,tr(experiments.checkButton)];
+        const mixed=s?.intent==='mixed';
+        if(!mixed && !experiments[s?.primary]){
+          if(p.network?.deadEnd || (!p.actions.length && !p.tel && !p.email && !p.chat && !p.forms.length))
+            return [check,tr('Geen contactroute herkend. Volg de pagina op mobiel en noteer of contact bereikbaar is.|No contact path detected. Follow the page on mobile and record whether contact is reachable.|Sin ruta de contacto detectada. Comprueba desde el móvil si puedes contactar.')];
+          return [check,tr('Doel onzeker. Kies één actie op deze pagina en controleer of die tot een bevestiging leidt.|Goal uncertain. Pick one action on this page and check whether it reaches confirmation.|Objetivo incierto. Elige una acción en esta página y comprueba si lleva a una confirmación.')];
+        }
+        const focus=s.primary==='addCart' && s.evidence.includes('restrictedReturns') ? 'restrictedReturns' :
+          s.primary==='addCart' && s.evidence.includes('mixedOptions') ? 'mixedOptions' : s.primary;
+        const risks={
+          restrictedReturns:'Een late retourwaarschuwing kan kopers verrassen.|A late return restriction may surprise buyers.|Un aviso tardío de restricciones de devolución puede sorprender al comprador.',
+          mixedOptions:'Een onbeschikbare variant kan de koop onderbreken.|An unavailable option may interrupt the purchase.|Una opción no disponible puede interrumpir la compra.',
+          brief:'De inhoud van de brief kan onduidelijk zijn.|Visitors may be unsure what the brief contains.|Puede no quedar claro qué incluye el brief.',
+          quote:'De aanvraag kan te veel werk lijken.|The request may look like too much work.|La solicitud puede parecer demasiado larga.',
+          activation:'Registratie kan het eerste gebruik vertragen.|Signup may delay first use.|El registro puede retrasar el primer uso.',
+          call:'De beloptie kan op mobiel onopgemerkt blijven.|Mobile visitors may miss the call option.|La opción de llamar puede pasar inadvertida en el móvil.',
+          notify:'Het kan onduidelijk zijn voor welke variant de melding geldt.|Customers may be unsure which variant the alert covers.|Puede no quedar claro para qué variante se enviará el aviso.'
+        };
+        const signals=s.evidence.filter(k=>profiles[k]);
+        if(signals.includes(focus)) signals.unshift(...signals.splice(signals.indexOf(focus),1));
+        const observed=signals.slice(0,4).map(k=>tr(profiles[k])).join(' · ');
+        const risk=mixed ? 'Spoed en gepland werk kunnen door elkaar lopen.|Urgent and planned jobs may be confused.|Pueden confundirse las urgencias y los trabajos programados.' :
+          risks[focus] || (s.model==='shop' ? 'Mogelijk twijfelt de koper over de volgende stap.|Buyers may hesitate over the next step.|El comprador puede dudar del siguiente paso.' :
+          s.primary==='read' ? 'De vervolgstap kan onduidelijk zijn.|The next step may be unclear.|El siguiente paso puede resultar confuso.' :
+          'Bezoekers weten mogelijk niet wat er na de klik gebeurt.|Visitors may be unsure what happens after clicking.|Puede haber dudas sobre lo que ocurre al hacer clic.');
+        const how=mixed ? 'Tel beantwoorde spoedoproepen en ontvangen offerteaanvragen apart.|Count answered urgent calls and estimate requests separately.|Cuenta por separado llamadas urgentes atendidas y solicitudes de presupuesto.' : experiments[s.primary];
+        const experiment=focus==='mixedOptions' ?
+          'Markeer uitverkochte opties vóór de keuze. Meet toevoegingen per productweergave.|Mark unavailable variants before selection. Track adds per product view.|Marca las variantes agotadas antes de elegir. Mide adiciones por vista de producto.' : how;
+        return [test,[observed,tr(risk),buttonTest(s),tr(experiment)].filter(Boolean).join(' — ')];
+      }
       const groups = new Map();
       pages.forEach((page,i)=>{
         const s=page.strategy;
@@ -1185,6 +1230,7 @@
         const head = add(add(t, 'thead', ''), 'tr', '');
         const body = add(t, 'tbody', '');
         add(head, 'th', 'PDF', 'tools');
+        const adviceRows=new Map();
         headers.forEach((h, i) => {
           const th = add(head, 'th', '');
           th.scope = 'col';
@@ -1192,7 +1238,7 @@
           const sort = add(th, 'button', h + ' ↕', 'tools');
           let direction = 1;
           sort.onclick = () => {
-            const ordered = [...body.children].sort(
+            const ordered = [...body.children].filter(row=>!row.classList.contains('pageTest')).sort(
               (a, b) =>
                 direction *
                 a.cells[i + 1].innerText.localeCompare(
@@ -1201,7 +1247,7 @@
                   { numeric: true },
                 ),
             );
-            body.append(...ordered);
+            body.append(...ordered.flatMap(row=>adviceRows.has(row)?[row,adviceRows.get(row)]:[row]));
             direction *= -1;
           };
         });
@@ -1286,6 +1332,14 @@
             const idx=Number(id.slice(0,-1));
             if(network && pages[idx].network.distance>0) add(fields[0],'small',route(idx),'path');
             const p = pages[Number(id.slice(0, -1))];
+            const [priority,advice]=pageTest(p);
+            const extra=add(body,'tr','','pageTest');
+            adviceRows.set(row,extra);
+            add(extra,'td','','tools');
+            const panel=add(extra,'td','');
+            panel.colSpan=headers.length;
+            add(panel,'strong',priority+' · ');
+            add(panel,'span',advice);
             const details = add(fields[0], 'details', '', 'tools');
             add(details, 'summary', 'Details');
             add(
@@ -1311,7 +1365,7 @@
               if (v !== null) note.textContent = notes[id] = v.trim();
             };
           }
-          entries.push({ row, cells });
+          entries.push({row,cells:adviceRows.has(row)?[...cells,adviceRows.get(row).textContent]:cells});
         });
       }
       filter.oninput = () =>

@@ -100,6 +100,13 @@ test('inventory scope, registration advice and A4 output in all report languages
       EN:['Button copy to test','Separate the two contact routes first','Call for urgent help','Request an estimate','Get my free brief','Add my selection'],
       ES:['Texto de botón para probar','Separa primero las dos vías','Llamar por una urgencia','Pedir presupuesto','Recibir mi brief gratuito','Añadir mi selección']
     }[lang]) assert.ok(text.includes(phrase),phrase);
+    const advice=await page.$$eval('.pageTest',rows=>rows.map(r=>[r.previousElementSibling.innerText,r.innerText]));
+    assert.equal(advice.length,result.pages.length);
+    const adviceFor=part=>advice.find(([url])=>url.includes(part))[1];
+    assert.ok(adviceFor('/blog/guide').includes({NL:'Ontvang mijn gratis brief',EN:'Get my free brief',ES:'Recibir mi brief gratuito'}[lang]));
+    assert.ok(adviceFor('/contact').includes({NL:'Bel bij spoed',EN:'Call for urgent help',ES:'Llamar por una urgencia'}[lang]));
+    assert.ok(!adviceFor('/contact').includes('WhatsApp'));
+    assert.ok(adviceFor('/product-long-name-example-0').includes({NL:'Voeg mijn keuze toe',EN:'Add my selection',ES:'Añadir mi selección'}[lang]));
     assert.ok(text.includes('JSON-LD ·') && text.includes(lang==='EN'?'10.50':'10,50'));
     assert.ok(text.includes({NL:'Mogelijke keuzestress',EN:'Possible choice overload',ES:'Posible exceso de opciones'}[lang]));
     assert.ok(text.includes({NL:'Koffieaankopen',EN:'Coffee purchases',ES:'Compras de café'}[lang]));
@@ -117,9 +124,17 @@ test('inventory scope, registration advice and A4 output in all report languages
     assert.equal(Buffer.from(pdf).subarray(0,5).toString(),'%PDF-');
   }
   await page.emulateMediaType('screen');
+  await page.evaluate(()=>{
+    const t=document.querySelector('.pageTest').closest('table');
+    t.querySelector('thead button').click();
+    t.querySelector('thead button').click();
+    t.querySelector('tbody input').click();
+  });
+  assert.ok(await page.$$eval('.pageTest',rows=>rows.every(r=>r.previousElementSibling.querySelector('input'))));
   await page.click('#report tbody input');
   await page.emulateMediaType('print');
   assert.equal(await page.$eval('#report tbody tr',e=>getComputedStyle(e).display),'none');
+  assert.equal(await page.$eval('.pageTest',e=>getComputedStyle(e).display),'none');
   assert.deepEqual(errors,[]);
 });
 
