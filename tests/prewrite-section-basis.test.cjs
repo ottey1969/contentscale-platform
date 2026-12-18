@@ -42,7 +42,9 @@ test('opportunities: max five, no duplicates, confirmed only when the ranking pa
 test('the generator asks for section_basis and opportunities and keeps only checked passages', () => {
   const s = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.js'), 'utf8');
   assert.match(s, /require\('\.\/prewrite-section-basis\.cjs'\)/);
-  assert.match(s, /sectionGuide\.instructions/);
+  // Asked in the separate evidence call (owner 2026-12-18), which carries these instructions.
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'prewrite-evidence-call.cjs'), 'utf8'), /sectionGuide\.instructions/);
+  assert.match(s, /require\('\.\/prewrite-evidence-call\.cjs'\)/);
   assert.match(s, /brief\.section_basis=sectionGuide\.resolveSections\(/);
   assert.match(s, /brief\.opportunities=sectionGuide\.resolveOpportunities\(/);
 });

@@ -62367,7 +62367,7 @@ Return ONLY valid JSON, no markdown, no preamble.
     const readinessGuide=sectionGuide ? require('./prewrite-ai-readiness.cjs') : null;
     const finalPrompt = prompt + '\n\nPRE-PUBLICATION AI WRITING RESEARCH:\n' + _pwbAiWritingPrompt + '\n\nFINAL TREATMENT CONTRACT (supersedes the narrower enum in the JSON example): content_decision.recommended_treatment MUST be one of OPTIMIZE_EXISTING_PAGE, EXPAND_EXISTING_PAGE or CREATE_NEW_PAGE. For OPTIMIZE_EXISTING_PAGE also return preserve_sections and surgical_changes [{"where":"exact current location","change":"focused change","why":"evidence","complete_when":"observable result"}]. For EXPAND_EXISTING_PAGE return preserve_sections and use page_blueprint only for justified additions. Never turn either existing-page mode into a full rewrite.' + '\n\nACTUAL GOOGLE SERP REQUEST SCOPE: '+JSON.stringify({country:_pwbSerpMarket.gl,language:_pwbSerpMarket.hl,requested_location:_pwbSerpLocation||null,location_applied:!!_pwbSerpLocation})+'; observed SERP URLs are from this request, not verified rankings for every city. Do not claim a different locale was searched.'
       + '\n\nWEBSITE AND DECISION EVIDENCE: ' + JSON.stringify(_pwbDecisionEvidence)
-      + clickPrompt + answerRules + (sectionGuide ? sectionGuide.instructions : '') + (mergeGuide ? mergeGuide.instructions : '') + (readinessGuide ? readinessGuide.instructions : '')
+      + clickPrompt + answerRules + (readinessGuide ? readinessGuide.instructions : '')
       + _pwbExpert.promptBlock(_pwbExpertInput)
       // Free Growth (owner 2026-12-16): the brief is for the checked page, with what Growth checked and the GRAAF findings.
       + (publicBrief&&publicBrief.growthContext?require('./growth-free/complete-brief.cjs').promptBlock(publicBrief.growthContext, _pwbOwnPages.find(p=>p.url===publicBrief.targetUrl)?.text):'')
@@ -62416,7 +62416,8 @@ Return ONLY valid JSON, no markdown, no preamble.
       try{
         const m=meta&&typeof meta==='object'?meta:{};
         const usage=_pwbQuality.geminiUsage(model,data);
-        const row={label:String(label||'call'),...usage,prompt_chars:Number(m.prompt_chars||0),
+        const finish=data&&data.candidates&&data.candidates[0]&&data.candidates[0].finishReason||null;
+        const row={label:String(label||'call'),...usage,finish_reason:finish,prompt_chars:Number(m.prompt_chars||0),
           max_output_tokens:Number(m.max_output_tokens||0),elapsed_ms:Number(m.elapsed_ms||0)};
         _pwbUsage.calls.push(row);
         for(const key of ['input_tokens','output_tokens','thinking_tokens','billable_output_tokens','total_tokens','cached_input_tokens']){
@@ -63863,16 +63864,34 @@ ${sourceText}`;
     }
     if(sectionGuide){
       const _sbOutline=Array.isArray(brief.definitive_outline)&&brief.definitive_outline.length?brief.definitive_outline:(brief.page_blueprint||[]);
-      brief.section_basis=sectionGuide.resolveSections(proposedSections,_sbOutline,top10,compScrapes,_pwbAiResearch?.observations);
-      brief.opportunities=sectionGuide.resolveOpportunities(proposedOpportunities,_sbOutline,top10,compScrapes,_pwbAiResearch?.observations);
-      brief.ai_answer_merge=mergeGuide.resolve(proposedMerge,_pwbAiResearch?.observations,_sbOutline);
+      // Owner 2026-12-18: the evidence comes from one small call of its own (src/prewrite-evidence-call.cjs); as extra keys of
+      // the full brief the model returned none. Its passages are checked below against the same captured text.
+      let _ev={},_evCall='skipped';
+      if(geminiKey&&!_pwbSkipForBudget('prewrite_evidence')){
+        const _evMod=require('./prewrite-evidence-call.cjs');
+        const _evPrompt=_evMod.buildPrompt({keyword,language,outline:_sbOutline,directAnswer:brief.opening_passage&&brief.opening_passage.direct_answer,top10,scrapes:compScrapes,observations:_pwbAiResearch?.observations});
+        const _evBody={contents:[{parts:[{text:_langPrefix(language)+_evPrompt}]}],generationConfig:{temperature:0.1,maxOutputTokens:6000,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}};
+        try{
+          const _t0=Date.now(),_er=await callGeminiWithFallback(geminiKey,_evBody,GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
+          if(_er&&_er.ok){
+            _pwbRecordUsage('prewrite_evidence',_er.modelUsed||GEMINI_MODEL,_er.data,{prompt_chars:_evPrompt.length,max_output_tokens:6000,elapsed_ms:Date.now()-_t0});
+            const _raw=((_er.data.candidates||[])[0]&&((_er.data.candidates[0].content||{}).parts||[]).map(x=>x&&x.text||'').join(''))||'';
+            _ev=_evMod.parse(extractJsonFromText(_raw));_evCall='answered';
+          }else{_evCall='failed';console.warn('[prewrite-brief] evidence call failed:',String(_er&&(_er.errorMessage||_er.status)||'').slice(0,200));}
+        }catch(_ee){_evCall='failed';console.warn('[prewrite-brief] evidence call failed:',String(_ee&&_ee.message||_ee).slice(0,200));}
+      }
+      const _evSections=_ev.section_basis||proposedSections,_evOpportunities=_ev.opportunities||proposedOpportunities,_evMerge=_ev.ai_answer_merge||proposedMerge;
+      brief.section_basis=sectionGuide.resolveSections(_evSections,_sbOutline,top10,compScrapes,_pwbAiResearch?.observations);
+      brief.opportunities=sectionGuide.resolveOpportunities(_evOpportunities,_sbOutline,top10,compScrapes,_pwbAiResearch?.observations);
+      brief.ai_answer_merge=mergeGuide.resolve(_evMerge,_pwbAiResearch?.observations,_sbOutline);
       // Owner 2026-12-18: how many passages the model quoted and how many were found, so an empty evidence column can be
       // told apart from a model that quoted nothing.
       const _erQuoted=list=>(Array.isArray(list)?list:[]).reduce((n,x)=>n+(Array.isArray(x?.sources)?x.sources.length:0),0);
       brief.evidence_review={
-        sections:{proposed:Array.isArray(proposedSections)?proposedSections.length:0,quoted:_erQuoted(proposedSections),found:_erQuoted(brief.section_basis)},
-        opportunities:{proposed:Array.isArray(proposedOpportunities)?proposedOpportunities.length:0,quoted:_erQuoted(proposedOpportunities),found:_erQuoted(brief.opportunities)},
-        ai_points:{proposed:Array.isArray(proposedMerge?.points)?proposedMerge.points.length:0,quoted:_erQuoted(proposedMerge?.points),found:_erQuoted(brief.ai_answer_merge?.points)}
+        call:_evCall,
+        sections:{proposed:Array.isArray(_evSections)?_evSections.length:0,quoted:_erQuoted(_evSections),found:_erQuoted(brief.section_basis)},
+        opportunities:{proposed:Array.isArray(_evOpportunities)?_evOpportunities.length:0,quoted:_erQuoted(_evOpportunities),found:_erQuoted(brief.opportunities)},
+        ai_points:{proposed:Array.isArray(_evMerge?.points)?_evMerge.points.length:0,quoted:_erQuoted(_evMerge?.points),found:_erQuoted(brief.ai_answer_merge?.points)}
       };
       // Owner 2026-12-18: can the five AI systems reach the page (the site's own robots.txt), and who wrote it / when updated
       // (as the own page states it). Research only (no website): nothing to read, the brief says what to check on publication.
