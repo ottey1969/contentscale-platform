@@ -179,6 +179,43 @@ async function ga4(site,days,property,env,prefix){
     }))+'<p>GA4 uses the property time zone. Engagement time is an indicator of attention.</p>',analysis);
   }catch{return result('<p>GA4 unavailable. Check property and access.</p>')}
 }
+function behaviourReport(data){
+  const checks={
+    deadclick:'Find elements that look clickable. Test whether a tap opens the expected destination.',
+    rageclick:'Replay repeated taps. Check response time, overlays and feedback after the first tap.',
+    quickbackclick:'Compare the referring link with the first screen. Check whether visitors find the promised content.',
+    excessivescroll:'Look for repeated scrolling. Check whether visitors can find prices, answers or the next step.'
+  };
+  const count=value=>typeof value==='number'||typeof value==='string'?
+    (/^[0-9]+$/.test(value)&&Number.isSafeInteger(Number(value))?Number(value):null):null;
+  const signals=[];
+  let skipped=false;
+  for(const metric of data){
+    const name=String(metric?.metricName).replace(/\s/g,'').toLowerCase().replace(/(count|s)$/,'');
+    if(!Object.hasOwn(checks,name))continue;
+    const info=metric.information?.length===1?metric.information[0]:null;
+    const hits=count(info?.sessionsWithMetricCount);
+    const total=count(info?.sessionsCount);
+    if(hits===null||(total!==null&&hits>total)){skipped=true;continue}
+    signals.push({label:metric.metricName,hits,total,rate:rateLabel(total?100*hits/total:null),check:checks[name]});
+  }
+  if(!signals.length)return '<p>No usable click data returned.</p>';
+  signals.sort((a,b)=>b.hits-a.hits);
+  const top=signals[0];
+  let focus='';
+  if(top.hits){
+    const leaders=signals.filter(item=>item.hits===top.hits);
+    const summary=leaders.length===1&&top.total?
+      number(top.hits)+' of '+number(top.total)+' sessions ('+top.rate+')':number(top.hits)+' affected sessions per signal';
+    focus='<p><strong>Check first · '+leaders.map(item=>escape(item.label)).join(' and ')+'</strong> · '+escape(summary)+
+      '. Filter recordings by signal, then compare pages and devices before changing the page.</p>';
+  }else if(signals.every(item=>item.total===0))focus='<p>No sessions recorded for these signals.</p>';
+  else focus='<p>No affected sessions reported for the available signals.</p>';
+  return focus+table(['Signal','Sessions with signal','Sessions','Share','What to check'],
+    signals.map(item=>[item.label,number(item.hits),number(item.total),item.rate,item.check]))+
+    '<small>Ordered by affected sessions. Sessions can overlap across signals. Verify any effect on conversions separately.'+
+    (skipped?' Incomplete or inconsistent signals were excluded.':'')+'</small>';
+}
 const cache=new Map();
 async function clarity(site,token){
   const heading='<h2>Behaviour · Microsoft Clarity</h2>';
@@ -190,15 +227,8 @@ async function clarity(site,token){
     try{
       const data=await json('https://www.clarity.ms/export-data/api/v1/project-live-insights?numOfDays=3',
         {headers:{Authorization:'Bearer '+token}});
-      const rows=[];
-      for(const metric of data){
-        const name=String(metric.metricName).replace(/\s/g,'').toLowerCase();
-        if(!/^(deadclick|rageclick|quickbackclick|excessivescroll)(s|count)?$/.test(name))continue;
-        const info=metric.information?.[0];
-        if(info?.sessionsWithMetricCount!=null)rows.push([metric.metricName,number(info.sessionsWithMetricCount),number(info.sessionsCount)]);
-      }
       return heading+'<p>Project level · last 3 days · retrieved '+new Date().toISOString().slice(0,16).replace('T',' ')+' UTC. Check the affected pages in Clarity.</p>'+
-        (rows.length?table(['Signal','Sessions with signal','Sessions'],rows):'<p>No usable click data returned.</p>');
+        behaviourReport(data);
     }catch{return heading+'<p>Clarity unavailable. Check project access.</p>'}
   })();
   cache.set(site,{key,at:Date.now(),value});
