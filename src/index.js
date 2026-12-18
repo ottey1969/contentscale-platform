@@ -63164,9 +63164,13 @@ ${claimsBlock.slice(0,2400)}`;
       else if(String(sourceType||'').includes('authority')){authority_class='recognized_industry';authority_score=72;reason='Discovered through authority-source research.';}
       return {authority_class,authority_score,reason,host,competitor,research_signals:researchSignals,interview_signals:interviewSignals};
     };
+    // Owner 2026-12-18 (choice A): a candidate page that could not be read is recorded with its reason; it does not count
+    // against the brief, but at least six pages must really be read (src/prewrite-evidence-coverage.cjs).
+    const _pwbCov=require('./prewrite-evidence-coverage.cjs'),_pwbUnreadable=new Map();
     const _pwbFetchEvidencePage=async function(u,meta){
-      let sc=null;try{sc=await readResearchPage(u,12500)}catch(_e){}
-      const text=String(sc&&sc.text||'').trim();if(text.length<220)return null;
+      let sc=null,_scErr=null;try{sc=await readResearchPage(u,12500)}catch(_e){_scErr=_e}
+      const text=String(sc&&sc.text||'').trim();if(text.length<220){_pwbUnreadable.set(u,_pwbCov.reasonOf(sc,_scErr));return null;}
+      _pwbUnreadable.delete(u);
       const title=_pwbActualTitle(sc,meta&&meta.title||'');
       const grade=_pwbAuthorityGrade(u,title,text,meta&&meta.source_type||'research');
       return {url:u,title:title,snippet:String(meta&&meta.snippet||'').trim(),source_type:String(meta&&meta.source_type||'research'),text:text,fullHtml:String(sc&&sc.fullHtml||''),authority:grade};
@@ -63349,12 +63353,14 @@ ${sourceText}`;
     const _pwbQuotePagesChecked=Array.from(_pwbCorpusMap.values()).filter(function(x){return _pwbQuoteCandidateUrls.has(x.url)}).length;
     const _pwbRequiredCoverage=function(count,kind){return Math.min(count,kind==='quotes'?10:8);};
     const _pwbEvidenceStatus=function(verified,searchMeta,count,checked,kind,insights){
-      if(verified>0)return 'verified_results';if(kind==='quotes'&&Number(insights||0)>=2)return 'verified_attributed_insights';if(!searchMeta.successful)return searchMeta.attempted?'search_failed':'not_searched';if(count>0&&checked===0)return 'source_verification_failed';if(checked<_pwbRequiredCoverage(count,kind))return 'verification_incomplete';return 'searched_no_verified_result';
+      if(verified>0)return 'verified_results';if(kind==='quotes'&&Number(insights||0)>=2)return 'verified_attributed_insights';if(!searchMeta.successful)return searchMeta.attempted?'search_failed':'not_searched';if(count>0&&checked===0)return 'source_verification_failed';if(!(kind==='quotes'?_pwbExpertCoverage:_pwbStatCoverage).ok)return 'verification_incomplete';return 'searched_no_verified_result';
     };
+    const _pwbStatCoverage=_pwbCov.coverage({candidates:_pwbStatCandidateUrls,read:_pwbStatsPagesChecked,unreadable:_pwbUnreadable,cap:_pwbRequiredCoverage(Infinity,'stats')});
+    const _pwbExpertCoverage=_pwbCov.coverage({candidates:_pwbQuoteCandidateUrls,read:_pwbQuotePagesChecked,unreadable:_pwbUnreadable,cap:_pwbRequiredCoverage(Infinity,'quotes')});
     const _pwbStatStatus=_pwbEvidenceStatus(_pwbResolvedStats.length,_pwbEvidenceSearch.statistics,_pwbStatsCandidateCount,_pwbStatsPagesChecked,'stats',0);
     const _pwbQuoteStatus=_pwbEvidenceStatus(_pwbVerifiedQuotes.length,_pwbEvidenceSearch.expert_quotes,_pwbQuoteCandidateCount,_pwbQuotePagesChecked,'quotes',_pwbVerifiedInsights.length);
-    const _pwbStatCoverageOk=_pwbResolvedStats.length>0||(_pwbEvidenceSearch.statistics.successful&&_pwbStatsPagesChecked>=_pwbRequiredCoverage(_pwbStatsCandidateCount,'stats'));
-    const _pwbExpertCoverageOk=_pwbVerifiedQuotes.length>0||_pwbVerifiedInsights.length>=2||(_pwbEvidenceSearch.expert_quotes.successful&&_pwbQuotePagesChecked>=_pwbRequiredCoverage(_pwbQuoteCandidateCount,'quotes'));
+    const _pwbStatCoverageOk=_pwbResolvedStats.length>0||(_pwbEvidenceSearch.statistics.successful&&_pwbStatCoverage.ok);
+    const _pwbExpertCoverageOk=_pwbVerifiedQuotes.length>0||_pwbVerifiedInsights.length>=2||(_pwbEvidenceSearch.expert_quotes.successful&&_pwbExpertCoverage.ok);
     const _pwbPrimaryStats=_pwbResolvedStats.filter(function(x){return x.primary_verified;}).length,_pwbProvenanceStats=_pwbResolvedStats.filter(function(x){return x.provenance_resolved;}).length;
     brief.evidence_research={
       completed:!!(_pwbEvidenceExtraction.ok&&_pwbStatCoverageOk&&_pwbExpertCoverageOk),
@@ -63365,10 +63371,14 @@ ${sourceText}`;
       extraction:{ran:_pwbCorpusMap.size>0,ok:!!_pwbEvidenceExtraction.ok,source_pages_checked:_pwbCorpusMap.size,error:String(_pwbEvidenceExtraction.error||'').slice(0,300)},
       rule:'Do not fabricate. Search, fetch, verify, resolve provenance, grade authority, then write. Zero is valid only after sufficient source verification; named expert insights may be paraphrased only when backed by an exact verified excerpt.',
       remaining:{
-        statistics:recovery.coverage(_pwbEvidenceSearch.statistics,_pwbStatsCandidateCount,_pwbStatsPagesChecked,_pwbRequiredCoverage(_pwbStatsCandidateCount,'stats'),_pwbStatCoverageOk),
-        expert_quotes:recovery.coverage(_pwbEvidenceSearch.expert_quotes,_pwbQuoteCandidateCount,_pwbQuotePagesChecked,_pwbRequiredCoverage(_pwbQuoteCandidateCount,'quotes'),_pwbExpertCoverageOk)
+        statistics:recovery.coverage(_pwbEvidenceSearch.statistics,Math.max(_pwbStatCoverage.required,_pwbStatCoverage.floor),_pwbStatsPagesChecked,Infinity,_pwbStatCoverageOk),
+        expert_quotes:recovery.coverage(_pwbEvidenceSearch.expert_quotes,Math.max(_pwbExpertCoverage.required,_pwbExpertCoverage.floor),_pwbQuotePagesChecked,Infinity,_pwbExpertCoverageOk)
       },
     };
+
+    // Pages that could not be read, with the reason, and the floor of pages really read (owner 2026-12-18).
+    brief.evidence_research.statistics.not_accessible=_pwbStatCoverage.not_accessible;brief.evidence_research.statistics.min_read=_pwbStatCoverage.floor;
+    brief.evidence_research.expert_quotes.not_accessible=_pwbExpertCoverage.not_accessible;brief.evidence_research.expert_quotes.min_read=_pwbExpertCoverage.floor;
 
     // Fact-safety cleanup after research. Never let placeholder relationships or causal
     // experience claims survive simply because the JSON shape is valid.
