@@ -19,7 +19,11 @@ test('a readable page that was not read still counts; nothing is waved through',
 test('at least 6 pages really read', () => {
   const c = urls(10), un = new Map(c.slice(0, 5).map(u => [u, 'BOT_CHECK']));
   const r = coverage({ candidates: new Set(c), read: 5, unreadable: un, cap: 10 });
-  assert.equal(r.required, 5); assert.equal(r.floor, 6); assert.equal(r.ok, false, '5 read is not enough even if the rest is blocked');
+  // Owner 2026-12-18 (after the live brief: 28 statistics candidates, 25 not accessible): when every candidate was tried,
+  // the floor is not required; while untried candidates remain, it is.
+  assert.equal(r.required, 5); assert.equal(r.ok, true, 'all 10 tried: 5 read, 5 bot checks');
+  const untried = coverage({ candidates: new Set(urls(12)), read: 5, unreadable: un, cap: 10 });
+  assert.equal(untried.floor, 6); assert.equal(untried.ok, false, '2 candidates never tried: 5 read is not enough');
   assert.equal(coverage({ candidates: new Set(urls(4)), read: 4, unreadable: new Map(), cap: 10 }).ok, true, 'fewer than 6 candidates: all of them');
   assert.equal(coverage({ candidates: new Set(urls(12)), read: 8, unreadable: new Map(), cap: 8 }).ok, true, 'the usual cap still holds');
 });
