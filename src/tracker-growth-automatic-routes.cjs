@@ -612,7 +612,7 @@ function registerGrowthAutomaticResearch(app,pool,data,{fetchLive=fetchPublicGro
    const siteSet=typeof loadSiteMarkets==='function'?await Promise.resolve(loadSiteMarkets({clientId:v.clientId})).catch(()=>null):null;
    const set=resolveMarketSetting(pageSet,briefSet,siteSet);
    const country=v.marketOverride||set?.countries?.[0]||null;
-   return await aiQuestionForTerm({term,gl:country?(String(country).toUpperCase()==='GB'?'uk':String(country).toLowerCase()):'us',hl:String(set?.language||'en').toLowerCase(),...(questionFetch?{fetchImpl:questionFetch}:{})});
+   return await aiQuestionForTerm({term,gl:country?(String(country).toUpperCase()==='GB'?'uk':String(country).toLowerCase()):'us',hl:String(set?.language||'en').toLowerCase(),general:require('./growth-customer-questions.cjs').generalPage(v.page&&v.page.url,term),...(questionFetch?{fetchImpl:questionFetch}:{})});
   }catch(e){return null}
  }
  async function aiCheckFor({v,term,target,googleUrls=[],waitGap=false}){
