@@ -62,7 +62,9 @@ test('the writer brief first, in writing order; the research folded; much shorte
       'A day in Mindelo can combine the markets, Laginha Beach and live morna music.', 'Not in our plan yet', '“Morna is the soul of Cape Verde.” — Cesária Évora',
       'Is Mindelo safe?', 'Google PAA', 'Article', 'A one-day walking route']) assert.ok(text.includes(s), s);
     for (const s of ['Stay one night.', 'Has six hours in port.', 'Local guide quotes.']) assert.ok(!text.includes(s), 'folded: ' + s);
-    assert.ok(text.includes('Write the page.'), 'the action plan stays under What to do');
+    // "What to do" (owner 2026-12-18, "holle taal"): concrete steps from the checks; the real generic model steps are left out.
+    assert.ok(text.includes('Add the 7 topics from the top 10 that are not in our plan yet'), 'a concrete step');
+    for (const s of ['Create comprehensive content', 'Optimize meta tags', 'Ensure all claims', 'Review and refine']) assert.ok(!text.includes(s), 'generic step shown: ' + s);
     // Five AI systems: form per system, points with how many show them, the combined text and where it goes.
     for (const s of ['4 of 5 AI systems checked.', 'Not checked Microsoft Copilot', 'Use a list of 5 items (2/4 answer with a list).',
       'Name who said it: author, expert or organisation (Perplexity).', 'Mercado Municipal in the morning', '2/4 · ChatGPT Search, Perplexity',

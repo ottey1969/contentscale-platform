@@ -139,15 +139,43 @@ test('optional questions outside the main topic stay visible, apart from the FAQ
   assert.match(view.text(v), /Optional questions outside the main topic:\n- Which is the nicest Cape Verde island\?/);
 });
 
-test('the action plan stays in "What to do": max five steps, competitor names removed, also in the copied text', () => {
+test('"What to do": the fixes the checks found first, then the model steps that name something; at most five', () => {
+  // Owner 2026-12-18 ("holle taal"): a check that says "fix" is the first step; generic model steps are left out.
   const b = JSON.parse(JSON.stringify(BRIEF));
   b.action_plan = [{ step: 1, action: 'Create the page.' }, { step: 2, action: 'Add the walking route.' }, { action: '' },
-    { step: 3, action: 'a' }, { step: 4, action: 'b' }, { step: 5, action: 'c' }, { step: 6, action: 'd' }];
+    { step: 3, action: 'Optimize meta tags, H1, and opening passage for target keyword and user intent.' },
+    { step: 4, action: 'a' }, { step: 5, action: 'b' }, { step: 6, action: 'c' }];
   const v = view.build(b, { language: 'en' });
-  assert.deepEqual(v.decision.steps, ['Create the page.', 'Add the walking route.', 'a', 'b', 'c']);
+  assert.deepEqual(v.decision.steps, ['Fix what "Ready for the five AI systems" marks: answer in the first paragraph.',
+    'Create the page.', 'Add the walking route.', 'a', 'b']);
   const txt = view.text(v);
-  assert.ok(txt.indexOf('1. Create the page.') > txt.indexOf('# What to do') && txt.indexOf('1. Create the page.') < txt.indexOf('# Title'));
-  assert.deepEqual(view.build(BRIEF, { language: 'en' }).decision.steps, []);
+  assert.ok(txt.indexOf('2. Create the page.') > txt.indexOf('# What to do') && txt.indexOf('2. Create the page.') < txt.indexOf('# Title'));
+  assert.doesNotMatch(txt, /Optimize meta tags/, 'a generic step is left out');
+  assert.deepEqual(view.build(BRIEF, { language: 'en' }).decision.steps, ['Fix what "Ready for the five AI systems" marks: answer in the first paragraph.']);
+});
+
+test('hollow words in the direct answer make it a fix, named in the check and in "What to do"', () => {
+  const b = JSON.parse(JSON.stringify(BRIEF));
+  b.opening_passage = { direct_answer: 'Things to do in Mindelo, Cape Verde: the vibrant Mercado Municipal, Laginha Beach and a rich tapestry of morna music.' };
+  const v = view.build(b, { language: 'en' });
+  const row = v.ready.find(x => x.check === 'Answer in the first paragraph');
+  assert.equal(row.status, 'fix');
+  assert.match(row.text, /Hollow words: rich tapestry, vibrant — give the concrete place, action or fact instead\./);
+  assert.equal(v.decision.steps[0], 'Fix what "Ready for the five AI systems" marks: answer in the first paragraph.');
+});
+
+test('"What to do" names what the top 10 covers and our plan lacks, and where the combined AI text goes', () => {
+  const merge = require('../src/prewrite-ai-merge.cjs');
+  const b = JSON.parse(JSON.stringify(BRIEF));
+  b.opening_passage = { direct_answer: 'Things to do in Mindelo, Cape Verde: the Mercado Municipal, Laginha Beach and live morna music at night.' };
+  b.competitor_table = [{ rank: 4, what_they_have: 'A list of ferry operators with the daily crossing schedule to Porto Novo.', exact_url: 'https://rank.example/ferry' }];
+  const P = 'Visit the Mercado Municipal in the morning and swim at Laginha Beach after lunch, then hear morna.';
+  b.ai_answer_merge = merge.resolve({ points: [{ point: 'Mercado Municipal in the morning', h2: 'direct_answer', sources: [{ engine: 'perplexity', excerpt: 'Visit the Mercado Municipal in the morning' }] }],
+    merged_text: 'Start at the Mercado Municipal in the morning before the beach.', place: 'direct_answer' },
+    [{ engine: 'perplexity', checked: true, validation_status: 'valid', answer_excerpt: P, source_urls: [] }], b.definitive_outline);
+  const steps = view.build(b, { language: 'en' }).decision.steps;
+  assert.ok(steps.includes('Add the topic from the top 10 that is not in our plan yet (see "Top 10 and our plan").'), JSON.stringify(steps));
+  assert.ok(steps.includes('Place the combined AI text in the direct answer (covers 1 of 1 AI points).'), JSON.stringify(steps));
 });
 
 test('five AI systems: form per system, points with how many systems show them, one combined text and where it goes', () => {

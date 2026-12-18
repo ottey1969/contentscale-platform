@@ -121,6 +121,16 @@ const READY_T = {
     newPage: 'Añade un autor con nombre y cargo o experiencia, y una fecha visible "Actualizado el".', schema: 'En el schema Article del tema o de Rank Math: author (Person) y dateModified. Sin un segundo Article.' }
 };
 const READY = require('./prewrite-ai-readiness.cjs');
+const PLAIN = require('./prewrite-plain-language.cjs');
+// "What to do" as concrete steps from the brief's own checks (owner 2026-12-18: "holle taal").
+const STEP_T = {
+  en: { fixes: 'Fix what "Ready for the five AI systems" marks: §.', hollow: 'Hollow words: § — give the concrete place, action or fact instead.', cover: 'Add the # topics from the top 10 that are not in our plan yet (see "Top 10 and our plan").', cover1: 'Add the topic from the top 10 that is not in our plan yet (see "Top 10 and our plan").',
+    merged: 'Place the combined AI text in § (covers # of % AI points).', direct: 'the direct answer' },
+  nl: { fixes: 'Pas aan wat "Klaar voor de vijf AI-systemen" aangeeft: §.', hollow: 'Holle woorden: § — noem in plaats daarvan de concrete plek, handeling of het feit.', cover: 'Voeg de # onderwerpen uit de top 10 toe die nog niet in ons plan staan (zie "Top 10 en ons plan").', cover1: 'Voeg het onderwerp uit de top 10 toe dat nog niet in ons plan staat (zie "Top 10 en ons plan").',
+    merged: 'Plaats de samengevoegde AI-tekst in § (dekt # van % AI-punten).', direct: 'het directe antwoord' },
+  es: { fixes: 'Corrige lo que marca "Lista para los cinco sistemas de IA": §.', hollow: 'Palabras vacías: § — da en su lugar el lugar, la acción o el dato concreto.', cover: 'Añade los # temas del top 10 que aún no están en nuestro plan (ver "Top 10 y nuestro plan").', cover1: 'Añade el tema del top 10 que aún no está en nuestro plan (ver "Top 10 y nuestro plan").',
+    merged: 'Coloca el texto combinado de IA en § (cubre # de % puntos de IA).', direct: 'la respuesta directa' }
+};
 
 const AI_LABEL = Object.fromEntries(require('./prewrite-ai-merge.cjs').ENGINES.map(e => [e.id, e.label]));
 
@@ -312,6 +322,21 @@ function build(brief, options = {}) {
 
   const ready = readiness(b, READY_T[lang], answer ? answer.text : '');
 
+  // "What to do": the fixes the checks found, what the top 10 covers that the plan lacks, where the combined AI text goes,
+  // then the model's own steps that name something of this page. Generic steps ("optimize meta tags") are left out.
+  const st = STEP_T[lang] || STEP_T.en;
+  // Naming the topic itself (Mindelo, Cape Verde) does not make a step specific.
+  const topic = clean(b.keyword).toLowerCase();
+  const specifics = [...ents.core, ...ents.secondary, ...ents.supporting, ...sections.map(x => x.h2)].filter(x => !topic.includes(clean(x).toLowerCase()));
+  const steps = [];
+  const fixes = ready.filter(x => x.status === 'fix').map(x => x.check.toLowerCase());
+  if (fixes.length) steps.push(st.fixes.replace('§', fixes.join(', ')));
+  const notInPlan = coverage.filter(c => !c.inPlan).length;
+  if (notInPlan) steps.push(notInPlan === 1 ? st.cover1 : st.cover.replace('#', notInPlan));
+  if (ai && ai.merged) steps.push(st.merged.replace('§', ai.merged.place ? '"' + ai.merged.place + '"' : st.direct).replace('#', ai.merged.covered).replace('%', ai.merged.total));
+  for (const x of decision.steps) if (!PLAIN.genericStep(x, specifics) && !steps.some(y => same(y, x))) steps.push(x);
+  decision.steps = steps.slice(0, 5);
+
   return { language: lang, labels: t, aiLabels: AI_T[lang], readyLabels: READY_T[lang], ready, decision, meta, answer, tldr, sections, facts, entities: ents, faq, optionalQuestions, schema, coverage, coverageGaps, opportunities: opps, ai };
 }
 
@@ -368,8 +393,10 @@ function readiness(b, r, answerText) {
   }
   const f = READY.firstParagraph(answerText || b.opening_passage?.direct_answer, keyword);
   if (f) {
+    const empty = PLAIN.hollow(answerText || b.opening_passage?.direct_answer, b.language);
     const parts = [f.words <= 60 ? r.words.replace('#', f.words) : r.wordsLong.replace('#', f.words), f.confirms ? r.confirms : r.notConfirms.replace('§', f.missing.join(', ') || keyword)];
-    rows.push({ check: r.first, status: f.ok ? 'ok' : 'fix', text: parts.join(' · ') });
+    if (empty.length) parts.push((STEP_T[String(b.language || 'en').slice(0, 2)] || STEP_T.en).hollow.replace('§', empty.join(', ')));
+    rows.push({ check: r.first, status: f.ok && !empty.length ? 'ok' : 'fix', text: parts.join(' · ') });
   }
   const sn = READY.snippet(b.meta_package, answerText || b.opening_passage?.direct_answer, keyword);
   if (sn) rows.push({ check: r.snippet, status: sn.ok ? 'ok' : 'fix', text: [sn.titleNames ? r.titleOk : r.titleFix.replace('§', '"' + keyword + '"'), sn.answers ? r.descOk : r.descFix].join(' · ') });

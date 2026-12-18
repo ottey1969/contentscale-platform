@@ -426,7 +426,19 @@
  "action_plan": [
   {
    "step": 1,
-   "action": "Write the page."
+   "action": "Create comprehensive content for the new page 'mindelo cape verde things to do' based on the blueprint, focusing on cultural depth and practical planning."
+  },
+  {
+   "step": 2,
+   "action": "Ensure all claims are factually accurate and supported by the provided evidence or verifiable external sources."
+  },
+  {
+   "step": 3,
+   "action": "Optimize meta tags, H1, and opening passage for target keyword and user intent."
+  },
+  {
+   "step": 4,
+   "action": "Review and refine content for clarity, readability, and citation potential, ensuring unique insights are highlighted."
   }
  ],
  "internal_link_targets": [],
