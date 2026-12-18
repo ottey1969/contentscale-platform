@@ -116,6 +116,19 @@ test('inventory scope, registration advice and A4 output in all report languages
     }
     for(const id of ['scan_start','scan_result','form_start','sign_up']) assert.ok(plan.some(row=>row.includes(id)),id);
     assert.ok(!plan.some(row=>row.includes('purchase')));
+    const tasks=await page.$$eval('#report table',tables=>Array.from(tables[5].tBodies[0].rows,r=>r.innerText));
+    const repair=tasks.find(r=>r.includes('/request-missing'));
+    assert.ok(repair && repair.includes('P1') && repair.includes('Request demo') && repair.includes('#1'),repair);
+    assert.ok(repair.includes({NL:'zonder 404',EN:'without a 404',ES:'sin error 404'}[lang]));
+    assert.ok(tasks.some(r=>r.includes({NL:'één event',EN:'one event',ES:'un evento'}[lang])));
+    const removed=await page.$$eval('#report table',tables=>{
+      const toggle=Array.from(tables[3].tBodies[0].rows).find(r=>r.innerText.includes('HTTP_404')).querySelector('input');
+      toggle.click();
+      const gone=!tables[5].textContent.includes('/request-missing');
+      toggle.click();
+      return gone && tables[5].textContent.includes('/request-missing');
+    });
+    assert.ok(removed);
     const issues=await page.$$eval('.findings tbody tr',rows=>rows.map(row=>row.innerText));
     const broken=issues.find(row=>row.includes('HTTP_404'));
     assert.ok(broken.includes('P1') && broken.includes('#1') && broken.includes('Request demo'),broken);

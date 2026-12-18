@@ -656,8 +656,8 @@
         pages.flatMap((p, i) => (fn(p) ? [ref(i)] : [])).join(', ');
       const actions = new Map();
       const findings = [];
-      const issue = (id, level, area, evidence, how, effort, team) =>
-        findings.push({ id, level, area, evidence, how, effort, team });
+      const issue = (id, level, area, evidence, how, effort, team, location) =>
+        findings.push({ id, level, area, evidence, how, effort, team, location });
       const ux = 'UX',
         analytics = 'Analytics';
       const dev = tr('Techniek|Engineering|Desarrollo');
@@ -879,7 +879,7 @@
           scoped ? 'Controleer de taalkeuze. Test de bestemming in de juiste taal.|Check the language selection. Test the destination in its own language.|Revisa el idioma seleccionado y prueba el destino en su idioma.' :
           missing ? 'Open de bestemming handmatig en controleer de verwijzende links bij een herhaalde fout.|Open the destination manually. Check referring links if the error recurs.|Abre el destino manualmente. Revisa los enlaces de origen si se repite el error.' :
           'Probeer opnieuw in een browser. De scan kon de bereikbaarheid niet vaststellen.|Retry in a browser. The scan could not establish reachability.|Vuelve a probar en un navegador. El análisis no pudo confirmar el acceso.';
-        issue('f'+i,urgent?'P1':scoped?'P3':'P2',f.url,evidence,tr(how),low,scoped?'Content':dev);
+        issue('f'+i,urgent?'P1':scoped?'P3':'P2',f.url,evidence,tr(how),low,scoped?'Content':dev, [source,...labels,f.url].filter(Boolean).join(' · '));
       });
       const tags =
         [...new Set(pages.flatMap((p) => p.tags))].join(', ') || unknown;
@@ -1193,13 +1193,27 @@
           ].filter(Boolean).join(' — '),review
         ]);
       }
-      function impact(f) {
-        if (f.id==='tags' || f.id==='handoff') return tr('Betrouwbare meting|Reliable attribution|Medición fiable');
-        if (f.id.includes('form')) return tr('Formulier afronden|Form completion|Envío del formulario');
-        if (f.id==='trust-context') return tr('Vertrouwen bij de keuze|Confidence in the offer|Confianza en la oferta');
-        if (f.id.endsWith('m')) return tr('Mobiel gebruik|Mobile usability|Uso móvil');
-        if (/^f\d+|partial$/.test(f.id)) return tr('Bereikbaarheid verifiëren|Verify availability|Verificar acceso');
-        return tr('Volgende stap vinden|Finding the next step|Encontrar el siguiente paso');
+      function taskLocation(f) {
+        if (f.location) return f.location;
+        if (f.id==='handoff') return fromRoutes(external);
+        if (f.id==='tags') return tr('Zie meetplan 05|See plan 05|Ver plan 05');
+        return f.area.startsWith('#') ? f.area : f.evidence;
+      }
+      function completion(f) {
+        if (f.id==='tags') return tr('Met toestemming één event per testconversie, nul bij fouten.|With consent, one event per test conversion and none on errors.|Con consentimiento, un evento por conversión de prueba y cero en errores.');
+        if (f.id==='handoff') return tr('De bron blijft herkenbaar tot de bevestiging.|The source is traceable through confirmation.|El origen se conserva hasta la confirmación.');
+        if (f.id.includes('form')) return tr('Na correctie blijft de invoer staan en verschijnt de bevestiging.|After correction, inputs persist and submission shows confirmation.|Tras corregir, se conservan los datos y aparece la confirmación al enviar.');
+        if (f.id==='trust-context') return tr('Het bewijs bij het aanbod is controleerbaar.|Evidence beside the offer can be verified.|La prueba junto a la oferta se puede verificar.');
+        if (f.id.endsWith('m')) return tr('Tekst en knoppen passen zonder horizontaal scrollen.|Text and buttons fit without horizontal scrolling.|Texto y botones caben sin desplazamiento horizontal.');
+        if (f.id.endsWith('partial')) return tr('De volledige pagina is in de browser beoordeeld.|Full page reviewed in the browser.|Página completa revisada en el navegador.');
+        if (f.id.endsWith('h')) return tr('De kop noemt aanbod en doelgroep.|Heading names the offer and audience.|El título identifica la oferta y el público.');
+        if (f.id.endsWith('in')) return tr('Een relevante pagina linkt naar deze URL.|A relevant page links to this URL.|Una página relevante enlaza a esta URL.');
+        if (/^f\d+$/.test(f.id)) {
+          if (f.level==='P1') return tr('De knop opent het juiste doel zonder 404 of 410.|The button reaches its target without a 404 or 410.|El botón llega al destino sin error 404 ni 410.');
+          if (f.level==='P3') return tr('De pagina opent in de bedoelde taal.|Page opens in the intended language.|La página abre en el idioma previsto.');
+          return tr('De bestemming opent of de fout is reproduceerbaar vastgelegd.|Destination loads or a reproducible error is documented.|El destino carga o se documenta un error reproducible.');
+        }
+        return tr('De vervolgstap is zichtbaar en opent de beloofde bestemming.|The next step is visible and reaches the promised destination.|El siguiente paso es visible y lleva al destino anunciado.');
       }
       const tasks = new Map();
       for (const f of findings) {
@@ -1326,12 +1340,15 @@
             add(fields[0],'small',level,'flag '+level);
           }
           if (related) {
+            const locations=add(fields[1],'small','','path');
             const refresh = () => {
               const included = related.filter((f) => !data.omit.includes(f.id));
+              locations.textContent=[...new Set(included.map(taskLocation))].join(', ');
               cells[1] = included
                 .map((f) => 'CRO‑' + (findings.indexOf(f) + 1))
                 .join(', ');
               fields[1].children[0].textContent = cells[1];
+              cells[1] += " " + locations.textContent;
               fields[0].children[0].textContent = included[0]?.level || '—';
               fields[0].children[0].className =
                 'flag ' + (included[0]?.level || '');
@@ -1475,11 +1492,11 @@
       table(
         6,
         'Actieplan|Action plan|Plan de acción',
-        [priority, 'ID', tr('Team|Team|Equipo'), tr('Beoogd effect|Intended outcome|Objetivo'), tr('Actie|Action|Acción')],
+        [priority, tr('ID en locatie|ID and location|ID y ubicación'), tr('Team|Team|Equipo'), tr('Actie|Action|Acción'), tr('Klaar als|Done when|Listo cuando')],
         [...tasks.values()].map((f) => ({
           id: 'task-' + f.id,
           related: f.related,
-          cells: [f.level, '', f.team, impact(f), f.how],
+          cells: [f.level, '', f.team, f.how, completion(f)],
         })),
         'P1 eerst controleren · P2 daarna · P3 opvolging. Prioriteit is een voorstel.|P1 check first · P2 next · P3 follow-up. Priorities are suggested.|P1 revisar primero · P2 después · P3 seguimiento. Prioridades sugeridas.',
       );
