@@ -86,10 +86,15 @@ function websitePage(url, html) {
   function collectType(value) {
     for (const type of [].concat(value || [])) if (typeof type === 'string') schema.add(type.split(/[\/#]/).pop());
   }
+  // Owner 2026-12-18: who wrote the page and when it was updated, as the page itself states it (JSON-LD, meta, <time>).
+  let author = '', modified = '';
+  const nameOf = v => typeof v === 'string' ? v : Array.isArray(v) ? nameOf(v[0]) : v && typeof v === 'object' && typeof v.name === 'string' ? v.name : '';
   function jsonLd(node) {
     if (Array.isArray(node)) return node.forEach(jsonLd);
     if (!node || typeof node !== 'object') return;
     collectType(node['@type']);
+    if (!author && node.author) author = nameOf(node.author);
+    if (!modified && typeof (node.dateModified || node.datePublished) === 'string') modified = node.dateModified || node.datePublished;
     Object.values(node).forEach(jsonLd);
   }
   function visit(node, inForm = false) {
@@ -101,6 +106,12 @@ function websitePage(url, html) {
       }
       return;
     }
+    if (tag === 'meta') {
+      const key = String(a.name || a.property || '').toLowerCase();
+      if (!author && (key === 'author' || key === 'article:author') && a.content && !/^https?:/i.test(a.content)) author = a.content;
+      if (!modified && /^(?:article:modified_time|og:updated_time|article:published_time)$/.test(key) && a.content) modified = a.content;
+    }
+    if (tag === 'time' && !modified && a.datetime) modified = a.datetime;
     if (['nav','footer','style','template','noscript','iframe'].includes(tag) || Object.hasOwn(a, 'hidden') || a['aria-hidden'] === 'true') return;
     if (tag === 'a' && a.href && !a.href.startsWith('#') && links.size < 100) {
       try { links.add(new URL(a.href, url).href); } catch {}
@@ -131,7 +142,8 @@ function websitePage(url, html) {
     else if (!pricePolicy && quote.test(passage)) pricePolicy = { status: 'on_request', passage: passage.trim() };
   }
   return { url, heading, h1, type: tool.test(heading) && ((form && websiteInput) || pairedControls) ? 'interactive_tool' : service.test(heading) ? 'service' : 'content',
-    schema: [...schema], links: [...links], pricing: pricePolicy, text: body.slice(0, 3200) };
+    schema: [...schema], links: [...links], pricing: pricePolicy, text: body.slice(0, 3200),
+    author: String(author).replace(/\s+/g, ' ').trim().slice(0, 120), modified: String(modified).trim().slice(0, 40) };
 }
 
 // Words that say nothing about the subject of a tool question ("¿Qué seo checker gratis analiza el SEO de mi web?").

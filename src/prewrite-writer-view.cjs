@@ -87,6 +87,41 @@ const AI_T = {
     style: { list: 'Usa una lista de # elementos (§ responden con una lista).', who: 'Di quién lo afirma: autor, experto u organización (§).', cite: 'Enlaza las fuentes originales (§ citan fuentes).', all: 'Cubre cada punto de abajo: ningún sistema los muestra todos.' }, perSystem: 'Por sistema de IA', all: 'todos',
     here: 'Los sistemas de IA muestran aquí' }
 };
+// Ready for the five AI systems (owner 2026-12-18): reachable, answer up front, snippet, author and date.
+const READY_T = {
+  en: { title: 'Ready for the five AI systems', ok: 'OK', fix: 'Fix', check: 'Check on publication',
+    reach: 'Reachable', first: 'Answer in the first paragraph', snippet: 'Title and description', trust: 'Author and date',
+    reachNone: 'No website yet: on publication, allow § in robots.txt and in the firewall.',
+    reachAll: 'robots.txt allows all five (§). A firewall can still block them: check its logs.',
+    reachUnread: 'robots.txt could not be read (HTTP #): check that § are allowed.',
+    reachBlocked: 'Blocked: §. Allow it in robots.txt, or that system cannot read the page.', viaBrave: 'Claude searches through Brave, which follows Googlebot',
+    words: '# words', wordsLong: '# words: keep the direct answer within 60.', confirms: 'the first sentence names the question', notConfirms: 'The first sentence misses the question\'s words: §.',
+    titleOk: 'the title names the question', titleFix: 'Put § in the SEO title.', descOk: 'the description already gives the answer', descFix: 'Give the answer itself in the meta description, not only the topic.',
+    author: 'Author: §', noAuthor: 'No author found on the page: add a named author with role or expertise.', date: 'updated §', noDate: 'No date found: show "Updated on" with the date.',
+    newPage: 'Add a named author with role or expertise and a visible "Updated on" date.', schema: 'In the theme\'s or Rank Math\'s Article schema: author (Person) and dateModified. No second Article.' },
+  nl: { title: 'Klaar voor de vijf AI-systemen', ok: 'OK', fix: 'Aanpassen', check: 'Controleren bij publicatie',
+    reach: 'Bereikbaar', first: 'Antwoord in de eerste alinea', snippet: 'Titel en beschrijving', trust: 'Auteur en datum',
+    reachNone: 'Nog geen website: sta bij publicatie § toe in robots.txt en in de firewall.',
+    reachAll: 'robots.txt staat alle vijf toe (§). Een firewall kan ze nog blokkeren: controleer de logs.',
+    reachUnread: 'robots.txt kon niet gelezen worden (HTTP #): controleer of § toegestaan zijn.',
+    reachBlocked: 'Geblokkeerd: §. Sta het toe in robots.txt, anders kan dat systeem de pagina niet lezen.', viaBrave: 'Claude zoekt via Brave, en Brave volgt Googlebot',
+    words: '# woorden', wordsLong: '# woorden: houd het directe antwoord binnen 60.', confirms: 'de eerste zin noemt de vraag', notConfirms: 'De eerste zin mist woorden uit de vraag: §.',
+    titleOk: 'de titel noemt de vraag', titleFix: 'Zet § in de SEO-titel.', descOk: 'de beschrijving geeft het antwoord al', descFix: 'Geef in de metabeschrijving het antwoord zelf, niet alleen het onderwerp.',
+    author: 'Auteur: §', noAuthor: 'Geen auteur gevonden op de pagina: voeg een auteur met naam en functie of expertise toe.', date: 'bijgewerkt §', noDate: 'Geen datum gevonden: toon "Bijgewerkt op" met de datum.',
+    newPage: 'Voeg een auteur met naam en functie of expertise toe, en een zichtbare datum "Bijgewerkt op".', schema: 'In het Article-schema van het thema of Rank Math: author (Person) en dateModified. Geen tweede Article.' },
+  es: { title: 'Lista para los cinco sistemas de IA', ok: 'OK', fix: 'Corregir', check: 'Comprobar al publicar',
+    reach: 'Accesible', first: 'Respuesta en el primer párrafo', snippet: 'Título y descripción', trust: 'Autor y fecha',
+    reachNone: 'Aún sin web: al publicar, permite § en robots.txt y en el firewall.',
+    reachAll: 'robots.txt permite los cinco (§). Un firewall aún puede bloquearlos: revisa sus registros.',
+    reachUnread: 'No se pudo leer robots.txt (HTTP #): comprueba que § estén permitidos.',
+    reachBlocked: 'Bloqueado: §. Permítelo en robots.txt, o ese sistema no puede leer la página.', viaBrave: 'Claude busca a través de Brave, que sigue a Googlebot',
+    words: '# palabras', wordsLong: '# palabras: mantén la respuesta directa en 60.', confirms: 'la primera frase nombra la pregunta', notConfirms: 'A la primera frase le faltan palabras de la pregunta: §.',
+    titleOk: 'el título nombra la pregunta', titleFix: 'Pon § en el título SEO.', descOk: 'la descripción ya da la respuesta', descFix: 'Da la respuesta misma en la meta descripción, no solo el tema.',
+    author: 'Autor: §', noAuthor: 'No se encontró autor en la página: añade un autor con nombre y cargo o experiencia.', date: 'actualizado §', noDate: 'No se encontró fecha: muestra "Actualizado el" con la fecha.',
+    newPage: 'Añade un autor con nombre y cargo o experiencia, y una fecha visible "Actualizado el".', schema: 'En el schema Article del tema o de Rank Math: author (Person) y dateModified. Sin un segundo Article.' }
+};
+const READY = require('./prewrite-ai-readiness.cjs');
+
 const AI_LABEL = Object.fromEntries(require('./prewrite-ai-merge.cjs').ENGINES.map(e => [e.id, e.label]));
 
 const INTENTS = {
@@ -275,7 +310,9 @@ function build(brief, options = {}) {
   const ai = aiSystems(b.ai_answer_merge, AI_T[lang], plain);
   if (ai) for (const p of ai.points) { const sec = sections.find(x => x.h2 === p.place); if (sec) sec.ai.push(p.point + ' (' + p.count + '/' + ai.checked + ')'); }
 
-  return { language: lang, labels: t, aiLabels: AI_T[lang], decision, meta, answer, tldr, sections, facts, entities: ents, faq, optionalQuestions, schema, coverage, coverageGaps, opportunities: opps, ai };
+  const ready = readiness(b, READY_T[lang], answer ? answer.text : '');
+
+  return { language: lang, labels: t, aiLabels: AI_T[lang], readyLabels: READY_T[lang], ready, decision, meta, answer, tldr, sections, facts, entities: ents, faq, optionalQuestions, schema, coverage, coverageGaps, opportunities: opps, ai };
 }
 
 function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } }
@@ -314,6 +351,36 @@ function aiSystems(m, a, plain) {
   return { checked: m.checked, engines, points, style, merged };
 }
 
+// Four checks, each with a status the code decides: ok, fix, or check on publication (nothing to read yet).
+function readiness(b, r, answerText) {
+  const keyword = clean(b.keyword);
+  const ar = b.ai_readiness && typeof b.ai_readiness === 'object' ? b.ai_readiness : null;
+  const indexBots = READY.SYSTEMS.map(s => s.bots[0]).join(', ');
+  const rows = [];
+  const c = ar?.crawlers;
+  if (!ar || !ar.url || !c) rows.push({ check: r.reach, status: 'check', text: r.reachNone.replace('§', indexBots) });
+  else if (c.state === 'unreadable') rows.push({ check: r.reach, status: 'check', text: r.reachUnread.replace('#', c.http_status || '—').replace('§', indexBots) });
+  else {
+    const bad = arr(c.systems).filter(x => x.status !== 'allowed');
+    if (!bad.length) rows.push({ check: r.reach, status: 'ok', text: r.reachAll.replace('§', indexBots) });
+    else rows.push({ check: r.reach, status: 'fix', text: r.reachBlocked.replace('§', bad.map(x => x.label + ' (' + arr(x.bots).filter(y => !y.allowed)
+      .map(y => y.bot + (y.via ? ', ' + r.viaBrave : '') + ': ' + y.rule).join('; ') + ')').join(', ')) });
+  }
+  const f = READY.firstParagraph(answerText || b.opening_passage?.direct_answer, keyword);
+  if (f) {
+    const parts = [f.words <= 60 ? r.words.replace('#', f.words) : r.wordsLong.replace('#', f.words), f.confirms ? r.confirms : r.notConfirms.replace('§', f.missing.join(', ') || keyword)];
+    rows.push({ check: r.first, status: f.ok ? 'ok' : 'fix', text: parts.join(' · ') });
+  }
+  const sn = READY.snippet(b.meta_package, answerText || b.opening_passage?.direct_answer, keyword);
+  if (sn) rows.push({ check: r.snippet, status: sn.ok ? 'ok' : 'fix', text: [sn.titleNames ? r.titleOk : r.titleFix.replace('§', '"' + keyword + '"'), sn.answers ? r.descOk : r.descFix].join(' · ') });
+  const tr = ar?.trust;
+  if (ar?.existing_page && tr) {
+    const ok = tr.author && tr.modified;
+    rows.push({ check: r.trust, status: ok ? 'ok' : 'fix', text: [tr.author ? r.author.replace('§', tr.author) : r.noAuthor, tr.modified ? r.date.replace('§', tr.modified.slice(0, 10)) : r.noDate, r.schema].join(' · ') });
+  } else rows.push({ check: r.trust, status: 'check', text: r.newPage + ' ' + r.schema });
+  return rows;
+}
+
 function text(v) {
   if (!v) return '';
   const t = v.labels, out = [];
@@ -345,6 +412,10 @@ function text(v) {
       out.push('', a.merged + ' ' + (v.ai.merged.place || a.direct) + ':', v.ai.merged.text, a.covered.replace('§', v.ai.merged.covered).replace('#', v.ai.merged.total));
       if (v.ai.merged.missing.length) out.push(a.missing + ': ' + v.ai.merged.missing.join('; '));
     }
+  }
+  if (v.ready && v.ready.length) {
+    const r = v.readyLabels;
+    out.push('', '# ' + r.title, ...v.ready.map(x => '- ' + x.check + ' [' + r[x.status] + ']: ' + x.text));
   }
   if (v.sections.length) {
     out.push('', '# ' + t.plan);

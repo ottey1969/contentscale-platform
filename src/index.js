@@ -62364,9 +62364,10 @@ Return ONLY valid JSON, no markdown, no preamble.
     // Why each H2 and each top opportunity beats the observed results, with checkable passages (owner 2026-12-18).
     const sectionGuide=publicBrief && !publicBrief.growthContext ? require('./prewrite-section-basis.cjs') : null;
     const mergeGuide=sectionGuide ? require('./prewrite-ai-merge.cjs') : null;
+    const readinessGuide=sectionGuide ? require('./prewrite-ai-readiness.cjs') : null;
     const finalPrompt = prompt + '\n\nPRE-PUBLICATION AI WRITING RESEARCH:\n' + _pwbAiWritingPrompt + '\n\nFINAL TREATMENT CONTRACT (supersedes the narrower enum in the JSON example): content_decision.recommended_treatment MUST be one of OPTIMIZE_EXISTING_PAGE, EXPAND_EXISTING_PAGE or CREATE_NEW_PAGE. For OPTIMIZE_EXISTING_PAGE also return preserve_sections and surgical_changes [{"where":"exact current location","change":"focused change","why":"evidence","complete_when":"observable result"}]. For EXPAND_EXISTING_PAGE return preserve_sections and use page_blueprint only for justified additions. Never turn either existing-page mode into a full rewrite.' + '\n\nACTUAL GOOGLE SERP REQUEST SCOPE: '+JSON.stringify({country:_pwbSerpMarket.gl,language:_pwbSerpMarket.hl,requested_location:_pwbSerpLocation||null,location_applied:!!_pwbSerpLocation})+'; observed SERP URLs are from this request, not verified rankings for every city. Do not claim a different locale was searched.'
       + '\n\nWEBSITE AND DECISION EVIDENCE: ' + JSON.stringify(_pwbDecisionEvidence)
-      + clickPrompt + answerRules + (sectionGuide ? sectionGuide.instructions : '') + (mergeGuide ? mergeGuide.instructions : '')
+      + clickPrompt + answerRules + (sectionGuide ? sectionGuide.instructions : '') + (mergeGuide ? mergeGuide.instructions : '') + (readinessGuide ? readinessGuide.instructions : '')
       + _pwbExpert.promptBlock(_pwbExpertInput)
       // Free Growth (owner 2026-12-16): the brief is for the checked page, with what Growth checked and the GRAAF findings.
       + (publicBrief&&publicBrief.growthContext?require('./growth-free/complete-brief.cjs').promptBlock(publicBrief.growthContext, _pwbOwnPages.find(p=>p.url===publicBrief.targetUrl)?.text):'')
@@ -63865,6 +63866,22 @@ ${sourceText}`;
       brief.section_basis=sectionGuide.resolveSections(proposedSections,_sbOutline,top10,compScrapes,_pwbAiResearch?.observations);
       brief.opportunities=sectionGuide.resolveOpportunities(proposedOpportunities,_sbOutline,top10,compScrapes,_pwbAiResearch?.observations);
       brief.ai_answer_merge=mergeGuide.resolve(proposedMerge,_pwbAiResearch?.observations,_sbOutline);
+      // Owner 2026-12-18: can the five AI systems reach the page (the site's own robots.txt), and who wrote it / when updated
+      // (as the own page states it). Research only (no website): nothing to read, the brief says what to check on publication.
+      const _arUrl=(()=>{try{
+        const ex=brief.content_decision?.closest_existing_url;
+        if(/^(EXPAND|OPTIMI[SZ]E)_EXISTING_PAGE$/i.test(String(brief.content_decision?.recommended_treatment||''))&&ex&&_pwbOwnOrigin)return new URL(ex,_pwbOwnOrigin).href;
+        if(_pwbOwnOrigin&&brief.meta_package?.url_slug)return new URL(brief.meta_package.url_slug,_pwbOwnOrigin).href;
+        // No address yet: the site's rules for its root, which hold for a new page unless a path rule says otherwise.
+        if(_pwbOwnOrigin)return _pwbOwnOrigin+'/';
+      }catch{}return '';})();
+      let _arRobots=null;
+      if(_arUrl){
+        try{const r=await require('./growth-public-html-reader.cjs').fetchPublicGrowthHtml(new URL('/robots.txt',_arUrl).href,{allowText:true,redirects:1,limit:100000,timeout:5000});_arRobots={status:r.status,text:r.html};}
+        catch{_arRobots={status:0}}
+      }
+      const _arPage=_arUrl?_pwbOwnPages.find(p=>String(p.url).replace(/\/$/,'')===_arUrl.replace(/\/$/,'')):null;
+      brief.ai_readiness={url:_arUrl||null,crawlers:_arUrl?readinessGuide.crawlerAccess(_arRobots,_arUrl):null,trust:readinessGuide.trust(_arPage),existing_page:!!_arPage};
     }
     delete brief.click_review;
     if(clickReview) brief.click_review=clickReview.report(_schemaTarget?.url,brief);
