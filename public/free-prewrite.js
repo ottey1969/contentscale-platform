@@ -1004,7 +1004,9 @@
             details.push(name + tr(' — search incomplete',' — zoekopdracht onvolledig',' — búsqueda incompleta'));
           } else if (n > 0) {
             const count = data.source_pages_checked;
-            details.push(name + tr(' — pages checked: '+count+', more needed: '+n,' — gecontroleerde pagina’s: '+count+', nog nodig: '+n,' — páginas revisadas: '+count+', se necesitan '+n+' más'));
+            const blocked = Array.isArray(data.not_accessible) ? data.not_accessible.length : 0;
+            details.push(name + tr(' — pages checked: '+count+', more needed: '+n,' — gecontroleerde pagina’s: '+count+', nog nodig: '+n,' — páginas revisadas: '+count+', se necesitan '+n+' más')
+              + (blocked ? tr(' (not accessible, not counted: '+blocked+')',' (niet toegankelijk, niet meegeteld: '+blocked+')',' (no accesibles, no contadas: '+blocked+')') : ''));
           } else if (['source_verification_failed','verification_incomplete'].includes(data.status)) {
             details.push(name + tr(' — verification incomplete',' — controle onvolledig',' — verificación incompleta'));
           }
