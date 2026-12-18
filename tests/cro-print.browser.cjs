@@ -649,3 +649,34 @@ test('Tracking Health distinguishes missing, repeated and invalid events for bot
     assert.match(await check(1,-1,0),/whole numbers/i);
   }
 });
+
+test('Testing and Proof distinguishes before/after from randomised comparisons and rejects invalid counts',async t=>{
+  const browser=await require('puppeteer').launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',args:['--no-sandbox']});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  const workspace=require('../src/cro-workspace.cjs');
+  let dashboard;
+  workspace.register({get(path,guard,handler){
+    if(path==='/owner/cro/dashboard')handler({}, {send:value=>dashboard=value});
+  }},()=>{});
+  await page.evaluateOnNewDocument(()=>localStorage['cro-domains']='["example.org"]');
+  await page.setRequestInterception(true);
+  page.on('request',req=>req.isNavigationRequest()?req.respond({contentType:'text/html',body:req.url().includes('/metrics')?
+    workspace.shell('metrics')+'<h3 id="step-7">Testing</h3>':dashboard}):req.abort());
+  for(const path of ['metrics?site=contentscale.site','cro/dashboard?site=example.org']){
+    await page.goto('https://example.org/owner/'+path+'#step-7');
+    const check=(...args)=>page.$eval('#proofTest',(panel,[mode,...counts])=>{
+      panel.querySelector('select').value=mode;
+      panel.querySelectorAll('input').forEach((el,i)=>{el.value=counts[i]??'';el.dispatchEvent(new Event('input'));});
+      return panel.querySelector('output').textContent;
+    },args);
+    assert.match(await check('before',100,2,200,10),/2%.*5%.*3 percentage points.*caus/i);
+    assert.match(await check('ab',100,2,100,3),/95%.*inconclusive/i);
+    assert.match(await check('ab',1000,100,1000,200),/6[.]89.*higher/i);
+    assert.match(await check('ab',1000,200,1000,100),/lower/i);
+    assert.match(await check('ab',100,0,100,0),/inconclusive/i);
+    assert.match(await check('ab',10,11,20,1),/cannot exceed/i);
+    assert.match(await check('ab',0,0,1,0),/positive/i);
+    assert.match(await check('ab',20,0,30),/enter/i);
+  }
+});
