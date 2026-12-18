@@ -149,3 +149,36 @@ test('the action plan stays in "What to do": max five steps, competitor names re
   assert.ok(txt.indexOf('1. Create the page.') > txt.indexOf('# What to do') && txt.indexOf('1. Create the page.') < txt.indexOf('# Title'));
   assert.deepEqual(view.build(BRIEF, { language: 'en' }).decision.steps, []);
 });
+
+test('five AI systems: form per system, points with how many systems show them, one combined text and where it goes', () => {
+  const merge = require('../src/prewrite-ai-merge.cjs');
+  const o = (engine, a, urls) => ({ engine, checked: true, validation_status: 'valid', answer_excerpt: a, source_urls: urls || [] });
+  const P = 'Top things to do:\n1. Visit the Mercado Municipal in the morning.\n2. Swim at Laginha Beach.\n3. Hear live morna music.\n4. Walk up Monte Verde.\n5. Take the ferry to Santo Antão.\nAccording to travel writer Ana Lopes, carnival is the highlight.';
+  const C = 'Mindelo is best explored on foot: the Mercado Municipal first, Laginha Beach after lunch and live morna music at night.';
+  const b = JSON.parse(JSON.stringify(BRIEF));
+  b.ai_answer_merge = merge.resolve({
+    points: [
+      { point: 'Mercado Municipal in the morning', h2: b.definitive_outline[0].h2, sources: [{ engine: 'perplexity', excerpt: 'Visit the Mercado Municipal in the morning.' }, { engine: 'claude', excerpt: 'the Mercado Municipal first, Laginha Beach after lunch' }] },
+      { point: 'Ferry to Santo Antão', h2: 'direct_answer', sources: [{ engine: 'perplexity', excerpt: 'Take the ferry to Santo Antão.' }] }],
+    attributions: [{ engine: 'perplexity', excerpt: 'According to travel writer Ana Lopes, carnival' }],
+    merged_text: 'Start your day at the Mercado Municipal, then swim and listen to morna; keep a second day for the ferry to Santo Antão.',
+    place: 'direct_answer'
+  }, [o('perplexity', P, ['https://a.example/1', 'https://b.example/2']), o('claude', C)], b.definitive_outline);
+  const v = view.build(b, { language: 'en' });
+  assert.equal(v.ai.checked, 2);
+  assert.deepEqual(v.ai.engines.map(e => [e.label, e.checked, e.form || '']), [['Google AI Overviews / Gemini', false, ''], ['ChatGPT Search', false, ''],
+    ['Perplexity', true, 'Numbered list of 5'], ['Claude', true, 'Prose'], ['Microsoft Copilot', false, '']]);
+  assert.equal(v.ai.engines[2].who, 'According to travel writer Ana Lopes, carnival');
+  assert.deepEqual(v.ai.points.map(p => [p.point, p.count, p.place]), [['Mercado Municipal in the morning', 2, b.definitive_outline[0].h2], ['Ferry to Santo Antão', 1, '']]);
+  assert.ok(v.ai.style.some(x => /list of 5 items \(1\/2 answer with a list\)/.test(x)), JSON.stringify(v.ai.style));
+  assert.ok(v.ai.style.some(x => /Name who said it/.test(x)));
+  assert.ok(!v.ai.style.some(x => /no system shows all/.test(x)), 'Perplexity shows both points');
+  assert.equal(v.ai.merged.covered, 2); assert.equal(v.ai.merged.place, '');
+  assert.deepEqual(v.sections[0].ai, ['Mercado Municipal in the morning (2/2)']);
+  const txt = view.text(v);
+  const at = txt.indexOf('# AI systems');
+  assert.ok(at > txt.indexOf('# TL;DR') && at < txt.indexOf('# H2 plan'), 'after the TL;DR, before the H2 plan');
+  assert.match(txt, /Microsoft Copilot: Not checked/);
+  assert.match(txt, /Combined text: place it in Direct answer:\nStart your day/);
+  assert.equal(view.build(BRIEF, { language: 'en' }).ai, null, 'no captured answers: no AI block');
+});

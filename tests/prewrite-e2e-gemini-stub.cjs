@@ -18,6 +18,7 @@ const TEST_BRIEF = { test_stub: 'TEST reply from the e2e Gemini stub; not a real
   // Owner 2026-12-18: why each H2 and opportunity beats the results; the passage is invented, so the server must drop it.
   section_basis: [{ h2: H2[0], kind: 'observed', why: 'TEST why this section', sources: [{ rank: 1, excerpt: 'TEST passage that no ranking page contains anywhere.' }] }],
   opportunities: [{ saw: 'TEST seen', add: 'TEST added', why: 'TEST reason', h2: H2[1], kind: 'confirmed', sources: [{ rank: 1, excerpt: 'TEST passage that no ranking page contains anywhere.' }] }],
+  ai_answer_merge: { points: [{ point: 'TEST point', h2: H2[0], sources: [{ engine: 'claude', excerpt: 'TEST passage that no AI answer contains anywhere.' }] }], merged_text: 'TEST merged text', place: H2[0] },
   conclusion: { recap: 'TEST recap', recommendation: 'TEST recommendation' }, action_plan: [1, 2, 3].map(i => ({ step: i, action: 'TEST action ' + i })) };
 const livePage = require('../src/growth-public-html-reader.cjs');
 const fetchPublic = livePage.fetchPublicGrowthHtml;

@@ -66,6 +66,29 @@ const T = {
     researchNote: 'Solo investigación: nunca enlazar a estas páginas.', researchTitle: 'Investigación y fuentes'
   }
 };
+// Five AI systems (owner 2026-12-18): what each shows, in which form, and the one text that combines it.
+const AI_T = {
+  en: { title: 'AI systems: what they show and the text that combines it', system: 'System', form: 'Form', words: 'Words', sources: 'Sources', who: 'Names who said it',
+    notChecked: 'Not checked', shapes: { steps: 'Numbered list of #', list: 'Bullet list of #', table: 'Table', prose: 'Prose' },
+    point: 'What they show', shownBy: 'Shown by', place: 'Place in', direct: 'Direct answer', checked: '§ of 5 AI systems checked.',
+    write: 'How to write it', merged: 'Combined text: place it in', covered: 'Covers § of # points.', missing: 'Not yet in the combined text',
+    style: { list: 'Use a list of # items (§ answer with a list).', who: 'Name who said it: author, expert or organisation (§).', cite: 'Link the original sources (§ cite sources).', all: 'Cover every point below: no system shows all of them.' }, perSystem: 'Per AI system', all: 'all',
+    here: 'AI systems show here' },
+  nl: { title: 'AI-systemen: wat ze tonen en de tekst die alles samenvoegt', system: 'Systeem', form: 'Vorm', words: 'Woorden', sources: 'Bronnen', who: 'Noemt wie het zegt',
+    notChecked: 'Niet gecontroleerd', shapes: { steps: 'Genummerde lijst van #', list: 'Opsomming van #', table: 'Tabel', prose: 'Lopende tekst' },
+    point: 'Wat ze tonen', shownBy: 'Getoond door', place: 'Plaatsen in', direct: 'Direct antwoord', checked: '§ van 5 AI-systemen gecontroleerd.',
+    write: 'Zo schrijf je het', merged: 'Samengevoegde tekst: plaats in', covered: 'Dekt § van # punten.', missing: 'Nog niet in de samengevoegde tekst',
+    style: { list: 'Gebruik een lijst van # punten (§ antwoorden met een lijst).', who: 'Noem wie het zegt: auteur, expert of organisatie (§).', cite: 'Link naar de oorspronkelijke bronnen (§ noemen bronnen).', all: 'Behandel elk punt hieronder: geen enkel systeem toont ze allemaal.' }, perSystem: 'Per AI-systeem', all: 'alle',
+    here: 'AI-systemen tonen hier' },
+  es: { title: 'Sistemas de IA: qué muestran y el texto que lo combina', system: 'Sistema', form: 'Forma', words: 'Palabras', sources: 'Fuentes', who: 'Dice quién lo afirma',
+    notChecked: 'No comprobado', shapes: { steps: 'Lista numerada de #', list: 'Lista de #', table: 'Tabla', prose: 'Texto corrido' },
+    point: 'Qué muestran', shownBy: 'Lo muestran', place: 'Colocar en', direct: 'Respuesta directa', checked: '§ de 5 sistemas de IA comprobados.',
+    write: 'Cómo escribirlo', merged: 'Texto combinado: colocar en', covered: 'Cubre § de # puntos.', missing: 'Aún no está en el texto combinado',
+    style: { list: 'Usa una lista de # elementos (§ responden con una lista).', who: 'Di quién lo afirma: autor, experto u organización (§).', cite: 'Enlaza las fuentes originales (§ citan fuentes).', all: 'Cubre cada punto de abajo: ningún sistema los muestra todos.' }, perSystem: 'Por sistema de IA', all: 'todos',
+    here: 'Los sistemas de IA muestran aquí' }
+};
+const AI_LABEL = Object.fromEntries(require('./prewrite-ai-merge.cjs').ENGINES.map(e => [e.id, e.label]));
+
 const INTENTS = {
   en: { informational: 'informational', commercial: 'commercial investigation', transactional: 'transactional', navigational: 'navigational', local: 'local' },
   nl: { informational: 'informatief', commercial: 'commercieel onderzoek', transactional: 'transactioneel', navigational: 'navigatie', local: 'lokaal' },
@@ -100,7 +123,7 @@ function placeIn(text, sections) {
 
 // Research passages: ranking pages and AI answers. Ranking pages are research only (a link to inspect, never to place).
 function refs(sources, competitorUrl) {
-  return arr(sources).map(s => s.engine ? { label: s.engine, excerpt: clean(s.excerpt) }
+  return arr(sources).map(s => s.engine ? { label: AI_LABEL[s.engine] || s.engine, excerpt: clean(s.excerpt) }
     : { label: 'Google #' + s.rank, url: https(s.url) || /^http:\/\//i.test(s.url || '') ? s.url : '', excerpt: clean(s.excerpt), research: competitorUrl(s.url) !== false });
 }
 
@@ -166,7 +189,7 @@ function build(brief, options = {}) {
       h2: plain(h2), write: plain(x?.purpose), cover, quote: plain(x?.citation_hook),
       entities: entityNames.filter(e => e.length > 2 && all.includes(e.toLowerCase())).slice(0, 5),
       basis: sb ? { why: plain(sb.why), kind: sb.kind, sources: refs(sb.sources, competitorUrl), status: statusOf(sb) } : null,
-      opportunity: '', convert: ''
+      opportunity: '', convert: '', ai: []
     };
   }).filter(s => s.h2);
   for (const o of opportunities) { const s = sections.find(x => x.h2 === plain(o.h2)); if (s && !s.opportunity) s.opportunity = plain(o.add); }
@@ -248,7 +271,11 @@ function build(brief, options = {}) {
   // 9. Top opportunities.
   const opps = opportunities.slice(0, 5).map(o => ({ saw: plain(o.saw), add: plain(o.add), why: plain(o.why), h2: plain(o.h2), kind: o.kind, sources: refs(o.sources, competitorUrl), status: statusOf(o) }));
 
-  return { language: lang, labels: t, decision, meta, answer, tldr, sections, facts, entities: ents, faq, optionalQuestions, schema, coverage, coverageGaps, opportunities: opps };
+  // 10. The five AI systems: what each shows, in which form, and one text that combines every point.
+  const ai = aiSystems(b.ai_answer_merge, AI_T[lang], plain);
+  if (ai) for (const p of ai.points) { const sec = sections.find(x => x.h2 === p.place); if (sec) sec.ai.push(p.point + ' (' + p.count + '/' + ai.checked + ')'); }
+
+  return { language: lang, labels: t, aiLabels: AI_T[lang], decision, meta, answer, tldr, sections, facts, entities: ents, faq, optionalQuestions, schema, coverage, coverageGaps, opportunities: opps, ai };
 }
 
 function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } }
@@ -263,6 +290,30 @@ function statusOf(x) {
 }
 
 // The text to copy and download: the same short brief, in reading order. Ranking pages are named as research only.
+function aiSystems(m, a, plain) {
+  if (!m || !Array.isArray(m.engines) || !m.checked) return null;
+  const names = list => list.map(e => AI_LABEL[e] || e);
+  const engines = m.engines.map(e => e.checked ? {
+    label: e.label || AI_LABEL[e.engine], checked: true, form: (a.shapes[e.shape] || a.shapes.prose).replace('#', e.items),
+    words: e.words || 0, sources: e.sources || 0, who: clean(e.attribution), truncated: !!e.truncated
+  } : { label: e.label || AI_LABEL[e.engine], checked: false });
+  const points = arr(m.points).map(p => ({ point: plain(p.point), place: p.h2 === 'direct_answer' ? '' : plain(p.h2), count: arr(p.engines).length,
+    systems: arr(p.engines).length === m.checked ? [] : names(arr(p.engines)), sources: arr(p.sources).map(x => ({ label: AI_LABEL[x.engine] || x.engine, excerpt: clean(x.excerpt) })) })).filter(p => p.point);
+  // How to write it: only what the checked answers actually show.
+  const listed = m.engines.filter(e => e.checked && ['steps', 'list'].includes(e.shape));
+  const who = m.engines.filter(e => e.checked && clean(e.attribution));
+  const cite = m.engines.filter(e => e.checked && e.sources > 0);
+  const style = [];
+  const of = list => list.length + '/' + m.checked;
+  if (listed.length) style.push(a.style.list.replace('#', Math.max(points.length, ...listed.map(e => e.items))).replace('§', of(listed)));
+  if (who.length) style.push(a.style.who.replace('§', names(who.map(e => e.engine)).join(', ')));
+  if (cite.length) style.push(a.style.cite.replace('§', of(cite)));
+  if (points.length > 1 && !m.engines.some(e => e.checked && arr(m.points).every(p => arr(p.engines).includes(e.engine)))) style.push(a.style.all);
+  const merged = m.merged && clean(m.merged.text) ? { text: plain(m.merged.text), place: m.merged.place === 'direct_answer' ? '' : plain(m.merged.place),
+    covered: m.merged.covered || 0, total: points.length, missing: arr(m.merged.missing).map(plain) } : null;
+  return { checked: m.checked, engines, points, style, merged };
+}
+
 function text(v) {
   if (!v) return '';
   const t = v.labels, out = [];
@@ -281,6 +332,20 @@ function text(v) {
     if (v.answer.check) out.push(t.check);
   }
   if (v.tldr.length) out.push('', '# ' + t.tldr, ...v.tldr.map(x => '- ' + x));
+  if (v.ai) {
+    const a = v.aiLabels;
+    out.push('', '# ' + a.title, a.checked.replace('§', v.ai.checked));
+    for (const e of v.ai.engines) out.push('- ' + e.label + ': ' + (e.checked ? e.form + ', ' + e.words + ' ' + a.words.toLowerCase() + ', ' + e.sources + ' ' + a.sources.toLowerCase() + (e.who ? ', ' + a.who.toLowerCase() + ': “' + e.who + '”' : '') : a.notChecked));
+    if (v.ai.style.length) out.push('', a.write + ':', ...v.ai.style.map(x => '- ' + x));
+    if (v.ai.points.length) {
+      out.push('', a.point + ':');
+      for (const p of v.ai.points) out.push('- ' + p.point + ' — ' + a.shownBy.toLowerCase() + ' ' + p.count + '/' + v.ai.checked + ' (' + (p.systems.join(', ') || a.all) + ') → ' + (p.place || a.direct), src(p.sources));
+    }
+    if (v.ai.merged) {
+      out.push('', a.merged + ' ' + (v.ai.merged.place || a.direct) + ':', v.ai.merged.text, a.covered.replace('§', v.ai.merged.covered).replace('#', v.ai.merged.total));
+      if (v.ai.merged.missing.length) out.push(a.missing + ': ' + v.ai.merged.missing.join('; '));
+    }
+  }
   if (v.sections.length) {
     out.push('', '# ' + t.plan);
     v.sections.forEach((s, i) => {
@@ -291,6 +356,7 @@ function text(v) {
       if (s.entities.length) out.push(t.entities + ': ' + s.entities.join(', '));
       if (s.basis) out.push(t.basis + st(s.basis.status) + ': ' + s.basis.why, src(s.basis.sources));
       if (s.opportunity) out.push(t.add + ': ' + s.opportunity);
+      if (s.ai && s.ai.length) out.push(v.aiLabels.here + ': ' + s.ai.join('; '));
       if (s.convert) out.push(t.convertHere + ': ' + s.convert);
     });
   }
