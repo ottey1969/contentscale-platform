@@ -301,9 +301,18 @@
     const ul = document.createElement('ul');
     for (const c of v.decision.conclusions) { const li = addText(ul, 'li', ''); addText(li, 'strong', c.label + ': '); li.append(c.text); badge(li, c.status); }
     if (ul.children.length) box.append(ul);
+    if (v.decision.ranking) addText(box, 'p', v.decision.ranking).className = 'wb-ranking';
     const steps = document.createElement('ol');
     for (const x of v.decision.steps || []) addText(steps, 'li', x);
     if (steps.children.length) box.append(steps);
+    if (v.compete) {
+      // Own pages that compete for the keyword (owner 2026-12-18).
+      head(v.pageLabels.compete);
+      const l = document.createElement('ul');
+      for (const p of v.compete.pages) addText(l, 'li', p.url + (p.rank ? ' (' + v.pageLabels.ranks.replace('§', p.rank) + ')' : ''));
+      box.append(l);
+      if (v.compete.advice) addText(box, 'p', v.compete.advice);
+    }
     if (v.page) {
       // Existing page: what stays and what changes where (Free Growth, owner 2026-12-18).
       const pl = v.pageLabels;
