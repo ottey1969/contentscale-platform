@@ -21,7 +21,9 @@ test('inventory scope, registration advice and A4 output in all report languages
   result.pages.find(p=>p.url.endsWith('/blog/guide')).actions.push({label:'Request estimate',href:target,region:'main',internal:true});
   const missing='https://example.org/request-missing';
   result.pages[0].actions.push({label:'Request demo',href:missing,internal:true});
-  result.failed.push({url:missing,status:'HTTP_404'});
+  result.failed.push({url:missing,status:'HTTP_404'},
+    {url:'https://example.org/slow',status:'FETCH_TIMEOUT'},
+    {url:'https://example.org/es/other',status:'LANGUAGE_SCOPE'});
   const browser = await require('puppeteer').launch({
     executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome',
     args: ['--no-sandbox'],
@@ -106,6 +108,33 @@ test('inventory scope, registration advice and A4 output in all report languages
       EN:['Button copy to test','Separate the two contact routes first','Call for urgent help','Request an estimate','Get my free brief','Add my selection'],
       ES:['Texto de botón para probar','Separa primero las dos vías','Llamar por una urgencia','Pedir presupuesto','Recibir mi brief gratuito','Añadir mi selección']
     }[lang]) assert.ok(text.includes(phrase),phrase);
+    const plan=await page.$$eval('#report table',tables=>Array.from(tables[4].tBodies[0].rows,row=>Array.from(row.cells,c=>c.textContent)));
+    for(const [event,path] of [['add_to_cart','example-0'],['brief_request','/blog/guide'],['generate_lead','/contact'],['phone_click','/contact']]){
+      const rows=plan.filter(row=>row.includes(event));
+      assert.equal(rows.length,1,event);
+      assert.ok(rows[0].includes('#'+(1+result.pages.findIndex(p=>p.url.endsWith(path)))),event);
+    }
+    for(const id of ['scan_start','scan_result','form_start','sign_up']) assert.ok(plan.some(row=>row.includes(id)),id);
+    assert.ok(!plan.some(row=>row.includes('purchase')));
+    const tasks=await page.$$eval('#report table',tables=>Array.from(tables[5].tBodies[0].rows,r=>r.innerText));
+    const repair=tasks.find(r=>r.includes('/request-missing'));
+    assert.ok(repair && repair.includes('P1') && repair.includes('Request demo') && repair.includes('#1'),repair);
+    assert.ok(repair.includes({NL:'zonder 404',EN:'without a 404',ES:'sin error 404'}[lang]));
+    assert.ok(tasks.some(r=>r.includes({NL:'één event',EN:'one event',ES:'un evento'}[lang])));
+    const removed=await page.$$eval('#report table',tables=>{
+      const toggle=Array.from(tables[3].tBodies[0].rows).find(r=>r.innerText.includes('HTTP_404')).querySelector('input');
+      toggle.click();
+      const gone=!tables[5].textContent.includes('/request-missing');
+      toggle.click();
+      return gone && tables[5].textContent.includes('/request-missing');
+    });
+    assert.ok(removed);
+    const issues=await page.$$eval('.findings tbody tr',rows=>rows.map(row=>row.innerText));
+    const broken=issues.find(row=>row.includes('HTTP_404'));
+    assert.ok(broken.includes('P1') && broken.includes('#1') && broken.includes('Request demo'),broken);
+    assert.ok(issues.find(row=>row.includes('FETCH_TIMEOUT')).includes('P2'));
+    assert.ok(issues.find(row=>row.includes('LANGUAGE_SCOPE')).includes('P3'));
+    assert.ok(issues.every(row=>/P[123]/.test(row)));
     const routes=await page.$$eval('.routeCheck',nodes=>nodes.map(n=>n.closest('tr').innerText));
     const estimate=routes.find(r=>r.includes('Request estimate'));
     assert.ok(estimate && estimate.includes('HTML · main'));
@@ -527,4 +556,96 @@ test('Quick Audit recognizes a purchase action inserted by JavaScript in a local
   });
   assert.equal(result.pages[0].strategy.primary,'addCart');
   assert.ok(result.pages[0].strategy.evidence.includes('renderedAction'));
+});
+
+test('local Business Profile uses only matching audit evidence and preserves owner input',async t=>{
+  const browser=await require('puppeteer').launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',args:['--no-sandbox']});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  let html;
+  require('../src/cro-workspace.cjs').register({get(path,guard,handler){
+    if(path==='/owner/cro/dashboard')handler({}, {send:value=>html=value});
+  }},()=>{});
+  await page.setRequestInterception(true);
+  page.on('request',req=>req.isNavigationRequest()?req.respond({contentType:'text/html',body:html}):req.abort());
+  await page.goto('https://example.org/owner/cro/dashboard?site=example.org#step-1');
+  await page.evaluate(()=>{
+    localStorage['cro-domains']='["example.org"]';
+    localStorage['cro-local-example.org-1']=JSON.stringify('Existing note');
+    const audit=(host,model)=>({start:'https://'+host+'/',pages:[{url:'https://'+host+'/offer',strategy:{model,primary:'quote'}}]});
+    localStorage['cs-cro-v1']=JSON.stringify([audit('shop.example.org','shop'),audit('example.org','local')]);
+  });
+  await page.reload();
+  const value=id=>page.$eval('#'+id,e=>e.value);
+  assert.equal(await value('profileModel'),'Local services');
+  assert.ok((await page.$eval('#localCase',e=>e.innerText)).includes('https://example.org/offer'));
+  assert.equal(await page.$eval('#localCase textarea',e=>e.value),'Existing note');
+  assert.equal(await value('profileGoal'),'Qualified quote request received');
+  await page.evaluate(()=>{
+    const rows=JSON.parse(localStorage['cs-cro-v1']);
+    rows[1].pages.push({url:'https://example.org/shop',strategy:{model:'shop',primary:'purchase'}});
+    localStorage['cs-cro-v1']=JSON.stringify(rows);
+  });
+  await page.reload();
+  assert.equal(await value('profileGoal'),'');
+  assert.equal(await value('profileModel'),'');
+  await page.type('#profileModel','Local services');
+  await page.type('#profileGoal','Owner goal');
+  await page.click('#localCase button');
+  await page.evaluate(()=>localStorage.removeItem('cs-cro-v1'));
+  await page.reload();
+  assert.equal(await value('profileGoal'),'Owner goal');
+  assert.equal(await value('profileModel'),'Local services');
+});
+
+test('connected Business Profile previews same-site suggestions and fills only empty fields on request',async t=>{
+  const browser=await require('puppeteer').launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',args:['--no-sandbox']});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  const profile=require('../src/conversion-profile.cjs');
+  const html=require('../src/cro-workspace.cjs').shell('metrics')+
+    profile.render({version:3,profile:{audience:'Owners'}},'nl.contentscale.site','',s=>s)+
+    '<script>window.addEventListener("DOMContentLoaded",'+profile.bindProfile.toString()+')</script>';
+  await page.setRequestInterception(true);
+  page.on('request',req=>req.isNavigationRequest()?req.respond({contentType:'text/html',body:html}):req.abort());
+  await page.evaluateOnNewDocument(()=>{
+    const scan=(host,model,primary)=>({start:'https://'+host+'/',pages:[{url:'https://'+host+'/offer',strategy:{model,primary}}]});
+    localStorage['cs-cro-v1']=JSON.stringify([scan('contentscale.site','shop','purchase'),scan('nl.contentscale.site','saas','activation')]);
+  });
+  await page.goto('https://example.org/owner/metrics?site=nl.contentscale.site#step-1');
+  const values=()=>page.$eval('#profile',f=>[f.elements.model.value,f.elements.primary.value,f.elements.audience.value,f.dataset.version]);
+  assert.deepEqual(await values(),['','','Owners','3']);
+  assert.match(await page.$eval('#profileSuggestion',e=>e.textContent),/nl\.contentscale\.site\/offer/);
+  await page.type('#profile [name=model]','Owner model');
+  await page.click('#profileSuggestion button');
+  assert.deepEqual(await values(),['Owner model','Trial account activated','Owners','3']);
+});
+
+test('Tracking Health distinguishes missing, repeated and invalid events for both project types',async t=>{
+  const browser=await require('puppeteer').launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',args:['--no-sandbox']});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  const workspace=require('../src/cro-workspace.cjs');
+  let dashboard;
+  workspace.register({get(path,guard,handler){
+    if(path==='/owner/cro/dashboard')handler({}, {send:value=>dashboard=value});
+  }},()=>{});
+  await page.evaluateOnNewDocument(()=>localStorage['cro-domains']='["example.org"]');
+  await page.setRequestInterception(true);
+  page.on('request',req=>req.isNavigationRequest()?req.respond({contentType:'text/html',body:req.url().includes('/metrics')?
+    workspace.shell('metrics')+'<details id="step-2"><summary>Tracking</summary></details>':dashboard}):req.abort());
+  for(const path of ['metrics?site=contentscale.site','cro/dashboard?site=example.org']){
+    await page.goto('https://example.org/owner/'+path+'#step-2');
+    const check=(...counts)=>page.$eval('#trackingTest',(panel,values)=>{
+      panel.querySelectorAll('input').forEach((el,i)=>{el.value=values[i]??'';el.dispatchEvent(new Event('input'));});
+      return panel.querySelector('output').textContent;
+    },counts);
+    assert.match(await check(1,1),/incomplete/i);
+    assert.match(await check(1,2,0),/duplicate/i);
+    assert.match(await check(1,0,0),/missing/i);
+    assert.match(await check(0,1,0),/no confirmed/i);
+    assert.match(await check(2,2,1),/duplicate.*duplicate.*failed attempt/i);
+    assert.match(await check(1,1,0),/match for this test/i);
+    assert.match(await check(1,-1,0),/whole numbers/i);
+  }
 });
