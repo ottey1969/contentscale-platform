@@ -63860,9 +63860,27 @@ ${sourceText}`;
             const _raw=((_rr.data.candidates||[])[0]&&((_rr.data.candidates[0].content||{}).parts||[]).map(x=>x&&x.text||'').join(''))||'';
             const _obj=extractJsonFromText(_raw)||{};
             const _paaRejected=[];
-            const additions=recovery.mergeAnswers([],_open,_obj.paa_questions,context,sources,_pwbSerpMarket.hl,_paaRejected);
+            let additions=recovery.mergeAnswers([],_open,_obj.paa_questions,context,sources,_pwbSerpMarket.hl,_paaRejected);
+            // Owner 2026-12-18: one retry for a question whose support was paraphrased ("Is Mindelo worth visiting?"): the
+            // support must now be copied word for word from a passage. Still unsupported: the question stays unanswered.
+            const _paaRetryIds=[...new Set(_paaRejected.filter(r=>r.reason==='support_not_found'||r.reason==='no_answer').map(r=>_open.indexOf(r.q)+1).filter(i=>i>0))];
+            let _paaRetry=null;
+            const _paaQuestionsPart='\nQUESTIONS:\n'+JSON.stringify(_open.map((q,i)=>({id:i+1,q})));
+            if(_paaRetryIds.length&&_prompt.includes(_paaQuestionsPart)&&!_pwbSkipForBudget('paa_answers_retry')){
+              const _rPrompt=_prompt.replace(_paaQuestionsPart,'\nQUESTIONS:\n'+JSON.stringify(_paaRetryIds.map(id=>({id,q:_open[id-1]}))))
+                .replace(' Omit unsupported questions.',' Omit unsupported questions. RETRY: copy the support of each answer character for character (same words, same order) from one SOURCE PASSAGE with the same id or from one BRIEF CONTEXT value; never paraphrase, shorten or join passages inside the support. If no passage supports an answer, omit the question.');
+              const _r0=Date.now(),_r2=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:_langPrefix(language)+_rPrompt}]}],generationConfig:{temperature:0,maxOutputTokens:1200,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}},'gemini-2.5-flash-lite','gemini-2.5-flash-lite',2,false);
+              if(_r2&&_r2.ok){
+                _pwbRecordUsage('paa_answers_retry',_r2.modelUsed||'gemini-2.5-flash-lite',_r2.data,{prompt_chars:_rPrompt.length,max_output_tokens:1200,elapsed_ms:Date.now()-_r0});
+                const _obj2=extractJsonFromText(((_r2.data.candidates||[])[0]&&((_r2.data.candidates[0].content||{}).parts||[]).map(x=>x&&x.text||'').join(''))||'')||{};
+                const _rej2=[];
+                const _more=recovery.mergeAnswers([],_open,(Array.isArray(_obj2.paa_questions)?_obj2.paa_questions:[]).filter(x=>_paaRetryIds.includes(x&&x.id)),context,sources,_pwbSerpMarket.hl,_rej2).filter(x=>!additions.some(y=>y.q===x.q));
+                additions=additions.concat(_more);
+                _paaRetry={asked:_paaRetryIds.length,answered:_more.length,rejected:_rej2.slice(0,10)};
+              }else _paaRetry={asked:_paaRetryIds.length,answered:0,rejected:[],error:'unavailable'};
+            }
             // Owner 2026-12-18: why a People Also Ask answer was dropped, so a missing answer can be explained.
-            brief.paa_fill_review={asked:_open.length,answered:additions.length,rejected:_paaRejected.slice(0,10)};
+            brief.paa_fill_review={asked:_open.length,answered:additions.length,rejected:_paaRejected.filter(r=>!additions.some(x=>x.q===r.q)).slice(0,10),retry:_paaRetry};
             brief.paa_source_review=(direct.length?brief.paa_source_review:[]).concat(additions.flatMap(x=>
               (x.references || (x.source_url?[{url:x.source_url,excerpt:x.source_excerpt}]:[]))
                 .map(ref=>({question:x.q,...ref}))));
