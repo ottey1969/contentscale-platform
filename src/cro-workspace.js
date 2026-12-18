@@ -138,6 +138,62 @@ window.addEventListener('DOMContentLoaded',()=>{
       ["The campaign may have changed who visited. Compare similar groups before crediting the optimisation.", "(2.5 − 1.8) ÷ 1.8 × 100 ≈ 39% is the observed relative lift. It cannot guarantee future results."]]
   ];
   if(mode==='metrics'&&$('step-4'))$('step-4').after(funnelCalculator(false,site));
+  function proofTest(){
+    const box=document.createElement('fieldset');
+    box.id='proofTest';
+    box.style.cssText='min-width:0;margin:14px 0;border:1px solid #bed7da;border-radius:10px';
+    box.innerHTML='<legend>Compare confirmed conversions</legend>'+
+      '<label>Study design <select><option value="before">Before and after</option><option value="ab">Randomised A/B test</option></select></label>'+
+      '<p>Use the same goal and follow-up time. Count each eligible user once per group. For A/B, use independent groups, one planned outcome and a fixed end date. Enter totals only.</p>';
+    const design=box.querySelector('select');
+    const output=document.createElement('output');
+    output.style.display='block';
+    const fields=['Eligible users','Users who converted','Eligible users','Users who converted'].map(title=>{
+      const row=document.createElement('label');
+      row.style.cssText='display:block;margin:10px 0';
+      const input=document.createElement('input');
+      input.inputMode='numeric';
+      input.style.cssText='width:7em;padding:6px;font:inherit';
+      const group=document.createElement('span');
+      row.append(input,' ',group,' · '+title);
+      box.append(row);
+      input.oninput=update;
+      return {group,input};
+    });
+    // Wilson limits for each independent proportion, combined with Newcombe method 10.
+    function limits(p,n){
+      const z=1.95996398454, k=z*z/n;
+      const centre=(p+k/2)/(1+k);
+      const half=z*Math.sqrt((p*(1-p)+k/4)/n)/(1+k);
+      return [centre-half,centre+half];
+    }
+    function compare(){
+      const values=fields.map(f=>f.input.value.trim());
+      if(values.includes(''))return 'Enter all four counts. Use zero for no conversions.';
+      if(values.some(v=>!/^\d+$/.test(v)||!Number.isSafeInteger(Number(v))))return 'Use non-negative whole numbers.';
+      const [n,x,m,y]=values.map(Number);
+      if(!n||!m)return 'Both groups need a positive number of eligible users.';
+      if(x>n||y>m)return 'Converted users cannot exceed eligible users.';
+      const a=x/n,b=y/m,d=b-a;
+      const fmt=v=>Number((100*v).toFixed(2)).toString();
+      const result=x+'/'+n+' ('+fmt(a)+'%) → '+y+'/'+m+' ('+fmt(b)+'%). Change · '+fmt(d)+' percentage points. ';
+      if(design.value!=='ab')return result+'Before and after only. Traffic mix or timing could cause the change.';
+      const [al,au]=limits(a,n),[bl,bu]=limits(b,m);
+      const lo=d-Math.hypot(b-bl,au-a),hi=d+Math.hypot(bu-b,a-al);
+      const verdict=Number(fmt(lo))>0?'Variant higher':Number(fmt(hi))<0?'Variant lower':'Inconclusive';
+      return result+'95% confidence interval · '+fmt(lo)+' to '+fmt(hi)+' percentage points. '+verdict+'. Check the planned success criterion and lead or order quality.';
+    }
+    function update(){
+      const ab=design.value==='ab';
+      fields.forEach(({group},i)=>group.textContent=i<2?(ab?'Control':'Before'):(ab?'Variant':'After'));
+      output.textContent=compare();
+    }
+    design.onchange=update;
+    box.append(output);
+    update();
+    return box;
+  }
+  if(mode==='metrics'&&$('step-7'))$('step-7').after(proofTest());
   function trackingTest(goal){
     const box=document.createElement('fieldset');
     box.id='trackingTest';
@@ -296,6 +352,7 @@ window.addEventListener('DOMContentLoaded',()=>{
       section.querySelector('p').textContent=['','Who is your audience and what counts as a conversion?','How will you validate tracking and check for duplicate events?','Which search query matches the landing page?','Which steps connect a visit to confirmation?','Which click patterns will you investigate?','Which hypothesis will you test first and why?','How will you measure the impact of the change?'][i];
       const key='cro-local-'+site+'-'+i;
       section.querySelector('textarea').value=read(key,'');
+      if(i===7)section.querySelector('label').before(proofTest());
       if(i===2)section.querySelector('label').before(trackingTest(read('cro-profile-v1-'+site,{})?.Goal));
       if(i===4)section.append(funnelCalculator(false,site));
       const saveProfile=i===1?businessProfile(section):()=>true;
