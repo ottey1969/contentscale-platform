@@ -196,3 +196,52 @@ test('the country is a list of named countries, with the search language explain
     assert.match(page, /<p class="note search-language-note">/);
   }
 });
+
+// Owner 2026-12-18: "Gemini kan ook automatisch". An empty Google answer is fetched like Perplexity: the AI Overview when
+// Google shows one and its text can be read, otherwise Gemini with Google Search. A pasted answer, or "no AI Overview"
+// chosen by hand, is never replaced.
+test('the Google / Gemini answer is fetched automatically when none was pasted, next to Perplexity', async () => {
+  const calls = [];
+  const fetchAnswer = async (engine, q, opt) => { calls.push({ engine, q, language: opt.language, country: opt.country });
+    return engine === 'google_aio' ? { status: 'SUCCESS', google_source: 'gemini', provider: 'Gemini with Google Search (gemini-2.5-flash)', text: 'ANSWER: Gemini antwoord.\n\nRESOURCES:\nhttps://g.example/' }
+      : { status: 'SUCCESS', provider: 'Perplexity API (sonar)', text: 'ANSWER: Perplexity antwoord.\n\nRESOURCES:\nhttps://p.example/' }; };
+  const env = { PERPLEXITY_API_KEY: 'k', GEMINI_API_KEY: 'g' };
+  const both = await fp.withAutomaticAnswers({ ai_question: 'Romantische AI-chat', perplexity: '', google_aio: '' }, { keyword: 'romantische ai chat', region: 'nl', language: 'en', env, fetchAiAnswer: fetchAnswer });
+  assert.deepEqual(calls.map(c => [c.engine, c.q, c.language, c.country]).sort(), [['google_aio', 'Romantische AI-chat', 'nl', 'nl'], ['perplexity', 'Romantische AI-chat', 'nl', 'nl']]);
+  assert.match(both.google_aio, /Gemini antwoord/); assert.equal(both.google_source, 'gemini');
+  assert.match(both.perplexity, /Perplexity antwoord/);
+  assert.deepEqual(both.automatic, { perplexity: 'Perplexity API (sonar)', google_aio: 'Gemini with Google Search (gemini-2.5-flash)' }, 'labelled as fetched, not pasted');
+  // The real AI Overview keeps its own source.
+  const aio = await fp.withGoogleAnswer({ google_aio: '' }, { keyword: 'x', region: 'us', env, fetchAiAnswer: async () => ({ status: 'SUCCESS', google_source: 'ai_overview', provider: 'Google AI Overview (Serper.dev)', text: 'ANSWER: AIO.' }) });
+  assert.equal(aio.google_source, 'ai_overview');
+  // Pasted, "no AI Overview" chosen by hand, no key, or a failed fetch: nothing changes.
+  calls.length = 0;
+  assert.equal((await fp.withGoogleAnswer({ google_aio: 'pasted', google_source: 'ai_overview' }, { keyword: 'x', region: 'nl', env, fetchAiAnswer: fetchAnswer })).google_aio, 'pasted');
+  assert.equal((await fp.withGoogleAnswer({ google_aio: '', google_source: 'no_ai_overview' }, { keyword: 'x', region: 'nl', env, fetchAiAnswer: fetchAnswer })).google_source, 'no_ai_overview');
+  assert.equal((await fp.withGoogleAnswer({ google_aio: '' }, { keyword: 'x', region: 'nl', env: {}, fetchAiAnswer: fetchAnswer })).google_aio, '');
+  assert.equal(calls.length, 0);
+  assert.equal((await fp.withGoogleAnswer({ google_aio: '' }, { keyword: 'x', region: 'nl', env, fetchAiAnswer: async () => { throw Error('down'); } })).google_aio, '');
+  assert.deepEqual(fp.aiChecked({}, env), ['google_aio', 'perplexity'], 'the progress names both');
+  assert.deepEqual(fp.aiChecked({ google_source: 'no_ai_overview' }, env), ['perplexity']);
+});
+
+test('a fetched Google or Perplexity answer is recorded as fetched via API, a pasted one as manual', () => {
+  const br = require('../src/prewrite-brief-research.cjs');
+  const answer = engine => 'ANSWER:\nMindelo is the cultural capital of Cape Verde, with live morna music, the Mercado Municipal and Laginha Beach (' + engine + ').\n\nRESOURCES:\nhttps://a.example/page';
+  const run = automatic => br.researchForRequest({ keyword: 'mindelo cape verde things to do', language: 'en', region: 'us', automatic,
+    manualAi: { google_aio: answer('google'), chatgpt: '', perplexity: answer('perplexity'), claude: '', copilot: '' }, perplexityEvidenceText: answer('perplexity'), rejected: {}, googleSource: 'gemini' }).research;
+  const src = (r, e) => r.observations.find(o => o.engine === e).answer_source;
+  const fetched = run({ google_aio: 'Gemini with Google Search (gemini-2.5-flash)', perplexity: 'Perplexity API (sonar)' });
+  assert.equal(src(fetched, 'google'), 'automatic fallback'); assert.equal(src(fetched, 'perplexity'), 'automatic fallback');
+  const pasted = run({});
+  assert.equal(src(pasted, 'google'), 'manual'); assert.equal(src(pasted, 'perplexity'), 'manual');
+});
+
+test('the generator labels fetched answers as fetched and passes that to the research', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../src/index.js'), 'utf8');
+  assert.match(src, /Object\.defineProperty\(_manualAi,'automatic',\{value:_manualAiAuto,enumerable:false\}\)/);
+  assert.match(src, /_manualAiAuto\.google_aio \? 'automatic, fetched via API \('/);
+  assert.match(src, /Perplexity and Google AIO \/ Gemini have an automatic fallback/);
+  const fp2 = require('fs').readFileSync(require('path').join(__dirname, '../src/free-prewrite.cjs'), 'utf8');
+  assert.equal((fp2.match(/await withAutomaticAnswers\(/g) || []).length, 2, 'both free brief paths fetch both');
+});

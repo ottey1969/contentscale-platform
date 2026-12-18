@@ -61954,6 +61954,10 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
     // Validation contract: only an actual answer to this keyword is AI answer research. A prompt echo, placeholder or
     // unrelated text is removed here, before anything counts or uses it, and reported in the saved research.
     const _manualAiGoogleSource=_prewriteBriefResearch.googleSourceOf(_manualAiRaw.google_source);
+    // Answers the free brief fetched itself (owner 2026-12-18): engine → provider. Labelled as fetched, never as pasted.
+    const _manualAiAuto=_manualAiRaw.automatic&&typeof _manualAiRaw.automatic==='object'?Object.fromEntries(Object.entries(_manualAiRaw.automatic).filter(([k,v])=>['google_aio','perplexity'].includes(k)&&typeof v==='string').map(([k,v])=>[k,v.replace(/[\u0000-\u001f<>]/g,' ').slice(0,120)])):{};
+    // Read by researchForRequest; not enumerable, so the answer texts stay the only own keys of _manualAi.
+    Object.defineProperty(_manualAi,'automatic',{value:_manualAiAuto,enumerable:false});
     // The customer question the owner asked the AI systems (owner 2026-11-12: a real search question, not the bare keyword).
     const _pwbAiQuestion=_prewriteBriefResearch.questionFromRequest(_manualAiRaw);
     const _manualAiRejected=_prewriteBriefResearch.screenManualAnswers(_manualAi,keyword,_manualAiGoogleSource,_pwbAiQuestion&&_pwbAiQuestion.text);
@@ -62226,13 +62230,13 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
     // an ordinary word there ("ranked", "progress") is no competitor name in a sentence (owner 2026-12-16).
     const _pwbOrdinaryText=[...compScrapes.map(x=>x&&x.text),..._pwbOwnPages.map(p=>p&&p.text),...Object.values(_manualAi),_perplexityEvidenceText].filter(x=>typeof x==='string'&&x).join('\n').slice(0,400000);
     const aiSystemsBlock = `5 AI ANSWER RESEARCH — PRE-PUBLICATION WRITING INPUT. MANUAL INPUT IS PRIMARY. NEVER SIMULATE ANOTHER AI SYSTEM.
-Google AIO / Gemini [${_manualAi.google_aio ? 'manual paste, origin not verified · source: ' + (_manualAiGoogleSource==='gemini'?'Gemini':_manualAiGoogleSource==='ai_overview'?'Google AI Overview':'not recorded') : (_manualAiGoogleSource==='no_ai_overview' ? 'NO AI OVERVIEW SHOWN (checked; not an AI answer)' : 'NOT CHECKED')}]:
+Google AIO / Gemini [${_manualAi.google_aio ? (_manualAiAuto.google_aio ? 'automatic, fetched via API (' + _manualAiAuto.google_aio + ')' : 'manual paste, origin not verified') + ' · source: ' + (_manualAiGoogleSource==='gemini'?'Gemini':_manualAiGoogleSource==='ai_overview'?'Google AI Overview':'not recorded') : (_manualAiGoogleSource==='no_ai_overview' ? 'NO AI OVERVIEW SHOWN (checked; not an AI answer)' : 'NOT CHECKED')}]:
 ${_manualAi.google_aio || (_manualAiGoogleSource==='no_ai_overview' ? 'No AI Overview was shown for this query. Gemini was not researched. Do not invent a Google answer.' : 'NOT CHECKED')}
 
 ChatGPT Search [${_manualAi.chatgpt ? 'manual paste, origin not verified' : 'NOT CHECKED'}]:
 ${_manualAi.chatgpt || 'NOT CHECKED'}
 
-Perplexity [${_perplexityEvidenceSource==='manual'?'manual paste, origin not verified':_perplexityEvidenceSource==='automatic fallback'?'automatic fallback, fetched via API':_perplexityEvidenceSource}]:
+Perplexity [${_perplexityEvidenceSource==='manual'?(_manualAiAuto.perplexity?'automatic, fetched via API ('+_manualAiAuto.perplexity+')':'manual paste, origin not verified'):_perplexityEvidenceSource==='automatic fallback'?'automatic fallback, fetched via API':_perplexityEvidenceSource}]:
 ${_perplexityEvidenceText || 'NOT CHECKED'}
 ${(!_manualAi.perplexity && perplexity.checked && Array.isArray(perplexity.cited_domains) && perplexity.cited_domains.length) ? 'Automatic fallback cited domains: ' + perplexity.cited_domains.join(', ') : ''}
 
@@ -62244,7 +62248,7 @@ ${_manualAi.copilot || 'NOT CHECKED'}
 
 RULES:
 - Manual evidence always overrides automatic fallback.
-- Only Perplexity currently has an automatic fallback.
+- Perplexity and Google AIO / Gemini have an automatic fallback (labelled above); the others are checked only when pasted.
 - Empty manual Google/ChatGPT/Claude/Copilot means NOT CHECKED.
 - Never infer recommendation, mention, domain citation or exact-page citation without evidence.
 - Preserve EVERY exact HTTPS URL present in the evidence.
