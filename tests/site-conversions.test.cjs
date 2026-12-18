@@ -340,3 +340,42 @@ test('Recommendations use current evidence, isolate cached Clarity and prioritis
   assert.equal(calls,1);
   assert.match(await render({},{}),/No evidence-based priority/);
 });
+
+test('CRO snapshots require owner consent, encrypt text, expire and support revocation',async()=>{
+  const app=express(), key='x'.repeat(32),exp=String(Date.now()+60000);
+  const cookie='gf_admin='+exp+'.'+require('../src/owner-session.cjs').sign(key,exp);
+  let row;
+  const pool={query:async(sql,args)=>{
+    if(sql.startsWith('INSERT INTO cs_cro_shares')){
+      row={site:args[0],digest:args[1],payload:args[2],expires:new Date(Date.now()+3600000)};
+      return {rows:[row]};
+    }
+    if(sql.startsWith('DELETE FROM cs_cro_shares WHERE site')&&row?.digest===args[1])row=null;
+    if(sql.startsWith('SELECT')){
+      assert.match(sql,/expires > now\(\)/);
+      return {rows:row&&row.expires>Date.now()&&[row.site,row.digest].includes(args[0])?[row]:[]};
+    }
+    return {rows:[]};
+  }};
+  require('../src/owner-metrics.cjs').register(app,pool,key);
+  const api='/api/owner/cro-share';
+  const call=body=>request(app).post(api).set('Cookie',cookie).set('Sec-Fetch-Site','same-origin').set('X-CS-Share','1').send({site:'example.org',...body});
+  await request(app).post(api).send({}).expect(404);
+  await request(app).post(api).set('Cookie',cookie).send({}).expect(403);
+  await call({op:'create',text:'name@example.org'}).expect(400);
+  const made=(await call({op:'create',text:'Form starts 42'}).expect(200)).body;
+  assert.doesNotMatch(JSON.stringify(row),/Form starts/);
+  assert.match(made.path,/^\/cro-share\/[\da-f]{64}$/);
+  const view=await request(app).get(made.path).expect(200);
+  assert.match(view.headers['cache-control'],/no-store/);
+  assert.match(view.headers['content-type'],/text\/plain/);
+  assert.match(view.text,/Form starts 42/);
+  const active=(await call({op:'status'})).body;
+  assert.equal(active.digest,row.digest);
+  assert.ok(!active.path&&!active.payload);
+  row.expires=new Date(0);
+  await request(app).get(made.path).expect(404);
+  row.expires=new Date(Date.now()+60000);
+  await call({op:'revoke',digest:active.digest}).expect(200);
+  await request(app).get(made.path).expect(404);
+});
