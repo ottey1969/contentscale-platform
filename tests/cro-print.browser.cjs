@@ -95,6 +95,11 @@ test('inventory scope, registration advice and A4 output in all report languages
     assert.equal(await page.$eval('.landingChecks',e=>getComputedStyle(e).display),'none');
     const text = await page.$eval('#report',e=>e.innerText);
     assert.ok(text.includes({NL:'taal van de scanner',EN:'scanner language',ES:'idioma del escáner'}[lang]));
+    for(const phrase of {
+      NL:['Knoptekst om te testen','Splits eerst de twee contactroutes','Bel bij spoed','Vraag een offerte aan','Ontvang mijn gratis brief','Voeg mijn keuze toe'],
+      EN:['Button copy to test','Separate the two contact routes first','Call for urgent help','Request an estimate','Get my free brief','Add my selection'],
+      ES:['Texto de botón para probar','Separa primero las dos vías','Llamar por una urgencia','Pedir presupuesto','Recibir mi brief gratuito','Añadir mi selección']
+    }[lang]) assert.ok(text.includes(phrase),phrase);
     assert.ok(text.includes('JSON-LD ·') && text.includes(lang==='EN'?'10.50':'10,50'));
     assert.ok(text.includes({NL:'Mogelijke keuzestress',EN:'Possible choice overload',ES:'Posible exceso de opciones'}[lang]));
     assert.ok(text.includes({NL:'Koffieaankopen',EN:'Coffee purchases',ES:'Compras de café'}[lang]));
