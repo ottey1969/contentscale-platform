@@ -138,11 +138,9 @@ window.addEventListener('DOMContentLoaded',()=>{
       ["The campaign may have changed who visited. Compare similar groups before crediting the optimisation.", "(2.5 − 1.8) ÷ 1.8 × 100 ≈ 39% is the observed relative lift. It cannot guarantee future results."]]
   ];
   if(mode==='metrics'&&$('step-4'))$('step-4').after(funnelCalculator(false,site));
-  function businessProfile(section){
-    const key='cro-profile-v1-'+site;
-    const saved=read(key,null);
+  function auditSuggestion(host){
     const sameHost=url=>{
-      try {const u=new URL(url);return u.protocol==='https:' && u.host===site;}
+      try {const u=new URL(url);return u.protocol==='https:' && u.host===host;}
       catch{return false;}
     };
     const audits=read('cs-cro-v1',[]);
@@ -157,15 +155,54 @@ window.addEventListener('DOMContentLoaded',()=>{
       ['purchase','Order confirmed']]);
     const goal=model&&unique(evidence.map(p=>p.strategy.intent==='mixed'?'mixed':p.strategy.primary).filter(Boolean));
     const source=evidence.find(p=>goals.has(goal)&&p.strategy.primary===goal)||evidence[0];
+    return {model:models.get(model),primary:goals.get(goal),source:source?.url,mixed:!!evidence.length&&!model};
+  }
+  function connectedProfile(form){
+    const host=form.dataset.site;
+    if(!configured.has(host))return;
+    const suggestion=auditSuggestion(host);
+    if(!suggestion.source)return;
+    const panel=document.createElement('div');
+    panel.id='profileSuggestion';
+    panel.style.overflowWrap='anywhere';
+    const summary=document.createElement('p');
+    summary.textContent=suggestion.mixed?'Quick Audit found multiple business models. Choose the main one for this project.':
+      ['Quick Audit',suggestion.model,suggestion.primary,suggestion.source].filter(Boolean).join(' · ');
+    panel.append(summary);
+    form.before(panel);
+    const empty=()=>['model','primary'].filter(name=>suggestion[name]&&!form.elements[name].value.trim());
+    if(!empty().length)return;
+    const apply=document.createElement('button');
+    apply.type='button';
+    apply.textContent='Use suggestions in empty fields';
+    const status=document.createElement('span');
+    status.setAttribute('role','status');
+    apply.onclick=()=>{
+      const names=empty();
+      for(const name of names){
+        const field=form.elements[name];
+        field.value=suggestion[name];
+        field.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+      status.textContent=names.length?' Review the changes, then save the profile.':' All suggested fields already have values.';
+      apply.disabled=true;
+    };
+    panel.append(apply,status);
+  }
+  if(mode==='metrics'&&$('profile'))connectedProfile($('profile'));
+  function businessProfile(section){
+    const key='cro-profile-v1-'+site;
+    const saved=read(key,null);
+    const {model,primary,source,mixed}=auditSuggestion(site);
     const panel=document.createElement('fieldset');
     panel.innerHTML='<legend>Business Profile</legend><p></p>';
     panel.querySelector('p').textContent=model?
-      'Quick Audit · '+models.get(model)+' · '+source.url+(saved?' · Showing your saved profile.':' · Review suggestions before saving.'):
-      evidence.length?'Multiple business models found. Choose the main one for this project.':'Enter your own details or save a Quick Audit for this domain.';
+      'Quick Audit · '+model+' · '+source+(saved?' · Showing your saved profile.':' · Review suggestions before saving.'):
+      mixed?'Multiple business models found. Choose the main one for this project.':'Enter your own details or save a Quick Audit for this domain.';
     const fields={};
     for(const [name,label,suggestion] of [
-      ['Model','Business model',models.get(model)],['Audience','Who is the offer for?'],
-      ['Goal','Primary conversion',goals.get(goal)],['Proof','What qualifies and where is it confirmed?']
+      ['Model','Business model',model],['Audience','Who is the offer for?'],
+      ['Goal','Primary conversion',primary],['Proof','What qualifies and where is it confirmed?']
     ]){
       const row=document.createElement('label');
       row.style.display='block';
