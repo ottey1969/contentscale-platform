@@ -62369,9 +62369,10 @@ Return ONLY valid JSON, no markdown, no preamble.
     const sectionGuide=publicBrief && !publicBrief.growthContext ? require('./prewrite-section-basis.cjs') : null;
     const mergeGuide=sectionGuide ? require('./prewrite-ai-merge.cjs') : null;
     const readinessGuide=sectionGuide ? require('./prewrite-ai-readiness.cjs') : null;
+    const plainGuide=sectionGuide ? require('./prewrite-plain-language.cjs') : null;
     const finalPrompt = prompt + '\n\nPRE-PUBLICATION AI WRITING RESEARCH:\n' + _pwbAiWritingPrompt + '\n\nFINAL TREATMENT CONTRACT (supersedes the narrower enum in the JSON example): content_decision.recommended_treatment MUST be one of OPTIMIZE_EXISTING_PAGE, EXPAND_EXISTING_PAGE or CREATE_NEW_PAGE. For OPTIMIZE_EXISTING_PAGE also return preserve_sections and surgical_changes [{"where":"exact current location","change":"focused change","why":"evidence","complete_when":"observable result"}]. For EXPAND_EXISTING_PAGE return preserve_sections and use page_blueprint only for justified additions. Never turn either existing-page mode into a full rewrite.' + '\n\nACTUAL GOOGLE SERP REQUEST SCOPE: '+JSON.stringify({country:_pwbSerpMarket.gl,language:_pwbSerpMarket.hl,requested_location:_pwbSerpLocation||null,location_applied:!!_pwbSerpLocation})+'; observed SERP URLs are from this request, not verified rankings for every city. Do not claim a different locale was searched.'
       + '\n\nWEBSITE AND DECISION EVIDENCE: ' + JSON.stringify(_pwbDecisionEvidence)
-      + clickPrompt + answerRules + (readinessGuide ? readinessGuide.instructions : '')
+      + clickPrompt + answerRules + (readinessGuide ? readinessGuide.instructions : '') + (plainGuide ? plainGuide.instructions : '')
       + _pwbExpert.promptBlock(_pwbExpertInput)
       // Free Growth (owner 2026-12-16): the brief is for the checked page, with what Growth checked and the GRAAF findings.
       + (publicBrief&&publicBrief.growthContext?require('./growth-free/complete-brief.cjs').promptBlock(publicBrief.growthContext, _pwbOwnPages.find(p=>p.url===publicBrief.targetUrl)?.text):'')
@@ -62991,6 +62992,30 @@ ${claimsBlock.slice(0,2400)}`;
           brief.opening_passage={direct_answer:fixed.answer,why_it_wins:fixed.basis.why};
           _pwbQuality.alignOpening(brief);
         }
+      }
+    }
+    // Owner 2026-12-18 ("holle taal"): hollow words left in the direct answer are rewritten away once, in plain words; the
+    // rewrite is kept only when it adds no name or number and keeps the question's words (src/prewrite-plain-language.cjs).
+    if(plainGuide&&brief.opening_passage){
+      const _plAnswer=String(brief.opening_passage.direct_answer||'');
+      const _plFound=plainGuide.hollow(_plAnswer,language);
+      if(_plFound.length){
+        const _plKeep=proposedBasis&&typeof proposedBasis.addition==='string'?proposedBasis.addition.trim():'';
+        brief.plain_language_review={found:_plFound,rewritten:false,reason:''};
+        if(geminiKey&&!_pwbSkipForBudget('plain_opening')){
+          try{
+            const _plPrompt=_langPrefix(language)+plainGuide.rewritePrompt({keyword,answer:_plAnswer,found:_plFound,language,keep:_plKeep});
+            const _plStart=Date.now();_pwbUsage.attempted_calls+=1;
+            const _plRes=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:_plPrompt}]}],generationConfig:{temperature:0,maxOutputTokens:400,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}},_pwbBriefPrimary,_pwbBriefFallback,1,false);
+            if(_plRes&&_plRes.ok){
+              _pwbRecordUsage('plain_opening',_plRes.modelUsed||_pwbBriefPrimary,_plRes.data,{prompt_chars:_plPrompt.length,max_output_tokens:400,elapsed_ms:Date.now()-_plStart});
+              const _plObj=extractJsonFromText(((_plRes.data.candidates||[])[0]&&((_plRes.data.candidates[0].content||{}).parts||[]).map(x=>x&&x.text||'').join(''))||'')||{};
+              const _plOk=plainGuide.acceptRewrite({original:_plAnswer,rewritten:_plObj.answer,keyword,language,keep:_plKeep});
+              if(_plOk.ok){brief.opening_passage.direct_answer=_plOk.text;_pwbQuality.alignOpening(brief);brief.plain_language_review={found:_plFound,rewritten:true,reason:''};}
+              else brief.plain_language_review.reason=_plOk.reason;
+            }else brief.plain_language_review.reason='unavailable';
+          }catch(_ple){brief.plain_language_review.reason='unavailable';}
+        }else brief.plain_language_review.reason='skipped';
       }
     }
     brief.quick_facts=_pwbNormQuickFacts(brief.quick_facts);
