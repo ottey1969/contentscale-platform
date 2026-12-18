@@ -49,13 +49,16 @@ function googleEvidence(answer, source) {
 // Research for a new Brief request: keyword, language, region code and the five answers as the handler received them
 // (after screening). An empty manual Perplexity answer may have been replaced by the automatic Perplexity answer; that
 // is labelled. A rejected answer is passed on as submitted, so the research records it as INVALID with the reason.
-function researchForRequest({ keyword, language, region, manualAi, perplexityEvidenceText, rejected, googleSource, aiQuestion }) {
+function researchForRequest({ keyword, language, region, manualAi, automatic, perplexityEvidenceText, rejected, googleSource, aiQuestion }) {
+  // Which answers were fetched via API (owner 2026-12-18): given directly, or carried by manualAi.
+  const given = automatic || (manualAi && manualAi.automatic);
+  const auto = given && typeof given === 'object' ? given : {};
   const m = manualAi && typeof manualAi === 'object' ? manualAi : {}, bad = rejected && typeof rejected === 'object' ? rejected : {};
   const pick = k => m[k] || (bad[k] && bad[k].answer) || '';
   const px = perplexityEvidenceText || (bad.perplexity && bad.perplexity.answer) || '';
   const r = research.makePrewriteAiAnswerResearch({ query: keyword, ai_question: aiQuestion || null, language: language, market: region, require_google_source: true, answers: [
-    { engine: 'google_aio', answer: pick('google_aio'), google_source: googleSourceOf(googleSource) }, { engine: 'chatgpt', answer: pick('chatgpt') },
-    { engine: 'perplexity', answer: px, source: m.perplexity || (!perplexityEvidenceText && bad.perplexity) ? 'manual' : 'automatic fallback' },
+    { engine: 'google_aio', answer: pick('google_aio'), google_source: googleSourceOf(googleSource), ...(auto.google_aio && m.google_aio ? { source: 'automatic fallback' } : {}) }, { engine: 'chatgpt', answer: pick('chatgpt') },
+    { engine: 'perplexity', answer: px, source: (m.perplexity && !auto.perplexity) || (!perplexityEvidenceText && bad.perplexity) ? 'manual' : 'automatic fallback' },
     { engine: 'claude', answer: pick('claude') }, { engine: 'copilot', answer: pick('copilot') }] });
   return { research: r, prompt: research.buildPrewriteResearchPrompt(r) };
 }
