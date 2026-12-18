@@ -726,3 +726,18 @@ test('Share with AI selects reviewed sections and revokes links after reload',as
   await page.waitForFunction(()=>document.querySelector('#shareRevoke').hidden,{timeout:2500});
   assert.deepEqual(active,{});
 });
+
+test('appointment route distinguishes clicks, confirmed bookings and business goals',async t=>{
+  const result=await audit('example.org',async url=>({final_url:url,html:'<main><h1>Software development services</h1><a href="https://tidycal.com/team/intro">Schedule a call</a></main>'}));
+  const browser=await require('puppeteer').launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',args:['--no-sandbox']});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  await page.goto(pathToFileURL(require.resolve('../src/cro-audit.html')).href);
+  await page.evaluate(r=>window.show({...r,omit:[]}),result);
+  for(const [lang,term] of [['EN','Qualified opportunity'],['NL','Gekwalificeerde verkoopkans'],['ES','Oportunidad cualificada']]){
+    await page.select('#lang',lang);
+    const report=await page.$eval('#report',e=>e.innerText);
+    for(const phrase of [term,'TidyCal','booking_click','booking_confirmed'])assert.ok(report.includes(phrase),phrase);
+    assert.doesNotMatch(report,/Identify registration links|sign_up/);
+  }
+});

@@ -9,12 +9,18 @@ const { ownerSessionValid } = require('./owner-session.cjs');
 const action =
   /contact|offerte|quote|estimate|afspraak|\bbook(?:ing)?\b|reserv|buy|koop|comprar|presupuesto|aanvrag|request|sign[ -]?up|open an account|registr|scan starten|start scan|demo|checkout|\bcita\b|\bconsult(?:ation|ancy|a)?\b|pricing|prijzen|precios/i;
 
+const appointmentAction=/\b(?:(?:schedule|book|arrange|plan) (?:[\w-]+ ){0,4}(?:call|meeting|appointment|consultation|demo)|(?:plan|boek|maak) (?:[\w-]+ ){0,3}(?:[\w]+-)?(?:kennismaking|afspraak|gesprek|adviesgesprek|kennismakingsgesprek)|(?:agendar?|reserva(?:r)?|pedir|solicitar|programar?) (?:una? )?(?:llamada|reunión|cita|consulta))\b/i;
+function scheduler(url){
+  if(!url.pathname.split('/').some(Boolean))return;
+  return new Map([['tidycal.com','TidyCal'],['calendly.com','Calendly'],['cal.com','Cal.com'],
+    ['meetings.hubspot.com','HubSpot Meetings']]).get(url.hostname.replace(/^www\./,''));
+}
 const scanAction = /^(?:scan (?:een pagina|nu gratis|a page|my site|your site|now)|analyseer (?:mijn|je) site|gratis (?:[\w-]+[- ])?scan|free (?:seo )?scan|escanea (?:tu )?(?:página|sitio))\b/i;
 const trialAction = /^(?:start (?:your |a )?(?:\d+[- ]day )?free trial|start (?:je )?gratis proefperiode|(?:inicia|empieza) (?:tu )?prueba gratis)\b/i;
 function isAction(label, path = '') {
   if (/registration verification|license verification/i.test(label)) return false;
   return /\b(?:pedir|solicitar|agendar|reservar) (?:una )?citas?\b|consultar mi caso/i.test(label) ||
-    action.test(label + ' ' + path) || scanAction.test(label) || trialAction.test(label);
+    action.test(label + ' ' + path) || appointmentAction.test(label) || scanAction.test(label) || trialAction.test(label);
 }
 
 function target(raw) {
@@ -155,6 +161,7 @@ function strategySample() {
   function result() {
     const has=key=>signals.has(key);
     const page=(title+' '+copy).replace(/\s+/g,' ');
+    if(/\b(?:we build (?:smart )?software|software development services|custom software development|hire (?:a |an )?(?:ux designer|software developer)|software op maat|(?:ux designer|software developer) inhuren)\b/i.test(page))signals.add('agencyOffer');
     const profile=(model,intent,primary,secondary=null)=>({model,intent,primary,secondary,evidence:[...signals]});
     if(/\b(software|saas|analytics|dashboard|platform|plataforma)\b/i.test(page)) signals.add('software');
     if(/\b(consultor(?:a|ía)?|consultant|consultancy|adviesbureau|adviseur|consulting)\b/i.test(page)) signals.add('expert');
@@ -453,8 +460,10 @@ function inspect({ html, final_url, truncated }) {
           ) {
             link.hash = '';
             const text = label + ' ' + link.pathname;
+            const provider=scheduler(link);
+            const booking=appointmentAction.test(label)||!!(provider&&/\b(?:choose|select|find|pick|book|schedule|reserve|plan|kies|boek|reserva|elige|agenda)\b/i.test(label));
             const active = link.href!==url.href &&
-              isAction(label,link.origin===url.origin ? link.pathname : '') && !/(^|\.)(facebook|instagram|linkedin|twitter|youtube|x)\.com$/i.test(link.hostname);
+              (booking||isAction(label,link.origin===url.origin ? link.pathname : '')) && !/(^|\.)(facebook|instagram|linkedin|twitter|youtube|x)\.com$/i.test(link.hostname);
             if (link.origin === url.origin && link.href !== url.href) {
               const priority = active ? 3 : /service|product|dienst|producto|invest|fund|account|plan|tarief|fees/i.test(text) ? 2 : 1;
               p.discovery.set(link.href, Math.max(priority,p.discovery.get(link.href)||0));
@@ -464,9 +473,10 @@ function inspect({ html, final_url, truncated }) {
                 p.linkRegions.set(link.href,region);
               }
             }
-            if (active && p.actions.length < 40 && !p.actions.some((x) => x.href === link.href))
+            if (active && p.actions.length < 40 && !p.actions.some((x) => x.href === link.href && (!booking || (x.booking && x.label===label && x.region===region))))
               p.actions.push({
                 label, region,
+                ...(booking?{booking:true,...(provider?{provider}:{})}:{}),
                 ...(scanAction.test(label) ? {scan:true} : {}),
                 href: link.href,
                 internal: link.origin === url.origin,
@@ -481,6 +491,16 @@ function inspect({ html, final_url, truncated }) {
   p.strategy=(hasMain?mainSample:bodySample).strategy.result();
   metadata.apply(p.strategy);
   (hasMain?mainSample:bodySample).strategy.applyChoices(p.strategy);
+  if(!p.partial && p.actions.some(a=>a.booking)){
+    const s=p.strategy;
+    s.evidence.push('bookingLink');
+    if(s.model==='unknown'&&s.evidence.includes('agencyOffer'))s.model='agency';
+    const prominent=p.actions.some(a=>a.booking&&!['nav','footer','header','aside'].includes(a.region));
+    if(!s.primary&&!s.check&&prominent&&['agency','unknown'].includes(s.model)){
+      s.primary='appointment';
+      s.intent='schedule';
+    }
+  }
   p.landing=(hasMain?mainSample:bodySample).flags;
   p.linksLimited=p.discovery.size>=250;
   p.tags = [...signals];
