@@ -1,4 +1,5 @@
 'use strict';
+const { contains } = require('./prewrite-passage.cjs');
 // Owner 2026-12-18 ("Research extensively. Show selectively. Write specifically. Prove every recommendation."): why each
 // H2 and each top opportunity beats what Google and the AI systems show, with passages the owner can check. Like the
 // opening's answer_basis, a passage counts only when it appears word for word in the captured ranking page or AI answer;
@@ -24,11 +25,11 @@ function checkRefs(refs, pages, scrapes, observations) {
     if (excerpt.length < 20 || excerpt.length > 220 || /https?:/i.test(excerpt)) continue;
     if (ref.engine) {
       const row = Array.isArray(observations) && observations.find(x => x?.engine === ref.engine && x.checked && x.validation_status === 'valid');
-      if (row && clean(row.answer_excerpt).includes(excerpt)) out.push({ engine: row.engine, excerpt });
+      if (row && contains(row.answer_excerpt, excerpt)) out.push({ engine: row.engine, excerpt });
       continue;
     }
     const i = (Array.isArray(pages) ? pages : []).findIndex(p => Number(p?.rank) === Number(ref.rank));
-    if (i < 0 || !clean(scrapes?.[i]?.text?.slice(0, 6000)).includes(excerpt)) continue;
+    if (i < 0 || !contains(scrapes?.[i]?.text?.slice(0, 6000), excerpt)) continue;
     try {
       const url = new URL(pages[i].url);
       if (/^https?:$/.test(url.protocol) && url.hostname !== 'images.openai.com' && !url.username && !url.password)

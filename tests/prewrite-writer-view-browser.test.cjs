@@ -89,3 +89,17 @@ test('the writer brief first, in writing order; the research folded; much shorte
     assert.deepEqual(errors, []);
   } finally { await browser.close(); srv.close(); }
 });
+
+test('the progress line disappears once the brief is ready', { skip: !chromium && 'Playwright not installed', timeout: 60000 }, async () => {
+  const srv = app().listen(0), base = 'http://127.0.0.1:' + srv.address().port;
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(); let calls = 0;
+    await page.route('**/api/free-pre-write/result', r => r.fulfill({ contentType: 'application/json',
+      body: JSON.stringify(calls++ === 0 ? { success: true, status: 'generating', progress: { step: 1 } } : result(true)) }));
+    await page.goto(base + '/free-pre-write/r?lang=en#' + KEY);
+    await page.locator('#brief-readable').waitFor({ state: 'visible', timeout: 20000 });
+    assert.ok(calls >= 2, 'it was generating first');
+    assert.doesNotMatch(await page.locator('#status').innerText(), /Research in progress/);
+  } finally { await browser.close(); srv.close(); }
+});

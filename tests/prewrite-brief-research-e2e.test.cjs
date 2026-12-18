@@ -241,6 +241,8 @@ test('Pre-Write research through the real server routes', { skip, timeout: 18000
     assert.equal(roRow.brief_json.ai_answer_merge.engines.length, 5);
     assert.deepEqual(roRow.brief_json.ai_answer_merge.points, [], 'the invented AI point was dropped');
     assert.equal(roRow.brief_json.ai_answer_merge.merged, null, 'no combined text without observed points');
+    assert.deepEqual(roRow.brief_json.evidence_review, { sections: { proposed: 1, quoted: 1, found: 0 }, opportunities: { proposed: 1, quoted: 1, found: 0 },
+      ai_points: { proposed: 1, quoted: 1, found: 0 } }, 'the counts show the model quoted and nothing was found');
     // AI readiness: without a website nothing is read (no robots.txt request), the brief says what to check on publication.
     assert.ok(fs.readFileSync(capture, 'utf8').includes('within 60 words'), 'the generator is asked for an answer up front');
     assert.deepEqual(roRow.brief_json.ai_readiness, { url: null, crawlers: null, trust: { page: '', author: '', modified: '', article: false, person: false }, existing_page: false });

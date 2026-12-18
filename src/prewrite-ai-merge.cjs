@@ -1,4 +1,5 @@
 'use strict';
+const { contains } = require('./prewrite-passage.cjs');
 // Owner 2026-12-18: "als Perplexity 5 ingrediënten toont inclusief auteur, en Claude iets anders, 4 komen overeen … dan
 // moeten we een tekst hebben dat alles samenvoegt." Per AI system: what it shows (the points), in which form (a list of
 // five, prose, a table, steps), whether it names who said it, and how many sources it cites. Then one text in our own words
@@ -40,7 +41,7 @@ function valid(observations) {
 function passage(ref, answers) {
   const excerpt = clean(ref?.excerpt), row = answers[ref?.engine];
   if (!row || excerpt.length < 15 || excerpt.length > 220 || /https?:/i.test(excerpt)) return null;
-  return clean(row.answer_excerpt).includes(excerpt) ? { engine: row.engine, excerpt } : null;
+  return contains(row.answer_excerpt, excerpt) ? { engine: row.engine, excerpt } : null;
 }
 
 // The form of an answer, measured from the answer itself.
