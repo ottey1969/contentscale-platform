@@ -62366,7 +62366,8 @@ Return ONLY valid JSON, no markdown, no preamble.
     const answerGuide=publicBrief && !publicBrief.growthContext ? require('./prewrite-answer-basis.cjs') : null;
     const answerRules=answerGuide?.instructions || '';
     // Why each H2 and each top opportunity beats the observed results, with checkable passages (owner 2026-12-18).
-    const sectionGuide=publicBrief && !publicBrief.growthContext ? require('./prewrite-section-basis.cjs') : null;
+    // Free Pre-Write and Free Growth (owner 2026-12-18: "de bestaande moet alles doen om betere content te geven").
+    const sectionGuide=publicBrief ? require('./prewrite-section-basis.cjs') : null;
     const mergeGuide=sectionGuide ? require('./prewrite-ai-merge.cjs') : null;
     const readinessGuide=sectionGuide ? require('./prewrite-ai-readiness.cjs') : null;
     const plainGuide=sectionGuide ? require('./prewrite-plain-language.cjs') : null;
@@ -63944,6 +63945,20 @@ ${sourceText}`;
       brief.section_basis=sectionGuide.resolveSections(_evSections,_sbOutline,top10,compScrapes,_pwbAiResearch?.observations);
       brief.opportunities=sectionGuide.resolveOpportunities(_evOpportunities,_sbOutline,top10,compScrapes,_pwbAiResearch?.observations);
       brief.ai_answer_merge=mergeGuide.resolve(_evMerge,_pwbAiResearch?.observations,_sbOutline);
+      // Owner 2026-12-18 (five AI answers): the combined text was dropped (a copied run or too long). One retry asks for that
+      // text alone, in own words, covering the points that were found; it is checked the same way.
+      if(brief.ai_answer_merge.points.length&&!brief.ai_answer_merge.merged&&geminiKey&&!_pwbSkipForBudget('ai_merge_text')){
+        try{
+          const _mtPrompt=_langPrefix(language)+'Write one passage in language "'+language+'" that combines every point below for a reader, in your own words: never copy a run of ten words from any AI answer; 60-160 words; no numbers, prices or names that are not in the points. Return JSON {"merged_text":"...","place":"direct_answer or one of the H2s"}.\nPOINTS: '+JSON.stringify(brief.ai_answer_merge.points.map(p=>p.point))+'\nH2s: '+JSON.stringify(_sbOutline.map(x=>x&&x.h2).filter(Boolean));
+          const _mt0=Date.now(),_mtRes=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:_mtPrompt}]}],generationConfig:{temperature:0.3,maxOutputTokens:700,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
+          if(_mtRes&&_mtRes.ok){
+            _pwbRecordUsage('ai_merge_text',_mtRes.modelUsed||GEMINI_MODEL,_mtRes.data,{prompt_chars:_mtPrompt.length,max_output_tokens:700,elapsed_ms:Date.now()-_mt0});
+            const _mtObj=extractJsonFromText(((_mtRes.data.candidates||[])[0]&&((_mtRes.data.candidates[0].content||{}).parts||[]).map(x=>x&&x.text||'').join(''))||'')||{};
+            const _again=mergeGuide.resolve({...(_evMerge&&typeof _evMerge==='object'?_evMerge:{}),merged_text:_mtObj.merged_text,place:_mtObj.place},_pwbAiResearch?.observations,_sbOutline);
+            if(_again.merged)brief.ai_answer_merge.merged=_again.merged;
+          }
+        }catch(_mte){}
+      }
       // Owner 2026-12-18: how many passages the model quoted and how many were found, so an empty evidence column can be
       // told apart from a model that quoted nothing.
       const _erQuoted=list=>(Array.isArray(list)?list:[]).reduce((n,x)=>n+(Array.isArray(x?.sources)?x.sources.length:0),0);
