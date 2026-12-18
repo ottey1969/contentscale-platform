@@ -112,6 +112,43 @@ const GROWTH_TEXT = {
   es: { why: 'Dos páginas que posicionan tratan este tema y esta página no (comprobado por Growth).', done: t => 'La página responde a “' + t + '” con sus propias palabras.',
     anywhere: 'Donde mejor responda a la pregunta del cliente', answer: t => 'Añada una respuesta clara sobre “' + t + '” con sus propias palabras.' }
 };
+// The question block of the generator prompt. A customer question (Free Pre-Write, or typed in Growth) is answered first.
+// Owner 2026-12-18 (homepage, "content at scale"): Growth asked the AI systems a Google question ("How much does content at
+// scale cost?") and the whole brief became a pricing page. Without a customer question, that Google question is one section
+// of the existing page, not its topic.
+function questionBlock(question, { keyword, growthContext } = {}) {
+  const q = text(question && question.text, 300);
+  if (!q) return '';
+  const sub = growthContext && !text(growthContext.customer_question) && q.toLowerCase() !== text(keyword).toLowerCase();
+  if (sub) return 'AI QUESTION (a Google question Growth asked the AI systems; the AI answers below answer it): "' + q + '"\n' +
+    'This is ONE question on the page: answer it in its own section or in the FAQ. The main topic, the direct answer, ai_answer.primary_question ' +
+    'and most H2s stay the KEYWORD "' + text(keyword, 300) + '" and what the existing page is about.';
+  return 'CUSTOMER QUESTION (the real search question for this keyword' + (question.source ? ', ' + question.source : '') + '; the AI answers below answer it): "' + q + '"\n' +
+    'The page must answer this question directly and early (in the direct answer / first section), in the customer\'s words. Put it first in paa_questions. The KEYWORD stays the page\'s target keyword.';
+}
+const PLAN_TEXT = {
+  en: { where: 'New section on this page', add: (h, p) => 'Add the section "' + h + '"' + (p ? ': ' + p : '.'), why: 'In the brief\'s plan for this keyword; the page does not have this section yet.', done: h => 'The page has the section "' + h + '".' },
+  nl: { where: 'Nieuwe sectie op deze pagina', add: (h, p) => 'Voeg de sectie "' + h + '" toe' + (p ? ': ' + p : '.'), why: 'Staat in het plan van de brief voor dit zoekwoord; de pagina heeft deze sectie nog niet.', done: h => 'De pagina heeft de sectie "' + h + '".' },
+  es: { where: 'Nueva sección en esta página', add: (h, p) => 'Añada la sección "' + h + '"' + (p ? ': ' + p : '.'), why: 'Está en el plan del brief para esta palabra clave; la página aún no tiene esta sección.', done: h => 'La página tiene la sección "' + h + '".' }
+};
+// Sections of the brief's plan that the existing page does not have yet (most of the H2's words are not in its headings).
+function planChanges(brief, ctx, research, existing, lang) {
+  const Q = require('../prewrite-quality.cjs');
+  const own = (research && Array.isArray(research.ownPages) ? research.ownPages : []).find(p => p && p.url === ctx.page_url);
+  const have = Q.stems([own && own.h1, own && own.heading].map(x => text(x, 4000)).join(' '));
+  const done = Q.stems(existing.map(c => [c.where, c.change].join(' ')).join(' '));
+  const outline = Array.isArray(brief.definitive_outline) && brief.definitive_outline.length ? brief.definitive_outline : Array.isArray(brief.page_blueprint) ? brief.page_blueprint : [];
+  const t = PLAN_TEXT[lang] || PLAN_TEXT.en, out = [];
+  for (const section of outline) {
+    const h2 = text(section && section.h2, 200);
+    const want = [...Q.stems(h2)];
+    if (!h2 || !want.length) continue;
+    const share = set => want.filter(w => set.has(w)).length >= Math.ceil(want.length * 0.6);
+    if (share(have) || share(done)) continue;
+    out.push({ where: t.where, change: t.add(h2, text(section.purpose, 300)), why: t.why, complete_when: t.done(h2), source: 'brief_plan' });
+  }
+  return out;
+}
 // After generation: the brief is for the Growth page, whatever the model chose, and carries what Growth checked.
 function applyTarget(brief, ctx, research) {
   if (!brief || typeof brief !== 'object' || !ctx || !ctx.page_url) return brief;
@@ -139,6 +176,10 @@ function applyTarget(brief, ctx, research) {
       why: GROWTH_TEXT[lang].why, complete_when: GROWTH_TEXT[lang].done(text(t.title)), source: 'growth_verified' }));
     brief.surgical_changes = [...cov.changes, ...added];
   }
+  // Still fewer than three changes (owner 2026-12-18, homepage "content at scale": no change at all after the repair): the
+  // sections of the brief's own plan that the page does not have yet become the changes. Nothing new is invented.
+  const now = (Array.isArray(brief.surgical_changes) ? brief.surgical_changes : []).filter(c => c && typeof c === 'object' && text(c.where) && text(c.change));
+  if (now.length < 3) brief.surgical_changes = [...now, ...planChanges(brief, ctx, research, now, lang).slice(0, 5 - now.length)];
   if (!Array.isArray(brief.preserve_sections) || !brief.preserve_sections.length) brief.preserve_sections = (ctx.keep_sections || []).slice(0, 8);
   // The homepage keeps its H1: it carries the brand and the main topic (owner 2026-12-16: the question became the homepage H1).
   // So does a page about another topic than the question: its H1 is not rewritten to a question it was never about.
@@ -266,4 +307,4 @@ function aiEvidence(rows, question) {
   return out;
 }
 
-module.exports = { surgicalCoverage, targetFit, strategy, growthContext, promptBlock, applyTarget, audienceCheck, cleanAnswer, aiEvidence, isHome, HOME_SCHEMA_NOISE };
+module.exports = { questionBlock, planChanges, surgicalCoverage, targetFit, strategy, growthContext, promptBlock, applyTarget, audienceCheck, cleanAnswer, aiEvidence, isHome, HOME_SCHEMA_NOISE };
