@@ -100,6 +100,7 @@ function register(app, pool, key) {
   sites.register(app,pool);
   const profiles=require('./conversion-profile.cjs');
   profiles.register(app,pool,key);
+  require('./cro-share.cjs').register(app,pool,key);
   require('./cro-assessment.cjs').register(app,pool,key);
   app.get('/owner/metrics', async (req, res) => {
     const nonce = require('node:crypto').randomBytes(18).toString('base64');
@@ -212,6 +213,7 @@ function register(app, pool, key) {
    box.querySelector('button').onclick=()=>{
      try{
        const body=[box.querySelector('h2').textContent,box.querySelector('p').textContent,new Date().toISOString(),
+         ...Array.from(box.querySelectorAll('#proofTest output'),el=>box.querySelector('#proofTest select').selectedOptions[0].textContent+' · '+el.textContent),
          ...Array.from(box.querySelectorAll('textarea'),el=>el.labels[0].innerText+' — '+el.value)];
        const a=document.createElement('a');
        a.href=URL.createObjectURL(new Blob([body.join('\\n\\n')],{type:'text/plain;charset=utf-8'}));
