@@ -61,7 +61,8 @@ function aiFields(lang) {
 // The AI systems a brief really checks (owner 2026-12-11: no AI filled in, do not show it): the pasted answers, plus
 // Perplexity when the generator fetches it because its answer was left empty.
 function aiChecked(manual = {}, env = process.env) {
-  return aiEngines.filter(engine => (typeof manual[engine] === 'string' && manual[engine].trim()) || (engine === 'perplexity' && env.PERPLEXITY_API_KEY));
+  return aiEngines.filter(engine => (typeof manual[engine] === 'string' && manual[engine].trim()) || (engine === 'perplexity' && env.PERPLEXITY_API_KEY)
+    || (engine === 'google_aio' && env.GEMINI_API_KEY && manual.google_source !== 'no_ai_overview'));
 }
 // When the Perplexity answer is empty, it is fetched here with the same research prompt as the owner's buttons, in the
 // language of the search country (owner 2026-12-12: answers came back in English or German). The generator then reads it
@@ -82,8 +83,29 @@ async function withPerplexityAnswer(manual, { keyword, region, language, searchL
   if (!question) return manual;
   try {
     const out = await fetchAiAnswer('perplexity', question, { env, language: (Object.hasOwn(texts, searchLanguage || '') ? searchLanguage : '') || countryLanguage(region) || language || '', country: String(region || '').toLowerCase() });
-    return out && out.status === 'SUCCESS' && typeof out.text === 'string' && out.text.trim() ? { ...manual, perplexity: out.text.trim().slice(0, 12000) } : manual;
+    return out && out.status === 'SUCCESS' && typeof out.text === 'string' && out.text.trim()
+      ? { ...manual, perplexity: out.text.trim().slice(0, 12000), automatic: { ...(manual.automatic || {}), perplexity: String(out.provider || 'Perplexity API') } } : manual;
   } catch { return manual; }
+}
+// Owner 2026-12-18: "Gemini kan ook automatisch". An empty Google answer is fetched the same way: the Google AI Overview
+// when Google shows one and its text can be read, otherwise Gemini with Google Search (src/prewrite-ai-fetch.cjs labels
+// which). A pasted answer, or "no AI Overview" chosen by hand, is never replaced.
+async function withGoogleAnswer(manual, { keyword, region, language, searchLanguage, env = process.env, fetchAiAnswer = aiFetch.fetchAiAnswer } = {}) {
+  if (!manual || (typeof manual.google_aio === 'string' && manual.google_aio.trim()) || manual.google_source === 'no_ai_overview' || !env.GEMINI_API_KEY) return manual;
+  const question = (manual.ai_question || keyword || '').trim();
+  if (!question) return manual;
+  try {
+    const out = await fetchAiAnswer('google_aio', question, { env, language: (Object.hasOwn(texts, searchLanguage || '') ? searchLanguage : '') || countryLanguage(region) || language || '', country: String(region || '').toLowerCase() });
+    if (!(out && out.status === 'SUCCESS' && typeof out.text === 'string' && out.text.trim())) return manual;
+    return { ...manual, google_aio: out.text.trim().slice(0, 12000), google_source: out.google_source === 'ai_overview' ? 'ai_overview' : 'gemini',
+      automatic: { ...(manual.automatic || {}), google_aio: String(out.provider || 'Gemini with Google Search') } };
+  } catch { return manual; }
+}
+// Both fallbacks at the same time, so the brief does not wait twice.
+async function withAutomaticAnswers(manual, options = {}) {
+  const [px, google] = await Promise.all([withPerplexityAnswer(manual, options), withGoogleAnswer(manual, options)]);
+  if (!px || !google) return px || google;
+  return { ...px, google_aio: google.google_aio, google_source: google.google_source, automatic: { ...(px.automatic || {}), ...(google.automatic || {}) } };
 }
 function manualEvidence(raw) {
   if (raw == null) return {};
@@ -824,7 +846,7 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
       if (!researchOnly && discovered.site !== site) {
         await pool.query("UPDATE prewrite_briefs SET public_site=$2 WHERE id=$1 AND status='generating'", [row.id, discovered.site]);
       }
-      const evidence = await withPerplexityAnswer(changedSeed ? manualEvidence({}) : manualAiEvidence,
+      const evidence = await withAutomaticAnswers(changedSeed ? manualEvidence({}) : manualAiEvidence,
         { keyword: keyword.trim(), region: briefRegion, language: briefLanguage, searchLanguage, env: aiEnv, fetchAiAnswer });
       await generate({ id: row.id, site: discovered.site, researchOnly, urls: discovered.urls, sitemapUrls: discovered.sitemap_urls || 0, keyword: keyword.trim(), language: briefLanguage, region: briefRegion,
         intentOverride: changedSeed ? '' : intentOverride, pricingSource: changedSeed ? null : priceSource,
@@ -1101,7 +1123,7 @@ async function startGrowthBrief(pool, { generate, discover = defaultDiscover, ch
       const discovered = await discover(site);
       // The page Growth checked is always among the pages of the site, also when the sitemap does not list it.
       const urls = [...new Set([target.href, ...(discovered.urls || [])])];
-      const evidence = await withPerplexityAnswer(evidence0, { keyword: topic, region: briefRegion, language: briefLanguage, searchLanguage: '', env: aiEnv, fetchAiAnswer });
+      const evidence = await withAutomaticAnswers(evidence0, { keyword: topic, region: briefRegion, language: briefLanguage, searchLanguage: '', env: aiEnv, fetchAiAnswer });
       await generate({ id: row.id, site: discovered.site || site, researchOnly: false, urls, sitemapUrls: discovered.sitemap_urls || 0, keyword: topic,
         language: briefLanguage, region: briefRegion, intentOverride: '', pricingSource: null, manualAiEvidence: evidence, stage, slug: '',
         seedRevision: null, expertInput: null, targetUrl: target.href, growthContext });
@@ -1144,4 +1166,4 @@ function readableEmbed(lang) {
     ';window.prewriteReadable=' + JSON.stringify(readableTexts[l]) + ';window.prewriteFailures=' + JSON.stringify(failureTexts[l]) + ';window.prewriteSteps=' + JSON.stringify(stepTexts[l]) + ';window.prewriteIntentTexts=' + JSON.stringify({ ...currentIntentTexts[l], labels: Object.fromEntries(intents.slice(1).map((value, index) => [value, intentLabels[l][index + 2]])) }) +
     ';</script><script src="/free-prewrite.js?v=' + assetVersion('free-prewrite.js') + '" defer></script>';
 }
-module.exports = { __test: { view, reportTexts: readableTexts, aiFieldsHtml: lang => aiFields(lang) }, aiChecked, briefLanguageOf, withPerplexityAnswer, cleanTopic, prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug, generatorResponse, startGrowthBrief, growthBriefResult, readableEmbed };
+module.exports = { __test: { view, reportTexts: readableTexts, aiFieldsHtml: lang => aiFields(lang) }, aiChecked, briefLanguageOf, withPerplexityAnswer, withGoogleAnswer, withAutomaticAnswers, cleanTopic, prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug, generatorResponse, startGrowthBrief, growthBriefResult, readableEmbed };
