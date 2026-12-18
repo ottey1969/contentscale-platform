@@ -63909,6 +63909,7 @@ ${sourceText}`;
       // (owner 2026-12-16).
       brief.paa_questions=_pwbQuality.cleanPaa(brief.paa_questions);
       _pwbFinalPublicationPass(brief);
+      if(brief.growth_context&&brief.growth_context.page_url)require('./growth-free/complete-brief.cjs').refreshAnswered(brief);
       brief.ai_quality_check=_pwbReadiness(brief,keyword);
     }
     _pwbQuality.alignOpening(brief);

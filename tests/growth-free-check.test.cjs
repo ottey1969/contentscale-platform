@@ -345,6 +345,24 @@ test('approved check automatically stores one real grounded AI answer; public ch
  assert.equal(publicCheck.status,202);await s.service.idle();
  assert.equal(calls,1,'unapproved access-key checks must not auto-bill Gemini');
 });
+// Owner 2026-12-18: the Google AI Overview answer pasted on the form (it cites the site) was overwritten by the automatic
+// Gemini answer. A pasted Google answer stays; the automatic one is not fetched.
+test('approved check with a pasted Google answer keeps it and does not fetch the automatic one',async t=>{
+ let calls=0;
+ const s=await server({config:{adminKey:'admin-secret-0123456789'},engineDeps:{groundedAnswer:async()=>{calls++;return {status:'SUCCESS',engine:'google_aio',raw:'ANSWER:\nx\n\nRESOURCES:\nhttps://example.net/x',parsed:{validation_status:'ok',sources:[]}}}}});
+ t.after(()=>s.srv.close());
+ const made=await s.post('/api/free-growth/admin/invites',{label:'Approved',email_lock:'approved@example.com',max_checks:1,days:7},ADMIN);
+ const token=new URL(made.body.link).searchParams.get('invite');
+ const pasted=['ANSWER:','Roof repair in Lodi NJ starts with an inspection of the damaged area and a written quote.','','RESOURCES:','https://acme-roofing.example/roof-repair-lodi-nj/'].join(String.fromCharCode(10));
+ const check=await s.post('/api/free-growth/checks',{invite:token,url:URL_,query:'roof repair lodi nj',email:'approved@example.com',consent:true,ai_answers:[{engine:'google_aio',text:pasted}]});
+ assert.equal(check.status,202,JSON.stringify(check.body));await s.service.idle();
+ assert.equal(calls,0,'no automatic Google answer over a pasted one');
+ const row=s.storage.checks[s.storage.checks.length-1];
+ const rows=await s.storage.listAiAnswers(null,row.id);
+ const google=rows.find(r=>r.engine==='google_aio');
+ assert.ok(google&&google.raw_text===pasted,'the pasted answer is kept');
+ assert.equal(row.report.automatic_ai_answers.gemini.status,'MANUAL_ANSWER_KEPT');
+});
 test('approval gate rejects public checks and gives invited users full question selection',async t=>{
  const s=await server({engineDeps:{questionFetch:async()=>({ok:true,json:async()=>({peopleAlsoAsk:[{question:'How much does roof repair cost in Lodi NJ?'}]})}),questionModel:null},config:{approvalRequired:true,adminKey:'admin-secret-0123456789',writing:'admin'},engine:async()=>({statusCode:200,report:{success:true,editorial_decision_gate:{decision:'NO_CHANGE'}}})});
  t.after(()=>s.srv.close());
