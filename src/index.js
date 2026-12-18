@@ -62284,7 +62284,7 @@ Also per AI system: citation_needs = at most 3 concrete things THIS page must co
     const prompt = `You are an elite SEO and AEO strategist. A strategist requested a possible NEW page for this keyword. FIRST decide whether a new URL should actually be created or whether an existing client URL should be expanded instead. Do not create a new page when the sitemap shows a materially overlapping existing URL and doing so would create cannibalization. If CREATE is justified, specify what the brand-new page must contain to outrank and out-cite current results from the first draft. Every claim must be traceable to the inputs below; never invent a domain, URL, snippet, statistic, schema type or business fact.
 
 KEYWORD: "${keyword}"
-${_pwbAiQuestion ? 'CUSTOMER QUESTION (the real search question for this keyword' + (_pwbAiQuestion.source ? ', ' + _pwbAiQuestion.source : '') + '; the AI answers below answer it): "' + _pwbAiQuestion.text + '"\nThe page must answer this question directly and early (in the direct answer / first section), in the customer\'s words. Put it first in paa_questions. The KEYWORD stays the page\'s target keyword.' : ''}
+${require('./growth-free/complete-brief.cjs').questionBlock(_pwbAiQuestion,{keyword,growthContext:publicBrief&&publicBrief.growthContext})}
 ${workingTitle ? 'WORKING TITLE / ANGLE SUPPLIED: "' + workingTitle + '"' : 'No working title supplied — infer the strongest angle from search intent and the competitor gap.'}
 
 LIVE SERP — CURRENT TOP RESULTS:

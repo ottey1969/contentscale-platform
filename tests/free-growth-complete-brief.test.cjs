@@ -125,3 +125,44 @@ test('AI sources: grounding redirects and the same page in other interface langu
     assert.ok(!JSON.stringify(writer).includes(body));
   });
 }
+
+// Owner 2026-12-18, live: the homepage brief for "content at scale" became a pricing page, because Growth asked the AI systems
+// the Google question "How much does content at scale cost?" and the prompt said the page must answer it first. And the
+// brief came back without one change on the page.
+test('without a customer question, the Google question Growth asked is one section, not the topic of the page', () => {
+  const q = { text: 'How much does content at scale cost?', source: 'GOOGLE_PAA' };
+  const growth = cb.questionBlock(q, { keyword: 'content at scale', growthContext: { page_url: 'https://contentscale.site/', customer_question: '' } });
+  assert.match(growth, /^AI QUESTION/);
+  assert.match(growth, /This is ONE question on the page: answer it in its own section or in the FAQ\. The main topic, the direct answer, ai_answer\.primary_question and most H2s stay the KEYWORD "content at scale"/);
+  assert.doesNotMatch(growth, /directly and early/);
+  // A customer question (typed in Growth, or Free Pre-Write) is still answered first.
+  for (const ctx of [{ page_url: 'https://contentscale.site/', customer_question: 'How much does content at scale cost?' }, undefined]) {
+    const first = cb.questionBlock(q, { keyword: 'content at scale', growthContext: ctx });
+    assert.match(first, /^CUSTOMER QUESTION \(the real search question for this keyword, GOOGLE_PAA; the AI answers below answer it\): "How much does content at scale cost\?"\nThe page must answer this question directly and early/);
+  }
+  assert.equal(cb.questionBlock(null, {}), '');
+});
+
+test('a Growth brief without changes gets the sections of its plan that the page does not have yet', () => {
+  const ctx = cb.growthContext({ url: 'https://contentscale.site/', priorities: { items: [] }, scan: null });
+  const brief = cb.applyTarget({ language: 'en', keyword: 'content at scale',
+    content_decision: { recommended_treatment: 'EXPAND_EXISTING_PAGE', closest_existing_url: 'https://contentscale.site/' },
+    surgical_changes: [],
+    definitive_outline: [
+      { h2: 'What is Content at Scale?', purpose: 'Define it.' },
+      { h2: 'Common Questions About Content at Scale Costs', purpose: 'Answer the price question with sourced ranges only.' },
+      { h2: 'How Human Review Keeps Quality at Scale', purpose: 'Show the review step.' },
+      { h2: 'Measuring AI Citations for Scaled Content', purpose: '' }] },
+    ctx, { pages: [], reads: [], answers: {}, own: '', url: 'https://contentscale.site/', ownPages: [{ url: 'https://contentscale.site/', h1: 'Content at Scale Done Right', heading: 'What is content at scale? Can ContentScale Recover Lost SEO Traffic?' }] });
+  assert.deepEqual(brief.surgical_changes.map(c => c.change), [
+    'Add the section "Common Questions About Content at Scale Costs": Answer the price question with sourced ranges only.',
+    'Add the section "How Human Review Keeps Quality at Scale": Show the review step.',
+    'Add the section "Measuring AI Citations for Scaled Content".']);
+  assert.ok(brief.surgical_changes.every(c => c.where === 'New section on this page' && c.source === 'brief_plan' && c.complete_when));
+  assert.equal(cb.surgicalCoverage(brief, ctx).ok, true);
+  // Three good changes of the model stay as they are.
+  const three = [1, 2, 3].map(i => ({ where: 'Under “What is content at scale?”', change: 'Change ' + i, why: 'x', complete_when: 'y' }));
+  const kept = cb.applyTarget({ content_decision: { recommended_treatment: 'EXPAND_EXISTING_PAGE', closest_existing_url: 'https://contentscale.site/' }, surgical_changes: three,
+    definitive_outline: [{ h2: 'Measuring AI Citations for Scaled Content' }] }, ctx, { pages: [], reads: [], answers: {}, own: '', url: 'https://contentscale.site/', ownPages: [] });
+  assert.deepEqual(kept.surgical_changes, three);
+});
