@@ -70,6 +70,7 @@ test('without captured answers: nothing is claimed', () => {
 test('the generator is asked for ai_answer_merge on free briefs', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '../src/index.js'), 'utf8');
   assert.match(src, /require\('\.\/prewrite-ai-merge\.cjs'\)/);
-  assert.match(src, /mergeGuide\.resolve\(proposedMerge/);
+  assert.match(src, /mergeGuide\.resolve\(_evMerge/);
+  assert.match(require('fs').readFileSync(require('path').join(__dirname, '../src/prewrite-evidence-call.cjs'), 'utf8'), /mergeGuide\.instructions/);
   assert.match(merge.instructions, /ai_answer_merge/);
 });

@@ -224,7 +224,12 @@ test('Pre-Write research through the real server routes', { skip, timeout: 18000
     // Owner 2026-12-18: the writer brief comes with the result; an invented passage never becomes evidence.
     assert.ok(ro.writer && ro.writer.sections.length, 'the writer brief is in the result');
     assert.ok(ro.writer_text.startsWith('# What to do'), ro.writer_text.slice(0, 80));
-    assert.ok(fs.readFileSync(capture, 'utf8').includes('section_basis'), 'the generator asks why each section beats the results');
+    // The evidence comes from its own small call; the full brief no longer carries those keys (owner 2026-12-18).
+    const _calls = fs.readFileSync(capture, 'utf8').trim().split('\n').map(l => JSON.parse(l).body);
+    const _evCalls = _calls.filter(b => b.includes('Return the evidence for this content brief'));
+    assert.ok(_evCalls.length >= 1, 'a separate evidence call was made');
+    assert.ok(_evCalls[0].includes('TEST What it means'), 'it gets the final H2s');
+    assert.ok(!_calls.some(b => !b.includes('Return the evidence for this content brief') && b.includes('Also return top-level ai_answer_merge')), 'the full brief prompt no longer asks for the evidence');
     assert.doesNotMatch(JSON.stringify(ro), /generation_usage|promptTokenCount/);
     const roRow = (await db.query('SELECT public_site, brief_json FROM prewrite_briefs WHERE keyword=$1', [roKeyword])).rows[0];
     assert.equal(roRow.public_site, null);
@@ -241,7 +246,7 @@ test('Pre-Write research through the real server routes', { skip, timeout: 18000
     assert.equal(roRow.brief_json.ai_answer_merge.engines.length, 5);
     assert.deepEqual(roRow.brief_json.ai_answer_merge.points, [], 'the invented AI point was dropped');
     assert.equal(roRow.brief_json.ai_answer_merge.merged, null, 'no combined text without observed points');
-    assert.deepEqual(roRow.brief_json.evidence_review, { sections: { proposed: 1, quoted: 1, found: 0 }, opportunities: { proposed: 1, quoted: 1, found: 0 },
+    assert.deepEqual(roRow.brief_json.evidence_review, { call: 'answered', sections: { proposed: 1, quoted: 1, found: 0 }, opportunities: { proposed: 1, quoted: 1, found: 0 },
       ai_points: { proposed: 1, quoted: 1, found: 0 } }, 'the counts show the model quoted and nothing was found');
     // AI readiness: without a website nothing is read (no robots.txt request), the brief says what to check on publication.
     assert.ok(fs.readFileSync(capture, 'utf8').includes('within 60 words'), 'the generator is asked for an answer up front');
