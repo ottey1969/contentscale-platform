@@ -108,6 +108,14 @@ test('inventory scope, registration advice and A4 output in all report languages
       EN:['Button copy to test','Separate the two contact routes first','Call for urgent help','Request an estimate','Get my free brief','Add my selection'],
       ES:['Texto de botón para probar','Separa primero las dos vías','Llamar por una urgencia','Pedir presupuesto','Recibir mi brief gratuito','Añadir mi selección']
     }[lang]) assert.ok(text.includes(phrase),phrase);
+    const plan=await page.$$eval('#report table',tables=>Array.from(tables[4].tBodies[0].rows,row=>Array.from(row.cells,c=>c.textContent)));
+    for(const [event,path] of [['add_to_cart','example-0'],['brief_request','/blog/guide'],['generate_lead','/contact'],['phone_click','/contact']]){
+      const rows=plan.filter(row=>row.includes(event));
+      assert.equal(rows.length,1,event);
+      assert.ok(rows[0].includes('#'+(1+result.pages.findIndex(p=>p.url.endsWith(path)))),event);
+    }
+    for(const id of ['scan_start','scan_result','form_start','sign_up']) assert.ok(plan.some(row=>row.includes(id)),id);
+    assert.ok(!plan.some(row=>row.includes('purchase')));
     const issues=await page.$$eval('.findings tbody tr',rows=>rows.map(row=>row.innerText));
     const broken=issues.find(row=>row.includes('HTTP_404'));
     assert.ok(broken.includes('P1') && broken.includes('#1') && broken.includes('Request demo'),broken);

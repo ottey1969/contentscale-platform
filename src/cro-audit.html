@@ -1207,42 +1207,29 @@
         item.related.push(f);
         tasks.set(f.how, item);
       }
-      const events = [
-        ['page_view', tr('Pagina geladen|Page loaded|Página cargada')],
-        ...(routes.length
-          ? [
-              [
-                'cta_click',
-                tr(
-                  'Actielink aangeklikt|Action link clicked|Clic en enlace de acción',
-                ),
-              ],
-            ]
-          : []),
-        ...(external.length ? [['outbound_click', handoff]] : []),
-        ...(registration.length ? [['sign_up',tr('Registratie bevestigd op de bestemming|Registration confirmed at destination|Registro confirmado en el destino')]] : []),
-        ...(pages.some((p) => p.forms.length)
-          ? [
-              ['form_start', tr('Eerste invoer|First input|Primer dato')],
-              [
-                'generate_lead',
-                tr(
-                  'Aanvraag bevestigd door server|Request confirmed by server|Solicitud confirmada por el servidor',
-                ),
-              ],
-            ]
-          : []),
-        ...(pages.some((p) => p.tel)
-          ? [
-              [
-                'phone_click',
-                tr(
-                  'Klik op telefoonnummer|Telephone link click|Clic en teléfono',
-                ),
-              ],
-            ]
-          : []),
-      ];
+      const events = [];
+      const measure = (id, sources, trigger) => {
+        if (sources) events.push([id, sources, tr(trigger)]);
+      };
+      const fromRoutes = list => [...new Set(list.flatMap(a => a.from))].join(', ');
+      const goal = name => refs(p => !p.partial && p.strategy?.primary === name);
+      const scanners = fromRoutes(routes.filter(a => a.scan));
+      measure('page_view', tr('Alle|All|Todas'), 'Pagina geladen|Page loaded|Página cargada');
+      measure('cta_click', fromRoutes(routes), 'Actielink aangeklikt|Action link clicked|Clic en enlace de acción');
+      measure('outbound_click', fromRoutes(external), 'Klik naar ander domein|Click to another domain|Clic a otro dominio');
+      measure('sign_up', fromRoutes(registration), 'Registratie bevestigd op de bestemming|Registration confirmed at destination|Registro confirmado en el destino');
+      measure('scan_start', scanners, 'Scanner start de verwerking|Scanner starts processing|El escáner inicia el análisis');
+      measure('scan_result', scanners, 'Eerste resultaat getoond per scan|First result displayed per scan|Primer resultado mostrado por análisis');
+      measure('form_start', refs(p => p.forms.length), 'Eerste invoer per formulier|First input per form|Primer dato por formulario');
+      measure('generate_lead', refs(p => p.forms.length && !p.partial &&
+        (p.strategy?.routes?.includes('quote') || [p.strategy?.primary,p.strategy?.secondary].some(g => ['quote','request','demo'].includes(g)))),
+        'Eenmaal per door de server bevestigde aanvraag|Once per server-confirmed request|Una vez por solicitud confirmada por el servidor');
+      measure('phone_click', refs(p => p.tel), 'Klik op telefoonnummer|Telephone link click|Clic en teléfono');
+      measure('brief_request', goal('brief'), 'Eenmaal per bevestigde briefaanvraag|Once per confirmed brief request|Una vez por solicitud de brief confirmada');
+      measure('trial_start', goal('activation'), 'Proefaccount geactiveerd|Trial account activated|Cuenta de prueba activada');
+      measure('add_to_cart', goal('addCart'), 'Product succesvol toegevoegd|Item successfully added to cart|Producto añadido al carrito con éxito');
+      measure('begin_checkout', goal('beginCheckout'), 'Eerste betaalstap geopend|First checkout step opened|Primer paso de compra abierto');
+      measure('purchase', goal('purchase'), 'Eenmaal per bevestigd ordernummer|Once per confirmed order ID|Una vez por pedido confirmado');
       const controls = add(report, 'div', '', 'tools row');
       const filter = add(controls, 'input', '');
       filter.placeholder = 'Search all tables';
@@ -1476,12 +1463,13 @@
         'Meetplan|Measurement plan|Plan de medición',
         [
           tr('Voorgesteld event|Proposed event|Evento propuesto'),
+          tr('Bronpagina|Source page|Página de origen'),
           tr('Wanneer meten|Trigger|Cuándo medir'),
           state,
         ],
-        events.map(([id, trigger]) => ({
+        events.map(([id, sources, trigger]) => ({
           id: 'event' + id,
-          cells: [id, trigger, access],
+          cells: [id, sources, trigger, access],
         })),
       );
       table(
