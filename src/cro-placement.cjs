@@ -1,5 +1,5 @@
 'use strict';
-// Runs in the isolated page. Return labels and geometry only, never follow links.
+// Runs in the isolated page. Return bounded evidence only, never follow links.
 function placement(targets){
   if(document.readyState==='loading'||window.scrollY>0||
      [...document.querySelectorAll('link[rel~=stylesheet]')].some(n=>!n.disabled&&matchMedia(n.media||'all').matches&&!n.sheet))
@@ -20,13 +20,30 @@ function placement(targets){
       rect.top<0||rect.bottom>innerHeight||rect.left<0||rect.right>innerWidth?'partial':'visible';
     const label=(el.innerText||el.getAttribute('aria-label')||'').replace(/\s+/g,' ').trim().slice(0,64);
     if(target)matches.push({state,top:Math.round(rect.top),label});
-    else if(state==='visible'&&label&&!/@|\d{6}/.test(label)&&!el.closest('nav,header,footer'))options.push({label,top:rect.top,left:rect.left});
+    else if(state==='visible'&&label&&!/@|\d{6}/.test(label)&&!el.closest('nav,header,footer')){
+      let route={kind:'button'};
+      if(el.getAttribute('aria-haspopup')==='listbox')route={kind:'list'};
+      else if(el.matches('a[href]')){
+        route={kind:'unchecked'};
+        try{
+          const u=new URL(el.href);
+          if(u.hash)route={kind:'anchor'};
+          else if(u.origin===new URL(document.baseURI).origin && !u.search && !u.username && !u.password && u.href.length<=600)
+            route={href:u.href};
+        }catch{}
+      }
+      options.push({label,top:rect.top,left:rect.left,route});
+    }
   }
   options.sort((a,b)=>a.top-b.top||a.left-b.left);
   const choices=[...new Set(options.map(item=>item.label))].slice(0,3);
+  const routes=choices.map(label=>{
+    const same=options.filter(o=>o.label===label);
+    return {label,...(same.length===1?same[0].route:{kind:'unchecked'})};
+  });
   const rank=['visible','partial','obscured','below'];
   matches.sort((a,b)=>rank.indexOf(a.state)-rank.indexOf(b.state)||a.top-b.top);
-  return {...(matches[0]||{state:'unknown'}),choices};
+  return {...(matches[0]||{state:'unknown'}),choices,routes};
 }
 async function inspectPlacement(page,targets){
   const result={};

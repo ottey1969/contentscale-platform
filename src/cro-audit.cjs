@@ -6,6 +6,7 @@ const {
   validateUrl,
 } = require('./growth-public-html-reader.cjs');
 const { ownerSessionValid } = require('./owner-session.cjs');
+const headings=new WeakMap();
 const action =
   /contact|offerte|quote|estimate|afspraak|\bbook(?:ing)?\b|reserv|buy|koop|comprar|presupuesto|aanvrag|request|sign[ -]?up|open an account|registr|scan starten|start scan|demo|checkout|\bcita\b|\bconsult(?:ation|ancy|a)?\b|pricing|prijzen|precios/i;
 
@@ -411,6 +412,7 @@ function inspect({ html, final_url, truncated }) {
       if(main)hasMain=true;
       (main?mainSample:bodySample).observe(node,a);
     }
+    if (!ignore && t==='h1' && !headings.has(p))headings.set(p,anchor(node,a));
     if (t === 'h1') p.h1++;
     if (t === 'nav') p.nav++;
     if (t === 'form') {
@@ -559,6 +561,11 @@ async function audit(raw, read = fetchPublicGrowthHtml, limit = 4, scope = '', r
       queue.set(href, Math.max(priority, queue.get(href) || 0));
     }
   }
+  // Only prioritise links already allowed by static discovery.
+  const views=Object.values(first.placement||{}).filter(view=>Array.isArray(view?.routes));
+  for(const view of views)for(const {href} of view.routes){
+    if(first.discovery.has(href))first.discovery.set(href,4);
+  }
   include(first);
   let attempts = 1;
   while (queue.size && attempts < limit && Date.now() < deadline) {
@@ -577,6 +584,19 @@ async function audit(raw, read = fetchPublicGrowthHtml, limit = 4, scope = '', r
         aliases.push([batch[i][0],r.value.url]);
         if(!pages.some(p=>p.url===r.value.url)) include(r.value);
       }
+    });
+  }
+  const resolved=new Map(aliases);
+  const words=text=>(text||'').toLowerCase().match(/\p{L}{4,}/gu)||[];
+  for(const view of views){
+    view.routes=view.routes.map(({label,href,kind})=>{
+      const index=pages.findIndex(page=>page.url===resolved.get(href));
+      if(index<=0)return {label,kind:kind||'unchecked'};
+      const dest=pages[index];
+      const title=words(headings.get(dest));
+      const overlap=words(label).find(word=>title.includes(word));
+      const booking=dest.actions.find(a=>a.booking)?.label;
+      return {label,page:index+1,...(overlap?{overlap}:{}),...(booking?{booking}:{})};
     });
   }
   return attachPaths({start,at:new Date().toISOString(),pages,failed,limit,attempts,remaining:queue.size,aliases});
