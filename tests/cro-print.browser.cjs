@@ -771,4 +771,11 @@ test('booking visibility checks rendered position and other choices per viewport
   assert.match(report,/1440 × 900.*Visible/i);
   assert.match(report,/Meet us.*View our work/);
   assert.match(report,/confirmed bookings per visitor/i);
+  assert.doesNotMatch(report,/Guided route/);
+  r.pages[0].placement.mobile.choices=["I'd like to...",'Co-create with AI','Expert review'];
+  await page.evaluate(r=>window.show({...r,omit:[]}),r);
+  const guided=await page.$eval('#report',e=>e.innerText);
+  assert.match(guided,/Guided route.*I'd like to.*solution/i);
+  assert.match(guided,/Direct route.*Schedule a call/i);
+  assert.match(guided,/confirmed bookings per visitor/i);
 });
