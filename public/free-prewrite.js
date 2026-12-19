@@ -368,6 +368,7 @@
       const l = document.createElement('ul');
       for (const n of v.needs) { const li = addText(l, 'li', n.need + ' '); addText(li, 'span', n.systems.join(', ')).className = 'note'; }
       box.append(l);
+      if (Array.isArray(v.needsNone) && v.needsNone.length) addText(box, 'p', v.pageLabels.needsNone.replace('§', v.needsNone.join(', '))).className = 'note';
     }
     if (v.ai) {
       // The five AI systems: form per system, the points with how many systems show them, and one combined text.

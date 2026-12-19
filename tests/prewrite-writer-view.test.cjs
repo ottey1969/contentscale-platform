@@ -375,3 +375,26 @@ test('"Write the list section yourself": a recipe and a filled prompt for an ext
   assert.ok(txt.includes('Write the list section yourself') && txt.includes('[NOT CONFIRMED]'), 'in the copy text too');
   assert.equal(view.build(BRIEF, { language: 'en' }).ai, null, 'no AI answers: no recipe');
 });
+
+test('"What the AI systems need": every checked system is shown, not only the first two (owner 2026-12-19, "staat alleen 2")', () => {
+  // The live Mindelo report: ChatGPT, Perplexity, Claude and Copilot each gave 3 needs, Google none. The list stopped at 6,
+  // so only ChatGPT and Perplexity were shown.
+  const b = JSON.parse(JSON.stringify(BRIEF));
+  const row = needs => ({ checked: true, answer_summary: 'An answer.', citation_needs: needs });
+  b.ai_systems_analysis = {
+    google_aio: row([]),
+    chatgpt: row(['Details on the Cesária Évora Museum and its exhibits.', 'Venue types and typical days for live music.', 'Transport between Mindelo and Baía das Gatas.']),
+    perplexity: row(['Water activities and reputable tour operators.', 'Opening hours of the Cesária Évora Museum.', 'How to get to Monte Verde.']),
+    claude: row(['Dishes to try and where to find them.', 'Common scams and areas to avoid.', 'Venue types and typical days for live music.']),
+    copilot: row(['The Maritime Museum in Torre de Belém.', 'Booking tours or ferries to Santo Antão.', 'Her legacy beyond her hometown.']) };
+  const v = view.build(b, { language: 'en' });
+  for (const s of ['ChatGPT Search', 'Perplexity', 'Claude', 'Microsoft Copilot'])
+    assert.ok(v.needs.some(n => n.systems.includes(s)), s + ' is shown');
+  assert.deepEqual(v.needs[0], { need: 'Venue types and typical days for live music.', systems: ['ChatGPT Search', 'Claude'] }, 'a shared need first, with both systems');
+  assert.equal(v.needs.length, 11, 'all needs, the shared one once');
+  assert.deepEqual(v.needs.slice(1, 5).map(n => n.systems[0]), ['ChatGPT Search', 'Perplexity', 'Claude', 'Microsoft Copilot'], 'one per system in turn, so a long list never hides a system');
+  assert.deepEqual(v.needsNone, ['Google AI Overviews / Gemini'], 'a checked system without needs is named, not silently missing');
+  const txt = view.text(v);
+  assert.match(txt, /Microsoft Copilot/);
+  assert.match(txt, /No need found in the answer of: Google AI Overviews \/ Gemini\./);
+});
