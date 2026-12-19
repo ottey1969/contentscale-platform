@@ -57,6 +57,19 @@ function shapeOf(o) {
     sources: Array.isArray(o?.source_urls) ? o.source_urls.length : 0, truncated: !!o?.answer_truncated };
 }
 
+// The pages an answer cites, as the system returned them (not verified): http(s) only, no duplicates (owner 2026-12-19:
+// "Link the original sources" needs the sources next to each point).
+function cited(o) {
+  const out = [];
+  for (const raw of Array.isArray(o?.source_urls) ? o.source_urls : []) {
+    const url = clean(raw);
+    try { if (!/^https?:$/.test(new URL(url).protocol)) continue; } catch { continue; }
+    if (!out.includes(url)) out.push(url);
+    if (out.length === 8) break;
+  }
+  return out;
+}
+
 // Our own words: no run of 10 words that appears in one of the answers.
 function copied(text, answers) {
   const w = fold(text).match(/[\p{L}\p{N}]+/gu) || [];
@@ -79,7 +92,7 @@ function resolve(proposed, observations, outline) {
   const placeOf = h => h2s.includes(clean(h)) ? clean(h) : 'direct_answer';
   const engines = ENGINES.map(e => {
     const o = answers[e.id];
-    return o ? { engine: e.id, label: e.label, checked: true, ...shapeOf(o) } : { engine: e.id, label: e.label, checked: false };
+    return o ? { engine: e.id, label: e.label, checked: true, ...shapeOf(o), urls: cited(o) } : { engine: e.id, label: e.label, checked: false };
   });
   const p = proposed && typeof proposed === 'object' ? proposed : {};
   const points = [];
@@ -111,4 +124,4 @@ function resolve(proposed, observations, outline) {
   return { checked: engines.filter(e => e.checked).length, engines, points: points.length ? points : [], merged: points.length ? merged : null };
 }
 
-module.exports = { ENGINES, instructions, resolve, shapeOf, copied, label };
+module.exports = { ENGINES, instructions, resolve, shapeOf, copied, cited, label };
