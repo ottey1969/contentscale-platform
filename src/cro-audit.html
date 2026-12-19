@@ -943,6 +943,7 @@
           unknown:'Niet vastgesteld|Unverified|Sin verificar'
         };
         const devices=[];
+        let guide,booking;
         for(const [device,name,size] of [['mobile','Mobiel|Mobile|Móvil','390 × 844'],['desktop','Desktop|Desktop|Escritorio','1440 × 900']]){
           const result=firstPage.placement?.[device];
           const state=result?.state||'unknown';
@@ -950,9 +951,17 @@
           const details=[position,result?.label,Number.isFinite(result?.top)&&result.top+' px',
             result?.choices?.length&&tr('Andere opties van boven naar beneden (max. 3)|Other choices from top to bottom (up to 3)|Otras opciones de arriba abajo (máx. 3)')+' · '+result.choices.join(' / ')].filter(Boolean).join(' · ');
           placementRows.push([tr('Boekingsknop · schermtest startpagina|Booking CTA · start page viewport test|Reserva · prueba de pantalla inicial'),details,review]);
-          if(['below','partial','obscured'].includes(state))devices.push(position);
+          if(['below','partial','obscured'].includes(state)){
+            devices.push(position);
+            if(state==='below' && result.label && !guide){
+              guide=result.choices?.find(label=>/^(?:i['’]d like to|i want to|ik wil|quiero)(?:[.… ]*)$|^(?:help me choose|help mij kiezen|ayúdame a elegir)[.!… ]*$/i.test(label.trim()));
+              booking=result.label;
+            }
+          }
         }
         if(devices.length)issue('booking-position','P2',ref(pages.indexOf(firstPage)),devices.join(' / '),
+          guide ? tr('Meet eerst hoe vaak de boekingsknop in beeld komt. Test beide routes. Direct boeken — zet “{book}” bij het eerste aanbod. Keuzehulp — behoud “{guide}” en controleer per probleem de route naar een passende oplossing en daarna een afspraak. Vergelijk bevestigde afspraken per bezoeker met de huidige pagina.|First measure booking CTA exposure. Test both routes. Direct route — place “{book}” beside the first offer. Guided route — keep “{guide}” and verify each problem leads to a relevant solution and then a booking option. Compare confirmed bookings per visitor with the current page.|Mide primero la visibilidad del botón de reserva. Prueba ambas rutas. Ruta directa — coloca “{book}” junto a la primera oferta. Ruta guiada — conserva “{guide}” y comprueba que cada problema lleva a una solución adecuada y luego a una opción de reserva. Compara las citas confirmadas por visitante con la página actual.')
+            .replace('{guide}',()=>guide).replace('{book}',()=>booking) :
           tr('Meet eerst hoe vaak de boekingsknop in beeld komt. Controleer blokkades. Test een extra knop bij het aanbod en vergelijk bevestigde afspraken per bezoeker.|First measure booking CTA exposure. Check for obstructions. Test another booking button beside the offer and compare confirmed bookings per visitor.|Mide primero la visibilidad del botón de reserva. Revisa bloqueos. Prueba otro botón junto a la oferta y compara citas confirmadas por visitante.'),mid,ux);
       }
       findings.sort((a, b) => a.level.localeCompare(b.level));
