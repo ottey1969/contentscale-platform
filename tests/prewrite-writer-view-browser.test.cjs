@@ -55,7 +55,10 @@ test('the writer brief first, in writing order; the research folded; much shorte
     assert.ok(aiBlock > 0 && aiBlock <= 1100, 'AI systems block ' + aiBlock + ' characters');
     // The four AI-readiness checks (owner 2026-12-18), also new content: one line each.
     assert.ok(readyBlock > 0 && readyBlock <= 750, 'readiness block ' + readyBlock + ' characters');
-    const aiLen = aiBlock + readyBlock;
+    // The checked list section (owner 2026-12-19) is new content too, the text to paste: measured on its own and capped.
+    const listBlock = await blockLen('Ready to paste');
+    assert.ok(listBlock > 0 && listBlock <= 900, 'list section block ' + listBlock + ' characters');
+    const aiLen = aiBlock + readyBlock + listBlock;
     assert.ok(text.length - aiLen < oldAll * 0.5, 'visible ' + (text.length - aiLen) + ' of ' + oldAll + ' characters in the old report');
     assert.ok(text.length - aiLen <= oldText.length, 'visible ' + (text.length - aiLen) + ', old unfolded ' + oldText.length);
     for (const s of ['Things to Do in Mindelo, Cape Verde – 1-Day Itinerary', 'With one day, combine the markets', 'How to spend one day in Mindelo',
@@ -95,6 +98,15 @@ test('the writer brief first, in writing order; the research folded; much shorte
     assert.match(said, /What each AI system says/i);
     assert.match(said, /Claude cited no source pages in this answer\./);
     assert.ok(!/tripguide|utm_source|Research only/.test(said), said);
+    // The checked list section: its own section, open, copied as Markdown (owner 2026-12-19).
+    const readyHead = box.locator('h3', { hasText: 'Ready to paste: list section' });
+    assert.equal(await readyHead.count(), 1);
+    const ready = box.locator('.wb-list-ready');
+    assert.match(await ready.innerText(), /checked against the page it links to \(2 pages read\): 3 kept, 2 left out/);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await ready.locator('button.wb-list-ready-copy').click();
+    await ready.locator('button.wb-list-ready-copy', { hasText: '✓ Copied' }).waitFor({ timeout: 5000 });
+    assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^## What are the best things to do in Mindelo\?\n\n1\. \*\*Relax at Laginha Beach\*\*/);
     // Write the list section yourself: the formula, the steps and a filled prompt with a copy button (owner 2026-12-19).
     const recipe = box.locator('.wb-recipe');
     await recipe.locator(':scope > summary').click();

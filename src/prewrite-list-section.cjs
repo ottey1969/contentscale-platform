@@ -1,0 +1,98 @@
+'use strict';
+// Owner 2026-12-19: "ik wil niets nakijken, ik wil het goed hebben in het systeem". The ready-to-paste list section:
+// written by the model from the pages the AI systems cited ("Link to", never a competitor), then every sentence checked by
+// code against the page it names. A sentence stays only when
+//  - its source is a page we actually read,
+//  - its passage ("evidence") appears on that page,
+//  - every number in it is on that page, and every name in it is on that page or in the AI points or the keyword,
+//  - it does not copy ten words in a row from the page.
+// An item without one supported sentence is left out. Nothing for the editor to check, nothing shown as a fact that a
+// page does not state.
+const { contains } = require('./prewrite-passage.cjs');
+
+const MAX_PAGES = 12, LINKS_PER_POINT = 2, PAGE_CHARS = 7000;
+const clean = s => typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : '';
+const fold = s => clean(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[’`]/g, "'");
+const words = s => fold(s).match(/[\p{L}\p{N}]+/gu) || [];
+const hostOf = url => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
+
+function pagesToRead(points) {
+  const out = [];
+  for (const p of Array.isArray(points) ? points : [])
+    for (const l of (Array.isArray(p?.links) ? p.links : []).slice(0, LINKS_PER_POINT))
+      if (l?.url && /^https?:\/\//i.test(l.url) && !out.includes(l.url)) out.push(l.url);
+  return out.slice(0, MAX_PAGES);
+}
+
+function prompt({ keyword, language, points, pages }) {
+  const list = (Array.isArray(points) ? points : []).map((p, i) => (i + 1) + '. ' + clean(p.point)).join('\n');
+  const texts = (Array.isArray(pages) ? pages : []).map(p => 'PAGE ' + p.url + '\n' + clean(p.text).slice(0, PAGE_CHARS)).join('\n\n');
+  return 'Write a list section for a web page about "' + clean(keyword) + '" in language "' + clean(language || 'en') + '".\n'
+    + 'Use only facts that are on the pages below. Write in your own words: never copy ten words in a row from a page.\n'
+    + 'One item per point, in this order (leave a point out when no page supports it):\n' + list + '\n\n'
+    + 'Return JSON only: {"h2":"the question a searcher asks","intro":"1-2 sentences that answer it, only with facts from the items",'
+    + '"items":[{"heading":"starts with a verb","sentences":[{"text":"one sentence","source_url":"the PAGE url it comes from",'
+    + '"evidence":"the exact passage from that page that supports it, copied character for character (15-300 characters)"}]}]}\n'
+    + '2-3 sentences per item. No numbers, prices, opening hours or business names that are not on the page you cite.\n\n' + texts;
+}
+
+// Ten words in a row from a page is a copy (own words, owner 2026-12-18).
+function copies(text, pageText) {
+  const w = words(text), body = ' ' + words(pageText).join(' ') + ' ';
+  for (let i = 0; i + 10 <= w.length; i++) if (body.includes(' ' + w.slice(i, i + 10).join(' ') + ' ')) return true;
+  return false;
+}
+
+// Names (a capital not at the start of the sentence) and numbers must be on the page; a name may also come from the AI
+// points or the keyword (an English name for a place a Dutch page names in Dutch, "Municipal Market").
+function supported(text, pageText, known) {
+  const page = ' ' + words(pageText).join(' ') + ' ';
+  for (const n of clean(text).match(/\d+(?:[.,]\d+)?/g) || []) if (!fold(pageText).includes(n.replace(',', '.')) && !fold(pageText).includes(n)) return false;
+  const tokens = clean(text).replace(/[’']s\b/g, '').split(/\s+/);
+  for (let i = 1; i < tokens.length; i++) {
+    const raw = tokens[i].replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
+    if (!/^\p{Lu}/u.test(raw) || /[.!?:]$/.test(tokens[i - 1])) continue;
+    const w = fold(raw);
+    if (w.length < 3) continue;
+    if (!page.includes(' ' + w + ' ') && !known.has(w)) return false;
+  }
+  return true;
+}
+
+function verify(proposed, { pages, points, keyword } = {}) {
+  const read = new Map((Array.isArray(pages) ? pages : []).filter(p => p && p.url && clean(p.text)).map(p => [p.url, p.text]));
+  const known = new Set([...words(keyword), ...(Array.isArray(points) ? points : []).flatMap(p => words(p.point))]);
+  const out = { h2: '', intro: '', items: [], checked: { pages: read.size, kept: 0, dropped: 0 } };
+  const p = proposed && typeof proposed === 'object' ? proposed : {};
+  for (const item of (Array.isArray(p.items) ? p.items : []).slice(0, 12)) {
+    const heading = clean(item?.heading);
+    const kept = [], sources = [];
+    for (const s of Array.isArray(item?.sentences) ? item.sentences.slice(0, 4) : []) {
+      const text = clean(s?.text), url = clean(s?.source_url), evidence = clean(s?.evidence), page = read.get(url);
+      const ok = heading && text && text.length <= 400 && page && evidence.length >= 15 && evidence.length <= 300
+        && contains(page, evidence) && supported(text, page, known) && !copies(text, page) && !/https?:/i.test(text);
+      if (!ok) { out.checked.dropped++; continue; }
+      out.checked.kept++; kept.push(text);
+      if (!sources.some(x => x.url === url)) sources.push({ site: hostOf(url), url });
+    }
+    if (kept.length && supported(heading, [...read.values()].join(' '), known)) out.items.push({ heading, text: kept.join(' '), sources });
+  }
+  if (!out.items.length) return out;
+  out.h2 = clean(p.h2).slice(0, 160);
+  // The intro may only repeat what the kept items say: every name and number in it is in the items or the points.
+  const intro = clean(p.intro), itemText = out.items.map(i => i.heading + ' ' + i.text).join(' ');
+  out.intro = intro && intro.length <= 400 && supported(intro, itemText, known) ? intro : '';
+  return out;
+}
+
+function markdown(section) {
+  if (!section || !Array.isArray(section.items) || !section.items.length) return '';
+  const lines = [];
+  if (section.h2) lines.push('## ' + section.h2, '');
+  if (section.intro) lines.push(section.intro, '');
+  section.items.forEach((x, i) => lines.push((i + 1) + '. **' + x.heading + '**', '   ' + x.text,
+    '   Source: ' + x.sources.map(s => '[' + s.site + '](' + s.url + ')').join(' · ')));
+  return lines.join('\n') + '\n';
+}
+
+module.exports = { MAX_PAGES, pagesToRead, prompt, verify, markdown, copies, supported };
