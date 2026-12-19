@@ -641,5 +641,26 @@
    "covered": 4,
    "missing": []
   }
+ },
+ "list_section": {
+  "h2": "What are the best things to do in Mindelo?",
+  "intro": "",
+  "items": [
+   {
+    "heading": "Relax at Laginha Beach",
+    "text": "White sand beside dark volcanic rocks, with beach bars.",
+    "sources": [
+     {
+      "site": "mindelo-culture.example",
+      "url": "https://mindelo-culture.example/guide/"
+     }
+    ]
+   }
+  ],
+  "checked": {
+   "pages": 2,
+   "kept": 3,
+   "dropped": 2
+  }
  }
 }

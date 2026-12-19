@@ -63974,6 +63974,27 @@ ${sourceText}`;
           }
         }catch(_mte){}
       }
+      // Owner 2026-12-19 ("ik wil niets nakijken, ik wil het goed hebben in het systeem"): the list section ready to paste,
+      // written from the pages the AI systems cited ("Link to", never a competitor) and checked sentence by sentence by code.
+      // Pages are read with the brief's own reader: the normal reader first, Firecrawl only within the brief's fallback cap.
+      try{
+        const _lsMod=require('./prewrite-list-section.cjs');
+        const _lsPoints=(require('./prewrite-writer-view.cjs').build(brief,{language}).ai||{}).points||[];
+        const _lsUrls=_lsMod.pagesToRead(_lsPoints);
+        if(_lsUrls.length&&geminiKey&&!_pwbSkipForBudget('list_section')){
+          const _lsPages=(await Promise.all(_lsUrls.map(async u=>{try{const sc=await readResearchPage(u,8000);return {url:u,text:String(sc&&sc.text||'')}}catch(_e){return {url:u,text:''}}}))).filter(p=>p.text.trim().length>=200);
+          if(_lsPages.length){
+            const _lsPrompt=_langPrefix(language)+_lsMod.prompt({keyword,language,points:_lsPoints,pages:_lsPages});
+            const _ls0=Date.now(),_lsRes=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:_lsPrompt}]}],generationConfig:{temperature:0.2,maxOutputTokens:3000,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
+            if(_lsRes&&_lsRes.ok){
+              _pwbRecordUsage('list_section',_lsRes.modelUsed||GEMINI_MODEL,_lsRes.data,{prompt_chars:_lsPrompt.length,max_output_tokens:3000,elapsed_ms:Date.now()-_ls0});
+              const _lsObj=extractJsonFromText(((_lsRes.data.candidates||[])[0]&&((_lsRes.data.candidates[0].content||{}).parts||[]).map(x=>x&&x.text||'').join(''))||'');
+              brief.list_section=_lsMod.verify(_lsObj,{pages:_lsPages,points:_lsPoints,keyword});
+              brief.list_section.checked.pages_requested=_lsUrls.length;
+            }
+          }else brief.list_section={h2:'',intro:'',items:[],checked:{pages:0,kept:0,dropped:0,pages_requested:_lsUrls.length}};
+        }
+      }catch(_lse){console.warn('[prewrite-brief] list section failed:',String(_lse&&_lse.message||_lse).slice(0,200));}
       // Owner 2026-12-18: how many passages the model quoted and how many were found, so an empty evidence column can be
       // told apart from a model that quoted nothing.
       const _erQuoted=list=>(Array.isArray(list)?list:[]).reduce((n,x)=>n+(Array.isArray(x?.sources)?x.sources.length:0),0);

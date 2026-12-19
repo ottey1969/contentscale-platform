@@ -1,0 +1,82 @@
+'use strict';
+// Owner 2026-12-19: "ik wil niets nakijken, ik wil het goed hebben in het systeem". The list section is written from the
+// pages the AI systems cited and every sentence is checked against the page it names, by code. What a page does not
+// support is left out, never shown as a fact.
+const test = require('node:test'), assert = require('node:assert/strict');
+const L = require('../src/prewrite-list-section.cjs');
+
+const WIMUP = 'Mindelo guide. The Mercado Municipal sells fruit and vegetables on the ground floor. Monte Verde is reachable by road, with the bay and Santo Antão from the top. Calhau: black sand and volcanic rock on the east coast, beside the fishing village of the same name. In February the Mindelo Carnival fills the streets; in August the Festival da Baía das Gatas brings music to the beach. On Rua de Lisboa the bars play morna, coladeira and funaná.';
+const VOJA = 'De groentemarkt aan de hoofdstraat Rua de Lisboa heeft papaja\'s, mango\'s, cassave. Laginha heeft wit zand en donkere vulkanische rotsen, met strandbars als Kalimba beachclub of Caravela.';
+const PAGES = [{ url: 'https://wimup.example/city/mindelo', text: WIMUP }, { url: 'https://voja.example/mindelo/', text: VOJA }];
+const POINTS = [
+  { point: 'Relax at Laginha Beach', links: [{ url: 'https://voja.example/mindelo/' }] },
+  { point: 'Visit Monte Verde', links: [{ url: 'https://wimup.example/city/mindelo' }] },
+  { point: 'Mindelo markets', links: [{ url: 'https://voja.example/mindelo/' }, { url: 'https://wimup.example/city/mindelo' }] }];
+
+test('pages to read: the "Link to" pages, at most 2 per point, each once, capped', () => {
+  assert.deepEqual(L.pagesToRead(POINTS), ['https://voja.example/mindelo/', 'https://wimup.example/city/mindelo']);
+  const many = Array.from({ length: 20 }, (_, i) => ({ point: 'P' + i, links: [{ url: 'https://a' + i + '.example/' }, { url: 'https://b' + i + '.example/' }, { url: 'https://c' + i + '.example/' }] }));
+  assert.equal(L.pagesToRead(many).length, L.MAX_PAGES);
+  assert.ok(!L.pagesToRead(many).some(u => u.startsWith('https://c')), 'never the third link of a point');
+});
+
+test('the prompt holds the keyword, the language, the points and the page texts, and asks for an exact passage per sentence', () => {
+  const p = L.prompt({ keyword: 'mindelo cape verde things to do', language: 'en', points: POINTS, pages: PAGES });
+  assert.match(p, /mindelo cape verde things to do/);
+  assert.match(p, /language "en"/);
+  assert.match(p, /Relax at Laginha Beach/);
+  assert.match(p, /PAGE https:\/\/wimup\.example\/city\/mindelo/);
+  assert.match(p, /"evidence"/);
+});
+
+test('verify: a sentence stays only when its passage is on the page it names and its names and numbers are on that page', () => {
+  const proposed = { h2: 'What are the best things to do in Mindelo, Cape Verde?', intro: 'Mindelo has a city beach, markets and a mountain with views.',
+    items: [
+      { heading: 'Relax at Laginha Beach', sentences: [
+        { text: 'Laginha has white sand beside dark volcanic rocks.', source_url: 'https://voja.example/mindelo/', evidence: 'Laginha heeft wit zand en donkere vulkanische rotsen' },
+        { text: 'Have a drink at Kalimba beach club.', source_url: 'https://voja.example/mindelo/', evidence: 'met strandbars als Kalimba beachclub of Caravela' },
+        { text: 'The beach is 2 km from the centre.', source_url: 'https://voja.example/mindelo/', evidence: 'Laginha heeft wit zand en donkere vulkanische rotsen' }] },
+      { heading: 'Visit Monte Verde', sentences: [
+        { text: 'Monte Verde is reachable by road, with views of the bay and Santo Antão.', source_url: 'https://wimup.example/city/mindelo', evidence: 'Monte Verde is reachable by road, with the bay and Santo Antão from the top' },
+        { text: 'On a clear day you also see Santa Luzia.', source_url: 'https://wimup.example/city/mindelo', evidence: 'with the bay and Santo Antão from the top' }] },
+      { heading: 'Browse the Mindelo markets', sentences: [
+        { text: 'Stalls sell papayas, mangoes and cassava.', source_url: 'https://voja.example/mindelo/', evidence: 'heeft papaja\'s, mango\'s, cassave' },
+        { text: 'The market opens at 6 am.', source_url: 'https://elsewhere.example/', evidence: 'opens at 6 am' }] },
+      { heading: 'Book a turtle tour', sentences: [
+        { text: 'Turtle Bay Tours runs trips every day.', source_url: 'https://wimup.example/city/mindelo', evidence: 'Turtle Bay Tours runs trips every day' }] }] };
+  const r = L.verify(proposed, { pages: PAGES, points: POINTS, keyword: 'mindelo cape verde things to do' });
+  assert.deepEqual(r.items.map(i => i.heading), ['Relax at Laginha Beach', 'Visit Monte Verde', 'Browse the Mindelo markets'], 'an item with no supported sentence is left out');
+  assert.deepEqual(r.items[0].text, 'Laginha has white sand beside dark volcanic rocks. Have a drink at Kalimba beach club.');
+  assert.deepEqual(r.items[1].text, 'Monte Verde is reachable by road, with views of the bay and Santo Antão.', 'Santa Luzia is not on the page');
+  assert.deepEqual(r.items[2].text, 'Stalls sell papayas, mangoes and cassava.', 'a page that was not read never confirms');
+  assert.deepEqual(r.items[2].sources.map(s => s.url), ['https://voja.example/mindelo/']);
+  assert.equal(r.items[0].sources[0].site, 'voja.example');
+  assert.equal(r.checked.kept, 4);
+  assert.equal(r.checked.dropped, 4, '2 km, Santa Luzia, a page not read, Turtle Bay Tours');
+  assert.equal(r.checked.pages, 2);
+});
+
+test('verify: copied sentences, links outside the read pages and an empty answer never pass', () => {
+  const copied = { h2: 'Things to do', intro: '', items: [{ heading: 'See the carnival', sentences: [
+    { text: 'In February the Mindelo Carnival fills the streets; in August the Festival da Baía das Gatas brings music.', source_url: 'https://wimup.example/city/mindelo', evidence: 'In February the Mindelo Carnival fills the streets' }] }] };
+  assert.equal(L.verify(copied, { pages: PAGES, points: POINTS, keyword: 'mindelo' }).items.length, 0, 'ten words in a row from the page is a copy');
+  assert.equal(L.verify(null, { pages: PAGES, points: POINTS }).items.length, 0);
+  assert.equal(L.verify({ h2: 'x', items: [] }, { pages: [], points: POINTS }).items.length, 0);
+});
+
+test('markdown: H2, intro, numbered items with their source links, nothing for the editor', () => {
+  const md = L.markdown({ h2: 'What to do in Mindelo?', intro: 'A beach, markets and a mountain.',
+    items: [{ heading: 'Relax at Laginha Beach', text: 'White sand beside dark rocks.', sources: [{ site: 'voja.example', url: 'https://voja.example/mindelo/' }] }] });
+  assert.equal(md, '## What to do in Mindelo?\n\nA beach, markets and a mountain.\n\n1. **Relax at Laginha Beach**\n   White sand beside dark rocks.\n   Source: [voja.example](https://voja.example/mindelo/)\n');
+});
+
+test('Generator: the list section reads the "Link to" pages with the brief reader and keeps only what verify passes', () => {
+  const SRC = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src', 'index.js'), 'utf8');
+  const at = SRC.indexOf("require('./prewrite-list-section.cjs')");
+  assert.ok(at > 0, 'the generator builds the list section');
+  const part = SRC.slice(at, at + 2600);
+  assert.match(part, /pagesToRead\(_lsPoints\)/, 'only the Link to pages (no competitors)');
+  assert.match(part, /readResearchPage\(u,8000\)/, 'the brief reader: normal reader first, Firecrawl only within the cap');
+  assert.match(part, /brief\.list_section=_lsMod\.verify\(/, 'nothing reaches the brief without the code check');
+  assert.ok(SRC.indexOf("require('./prewrite-list-section.cjs')") > SRC.indexOf('brief.ai_answer_merge=mergeGuide.resolve('), 'after the AI points are known');
+});
