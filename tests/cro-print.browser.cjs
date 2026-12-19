@@ -782,3 +782,35 @@ test('booking visibility checks rendered position and other choices per viewport
   assert.match(guided,/Direct route.*Schedule a call/i);
   assert.match(guided,/confirmed bookings per visitor/i);
 });
+
+test('booking visibility opens offline disclosures without selecting, submitting or guessing',async t=>{
+  const browser=await require('puppeteer').launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',args:['--no-sandbox']});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  await page.setContent(`<main>
+    <button aria-haspopup="listbox" aria-expanded="false" onclick="box.hidden=!box.hidden;this.setAttribute('aria-expanded',String(!box.hidden))">I'd like to...</button>
+    <div id="box" role="listbox" hidden><div role="option" onclick="window.bad=true">Improve design</div>
+    <div role="option">name@example.org</div><div role="option">Build software</div></div>
+    <form><button aria-haspopup="listbox" aria-expanded="false" onclick="window.bad=true">Send</button></form>
+    <button type="button" aria-controls="info" aria-expanded="false" onclick="info.hidden=!info.hidden;this.setAttribute('aria-expanded',String(!info.hidden))">Explore services</button>
+    <div hidden id="info"><a href="https://cal.com/demo">Book a call</a></div>
+  </main>`);
+  const {inspectPlacement,probeChoices}=require('../src/cro-placement.cjs');
+  const view=await inspectPlacement(page,['https://cal.com/demo']);
+  await probeChoices(page,view);
+  for(const device of [view.mobile,view.desktop]){
+    assert.deepEqual(device.routes[0].revealed,['Improve design','Build software']);
+    assert.equal(device.routes[1].revealed,undefined);
+    assert.deepEqual(device.routes[2].revealed,['Book a call']);
+  }
+  assert.equal(await page.evaluate(()=>!window.bad&&box.hidden&&info.hidden),true);
+  const report=await audit('example.org',async url=>({final_url:url,html:'<a href="https://cal.com/demo">Book a call</a>'}),
+    4,'',async url=>({status:'BROWSER_RENDERED_SAME_ORIGIN',live:{final_url:url,placement:view}}));
+  const output=await browser.newPage();
+  await output.goto(pathToFileURL(require.resolve('../src/cro-audit.html')).href);
+  await output.evaluate(r=>window.show({...r,omit:[]}),report);
+  await output.select('#lang','EN');
+  const content=await output.$eval('#report',e=>e.innerText);
+  assert.match(content,/Opened offline.*Improve design.*Build software/);
+  assert.doesNotMatch(content,/name@example.org/);
+});
