@@ -288,8 +288,10 @@
     const evidence = (parent, sources, label, short) => {
       if (!arr(sources).length) return;
       const d = document.createElement('details'); d.className = 'wb-evidence';
-      addText(d, 'summary', short ? label : label + ' · ' + sources.map(s => s.label).join(' · '));
+      addText(d, 'summary', short ? label : label + ' · ' + sources.map(s => s.label).filter(Boolean).join(' · '));
       for (const s of sources) {
+        // An AI answer that cited no pages says so, instead of an empty box (owner 2026-12-19).
+        if (s.note) { addText(d, 'p', s.note).className = 'note'; continue; }
         if (s.url) { const a = addText(d, 'a', s.label + ' ↗'); a.href = s.url; a.target = '_blank'; a.rel = 'noopener noreferrer nofollow'; if (s.research) addText(d, 'small', ' ' + t.researchNote); }
         else addText(d, 'strong', s.label);
         if (s.excerpt) addText(d, 'blockquote', s.excerpt);
