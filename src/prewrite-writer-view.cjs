@@ -546,7 +546,10 @@ function aiSystems(m, a, plain, links = {}) {
   if (points.length > 1 && !m.engines.some(e => e.checked && arr(m.points).every(p => arr(p.engines).includes(e.engine)))) style.push(a.style.all);
   const merged = m.merged && clean(m.merged.text) ? { text: plain(m.merged.text), place: m.merged.place === 'direct_answer' ? '' : plain(m.merged.place),
     covered: m.merged.covered || 0, total: points.length, missing: arr(m.merged.missing).map(plain) } : null;
-  return { checked: m.checked, engines, points, style, merged, recipe: points.length ? recipeFor(points, a, links) : null, ready: readyFor(links.listSection, links.lang) };
+  // The recipe is the way to write it only while there is no checked section (owner 2026-12-19: "als firecrawl het doet
+  // moet dit niet zo blijven").
+  const ready = readyFor(links.listSection, links.lang);
+  return { checked: m.checked, engines, points, style, merged, recipe: points.length && !ready ? recipeFor(points, a, links) : null, ready };
 }
 
 // Four checks, each with a status the code decides: ok, fix, or check on publication (nothing to read yet).

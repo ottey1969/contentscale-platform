@@ -11,15 +11,15 @@ let chromium = null; try { ({ chromium } = require('playwright')); } catch {}
 const BRIEF = require('./fixtures/prewrite-writer-mindelo.json');
 const KEY = 'f'.repeat(64);
 function app() { const a = express(); a.use(express.json()); a.use(express.static(path.join(__dirname, '..', 'public'))); registerFreePrewrite(a, { query: () => { throw Error('no database'); } }); return a; }
-function result(withWriter) {
-  const writer = view.build(BRIEF, { researchOnly: true });
-  return { success: true, status: 'open', research_only: true, language: 'en', region: 'us', keyword: BRIEF.keyword,
-    target: { mode: 'RESEARCH', url: '/mindelo-things-to-do/' }, instructions: 'INSTRUCTIONS', brief: BRIEF, editor_brief: writerBrief(BRIEF),
+function result(withWriter, brief = BRIEF) {
+  const writer = view.build(brief, { researchOnly: true });
+  return { success: true, status: 'open', research_only: true, language: 'en', region: 'us', keyword: brief.keyword,
+    target: { mode: 'RESEARCH', url: '/mindelo-things-to-do/' }, instructions: 'INSTRUCTIONS', brief, editor_brief: writerBrief(brief),
     ...(withWriter ? { writer, writer_text: view.text(writer) } : {}) };
 }
-async function open(browser, base, withWriter) {
+async function open(browser, base, withWriter, brief = BRIEF) {
   const page = await browser.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message));
-  await page.route('**/api/free-pre-write/result', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(result(withWriter)) }));
+  await page.route('**/api/free-pre-write/result', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(result(withWriter, brief)) }));
   await page.goto(base + '/free-pre-write/r?lang=en#' + KEY);
   const box = page.locator('#brief-readable'); await box.waitFor({ state: 'visible' });
   return { page, box, errors };
@@ -107,6 +107,23 @@ test('the writer brief first, in writing order; the research folded; much shorte
     await ready.locator('button.wb-list-ready-copy').click();
     await ready.locator('button.wb-list-ready-copy', { hasText: '✓ Copied' }).waitFor({ timeout: 5000 });
     assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^## What are the best things to do in Mindelo\?\n\n1\. \*\*Relax at Laginha Beach\*\*/);
+    // With a checked section the recipe is not shown (owner 2026-12-19, after the first live run).
+    assert.equal(await box.locator('.wb-recipe').count(), 0);
+
+    const copied = await page.locator('#editor').inputValue();
+    assert.ok(copied.startsWith('# What to do'), 'Copy starts with the writer brief');
+    assert.ok(copied.indexOf('INSTRUCTIONS') > copied.indexOf('# Top opportunities'), 'the data for AI tools comes after it');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); srv.close(); }
+});
+
+test('without a checked list section: "Write the list section yourself" with a filled prompt and a copy button', { skip: !chromium && 'Playwright not installed', timeout: 60000 }, async () => {
+  const srv = app().listen(0), base = 'http://127.0.0.1:' + srv.address().port;
+  const browser = await chromium.launch();
+  try {
+    const brief = JSON.parse(JSON.stringify(BRIEF)); delete brief.list_section;
+    const { page, box, errors } = await open(browser, base, true, brief);
+    assert.equal(await box.locator('.wb-list-ready').count(), 0);
     // Write the list section yourself: the formula, the steps and a filled prompt with a copy button (owner 2026-12-19).
     const recipe = box.locator('.wb-recipe');
     await recipe.locator(':scope > summary').click();
@@ -116,10 +133,6 @@ test('the writer brief first, in writing order; the research folded; much shorte
     await recipe.locator('button.wb-prompt-copy').click();
     await recipe.locator('button.wb-prompt-copy', { hasText: '✓ Copied' }).waitFor({ timeout: 5000 });
     assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^Write a list section for a web page about/);
-
-    const copied = await page.locator('#editor').inputValue();
-    assert.ok(copied.startsWith('# What to do'), 'Copy starts with the writer brief');
-    assert.ok(copied.indexOf('INSTRUCTIONS') > copied.indexOf('# Top opportunities'), 'the data for AI tools comes after it');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); srv.close(); }
 });
