@@ -117,22 +117,19 @@ test('the writer brief first, in writing order; the research folded; much shorte
   } finally { await browser.close(); srv.close(); }
 });
 
-test('without a checked list section: "Write the list section yourself" with a filled prompt and a copy button', { skip: !chromium && 'Playwright not installed', timeout: 60000 }, async () => {
+test('without a checked list section: "Write the list section yourself" with the formula and steps, no AI prompt', { skip: !chromium && 'Playwright not installed', timeout: 60000 }, async () => {
   const srv = app().listen(0), base = 'http://127.0.0.1:' + srv.address().port;
   const browser = await chromium.launch();
   try {
     const brief = JSON.parse(JSON.stringify(BRIEF)); delete brief.list_section;
     const { page, box, errors } = await open(browser, base, true, brief);
     assert.equal(await box.locator('.wb-list-ready').count(), 0);
-    // Write the list section yourself: the formula, the steps and a filled prompt with a copy button (owner 2026-12-19).
+    // Owner 2026-12-20: "zonder ai prompt" — the formula and the steps, no prompt and no copy button.
     const recipe = box.locator('.wb-recipe');
     await recipe.locator(':scope > summary').click();
-    assert.match(await recipe.innerText(), /Write the list section yourself[\s\S]*Question H2 → 1–2 sentence answer[\s\S]*\[NOT CONFIRMED\]/);
-    assert.match(await recipe.locator('pre.wb-prompt').innerText(), /https:\/\/mindelo-culture\.example\/guide\//);
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-    await recipe.locator('button.wb-prompt-copy').click();
-    await recipe.locator('button.wb-prompt-copy', { hasText: '✓ Copied' }).waitFor({ timeout: 5000 });
-    assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^Write a list section for a web page about/);
+    assert.match(await recipe.innerText(), /Write the list section yourself[\s\S]*Question H2 → 1–2 sentence answer[\s\S]*open each link and confirm/);
+    assert.equal(await recipe.locator('pre, button').count(), 0);
+    assert.ok(!/Prompt for an external AI/.test(await recipe.innerText()));
     assert.deepEqual(errors, []);
   } finally { await browser.close(); srv.close(); }
 });
