@@ -422,3 +422,23 @@ test('the list prompt: any listed page may confirm a point, a summary line per i
   assert.equal(view.brandOf('https://www.tripadvisor.in/x'), 'tripadvisor');
   assert.equal(view.brandOf('https://shop.tripguide.co.uk/'), 'tripguide');
 });
+
+test('a checked list section is shown ready to paste, with what was checked; the recipe stays as fallback (owner 2026-12-19)', () => {
+  const merge = require('../src/prewrite-ai-merge.cjs');
+  const o = (engine, a, urls) => ({ engine, checked: true, validation_status: 'valid', answer_excerpt: a, source_urls: urls || [] });
+  const b = JSON.parse(JSON.stringify(BRIEF));
+  b.ai_answer_merge = merge.resolve({ points: [{ point: 'Laginha Beach', h2: 'direct_answer', sources: [{ engine: 'perplexity', excerpt: 'Swim at Laginha Beach in the afternoon.' }] }] },
+    [o('perplexity', 'Swim at Laginha Beach in the afternoon.', ['https://voja.example/mindelo/'])], b.definitive_outline);
+  b.list_section = { h2: 'What to do in Mindelo?', intro: '', items: [{ heading: 'Relax at Laginha Beach', text: 'White sand beside dark rocks.', sources: [{ site: 'voja.example', url: 'https://voja.example/mindelo/' }] }],
+    checked: { pages: 2, kept: 4, dropped: 3 } };
+  const v = view.build(b, { language: 'en' });
+  assert.equal(v.ai.ready.title, 'Ready to paste: list section');
+  assert.equal(v.ai.ready.note, 'Every sentence was checked against the page it links to (2 pages read): 4 kept, 3 left out because the page did not state them.');
+  assert.match(v.ai.ready.markdown, /^## What to do in Mindelo\?\n\n1\. \*\*Relax at Laginha Beach\*\*\n   White sand beside dark rocks\.\n   Source: \[voja\.example\]\(https:\/\/voja\.example\/mindelo\/\)/);
+  assert.ok(v.ai.recipe, 'the recipe stays');
+  assert.match(view.text(v), /# Ready to paste: list section[\s\S]*1\. \*\*Relax at Laginha Beach\*\*/);
+  delete b.list_section;
+  assert.equal(view.build(b, { language: 'en' }).ai.ready, null, 'no checked section: nothing claimed');
+  b.list_section = { items: [], checked: { pages: 0, kept: 0, dropped: 0 } };
+  assert.equal(view.build(b, { language: 'en' }).ai.ready, null);
+});
