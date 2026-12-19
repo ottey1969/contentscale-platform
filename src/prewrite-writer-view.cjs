@@ -5,7 +5,8 @@
 // model: verified (a non-competitor source page), observed (a passage found in a ranking page or AI answer), recommended
 // (editorial, with its reason), potential (a gap that is likely but not proven) or needs_verification (no checkable source).
 // The full research stays available, folded, under "Research and sources".
-const { writerFilter, competitorPlaceholder } = require('./prewrite-quality.cjs');
+const { writerFilter } = require('./prewrite-quality.cjs');
+const { stripTracking: STRIP, NOT_A_SOURCE: NOT_SOURCE } = require('./prewrite-brief-research.cjs');
 
 const T = {
   en: {
@@ -73,19 +74,19 @@ const AI_T = {
     point: 'What they show', shownBy: 'Shown by', place: 'Place in', direct: 'Direct answer', checked: '§ of 5 AI systems checked.',
     write: 'How to write it', merged: 'Combined text: place it in', covered: 'Covers § of # points.', missing: 'Not yet in the combined text',
     style: { list: 'Use a list of # items (§ answer with a list).', who: 'Name who said it: author, expert or organisation (§).', cite: 'Link the original sources (§ cite sources).', all: 'Cover every point below: no system shows all of them.' }, perSystem: 'Per AI system', all: 'all',
-    here: 'AI systems show here', noCite: '§ cited no source pages in this answer.', noLinks: '§ cited # pages, but their links were not saved in this report. Run the brief again to see them.' },
+    here: 'AI systems show here', noCite: '§ cited no source pages in this answer.', noLinks: '§ cited # pages, but their links were not saved in this report. Run the brief again to see them.', onlyRanking: '§ cited only competing pages from the Google ranking: no link to copy.', linkTo: 'Link to', citedBy: 'cited by §', says: 'What each AI system says' },
   nl: { title: 'AI-systemen: wat ze tonen en de tekst die alles samenvoegt', system: 'Systeem', form: 'Vorm', words: 'Woorden', sources: 'Bronnen', who: 'Noemt wie het zegt',
     notChecked: 'Niet gecontroleerd', shapes: { steps: 'Genummerde lijst van #', list: 'Opsomming van #', table: 'Tabel', prose: 'Lopende tekst' },
     point: 'Wat ze tonen', shownBy: 'Getoond door', place: 'Plaatsen in', direct: 'Direct antwoord', checked: '§ van 5 AI-systemen gecontroleerd.',
     write: 'Zo schrijf je het', merged: 'Samengevoegde tekst: plaats in', covered: 'Dekt § van # punten.', missing: 'Nog niet in de samengevoegde tekst',
     style: { list: 'Gebruik een lijst van # punten (§ antwoorden met een lijst).', who: 'Noem wie het zegt: auteur, expert of organisatie (§).', cite: 'Link naar de oorspronkelijke bronnen (§ noemen bronnen).', all: 'Behandel elk punt hieronder: geen enkel systeem toont ze allemaal.' }, perSystem: 'Per AI-systeem', all: 'alle',
-    here: 'AI-systemen tonen hier', noCite: '§ noemde in dit antwoord geen bronpagina\'s.', noLinks: '§ noemde # pagina\'s, maar de links zijn niet bewaard in dit rapport. Maak de brief opnieuw om ze te zien.' },
+    here: 'AI-systemen tonen hier', noCite: '§ noemde in dit antwoord geen bronpagina\'s.', noLinks: '§ noemde # pagina\'s, maar de links zijn niet bewaard in dit rapport. Maak de brief opnieuw om ze te zien.', onlyRanking: '§ noemde alleen concurrerende pagina\'s uit de Google-ranking: geen link om over te nemen.', linkTo: 'Link naar', citedBy: 'genoemd door §', says: 'Wat elk AI-systeem zegt' },
   es: { title: 'Sistemas de IA: qué muestran y el texto que lo combina', system: 'Sistema', form: 'Forma', words: 'Palabras', sources: 'Fuentes', who: 'Dice quién lo afirma',
     notChecked: 'No comprobado', shapes: { steps: 'Lista numerada de #', list: 'Lista de #', table: 'Tabla', prose: 'Texto corrido' },
     point: 'Qué muestran', shownBy: 'Lo muestran', place: 'Colocar en', direct: 'Respuesta directa', checked: '§ de 5 sistemas de IA comprobados.',
     write: 'Cómo escribirlo', merged: 'Texto combinado: colocar en', covered: 'Cubre § de # puntos.', missing: 'Aún no está en el texto combinado',
     style: { list: 'Usa una lista de # elementos (§ responden con una lista).', who: 'Di quién lo afirma: autor, experto u organización (§).', cite: 'Enlaza las fuentes originales (§ citan fuentes).', all: 'Cubre cada punto de abajo: ningún sistema los muestra todos.' }, perSystem: 'Por sistema de IA', all: 'todos',
-    here: 'Los sistemas de IA muestran aquí', noCite: '§ no citó páginas de origen en esta respuesta.', noLinks: '§ citó # páginas, pero sus enlaces no se guardaron en este informe. Vuelve a crear el brief para verlos.' }
+    here: 'Los sistemas de IA muestran aquí', noCite: '§ no citó páginas de origen en esta respuesta.', noLinks: '§ citó # páginas, pero sus enlaces no se guardaron en este informe. Vuelve a crear el brief para verlos.', onlyRanking: '§ solo citó páginas competidoras del ranking de Google: ningún enlace que copiar.', linkTo: 'Enlaza a', citedBy: 'citado por §', says: 'Qué dice cada sistema de IA' }
 };
 // Ready for the five AI systems (owner 2026-12-18): reachable, answer up front, snippet, author and date.
 const READY_T = {
@@ -352,7 +353,7 @@ function build(brief, options = {}) {
   // 10. The five AI systems: what each shows, in which form, and one text that combines every point.
   // A brief saved before 2026-12-19 has no urls on the engines: the saved AI research still holds the cited pages.
   const savedObs = arr(b.prewrite_ai_answer_research?.observations).filter(o => o && o.checked);
-  const ai = aiSystems(b.ai_answer_merge, AI_T[lang], plain, { competitorUrl, ranking: competitorPlaceholder(lang), growth: !!options.growth,
+  const ai = aiSystems(b.ai_answer_merge, AI_T[lang], plain, { competitorUrl,
     saved: id => require('./prewrite-ai-merge.cjs').cited(savedObs.find(o => o.engine === id)) });
   if (ai) for (const p of ai.points) { const sec = sections.find(x => x.h2 === p.place); if (sec) sec.ai.push(p.point + ' (' + p.count + '/' + ai.checked + ')'); }
 
@@ -426,32 +427,37 @@ function aiSystems(m, a, plain, links = {}) {
     label: e.label || AI_LABEL[e.engine], checked: true, form: (a.shapes[e.shape] || a.shapes.prose).replace('#', e.items),
     words: e.words || 0, sources: e.sources || 0, who: clean(e.attribution), truncated: !!e.truncated
   } : { label: e.label || AI_LABEL[e.engine], checked: false });
-  // Per point: the passage, then the pages that answer cited, so "Link the original sources" can be done (owner 2026-12-19).
-  // A page from the Google ranking stays research only, never a link to copy; Free Growth leaves those out.
+  // Per point (owner 2026-12-19): the pages to link to, once each, most cited first, and the passage each system showed.
+  // "Ik wil niet weten welke bronnen ik niet naar moet linken maar waar ik naar moet linken": a page from the Google ranking
+  // (a competitor) is not offered here at all; tracking such as ?utm_source=chatgpt.com is removed.
   const engineOf = id => m.engines.find(x => x.engine === id) || {};
+  const order = id => Object.keys(AI_LABEL).indexOf(id);
   const urlsOf = id => { const e = engineOf(id);
-    return (Array.isArray(e.urls) ? e.urls : links.saved ? links.saved(id) : []).filter(u => /^https?:\/\//i.test(u)); };
-  function pointSources(p) {
-    const out = [];
-    for (const x of arr(p.sources)) {
-      const label = AI_LABEL[x.engine] || x.engine;
-      out.push({ label, excerpt: clean(x.excerpt) });
-      const urls = urlsOf(x.engine);
-      if (!urls.length) {
-        // Zero cited pages is said as such; a count without saved links (older report) is never told as "none".
-        const n = Array.isArray(engineOf(x.engine).urls) ? 0 : Number(engineOf(x.engine).sources) || 0;
-        out.push({ note: (n ? a.noLinks.replace('#', n) : a.noCite).replace('§', label) }); continue;
-      }
-      for (const url of urls) {
-        const research = !!(links.competitorUrl && links.competitorUrl(url));
-        if (research && links.growth) continue;
-        out.push(research ? { label: links.ranking || 'a ranking page', url, research: true } : { label: hostOf(url) || url, url });
+    return (Array.isArray(e.urls) ? e.urls : links.saved ? links.saved(id) : []).map(u => STRIP(u)).filter(u => u && !NOT_SOURCE.test(u)); };
+  function pointLinks(p) {
+    const found = [], sources = [];
+    for (const x of [...arr(p.sources)].sort((q, r) => order(q.engine) - order(r.engine))) {
+      const label = AI_LABEL[x.engine] || x.engine, urls = urlsOf(x.engine);
+      const own = urls.filter(u => !(links.competitorUrl && links.competitorUrl(u)));
+      for (const url of own) {
+        const hit = found.find(f => f.url === url);
+        if (hit) { if (!hit.by.includes(label)) hit.by.push(label); } else found.push({ url, host: hostOf(url) || url, by: [label] });
       }
     }
-    return out;
+    for (const x of arr(p.sources)) {
+      const label = AI_LABEL[x.engine] || x.engine, urls = urlsOf(x.engine);
+      sources.push({ label, excerpt: clean(x.excerpt) });
+      if (urls.length) { if (!urls.some(u => !(links.competitorUrl && links.competitorUrl(u)))) sources.push({ note: a.onlyRanking.replace('§', label) }); continue; }
+      // Zero cited pages is said as such; a count without saved links (older report) is never told as "none".
+      const n = Array.isArray(engineOf(x.engine).urls) ? 0 : Number(engineOf(x.engine).sources) || 0;
+      sources.push({ note: (n ? a.noLinks.replace('#', n) : a.noCite).replace('§', label) });
+    }
+    const first = new Map(found.map((f, i) => [f.url, i]));
+    found.sort((q, r) => r.by.length - q.by.length || first.get(q.url) - first.get(r.url));
+    return { links: found.slice(0, 8), sources };
   }
   const points = arr(m.points).map(p => ({ point: plain(p.point), place: p.h2 === 'direct_answer' ? '' : plain(p.h2), count: arr(p.engines).length,
-    systems: arr(p.engines).length === m.checked ? [] : names(arr(p.engines)), sources: pointSources(p) })).filter(p => p.point);
+    systems: arr(p.engines).length === m.checked ? [] : names(arr(p.engines)), ...pointLinks(p) })).filter(p => p.point);
   // How to write it: only what the checked answers actually show.
   const listed = m.engines.filter(e => e.checked && ['steps', 'list'].includes(e.shape));
   const who = m.engines.filter(e => e.checked && clean(e.attribution));
@@ -547,7 +553,8 @@ function text(v) {
     if (v.ai.style.length) out.push('', a.write + ':', ...v.ai.style.map(x => '- ' + x));
     if (v.ai.points.length) {
       out.push('', a.point + ':');
-      for (const p of v.ai.points) out.push('- ' + p.point + ' — ' + a.shownBy.toLowerCase() + ' ' + p.count + '/' + v.ai.checked + ' (' + (p.systems.join(', ') || a.all) + ') → ' + (p.place || a.direct), src(p.sources));
+      for (const p of v.ai.points) out.push('- ' + p.point + ' — ' + a.shownBy.toLowerCase() + ' ' + p.count + '/' + v.ai.checked + ' (' + (p.systems.join(', ') || a.all) + ') → ' + (p.place || a.direct),
+        ...arr(p.links).map(l => '  ' + a.linkTo + ': ' + l.url + ' (' + a.citedBy.replace('§', l.by.join(', ')) + ')'), src(p.sources));
     }
     if (v.ai.merged) {
       out.push('', a.merged + ' ' + (v.ai.merged.place || a.direct) + ':', v.ai.merged.text, a.covered.replace('§', v.ai.merged.covered).replace('#', v.ai.merged.total));
