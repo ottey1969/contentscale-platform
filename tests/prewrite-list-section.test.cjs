@@ -80,3 +80,23 @@ test('Generator: the list section reads the "Link to" pages with the brief reade
   assert.match(part, /brief\.list_section=_lsMod\.verify\(/, 'nothing reaches the brief without the code check');
   assert.ok(SRC.indexOf("require('./prewrite-list-section.cjs')") > SRC.indexOf('brief.ai_answer_merge=mergeGuide.resolve('), 'after the AI points are known');
 });
+
+test('live run 2026-12-19: a video is never read as a source page; the next link of the point is read instead', () => {
+  const pts = [{ point: 'Laginha Beach', links: [{ url: 'https://www.youtube.com/watch?v=dnpx8ES8l38' }, { url: 'https://visitcapverde.example/sv/' }, { url: 'https://voja.example/m/' }] },
+    { point: 'Monte Verde', links: [{ url: 'https://youtu.be/abc' }, { url: 'https://vimeo.com/1' }, { url: 'https://wimup.example/m' }] }];
+  assert.deepEqual(L.pagesToRead(pts), ['https://visitcapverde.example/sv/', 'https://voja.example/m/', 'https://wimup.example/m']);
+});
+
+test('live run 2026-12-19: when the first sentence of an item fails, the item is left out ("related to her life" stood alone)', () => {
+  const proposed = { h2: 'Things to do in Mindelo', intro: '', items: [
+    { heading: 'Learn about the legacy of Laginha', sentences: [
+      { text: 'Turtle Bay Tours tells her story every day.', source_url: 'https://voja.example/mindelo/', evidence: 'Laginha heeft wit zand en donkere vulkanische rotsen' },
+      { text: 'Her beach has white sand beside dark volcanic rocks.', source_url: 'https://voja.example/mindelo/', evidence: 'Laginha heeft wit zand en donkere vulkanische rotsen' }] },
+    { heading: 'Relax at Laginha Beach', sentences: [
+      { text: 'Laginha has white sand beside dark volcanic rocks.', source_url: 'https://voja.example/mindelo/', evidence: 'Laginha heeft wit zand en donkere vulkanische rotsen' },
+      { text: 'It is 2 km away.', source_url: 'https://voja.example/mindelo/', evidence: 'Laginha heeft wit zand en donkere vulkanische rotsen' }] }] };
+  const r = L.verify(proposed, { pages: PAGES, points: POINTS, keyword: 'mindelo' });
+  assert.deepEqual(r.items.map(i => i.heading), ['Relax at Laginha Beach'], 'a later sentence leans on the first one: no orphan');
+  assert.equal(r.items[0].text, 'Laginha has white sand beside dark volcanic rocks.', 'a later sentence that fails is simply left out');
+  assert.equal(r.checked.dropped, 3);
+});
