@@ -95,6 +95,15 @@ test('the writer brief first, in writing order; the research folded; much shorte
     assert.match(said, /What each AI system says/i);
     assert.match(said, /Claude cited no source pages in this answer\./);
     assert.ok(!/tripguide|utm_source|Research only/.test(said), said);
+    // Write the list section yourself: the formula, the steps and a filled prompt with a copy button (owner 2026-12-19).
+    const recipe = box.locator('.wb-recipe');
+    await recipe.locator(':scope > summary').click();
+    assert.match(await recipe.innerText(), /Write the list section yourself[\s\S]*Question H2 → 1–2 sentence answer[\s\S]*\[NOT CONFIRMED\]/);
+    assert.match(await recipe.locator('pre.wb-prompt').innerText(), /https:\/\/mindelo-culture\.example\/guide\//);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await recipe.locator('button.wb-prompt-copy').click();
+    await recipe.locator('button.wb-prompt-copy', { hasText: '✓ Copied' }).waitFor({ timeout: 5000 });
+    assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^Write a list section for a web page about/);
 
     const copied = await page.locator('#editor').inputValue();
     assert.ok(copied.startsWith('# What to do'), 'Copy starts with the writer brief');
