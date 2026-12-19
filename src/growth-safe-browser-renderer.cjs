@@ -22,9 +22,10 @@ async function renderPublicGrowthPage(raw,{puppeteer=null,lookup=dns.lookup,time
     '--host-resolver-rules=MAP '+url.hostname+' '+pinned+', EXCLUDE localhost']});
   const page=await browser.newPage();
   await page.setRequestInterception(true);
-  let count=0;
+  let count=0,locked=false;
   page.on('request',request=>{
    try{
+    if(locked)return void request.abort();
     const target=validateUrl(request.url());
     if(target.hostname!==url.hostname||++count>40)return void request.abort();
     if(verifyDocument&&(!['GET','HEAD'].includes(request.method())||
@@ -63,6 +64,13 @@ async function renderPublicGrowthPage(raw,{puppeteer=null,lookup=dns.lookup,time
    }
   }
   if(verifyDocument&&page.url()!==url.href)return {status:'RENDERED_DOCUMENT_NOT_VERIFIED',live:null};
+  if(placement){
+   locked=true;
+   try{
+    await require('./cro-placement.cjs').probeChoices(page,placement);
+   }catch{ /* Keep baseline measurements when isolated interaction is unavailable. */ }
+   if(page.url()!==url.href)return {status:'RENDERED_DOCUMENT_NOT_VERIFIED',live:null};
+  }
   return {status:'BROWSER_RENDERED_SAME_ORIGIN',live:{
    html:readable.slice(0,RESEARCH_HTML_LIMIT),final_url:finalUrl,status:200,
    ...(visible?{visible_text:visible.visibleText}:{}),
