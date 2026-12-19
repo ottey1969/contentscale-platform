@@ -847,3 +847,17 @@ test('booking position stays unverified if browser returns another page',async()
   }));
   assert.equal(r.pages[0].placement,null);
 });
+
+test('visible choices use audited pages and redirects only, keeping private targets out',async()=>{
+  const start='https://example.org/';
+  const routes=[{label:'Design',href:start+'design'},{label:'Choose',kind:'list'},{label:'Help',href:start+'help?private=abcd'}];
+  const result=await audit(start,async url=>url===start?
+    {final_url:url,html:'<main><a href="/design">Design</a><a href="https://cal.com/demo">Book a call</a></main>'}:
+    {final_url:start+'studio',html:'<h1>Design studio</h1><a href="https://cal.com/team">Schedule a call</a>'},
+    4,'',async()=>({status:'BROWSER_RENDERED_SAME_ORIGIN',live:{final_url:start,placement:{mobile:{routes}}}}));
+  assert.equal(result.attempts,2);
+  assert.deepEqual(result.pages[0].placement.mobile.routes,[
+    {label:'Design',page:2,overlap:'design',booking:'Schedule a call'},
+    {label:'Choose',kind:'list'},{label:'Help',kind:'unchecked'}]);
+  assert.ok(!JSON.stringify(result).includes('private=abcd'));
+});

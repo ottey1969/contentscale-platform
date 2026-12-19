@@ -750,12 +750,14 @@ test('booking visibility checks rendered position and other choices per viewport
   const html='<style>main{height:1200px}@media(min-width:800px){footer{position:fixed;top:80px}}</style>'+
     '<main><a href="#team">Meet us</a> <a href="/work">View our work</a><a hidden>Hidden</a></main>'+
     '<footer><a href="'+href+'">Schedule a call</a></footer>';
-  await page.setContent(html);
+  await page.setContent('<base href="'+url+'">'+html);
   const {inspectPlacement}=require('../src/cro-placement.cjs');
   const view=await inspectPlacement(page,[href]);
   assert.equal(view.mobile.state,'below');
   assert.equal(view.desktop.state,'visible');
   assert.deepEqual(view.mobile.choices,['Meet us','View our work']);
+  assert.equal(view.mobile.routes[0].kind,'anchor');
+  assert.equal(view.mobile.routes[1].href,url+'work');
   await page.addStyleTag({content:'body:after{content:"";position:fixed;inset:0;z-index:10;background:white}'});
   assert.equal((await inspectPlacement(page,[href])).desktop.state,'obscured');
   const r=await audit(url,async u=>({final_url:u,html}),4,'',async (u,opts)=>{
@@ -771,6 +773,7 @@ test('booking visibility checks rendered position and other choices per viewport
   assert.match(report,/1440 × 900.*Visible/i);
   assert.match(report,/Meet us.*View our work/);
   assert.match(report,/confirmed bookings per visitor/i);
+  assert.match(report,/View our work.*#2.*Schedule a call/i);
   assert.doesNotMatch(report,/Guided route/);
   r.pages[0].placement.mobile.choices=["I'd like to...",'Co-create with AI','Expert review'];
   await page.evaluate(r=>window.show({...r,omit:[]}),r);
