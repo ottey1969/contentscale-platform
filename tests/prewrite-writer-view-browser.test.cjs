@@ -84,10 +84,17 @@ test('the writer brief first, in writing order; the research folded; much shorte
     await evidence.locator(':scope > summary').click();
     assert.match(await evidence.innerText(), /Laginha Beach is a short walk from the centre\./);
     assert.equal(await evidence.locator('a').getAttribute('rel'), 'noopener noreferrer nofollow');
-    // An AI point's Source box never stays without its source pages: links, or a line that says why there are none (owner 2026-12-19).
-    const aiSource = box.locator('table.wb-ai-points details.wb-evidence').first();
+    // An AI point: the pages to link to, once each with who cited them, never a competitor; then what each system said (owner 2026-12-19).
+    const aiSource = box.locator('table.wb-ai-points details.wb-point-sources').first();
+    assert.equal(await aiSource.locator(':scope > summary').innerText(), 'Link to (2)');
     await aiSource.locator(':scope > summary').click();
-    assert.match(await aiSource.innerText(), /Perplexity cited 3 pages, but their links were not saved in this report\./);
+    assert.deepEqual(await aiSource.locator('.wb-links a').evaluateAll(x => x.map(a => [a.textContent, a.getAttribute('href')])),
+      [['mindelo-culture.example ↗', 'https://mindelo-culture.example/guide/'], ['visitcapverde.example ↗', 'https://visitcapverde.example/sao-vicente/']]);
+    const said = await aiSource.innerText();
+    assert.match(said, /cited by ChatGPT Search, Perplexity/);
+    assert.match(said, /What each AI system says/i);
+    assert.match(said, /Claude cited no source pages in this answer\./);
+    assert.ok(!/tripguide|utm_source|Research only/.test(said), said);
 
     const copied = await page.locator('#editor').inputValue();
     assert.ok(copied.startsWith('# What to do'), 'Copy starts with the writer brief');

@@ -391,9 +391,34 @@
         addText(row, 'td', e.who ? '“' + e.who + '”' : '—');
       }), per);
       if (v.ai.style.length) { addText(box, 'h4', a.write); const l = document.createElement('ul'); for (const x of v.ai.style) addText(l, 'li', x); box.append(l); }
+      // Per point (owner 2026-12-19): first the pages to link to, once each with who cited them, then what each system said.
+      const pointSources = (cell, p) => {
+        const links = arr(p.links), d = document.createElement('details'); d.className = 'wb-evidence wb-point-sources';
+        addText(d, 'summary', links.length ? a.linkTo + ' (' + links.length + ')' : t.source);
+        if (links.length) {
+          const ul = document.createElement('ul'); ul.className = 'wb-links';
+          for (const l of links) {
+            const li = document.createElement('li'), link = addText(li, 'a', l.host + ' ↗');
+            link.href = l.url; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.title = l.url;
+            addText(li, 'span', ' · ' + a.citedBy.replace('§', l.by.join(', '))).className = 'wb-cited-by';
+            ul.append(li);
+          }
+          d.append(ul);
+        }
+        const said = arr(p.sources);
+        if (said.length) {
+          addText(d, 'h5', a.says).className = 'wb-says';
+          for (const s of said) {
+            if (s.note) { addText(d, 'p', s.note).className = 'note'; continue; }
+            addText(d, 'strong', s.label);
+            if (s.excerpt) addText(d, 'blockquote', s.excerpt);
+          }
+        }
+        cell.append(d);
+      };
       if (v.ai.points.length) {
         const tb = grid([a.point, a.shownBy, a.place], v.ai.points.map(p => row => {
-          const c = addText(row, 'td', p.point); evidence(c, p.sources, t.source, true);
+          const c = addText(row, 'td', p.point); pointSources(c, p);
           addText(row, 'td', p.count + '/' + v.ai.checked + (p.systems.length ? ' · ' + p.systems.join(', ') : ''));
           addText(row, 'td', p.place || a.direct);
         }));

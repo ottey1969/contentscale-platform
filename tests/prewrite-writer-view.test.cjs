@@ -302,35 +302,44 @@ test('the own page Google ranks is named in What to do; competing own pages are 
   assert.equal(view.build(BRIEF, { language: 'en' }).compete, null);
 });
 
-test('"Link the original sources": every AI point shows the pages that answer cited, competitors as research only (owner 2026-12-19)', () => {
-  // Owner 2026-12-19: "in de text vind ik nergens de bronnen". The Source box held only the AI passage, never a link.
+test('"Link the original sources": every AI point lists the pages to link to, once each, never a competitor (owner 2026-12-19)', () => {
+  // Owner 2026-12-19: "in de text vind ik nergens de bronnen", then: "ik wil niet weten welke bronnen ik niet naar moet linken
+  // maar waar ik naar moet linken", and the list must look professional: no duplicates, no ?utm_source=chatgpt.com.
   const merge = require('../src/prewrite-ai-merge.cjs');
   const o = (engine, a, urls) => ({ engine, checked: true, validation_status: 'valid', answer_excerpt: a, source_urls: urls || [] });
   const P = 'Swim at Laginha Beach in the afternoon, then hear live morna music in the bars.';
   const C = 'Laginha Beach is the city beach of Mindelo, with calm water close to the centre.';
+  const G = 'Relax at Laginha Beach, the popular city beach with soft white sand.';
   const b = JSON.parse(JSON.stringify(BRIEF));
   b.ai_answer_merge = merge.resolve({ points: [{ point: 'Laginha Beach', h2: 'direct_answer', sources: [
-    { engine: 'perplexity', excerpt: 'Swim at Laginha Beach in the afternoon' }, { engine: 'claude', excerpt: 'Laginha Beach is the city beach of Mindelo' }] }] },
-  [o('perplexity', P, ['https://en.wikivoyage.org/wiki/Mindelo', 'https://www.tripguide.example/mindelo/', 'javascript:alert(1)']), o('claude', C)], b.definitive_outline);
+    { engine: 'perplexity', excerpt: 'Swim at Laginha Beach in the afternoon' }, { engine: 'claude', excerpt: 'Laginha Beach is the city beach of Mindelo' },
+    { engine: 'chatgpt', excerpt: 'Relax at Laginha Beach, the popular city beach' }] }] },
+  [o('perplexity', P, ['https://en.wikivoyage.org/wiki/Mindelo', 'https://www.tripguide.example/mindelo/', 'javascript:alert(1)']), o('claude', C),
+   o('chatgpt', G, ['https://en.wikivoyage.org/wiki/Mindelo?utm_source=chatgpt.com', 'https://visitcapverde.example/sao-vicente/', 'https://visitcapverde.example/sao-vicente/?utm_source=chatgpt.com'])],
+  b.definitive_outline);
   const v = view.build(b, { language: 'en' });
-  const s = v.ai.points[0].sources;
-  assert.deepEqual(s.filter(x => x.url).map(x => [x.label, x.url, !!x.research]),
-    [['en.wikivoyage.org', 'https://en.wikivoyage.org/wiki/Mindelo', false], ['a ranking page', 'https://www.tripguide.example/mindelo/', true]],
-    'the cited pages, http(s) only; a ranking competitor is research only');
-  assert.ok(s.some(x => x.label === 'Claude' && x.excerpt), 'the passage stays');
-  assert.ok(s.some(x => x.note === 'Claude cited no source pages in this answer.'), 'no URL is said, not left empty');
+  const p = v.ai.points[0];
+  assert.deepEqual(p.links.map(x => [x.url, x.by]), [
+    ['https://en.wikivoyage.org/wiki/Mindelo', ['ChatGPT Search', 'Perplexity']],
+    ['https://visitcapverde.example/sao-vicente/', ['ChatGPT Search']]], 'once each, tracking removed, most cited first, no competitor, no javascript:');
+  assert.equal(p.links[0].host, 'en.wikivoyage.org');
+  assert.ok(!JSON.stringify(p).includes('tripguide'), 'a ranking competitor is not offered as a source at all');
+  assert.deepEqual(p.sources.filter(x => x.excerpt).map(x => x.label), ['Perplexity', 'Claude', 'ChatGPT Search'], 'the passages stay');
+  assert.ok(!p.sources.some(x => x.url), 'no link list inside the passages');
+  assert.deepEqual(p.sources.filter(x => x.note).map(x => x.note), ['Claude cited no source pages in this answer.']);
   const txt = view.text(v);
-  assert.match(txt, /en\.wikivoyage\.org \(https:\/\/en\.wikivoyage\.org\/wiki\/Mindelo\)/);
-  assert.match(txt, /Claude cited no source pages in this answer\./);
-  // Free Growth: research links are taken out, the other links stay.
-  const g = view.build(b, { language: 'en', growth: true }).ai.points[0].sources;
-  assert.deepEqual(g.filter(x => x.url).map(x => x.url), ['https://en.wikivoyage.org/wiki/Mindelo']);
-  // A brief saved before this change (no urls on the engines) still renders, with the note.
+  assert.match(txt, /Link to: https:\/\/en\.wikivoyage\.org\/wiki\/Mindelo \(cited by ChatGPT Search, Perplexity\)/);
+  assert.ok(!/tripguide|utm_source/.test(txt.slice(txt.indexOf('# AI systems'), txt.indexOf('# H2 plan'))), 'the AI block names no competitor and no tracking');
+  // Only competitors cited: say so, with no link to copy.
+  const only = JSON.parse(JSON.stringify(b));
+  only.ai_answer_merge = merge.resolve({ points: [{ point: 'Laginha Beach', h2: 'direct_answer', sources: [{ engine: 'perplexity', excerpt: 'Swim at Laginha Beach in the afternoon' }] }] },
+    [o('perplexity', P, ['https://www.tripguide.example/mindelo/'])], b.definitive_outline);
+  const q = view.build(only, { language: 'en' }).ai.points[0];
+  assert.deepEqual(q.links, []);
+  assert.ok(q.sources.some(x => x.note === 'Perplexity cited only competing pages from the Google ranking: no link to copy.'));
+  // A brief saved before 2026-12-19 (no urls on the engines): the saved AI research, else a count that is never told as "none".
   for (const e of b.ai_answer_merge.engines) delete e.urls;
-  assert.ok(view.build(b, { language: 'en' }).ai.points[0].sources.some(x => x.note === 'Perplexity cited 3 pages, but their links were not saved in this report. Run the brief again to see them.'),
-    'a count without saved links is never told as "no sources"');
-  assert.ok(view.build(b, { language: 'en' }).ai.points[0].sources.some(x => x.note === 'Claude cited no source pages in this answer.'));
-  // ...and when that brief kept its AI research, the cited pages come from there (the live Mindelo report of 2026-12-19).
-  b.prewrite_ai_answer_research = { observations: [o('perplexity', P, ['https://en.wikivoyage.org/wiki/Mindelo']), o('claude', C)] };
-  assert.deepEqual(view.build(b, { language: 'en' }).ai.points[0].sources.filter(x => x.url).map(x => x.url), ['https://en.wikivoyage.org/wiki/Mindelo']);
+  assert.ok(view.build(b, { language: 'en' }).ai.points[0].sources.some(x => x.note === 'Perplexity cited 3 pages, but their links were not saved in this report. Run the brief again to see them.'));
+  b.prewrite_ai_answer_research = { observations: [o('perplexity', P, ['https://en.wikivoyage.org/wiki/Mindelo'])] };
+  assert.deepEqual(view.build(b, { language: 'en' }).ai.points[0].links.map(x => x.url), ['https://en.wikivoyage.org/wiki/Mindelo']);
 });

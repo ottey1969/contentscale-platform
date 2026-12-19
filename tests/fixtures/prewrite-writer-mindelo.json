@@ -491,7 +491,10 @@
     "numbers": false,
     "sources": 1,
     "truncated": false,
-    "attribution": ""
+    "attribution": "",
+    "urls": [
+     "https://visitcapverde.example/sao-vicente/"
+    ]
    },
    {
     "engine": "chatgpt",
@@ -503,7 +506,10 @@
     "numbers": false,
     "sources": 1,
     "truncated": false,
-    "attribution": ""
+    "attribution": "",
+    "urls": [
+     "https://mindelo-culture.example/guide/?utm_source=chatgpt.com"
+    ]
    },
    {
     "engine": "perplexity",
@@ -513,9 +519,13 @@
     "items": 5,
     "words": 56,
     "numbers": false,
-    "sources": 3,
+    "sources": 2,
     "truncated": false,
-    "attribution": "According to travel writer Ana Lopes, the carnival"
+    "attribution": "According to travel writer Ana Lopes, the carnival",
+    "urls": [
+     "https://mindelo-culture.example/guide/",
+     "https://tripguide.example/mindelo-1"
+    ]
    },
    {
     "engine": "claude",
@@ -527,7 +537,8 @@
     "numbers": false,
     "sources": 0,
     "truncated": false,
-    "attribution": ""
+    "attribution": "",
+    "urls": []
    },
    {
     "engine": "copilot",
