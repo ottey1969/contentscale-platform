@@ -589,7 +589,11 @@ async function audit(raw, read = fetchPublicGrowthHtml, limit = 4, scope = '', r
   const resolved=new Map(aliases);
   const words=text=>(text||'').toLowerCase().match(/\p{L}{4,}/gu)||[];
   for(const view of views){
-    view.routes=view.routes.map(({label,href,kind})=>{
+    view.routes=view.routes.map(({label,href,kind,revealed})=>{
+      if(['list','button'].includes(kind)&&Array.isArray(revealed)){
+        const safe=revealed.filter(v=>typeof v==='string'&&v.length<=64&&v.trim()&&!/@|https?:|\d[\d ().+-]{5,}\d/i.test(v)).slice(0,3);
+        if(safe.length)return {label,kind,revealed:safe};
+      }
       const index=pages.findIndex(page=>page.url===resolved.get(href));
       if(index<=0)return {label,kind:kind||'unchecked'};
       const dest=pages[index];

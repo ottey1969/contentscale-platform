@@ -54,4 +54,77 @@ async function inspectPlacement(page,targets){
   }
   return result;
 }
-module.exports={inspectPlacement};
+
+// Run only after both baseline measurements. Never select a revealed option.
+async function disclose(label){
+  const pause=()=>new Promise(resolve=>setTimeout(resolve,180));
+  const visible=node=>node && node.getClientRects().length>0 &&
+    !node.closest('[hidden],[inert],[aria-hidden=true]') &&
+    node.checkVisibility({opacityProperty:true,visibilityProperty:true});
+  const text=node=>(node.innerText||node.getAttribute('aria-label')||'').replace(/\s+/g,' ').trim();
+  const candidates=[...document.querySelectorAll('main button,[role=main] button')].slice(0,1000)
+    .filter(node=>visible(node)&&text(node)===label);
+  if(candidates.length!==1)return;
+  const button=candidates[0];
+  const list=button.getAttribute('aria-haspopup')==='listbox';
+  const id=button.getAttribute('aria-controls');
+  if((!list&&!id)||button.form||button.closest('form,a,nav,header,footer,[role=form]')||
+    button.matches(':disabled,[aria-disabled=true],[form],[formaction],[popovertarget],[command]')||
+    (button.hasAttribute('type')&&button.type!=='button')||
+    button.getAttribute('aria-expanded')!=='false')return;
+  const rect=button.getBoundingClientRect();
+  if(!button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)))return;
+  const panels=()=>id?[document.getElementById(id)].filter(visible):
+    [...document.querySelectorAll('[role=listbox]')].filter(visible);
+  if(panels().length)return;
+  button.click();
+  await pause();
+  const shown=panels();
+  const expanded=()=>button.getAttribute('aria-expanded')==='true';
+  if(!expanded()||!button.isConnected)return {stop:true};
+  const labels=[];
+  if(shown.length===1){
+    const selector=list?'[role=option]':'a[href],button,[role=option]';
+    for(const item of [...shown[0].querySelectorAll(selector)].slice(0,30)){
+      if(!visible(item)||item.matches(':disabled,[aria-disabled=true]'))continue;
+      const value=text(item);
+      if(value&&value.length<=64&&!/@|https?:|\d[\d ().+-]{5,}\d/i.test(value)&&!labels.includes(value))labels.push(value);
+      if(labels.length===3)break;
+    }
+  }
+  if(button.form||button.closest('form,a')||button.getAttribute('aria-controls')!==id||text(button)!==label)return {labels,stop:true};
+  button.click();
+  await pause();
+  return {labels,stop:expanded()||panels().length>0};
+}
+async function probeChoices(page,views){
+  await page.setOfflineMode(true);
+  // Disposable page only. Block form actions and popups even from event handlers.
+  await page.evaluate(()=>{
+    const policy=document.createElement('meta');
+    policy.httpEquiv='Content-Security-Policy';
+    policy.content="form-action 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'";
+    document.head.appendChild(policy);
+    window.open=()=>null;
+    window.addEventListener('submit',event=>event.preventDefault(),true);
+    window.addEventListener('click',event=>{
+      if(event.target.closest?.('a,area'))event.preventDefault();
+    },true);
+  });
+  const initial=page.url();
+  for(const [device,width,height] of [['desktop',1440,900],['mobile',390,844]]){
+    const routes=views[device]?.routes||[];
+    if(!routes.length)continue;
+    await page.setViewport({width,height});
+    await new Promise(resolve=>setTimeout(resolve,160));
+    for(const route of routes){
+      if(!['list','button'].includes(route.kind))continue;
+      if(page.url()!==initial)return;
+      const result=await page.evaluate(disclose,route.label);
+      if(page.url()!==initial)return;
+      if(result?.labels?.length)route.revealed=result.labels;
+      if(result?.stop)return;
+    }
+  }
+}
+module.exports={inspectPlacement,probeChoices};
