@@ -353,7 +353,7 @@ function build(brief, options = {}) {
   // 10. The five AI systems: what each shows, in which form, and one text that combines every point.
   // A brief saved before 2026-12-19 has no urls on the engines: the saved AI research still holds the cited pages.
   const savedObs = arr(b.prewrite_ai_answer_research?.observations).filter(o => o && o.checked);
-  const ai = aiSystems(b.ai_answer_merge, AI_T[lang], plain, { competitorUrl,
+  const ai = aiSystems(b.ai_answer_merge, AI_T[lang], plain, { competitorUrl, keyword: clean(b.keyword), lang,
     saved: id => require('./prewrite-ai-merge.cjs').cited(savedObs.find(o => o.engine === id)) });
   if (ai) for (const p of ai.points) { const sec = sections.find(x => x.h2 === p.place); if (sec) sec.ai.push(p.point + ' (' + p.count + '/' + ai.checked + ')'); }
 
@@ -420,6 +420,42 @@ function statusOf(x) {
 }
 
 // The text to copy and download: the same short brief, in reading order. Ranking pages are named as research only.
+// "Write the list section yourself" (owner 2026-12-19: "een formule … zodat ik als editor maar externe AI weet wat te doen"):
+// the recipe in the report language and one prompt, filled with this brief's points and only the links to use.
+const LANG_NAME = { en: 'English', nl: 'Dutch', es: 'Spanish' };
+const RECIPE_T = {
+  en: { title: 'Write the list section yourself', formula: 'Question H2 → 1–2 sentence answer → # numbered items → each item: verb heading + 2–3 sentences + source link.',
+    steps: ['H2: the question in the searcher\'s words.', 'Intro: 1–2 sentences that answer the question directly.', '# numbered items, in the order of the points above.',
+      'Each item: a heading that starts with a verb, 2–3 sentences in your own words with one concrete detail, then "Source: [site name](URL)" from the "Link to" list of that point.',
+      'Before you publish: open each link and confirm that the detail you wrote is on that page. If it is not, remove the detail or pick another link.',
+      'Never copy sentences from the AI answers, invent numbers, or link to a page from the Google top 10 (competitors).'],
+    promptLabel: 'Prompt for an external AI (ChatGPT, Gemini, Claude)', copy: 'Copy prompt', copied: 'Copied' },
+  nl: { title: 'Schrijf de lijst zelf', formula: 'Vraag als H2 → antwoord in 1–2 zinnen → # genummerde punten → elk punt: kop met werkwoord + 2–3 zinnen + bronlink.',
+    steps: ['H2: de vraag in de woorden van de zoeker.', 'Intro: 1–2 zinnen die de vraag direct beantwoorden.', '# genummerde punten, in de volgorde van de punten hierboven.',
+      'Elk punt: een kop die met een werkwoord begint, 2–3 zinnen in eigen woorden met één concreet detail, dan "Bron: [sitenaam](URL)" uit de lijst "Link naar" van dat punt.',
+      'Voor publicatie: open elke link en controleer dat het detail dat je schreef op die pagina staat. Staat het er niet, haal het detail weg of kies een andere link.',
+      'Nooit zinnen uit de AI-antwoorden kopiëren, getallen verzinnen of linken naar een pagina uit de Google top 10 (concurrenten).'],
+    promptLabel: 'Prompt voor een externe AI (ChatGPT, Gemini, Claude)', copy: 'Kopieer prompt', copied: 'Gekopieerd' },
+  es: { title: 'Escribe tú mismo la lista', formula: 'Pregunta como H2 → respuesta en 1–2 frases → # elementos numerados → cada elemento: título con verbo + 2–3 frases + enlace a la fuente.',
+    steps: ['H2: la pregunta con las palabras de quien busca.', 'Intro: 1–2 frases que respondan directamente.', '# elementos numerados, en el orden de los puntos de arriba.',
+      'Cada elemento: un título que empiece con un verbo, 2–3 frases con tus palabras y un detalle concreto, luego "Fuente: [nombre del sitio](URL)" de la lista "Enlaza a" de ese punto.',
+      'Antes de publicar: abre cada enlace y confirma que el detalle está en esa página. Si no está, quita el detalle o elige otro enlace.',
+      'Nunca copies frases de las respuestas de IA, inventes cifras ni enlaces a una página del top 10 de Google (competidores).'],
+    promptLabel: 'Prompt para una IA externa (ChatGPT, Gemini, Claude)', copy: 'Copiar prompt', copied: 'Copiado' }
+};
+function recipeFor(points, a, links) {
+  const r = RECIPE_T[links.lang] || RECIPE_T.en, n = points.length;
+  const lines = points.map((p, i) => (i + 1) + '. ' + p.point + ' — ' + (p.links.length ? p.links.slice(0, 2).map(l => l.url).join(', ') : 'no source page found: find one and check it yourself'));
+  const prompt = ['Write a list section for a web page about "' + (links.keyword || '') + '" in ' + (LANG_NAME[links.lang] || 'English') + '.', '',
+    'Format:', '- H2: the question a searcher asks.', '- 1–2 sentences that answer it directly.',
+    '- A numbered list of ' + n + ' items, in this order. Each item: a heading that starts with a verb, then 2–3 sentences in your own words with one concrete detail, then "Source: [site name](URL)".', '',
+    'Use only these points and these sources:', ...lines, '',
+    'Rules:', '- Open each URL. Use only facts you find on that page.',
+    '- If a URL does not open or does not support the point, write [NOT CONFIRMED] after the item instead of guessing.',
+    '- Do not add sources, numbers, prices or advice that are not on the pages.', '- Do not copy sentences; write in your own words.'].join('\n');
+  return { title: r.title, formula: r.formula.replace('#', n), steps: r.steps.map(x => x.replace('#', n)), promptLabel: r.promptLabel, copy: r.copy, copied: r.copied, prompt };
+}
+
 function aiSystems(m, a, plain, links = {}) {
   if (!m || !Array.isArray(m.engines) || !m.checked) return null;
   const names = list => list.map(e => AI_LABEL[e] || e);
@@ -472,7 +508,7 @@ function aiSystems(m, a, plain, links = {}) {
   if (points.length > 1 && !m.engines.some(e => e.checked && arr(m.points).every(p => arr(p.engines).includes(e.engine)))) style.push(a.style.all);
   const merged = m.merged && clean(m.merged.text) ? { text: plain(m.merged.text), place: m.merged.place === 'direct_answer' ? '' : plain(m.merged.place),
     covered: m.merged.covered || 0, total: points.length, missing: arr(m.merged.missing).map(plain) } : null;
-  return { checked: m.checked, engines, points, style, merged };
+  return { checked: m.checked, engines, points, style, merged, recipe: points.length ? recipeFor(points, a, links) : null };
 }
 
 // Four checks, each with a status the code decides: ok, fix, or check on publication (nothing to read yet).
@@ -551,6 +587,7 @@ function text(v) {
     out.push('', '# ' + a.title, a.checked.replace('§', v.ai.checked));
     for (const e of v.ai.engines) out.push('- ' + e.label + ': ' + (e.checked ? e.form + ', ' + e.words + ' ' + a.words.toLowerCase() + ', ' + e.sources + ' ' + a.sources.toLowerCase() + (e.who ? ', ' + a.who.toLowerCase() + ': “' + e.who + '”' : '') : a.notChecked));
     if (v.ai.style.length) out.push('', a.write + ':', ...v.ai.style.map(x => '- ' + x));
+    if (v.ai.recipe) { const r = v.ai.recipe; out.push('', '## ' + r.title, r.formula, ...r.steps.map((x, i) => (i + 1) + '. ' + x), '', r.promptLabel + ':', '```', r.prompt, '```'); }
     if (v.ai.points.length) {
       out.push('', a.point + ':');
       for (const p of v.ai.points) out.push('- ' + p.point + ' — ' + a.shownBy.toLowerCase() + ' ' + p.count + '/' + v.ai.checked + ' (' + (p.systems.join(', ') || a.all) + ') → ' + (p.place || a.direct),

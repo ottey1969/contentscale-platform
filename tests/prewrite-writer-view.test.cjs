@@ -343,3 +343,35 @@ test('"Link the original sources": every AI point lists the pages to link to, on
   b.prewrite_ai_answer_research = { observations: [o('perplexity', P, ['https://en.wikivoyage.org/wiki/Mindelo'])] };
   assert.deepEqual(view.build(b, { language: 'en' }).ai.points[0].links.map(x => x.url), ['https://en.wikivoyage.org/wiki/Mindelo']);
 });
+
+test('"Write the list section yourself": a recipe and a filled prompt for an external AI, with only the links to use (owner 2026-12-19)', () => {
+  // Owner 2026-12-19: "geef me een formule die er kan staan zodat ik als editor maar externe ai weet wat te doen".
+  const merge = require('../src/prewrite-ai-merge.cjs');
+  const o = (engine, a, urls) => ({ engine, checked: true, validation_status: 'valid', answer_excerpt: a, source_urls: urls || [] });
+  const P = 'Top things to do:\n1. Swim at Laginha Beach in the afternoon.\n2. Hear live morna music in the bars.\n3. Walk up Monte Verde.';
+  const b = JSON.parse(JSON.stringify(BRIEF));
+  b.ai_answer_merge = merge.resolve({ points: [
+    { point: 'Laginha Beach', h2: 'direct_answer', sources: [{ engine: 'perplexity', excerpt: 'Swim at Laginha Beach in the afternoon.' }] },
+    { point: 'Live morna music', h2: 'direct_answer', sources: [{ engine: 'perplexity', excerpt: 'Hear live morna music in the bars.' }] }] },
+  [o('perplexity', P, ['https://en.wikivoyage.org/wiki/Mindelo?utm_source=chatgpt.com', 'https://www.tripguide.example/mindelo/'])], b.definitive_outline);
+  const r = view.build(b, { language: 'en' }).ai.recipe;
+  assert.equal(r.title, 'Write the list section yourself');
+  assert.match(r.formula, /Question H2 → 1–2 sentence answer → 2 numbered items → each item: verb heading \+ 2–3 sentences \+ source link\./);
+  assert.ok(r.steps.some(s => /open each link and confirm/.test(s)), 'the check before publishing is a step');
+  assert.ok(r.steps.some(s => /Google top 10/.test(s)), 'never a competitor');
+  assert.match(r.prompt, new RegExp('Write a list section for a web page about "' + BRIEF.keyword + '" in English\\.'));
+  assert.match(r.prompt, /A numbered list of 2 items, in this order\./);
+  assert.match(r.prompt, /1\. Laginha Beach — https:\/\/en\.wikivoyage\.org\/wiki\/Mindelo\n2\. Live morna music — https:\/\/en\.wikivoyage\.org\/wiki\/Mindelo/);
+  assert.match(r.prompt, /\[NOT CONFIRMED\]/);
+  assert.ok(!/tripguide|utm_source/.test(r.prompt), 'no competitor, no tracking in the prompt');
+  // A point without a page to link to says so, so nobody guesses a source.
+  b.ai_answer_merge.engines.find(e => e.engine === 'perplexity').urls = [];
+  assert.match(view.build(b, { language: 'en' }).ai.recipe.prompt, /1\. Laginha Beach — no source page found: find one and check it yourself/);
+  // Dutch report: the recipe in Dutch, the page written in Dutch.
+  const nl = view.build({ ...b, language: 'nl' }, { language: 'nl' }).ai.recipe;
+  assert.equal(nl.title, 'Schrijf de lijst zelf');
+  assert.match(nl.prompt, /in Dutch\./);
+  const txt = view.text(view.build(b, { language: 'en' }));
+  assert.ok(txt.includes('Write the list section yourself') && txt.includes('[NOT CONFIRMED]'), 'in the copy text too');
+  assert.equal(view.build(BRIEF, { language: 'en' }).ai, null, 'no AI answers: no recipe');
+});
