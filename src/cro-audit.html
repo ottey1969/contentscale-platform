@@ -932,6 +932,29 @@
         tr('Volg de aanbodlink en controleer de vervolgstap naar contact of registratie buiten de steekproef.|Follow the offer link and check for a contact or registration step beyond the sample.|Sigue el enlace a la oferta y revisa el acceso al contacto o registro fuera de la muestra.'),low,ux);
       if(navigation.length) issue('article-nav','P3',contentTitle,navigation.join(', '),
         tr('Controleer of de gevonden navigatielink ook in de tekst past. Test hem bij de relevante passage.|Check whether the navigation link also fits the article. Test it next to the relevant passage.|Comprueba si el enlace de navegación encaja en el artículo. Pruébalo junto al párrafo relevante.'),low,'Content');
+      const placementRows=[];
+      const firstPage=pages.find(p=>p.url===data.start)||pages[0];
+      if(firstPage?.actions.some(a=>a.booking)){
+        const states={
+          visible:'Zichtbaar|Visible|Visible',
+          partial:'Deels in beeld|Partly visible|Parcialmente visible',
+          below:'Onder de schermrand|Below the fold|Fuera de la primera pantalla',
+          obscured:'Midden niet aanklikbaar|Centre blocked|Centro bloqueado',
+          unknown:'Niet vastgesteld|Unverified|Sin verificar'
+        };
+        const devices=[];
+        for(const [device,name,size] of [['mobile','Mobiel|Mobile|Móvil','390 × 844'],['desktop','Desktop|Desktop|Escritorio','1440 × 900']]){
+          const result=firstPage.placement?.[device];
+          const state=result?.state||'unknown';
+          const position=tr(name)+' · '+size+' · '+tr(states[state]||states.unknown);
+          const details=[position,result?.label,Number.isFinite(result?.top)&&result.top+' px',
+            result?.choices?.length&&tr('Andere opties van boven naar beneden (max. 3)|Other choices from top to bottom (up to 3)|Otras opciones de arriba abajo (máx. 3)')+' · '+result.choices.join(' / ')].filter(Boolean).join(' · ');
+          placementRows.push([tr('Boekingsknop · schermtest startpagina|Booking CTA · start page viewport test|Reserva · prueba de pantalla inicial'),details,review]);
+          if(['below','partial','obscured'].includes(state))devices.push(position);
+        }
+        if(devices.length)issue('booking-position','P2',ref(pages.indexOf(firstPage)),devices.join(' / '),
+          tr('Meet eerst hoe vaak de boekingsknop in beeld komt. Controleer blokkades. Test een extra knop bij het aanbod en vergelijk bevestigde afspraken per bezoeker.|First measure booking CTA exposure. Check for obstructions. Test another booking button beside the offer and compare confirmed bookings per visitor.|Mide primero la visibilidad del botón de reserva. Revisa bloqueos. Prueba otro botón junto a la oferta y compara citas confirmadas por visitante.'),mid,ux);
+      }
       findings.sort((a, b) => a.level.localeCompare(b.level));
       const startIndex=pages.findIndex(p=>p.network?.depth===0);
       const summaries = [
@@ -974,6 +997,7 @@
           review,
         ],
       ];
+      summaries.push(...placementRows);
       if(bookings.length){
         const primary=refs(p=>p.strategy?.primary==='appointment');
         summaries.push([tr('Boekingsroute · hypothese|Booking route · hypothesis|Ruta de reserva · hipótesis'),
@@ -1217,6 +1241,7 @@
         return f.area.startsWith('#') ? f.area : f.evidence;
       }
       function completion(f) {
+        if (f.id==='booking-position')return tr('Zichtbaarheid en afspraken zijn per variant en schermtype vergeleken.|Exposure and bookings compared by variant and screen size.|Visibilidad y reservas comparadas por variante y pantalla.');
         if (f.id==='tags') return tr('Met toestemming één event per testconversie, nul bij fouten.|With consent, one event per test conversion and none on errors.|Con consentimiento, un evento por conversión de prueba y cero en errores.');
         if (f.id==='handoff') return tr('De bron blijft herkenbaar tot de bevestiging.|The source is traceable through confirmation.|El origen se conserva hasta la confirmación.');
         if (f.id.includes('form')) return tr('Na correctie blijft de invoer staan en verschijnt de bevestiging.|After correction, inputs persist and submission shows confirmation.|Tras corregir, se conservan los datos y aparece la confirmación al enviar.');
@@ -1248,6 +1273,7 @@
       measure('page_view', tr('Alle|All|Todas'), 'Pagina geladen|Page loaded|Página cargada');
       measure('cta_click', fromRoutes(routes.filter(a=>!a.booking)), 'Actielink aangeklikt|Action link clicked|Clic en enlace de acción');
       measure('outbound_click', fromRoutes(external.filter(a=>!a.booking)), 'Klik naar ander domein|Click to another domain|Clic a otro dominio');
+      measure('booking_view',fromRoutes(bookings),'Eenmaal per paginaweergave als de knop in beeld komt|Once per page view when the button enters the viewport|Una vez por vista de página al hacerse visible el botón');
       measure('booking_click',fromRoutes(bookings),'Klik op afspraakknop · microconversie|Booking CTA click · microconversion|Clic para reservar · microconversión');
       measure('booking_confirmed',fromRoutes(bookings),'Eenmaal per bevestigde afspraak in de agenda|Once per confirmed calendar booking|Una vez por cita confirmada en el calendario');
       measure('sign_up', fromRoutes(registration), 'Registratie bevestigd op de bestemming|Registration confirmed at destination|Registro confirmado en el destino');
