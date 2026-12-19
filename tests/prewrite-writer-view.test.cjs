@@ -344,8 +344,8 @@ test('"Link the original sources": every AI point lists the pages to link to, on
   assert.deepEqual(view.build(b, { language: 'en' }).ai.points[0].links.map(x => x.url), ['https://en.wikivoyage.org/wiki/Mindelo']);
 });
 
-test('"Write the list section yourself": a recipe and a filled prompt for an external AI, with only the links to use (owner 2026-12-19)', () => {
-  // Owner 2026-12-19: "geef me een formule die er kan staan zodat ik als editor maar externe ai weet wat te doen".
+test('"Write the list section yourself": the formula and the steps, without a prompt for an external AI (owner 2026-12-20)', () => {
+  // Owner 2026-12-19: "geef me een formule die er kan staan"; 2026-12-20: "zonder ai prompt".
   const merge = require('../src/prewrite-ai-merge.cjs');
   const o = (engine, a, urls) => ({ engine, checked: true, validation_status: 'valid', answer_excerpt: a, source_urls: urls || [] });
   const P = 'Top things to do:\n1. Swim at Laginha Beach in the afternoon.\n2. Hear live morna music in the bars.\n3. Walk up Monte Verde.';
@@ -359,20 +359,14 @@ test('"Write the list section yourself": a recipe and a filled prompt for an ext
   assert.match(r.formula, /Question H2 → 1–2 sentence answer → 2 numbered items → each item: verb heading \+ 2–3 sentences \+ source link\./);
   assert.ok(r.steps.some(s => /open each link and confirm/.test(s)), 'the check before publishing is a step');
   assert.ok(r.steps.some(s => /Google top 10/.test(s)), 'never a competitor');
-  assert.match(r.prompt, new RegExp('Write a list section for a web page about "' + BRIEF.keyword + '" in English\\.'));
-  assert.match(r.prompt, /A numbered list of 2 items, in this order\./);
-  assert.match(r.prompt, /1\. Laginha Beach — https:\/\/en\.wikivoyage\.org\/wiki\/Mindelo\n2\. Live morna music — https:\/\/en\.wikivoyage\.org\/wiki\/Mindelo/);
-  assert.match(r.prompt, /\[NOT CONFIRMED\]/);
-  assert.ok(!/tripguide|utm_source/.test(r.prompt), 'no competitor, no tracking in the prompt');
-  // A point without a page to link to says so, so nobody guesses a source.
-  b.ai_answer_merge.engines.find(e => e.engine === 'perplexity').urls = [];
-  assert.match(view.build(b, { language: 'en' }).ai.recipe.prompt, /1\. Laginha Beach — no source page found: find one and check it yourself/);
-  // Dutch report: the recipe in Dutch, the page written in Dutch.
+  assert.equal(r.prompt, undefined, 'owner 2026-12-20: "zonder ai prompt"');
+  assert.ok(!('promptLabel' in r) && !('copy' in r), 'no prompt label and no copy button');
+  // Dutch report: the recipe in Dutch.
   const nl = view.build({ ...b, language: 'nl' }, { language: 'nl' }).ai.recipe;
   assert.equal(nl.title, 'Schrijf de lijst zelf');
-  assert.match(nl.prompt, /in Dutch\./);
   const txt = view.text(view.build(b, { language: 'en' }));
-  assert.ok(txt.includes('Write the list section yourself') && txt.includes('[NOT CONFIRMED]'), 'in the copy text too');
+  assert.ok(txt.includes('Write the list section yourself'), 'the recipe in the copy text');
+  assert.ok(!txt.includes('Prompt for an external AI') && !txt.includes('Write a list section for a web page about'), 'no prompt in the copy text');
   assert.equal(view.build(BRIEF, { language: 'en' }).ai, null, 'no AI answers: no recipe');
 });
 
@@ -399,7 +393,7 @@ test('"What the AI systems need": every checked system is shown, not only the fi
   assert.match(txt, /No need found in the answer of: Google AI Overviews \/ Gemini\./);
 });
 
-test('the list prompt: any listed page may confirm a point, a summary line per item; a competitor in another country domain is still left out (owner 2026-12-19)', () => {
+test('a competitor in another country domain is still left out of "Link to" (owner 2026-12-19)', () => {
   // Owner 2026-12-19, Codex run on the Mindelo prompt: every item was "[NOT CONFIRMED]" although another listed page confirmed it,
   // and tripadvisor.in (Perplexity) passed because the Google top 10 had tripadvisor.com.
   const merge = require('../src/prewrite-ai-merge.cjs');
@@ -411,12 +405,8 @@ test('the list prompt: any listed page may confirm a point, a summary line per i
     [o('perplexity', P, ['https://www.tripadvisor.in/Attraction_Review-g482855', 'https://www.tripguide.co.uk/mindelo/', 'https://visitcapverde.example/sao-vicente/'])], b.definitive_outline);
   const v = view.build(b, { language: 'en' });
   assert.deepEqual(v.ai.points[0].links.map(l => l.url), ['https://visitcapverde.example/sao-vicente/'], 'tripadvisor.in and tripguide.co.uk are the same brands as ranking competitors');
-  const p = v.ai.recipe.prompt;
-  assert.ok(!/tripadvisor|tripguide/.test(p));
-  assert.match(p, /You may confirm a point with any page in this list\./);
-  assert.match(p, /Write \[NOT CONFIRMED\] after an item only when none of the listed pages supports it/);
-  assert.match(p, /End with one line per item: "1\. Confirmed by <site>" or "1\. NOT CONFIRMED"\./);
-  assert.match(p, /Do not name businesses, prices or opening hours unless a listed page states them\./);
+  const t = view.text(v), aiAt = t.indexOf('# AI systems'), aiEnd = t.indexOf('\n# ', aiAt + 1);
+  assert.ok(!/tripadvisor|tripguide/.test(t.slice(aiAt, aiEnd < 0 ? undefined : aiEnd)), 'no competitor brand in the AI block');
   // The brand is the name before the country or company ending; brands under 4 letters are never matched.
   assert.equal(view.brandOf('https://go.example/'), 'go');
   assert.equal(view.brandOf('https://www.tripadvisor.in/x'), 'tripadvisor');
