@@ -741,3 +741,34 @@ test('appointment route distinguishes clicks, confirmed bookings and business go
     assert.doesNotMatch(report,/Identify registration links|sign_up/);
   }
 });
+
+test('booking visibility checks rendered position and other choices per viewport',async t=>{
+  const browser=await require('puppeteer').launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',args:['--no-sandbox']});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  const url='https://example.org/',href='https://calendar.example.org/';
+  const html='<style>main{height:1200px}@media(min-width:800px){footer{position:fixed;top:80px}}</style>'+
+    '<main><a href="#team">Meet us</a> <a href="/work">View our work</a><a hidden>Hidden</a></main>'+
+    '<footer><a href="'+href+'">Schedule a call</a></footer>';
+  await page.setContent(html);
+  const {inspectPlacement}=require('../src/cro-placement.cjs');
+  const view=await inspectPlacement(page,[href]);
+  assert.equal(view.mobile.state,'below');
+  assert.equal(view.desktop.state,'visible');
+  assert.deepEqual(view.mobile.choices,['Meet us','View our work']);
+  await page.addStyleTag({content:'body:after{content:"";position:fixed;inset:0;z-index:10;background:white}'});
+  assert.equal((await inspectPlacement(page,[href])).desktop.state,'obscured');
+  const r=await audit(url,async u=>({final_url:u,html}),4,'',async (u,opts)=>{
+    assert.deepEqual(opts.bookingTargets,[href]);
+    return {status:'BROWSER_RENDERED_SAME_ORIGIN',live:{final_url:u,html,placement:view}};
+  });
+  assert.equal(r.pages[0].placement.mobile.state,'below');
+  await page.goto(pathToFileURL(require.resolve('../src/cro-audit.html')).href);
+  await page.evaluate(r=>window.show({...r,omit:[]}),r);
+  await page.select('#lang','EN');
+  const report=await page.$eval('#report',e=>e.innerText);
+  assert.match(report,/390 × 844.*Below/i);
+  assert.match(report,/1440 × 900.*Visible/i);
+  assert.match(report,/Meet us.*View our work/);
+  assert.match(report,/confirmed bookings per visitor/i);
+});

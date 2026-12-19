@@ -839,3 +839,11 @@ test('appointment CTAs distinguish booking from browsing and keep external calen
   const shop=await read('<main>€25 in stock<button>Add to cart</button><a href="/book">Book a call</a></main>');
   assert.equal(shop.strategy.primary,'addCart');
 });
+
+test('booking position stays unverified if browser returns another page',async()=>{
+  const html='<footer><a href="https://calendar.example.org/">Schedule a call</a></footer>';
+  const r=await audit('example.org',async url=>({final_url:url,html}),4,'',async url=>({
+    status:'BROWSER_RENDERED_SAME_ORIGIN',live:{final_url:url+'elsewhere',placement:{mobile:{state:'visible'}}}
+  }));
+  assert.equal(r.pages[0].placement,null);
+});

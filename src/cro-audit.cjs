@@ -523,13 +523,17 @@ async function audit(raw, read = fetchPublicGrowthHtml, limit = 4, scope = '', r
   // One verified browser read at most, only for the selected starting document.
   const s=first.strategy;
   const renderer=render ?? (read===fetchPublicGrowthHtml ? require('./growth-safe-browser-renderer.cjs').renderPublicGrowthPage : null);
-  if(renderer && first.url===start && !s.primary && (s.check==='checkButton' || s.evidence.includes('variants'))){
+  const bookingTargets=[...new Set(first.actions.filter(a=>a.booking).map(a=>a.href))];
+  if(bookingTargets.length)first.placement=null;
+  const verifyProduct=!s.primary && (s.check==='checkButton'||s.evidence.includes('variants'));
+  if(renderer && first.url===start && (bookingTargets.length||verifyProduct)){
     let verified=false;
     try {
-      const result=await renderer(start,{verifyDocument:true,timeoutMs:7000});
+      const result=await renderer(start,{verifyDocument:true,timeoutMs:7000,...(bookingTargets.length?{bookingTargets}:{})});
       if(result?.status==='BROWSER_RENDERED_SAME_ORIGIN' && result.live?.final_url===start){
-        const rendered=inspect(result.live).strategy;
-        if(rendered.intent==='product' && rendered.primary){
+        if(bookingTargets.length&&result.live.placement)first.placement=result.live.placement;
+        const rendered=verifyProduct?inspect(result.live).strategy:null;
+        if(rendered?.intent==='product' && rendered.primary){
           s.model='shop';
           s.intent='product';
           s.primary=rendered.primary;
@@ -539,7 +543,7 @@ async function audit(raw, read = fetchPublicGrowthHtml, limit = 4, scope = '', r
         }
       }
     } catch { /* Keep static findings if the browser is unavailable. */ }
-    s.evidence.push(verified?'renderedAction':'renderUnconfirmed');
+    if(verifyProduct)s.evidence.push(verified?'renderedAction':'renderUnconfirmed');
   }
   const origin = new URL(first.url).origin;
   const aliases=[[start,first.url]];
