@@ -961,6 +961,9 @@
                 tr('Controleer of het aanbod past|Check offer relevance|Comprueba la relevancia'));
               steps.push(route.booking?tr('Boekingslink|Booking link|Enlace de reserva')+' “'+route.booking+'”':
                 tr('Geen boekingslink gevonden. Controleer de vervolgstap.|No booking link detected. Check the next step.|No se detectó enlace de reserva. Revisa el siguiente paso.'));
+            }else if(route.revealed?.length){
+              steps.push(tr('Offline geopend (max. 3)|Opened offline (up to 3)|Abierto sin conexión (máx. 3)')+' · '+route.revealed.join(' / '),
+                tr('Controleer waar elke keuze naartoe leidt.|Check each destination manually.|Verifica cada destino manualmente.'));
             }else steps.push(tr(manual[route.kind]||manual.unchecked));
             const line=steps.join(' → ');
             if(!choiceRows.has(line))choiceRows.set(line,[]);
