@@ -16,11 +16,20 @@ const fold = s => clean(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u03
 const words = s => fold(s).match(/[\p{L}\p{N}]+/gu) || [];
 const hostOf = url => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
+// A video has no text to check a sentence against (live run 2026-12-19: a YouTube link took a slot at every point, so
+// Monte Verde and the carnival were never read): it is skipped and the next link of the point is read instead.
+const VIDEO = /^https?:\/\/(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be|vimeo\.com|tiktok\.com|dailymotion\.com)\//i;
 function pagesToRead(points) {
   const out = [];
-  for (const p of Array.isArray(points) ? points : [])
-    for (const l of (Array.isArray(p?.links) ? p.links : []).slice(0, LINKS_PER_POINT))
-      if (l?.url && /^https?:\/\//i.test(l.url) && !out.includes(l.url)) out.push(l.url);
+  for (const p of Array.isArray(points) ? points : []) {
+    let taken = 0;
+    for (const l of Array.isArray(p?.links) ? p.links : []) {
+      if (taken === LINKS_PER_POINT) break;
+      if (!l?.url || !/^https?:\/\//i.test(l.url) || VIDEO.test(l.url)) continue;
+      taken++;
+      if (!out.includes(l.url)) out.push(l.url);
+    }
+  }
   return out.slice(0, MAX_PAGES);
 }
 
@@ -67,10 +76,14 @@ function verify(proposed, { pages, points, keyword } = {}) {
   for (const item of (Array.isArray(p.items) ? p.items : []).slice(0, 12)) {
     const heading = clean(item?.heading);
     const kept = [], sources = [];
+    let first = true;
     for (const s of Array.isArray(item?.sentences) ? item.sentences.slice(0, 4) : []) {
       const text = clean(s?.text), url = clean(s?.source_url), evidence = clean(s?.evidence), page = read.get(url);
       const ok = heading && text && text.length <= 400 && page && evidence.length >= 15 && evidence.length <= 300
         && contains(page, evidence) && supported(text, page, known) && !copies(text, page) && !/https?:/i.test(text);
+      // The first sentence carries the item; a later one often leans on it ("her life"). Without it the item goes.
+      if (!ok && first) { out.checked.dropped += Math.min(4, item.sentences.length); kept.length = 0; break; }
+      first = false;
       if (!ok) { out.checked.dropped++; continue; }
       out.checked.kept++; kept.push(text);
       if (!sources.some(x => x.url === url)) sources.push({ site: hostOf(url), url });
