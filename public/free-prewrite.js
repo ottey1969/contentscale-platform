@@ -1293,6 +1293,27 @@
       return;
     }
     if (result.owner_view) document.body.classList.add('owner-view');
+    // A share link only reads (owner 2026-12-20): no approve, publish, correct or reopen.
+    if (result.shared_view) document.body.classList.add('shared-view');
+    // Share link (owner 2026-12-20: "als ik de link doorstuur moet het verschijnen"): an owner link needs the owner session.
+    if (result.owner_view && ownerId && !element('share-link')) {
+      const row = element('copy-brief') && element('copy-brief').parentElement;
+      if (row) {
+        const b = document.createElement('button'); b.type = 'button'; b.id = 'share-link'; b.textContent = 'Share link';
+        b.addEventListener('click', async () => {
+          b.disabled = true;
+          try {
+            const r = await fetch(api+'/owner/briefs/'+ownerId+'/share', { method: 'POST', credentials: 'same-origin', headers: { 'X-Owner-Edit': '1' } });
+            if (!r.ok) throw Error('share');
+            const url = location.origin + (await r.json()).url;
+            try { await navigator.clipboard.writeText(url); b.textContent = '✓ Link copied'; }
+            catch { window.prompt('Share link (anyone with it can read this brief):', url); }
+          } catch { b.textContent = 'Sign in again on /owner'; }
+          finally { b.disabled = false; }
+        });
+        row.insertBefore(b, element('copy-brief-status'));
+      }
+    }
     const privateLink = element('private-report-url');
     privateLink.href = location.href;
     privateLink.textContent = privateLink.href;
