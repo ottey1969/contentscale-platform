@@ -125,11 +125,11 @@ const READY = require('./prewrite-ai-readiness.cjs');
 const PLAIN = require('./prewrite-plain-language.cjs');
 // Free Growth (owner 2026-12-18): the same writer brief for an existing page. What stays, and what changes where.
 const PAGE_T = {
-  en: { answered: 'Already answered on your page', answeredUnder: 'under “§”', citedBy: 'cited by §', notCitedBy: 'not cited by §', citedPage: 'cited by §: keep its role', rankNow: 'This page is #§ in Google for this keyword. Keep what earns the clicks; change the title only when the new one is clearly stronger.', compete: 'Your own pages that compete for this keyword', ranks: 'Google #§', needs: 'What the AI systems need to cite this page', keep: 'Keep as it is', change: 'Change on the page', under: 'Under “§”', twoPages: 'Two ranking pages cover this topic and this page does not (checked by Growth).', graaf: 'GRAAF ContentScore', graafOf: '§/100', why: 'Why', done: 'Done when', checked: 'Checked by Growth',
+  en: { answered: 'Already answered on your page', answeredUnder: 'under “§”', citedBy: 'cited by §', notCitedBy: 'not cited by §', citedPage: 'cited by §: keep its role', rankNow: 'This page is #§ in Google for this keyword. Keep what earns the clicks; change the title only when the new one is clearly stronger.', compete: 'Your own pages that compete for this keyword', ranks: 'Google #§', needs: 'What the AI systems need to cite this page', needsNone: 'No need found in the answer of: §.', keep: 'Keep as it is', change: 'Change on the page', under: 'Under “§”', twoPages: 'Two ranking pages cover this topic and this page does not (checked by Growth).', graaf: 'GRAAF ContentScore', graafOf: '§/100', why: 'Why', done: 'Done when', checked: 'Checked by Growth',
     steps: 'Make the # changes under "Change on the page".', step1: 'Make the change under "Change on the page".', plain: 'Plain language', plainFix: 'Hollow words in §: % — name the concrete thing instead.' },
-  nl: { answered: 'Al beantwoord op uw pagina', answeredUnder: 'onder “§”', citedBy: 'geciteerd door §', notCitedBy: 'niet geciteerd door §', citedPage: 'geciteerd door §: behoud haar rol', rankNow: 'Deze pagina staat op #§ in Google voor dit zoekwoord. Behoud wat de klikken oplevert; verander de titel alleen als de nieuwe duidelijk sterker is.', compete: 'Eigen pagina’s die concurreren om dit zoekwoord', ranks: 'Google #§', needs: 'Wat AI-systemen nodig hebben om deze pagina te citeren', keep: 'Behouden', change: 'Aanpassen op de pagina', under: 'Onder “§”', twoPages: 'Twee pagina’s die scoren behandelen dit onderwerp en deze pagina niet (gecontroleerd door Growth).', graaf: 'GRAAF ContentScore', graafOf: '§/100', why: 'Waarom', done: 'Klaar als', checked: 'Gecontroleerd door Growth',
+  nl: { answered: 'Al beantwoord op uw pagina', answeredUnder: 'onder “§”', citedBy: 'geciteerd door §', notCitedBy: 'niet geciteerd door §', citedPage: 'geciteerd door §: behoud haar rol', rankNow: 'Deze pagina staat op #§ in Google voor dit zoekwoord. Behoud wat de klikken oplevert; verander de titel alleen als de nieuwe duidelijk sterker is.', compete: 'Eigen pagina’s die concurreren om dit zoekwoord', ranks: 'Google #§', needs: 'Wat AI-systemen nodig hebben om deze pagina te citeren', needsNone: 'Geen behoefte gevonden in het antwoord van: §.', keep: 'Behouden', change: 'Aanpassen op de pagina', under: 'Onder “§”', twoPages: 'Twee pagina’s die scoren behandelen dit onderwerp en deze pagina niet (gecontroleerd door Growth).', graaf: 'GRAAF ContentScore', graafOf: '§/100', why: 'Waarom', done: 'Klaar als', checked: 'Gecontroleerd door Growth',
     steps: 'Voer de # aanpassingen onder "Aanpassen op de pagina" uit.', step1: 'Voer de aanpassing onder "Aanpassen op de pagina" uit.', plain: 'Gewone taal', plainFix: 'Holle woorden in §: % — noem het concrete in plaats daarvan.' },
-  es: { answered: 'Ya respondida en su página', answeredUnder: 'en “§”', citedBy: 'citada por §', notCitedBy: 'no citada por §', citedPage: 'citada por §: mantenga su papel', rankNow: 'Esta página está en el puesto #§ de Google para esta palabra clave. Mantenga lo que trae los clics; cambie el título solo si el nuevo es claramente mejor.', compete: 'Páginas propias que compiten por esta palabra clave', ranks: 'Google #§', needs: 'Lo que los sistemas de IA necesitan para citar esta página', keep: 'Mantener', change: 'Cambiar en la página', under: 'En “§”', twoPages: 'Dos páginas que posicionan tratan este tema y esta página no (comprobado por Growth).', graaf: 'GRAAF ContentScore', graafOf: '§/100', why: 'Por qué', done: 'Listo cuando', checked: 'Comprobado por Growth',
+  es: { answered: 'Ya respondida en su página', answeredUnder: 'en “§”', citedBy: 'citada por §', notCitedBy: 'no citada por §', citedPage: 'citada por §: mantenga su papel', rankNow: 'Esta página está en el puesto #§ de Google para esta palabra clave. Mantenga lo que trae los clics; cambie el título solo si el nuevo es claramente mejor.', compete: 'Páginas propias que compiten por esta palabra clave', ranks: 'Google #§', needs: 'Lo que los sistemas de IA necesitan para citar esta página', needsNone: 'Ninguna necesidad encontrada en la respuesta de: §.', keep: 'Mantener', change: 'Cambiar en la página', under: 'En “§”', twoPages: 'Dos páginas que posicionan tratan este tema y esta página no (comprobado por Growth).', graaf: 'GRAAF ContentScore', graafOf: '§/100', why: 'Por qué', done: 'Listo cuando', checked: 'Comprobado por Growth',
     steps: 'Haz los # cambios de "Cambiar en la página".', step1: 'Haz el cambio de "Cambiar en la página".', plain: 'Lenguaje claro', plainFix: 'Palabras vacías en §: % — nombra lo concreto en su lugar.' }
 };
 // "What to do" as concrete steps from the brief's own checks (owner 2026-12-18: "holle taal").
@@ -360,16 +360,24 @@ function build(brief, options = {}) {
   // What each AI system needs to cite this page (ai_systems_analysis.citation_needs), once per need with the systems that
   // need it (owner 2026-12-18; Free Growth put these "AI citation gaps first").
   const NEED_ENGINES = [['google_aio', 'google'], ['chatgpt', 'chatgpt'], ['perplexity', 'perplexity'], ['claude', 'claude'], ['copilot', 'copilot']];
-  const needs = [];
+  // Owner 2026-12-19 ("staat alleen 2"): the list stopped at 6, so the first two systems filled it and Claude and Copilot
+  // were never shown. Now: shared needs first, then one need per system in turn, all of them (at most 3 per system);
+  // a checked system without needs is named.
+  const needs = [], perSystem = [], needsNone = [];
   for (const [key, id] of NEED_ENGINES) {
     const row = b.ai_systems_analysis?.[key];
     if (!row || row.checked !== true) continue;
-    for (const n of arr(row.citation_needs).map(x => plain(typeof x === 'string' ? x : x?.need || x?.text || '')).filter(Boolean)) {
+    const own = [];
+    for (const n of arr(row.citation_needs).map(x => plain(typeof x === 'string' ? x : x?.need || x?.text || '')).filter(Boolean).slice(0, 3)) {
       const hit = needs.find(x => same(x.need, n));
-      if (hit) { if (!hit.systems.includes(AI_LABEL[id])) hit.systems.push(AI_LABEL[id]); } else needs.push({ need: n, systems: [AI_LABEL[id]] });
+      if (hit) { if (!hit.systems.includes(AI_LABEL[id])) hit.systems.push(AI_LABEL[id]); } else { const item = { need: n, systems: [AI_LABEL[id]] }; needs.push(item); own.push(item); }
     }
+    if (arr(row.citation_needs).some(Boolean)) perSystem.push(own); else needsNone.push(AI_LABEL[id]);
   }
-  needs.sort((x, y) => y.systems.length - x.systems.length); needs.splice(6);
+  const shared = needs.filter(x => x.systems.length > 1).sort((x, y) => y.systems.length - x.systems.length);
+  const turns = [];
+  for (let i = 0; perSystem.some(l => i < l.length); i++) for (const l of perSystem) if (l[i] && l[i].systems.length === 1) turns.push(l[i]);
+  needs.splice(0, needs.length, ...shared, ...turns);
   const ready = readiness(b, READY_T[lang], answer ? answer.text : '');
   // Hollow words in the H2s, the SEO title, the meta description or the H1 (owner 2026-12-18: "Immerse Yourself in Mindelo's
   // Music Scene"; "Master content at scale with our comprehensive blueprint").
@@ -402,7 +410,7 @@ function build(brief, options = {}) {
   const answered = arr(b.answered_on_page).map(a => ({ q: clean(a?.q), where: clean(a?.where), cited: arr(a?.cited_by).map(clean).filter(Boolean),
     notCited: arr(a?.not_cited_by).map(clean).filter(Boolean) })).filter(a => a.q);
   for (let i = faq.length - 1; i >= 0; i--) if (answered.some(a => same(a.q, faq[i].q))) faq.splice(i, 1);
-  const view = { language: lang, labels: t, aiLabels: AI_T[lang], readyLabels: READY_T[lang], pageLabels: pt, page, compete, answered, needs, ready, decision, meta, answer, tldr, sections, facts, entities: ents, faq, optionalQuestions, schema, coverage, coverageGaps, opportunities: opps, ai };
+  const view = { language: lang, labels: t, aiLabels: AI_T[lang], readyLabels: READY_T[lang], pageLabels: pt, page, compete, answered, needs, needsNone, ready, decision, meta, answer, tldr, sections, facts, entities: ents, faq, optionalQuestions, schema, coverage, coverageGaps, opportunities: opps, ai };
   // Free Growth keeps its rule: a ranking page is research only and never a link, not even a research link.
   if (options.growth) (function strip(x) { if (Array.isArray(x)) return x.forEach(strip); if (!x || typeof x !== 'object') return; if (x.research === true) x.url = ''; Object.values(x).forEach(strip); })(view);
   return view;
@@ -581,7 +589,8 @@ function text(v) {
     if (v.answer.check) out.push(t.check);
   }
   if (v.tldr.length) out.push('', '# ' + t.tldr, ...v.tldr.map(x => '- ' + x));
-  if (v.needs && v.needs.length) out.push('', '# ' + v.pageLabels.needs, ...v.needs.map(n => '- ' + n.need + ' (' + n.systems.join(', ') + ')'));
+  if (v.needs && v.needs.length) out.push('', '# ' + v.pageLabels.needs, ...v.needs.map(n => '- ' + n.need + ' (' + n.systems.join(', ') + ')'),
+    ...(arr(v.needsNone).length ? [v.pageLabels.needsNone.replace('§', v.needsNone.join(', '))] : []));
   if (v.ai) {
     const a = v.aiLabels;
     out.push('', '# ' + a.title, a.checked.replace('§', v.ai.checked));
