@@ -449,6 +449,20 @@
         if (m.missing.length) { const q = addText(box, 'p', ''); addText(q, 'strong', a.missing + ': '); q.append(m.missing.join('; ')); }
       }
     }
+    if (v.ai && v.ai.ready) {
+      // Its own section, right after the AI block (owner 2026-12-19): the deliverable, open, not folded.
+      // Checked by code against the pages it links to (owner 2026-12-19): ready to paste, open, with a copy button.
+      const r = v.ai.ready, wrap = document.createElement('div'); wrap.className = 'wb-list-ready';
+      head(r.title);
+      addText(wrap, 'p', r.note).className = 'note';
+      const pre = addText(wrap, 'pre', r.markdown); pre.className = 'wb-prompt';
+      const btn = addText(wrap, 'button', '📋 ' + r.copy); btn.type = 'button'; btn.className = 'wb-list-ready-copy';
+      btn.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(r.markdown); btn.textContent = '✓ ' + r.copied; }
+        catch { const range = document.createRange(); range.selectNodeContents(pre); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range); btn.textContent = 'Ctrl+C'; }
+      });
+      box.append(wrap);
+    }
     if (v.ready && v.ready.length) {
       // Ready for the five AI systems: four checks, the status decided by the code.
       const r = v.readyLabels;

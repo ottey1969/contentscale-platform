@@ -357,7 +357,7 @@ function build(brief, options = {}) {
   // the top 10 had tripadvisor.com). Matched on the brand, the name before the ending; brands under 4 letters never match.
   const rivalBrands = new Set(arr(b.competitor_table).flatMap(c => [c?.domain ? 'https://' + c.domain : '', c?.exact_url]).map(brandOf).filter(x => x && x.length >= 4));
   const isRival = url => !!competitorUrl(url) || rivalBrands.has(brandOf(url));
-  const ai = aiSystems(b.ai_answer_merge, AI_T[lang], plain, { competitorUrl: isRival, keyword: clean(b.keyword), lang,
+  const ai = aiSystems(b.ai_answer_merge, AI_T[lang], plain, { competitorUrl: isRival, keyword: clean(b.keyword), lang, listSection: b.list_section,
     saved: id => require('./prewrite-ai-merge.cjs').cited(savedObs.find(o => o.engine === id)) });
   if (ai) for (const p of ai.points) { const sec = sections.find(x => x.h2 === p.place); if (sec) sec.ai.push(p.point + ' (' + p.count + '/' + ai.checked + ')'); }
 
@@ -464,6 +464,19 @@ const RECIPE_T = {
       'Nunca copies frases de las respuestas de IA, inventes cifras ni enlaces a una página del top 10 de Google (competidores).'],
     promptLabel: 'Prompt para una IA externa (ChatGPT, Gemini, Claude)', copy: 'Copiar prompt', copied: 'Copiado' }
 };
+// The checked list section (owner 2026-12-19: "ik wil het goed hebben in het systeem"): written from the cited pages and
+// checked sentence by sentence by code (prewrite-list-section.cjs). Shown only when something passed.
+const LIST_READY_T = {
+  en: { title: 'Ready to paste: list section', note: 'Every sentence was checked against the page it links to (# pages read): § kept, % left out because the page did not state them.', copy: 'Copy section', copied: 'Copied' },
+  nl: { title: 'Klaar om te plakken: lijstsectie', note: 'Elke zin is gecontroleerd op de pagina waarnaar hij linkt (# pagina\'s gelezen): § behouden, % weggelaten omdat de pagina het niet vermeldde.', copy: 'Kopieer sectie', copied: 'Gekopieerd' },
+  es: { title: 'Lista para pegar: sección de lista', note: 'Cada frase se comprobó en la página que enlaza (# páginas leídas): § conservadas, % omitidas porque la página no lo decía.', copy: 'Copiar sección', copied: 'Copiado' }
+};
+function readyFor(section, lang) {
+  if (!section || !Array.isArray(section.items) || !section.items.length) return null;
+  const r = LIST_READY_T[lang] || LIST_READY_T.en, c = section.checked || {};
+  return { title: r.title, copy: r.copy, copied: r.copied, markdown: require('./prewrite-list-section.cjs').markdown(section),
+    note: r.note.replace('#', Number(c.pages) || 0).replace('§', Number(c.kept) || 0).replace('%', Number(c.dropped) || 0) };
+}
 function recipeFor(points, a, links) {
   const r = RECIPE_T[links.lang] || RECIPE_T.en, n = points.length;
   const lines = points.map((p, i) => (i + 1) + '. ' + p.point + ' — ' + (p.links.length ? p.links.slice(0, 2).map(l => l.url).join(', ') : 'no source page found: find one and check it yourself'));
@@ -533,7 +546,7 @@ function aiSystems(m, a, plain, links = {}) {
   if (points.length > 1 && !m.engines.some(e => e.checked && arr(m.points).every(p => arr(p.engines).includes(e.engine)))) style.push(a.style.all);
   const merged = m.merged && clean(m.merged.text) ? { text: plain(m.merged.text), place: m.merged.place === 'direct_answer' ? '' : plain(m.merged.place),
     covered: m.merged.covered || 0, total: points.length, missing: arr(m.merged.missing).map(plain) } : null;
-  return { checked: m.checked, engines, points, style, merged, recipe: points.length ? recipeFor(points, a, links) : null };
+  return { checked: m.checked, engines, points, style, merged, recipe: points.length ? recipeFor(points, a, links) : null, ready: readyFor(links.listSection, links.lang) };
 }
 
 // Four checks, each with a status the code decides: ok, fix, or check on publication (nothing to read yet).
@@ -613,6 +626,7 @@ function text(v) {
     out.push('', '# ' + a.title, a.checked.replace('§', v.ai.checked));
     for (const e of v.ai.engines) out.push('- ' + e.label + ': ' + (e.checked ? e.form + ', ' + e.words + ' ' + a.words.toLowerCase() + ', ' + e.sources + ' ' + a.sources.toLowerCase() + (e.who ? ', ' + a.who.toLowerCase() + ': “' + e.who + '”' : '') : a.notChecked));
     if (v.ai.style.length) out.push('', a.write + ':', ...v.ai.style.map(x => '- ' + x));
+    if (v.ai.ready) out.push('', '# ' + v.ai.ready.title, v.ai.ready.note, '', v.ai.ready.markdown.trim());
     if (v.ai.recipe) { const r = v.ai.recipe; out.push('', '## ' + r.title, r.formula, ...r.steps.map((x, i) => (i + 1) + '. ' + x), '', r.promptLabel + ':', '```', r.prompt, '```'); }
     if (v.ai.points.length) {
       out.push('', a.point + ':');
