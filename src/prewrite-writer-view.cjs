@@ -353,7 +353,11 @@ function build(brief, options = {}) {
   // 10. The five AI systems: what each shows, in which form, and one text that combines every point.
   // A brief saved before 2026-12-19 has no urls on the engines: the saved AI research still holds the cited pages.
   const savedObs = arr(b.prewrite_ai_answer_research?.observations).filter(o => o && o.checked);
-  const ai = aiSystems(b.ai_answer_merge, AI_T[lang], plain, { competitorUrl, keyword: clean(b.keyword), lang,
+  // A ranking competitor in another country domain is still a competitor (owner 2026-12-19: tripadvisor.in passed because
+  // the top 10 had tripadvisor.com). Matched on the brand, the name before the ending; brands under 4 letters never match.
+  const rivalBrands = new Set(arr(b.competitor_table).flatMap(c => [c?.domain ? 'https://' + c.domain : '', c?.exact_url]).map(brandOf).filter(x => x && x.length >= 4));
+  const isRival = url => !!competitorUrl(url) || rivalBrands.has(brandOf(url));
+  const ai = aiSystems(b.ai_answer_merge, AI_T[lang], plain, { competitorUrl: isRival, keyword: clean(b.keyword), lang,
     saved: id => require('./prewrite-ai-merge.cjs').cited(savedObs.find(o => o.engine === id)) });
   if (ai) for (const p of ai.points) { const sec = sections.find(x => x.h2 === p.place); if (sec) sec.ai.push(p.point + ' (' + p.count + '/' + ai.checked + ')'); }
 
@@ -416,6 +420,15 @@ function build(brief, options = {}) {
   return view;
 }
 
+const SECOND_LEVEL = new Set(['co', 'com', 'org', 'net', 'gov', 'ac', 'edu', 'gob', 'or', 'ne']);
+function brandOf(url) {
+  try {
+    const labels = new URL(/^https?:\/\//i.test(String(url)) ? url : 'https://' + url).hostname.toLowerCase().replace(/^www\./, '').split('.');
+    if (labels.length < 2) return '';
+    const i = labels.length >= 3 && labels[labels.length - 1].length === 2 && SECOND_LEVEL.has(labels[labels.length - 2]) ? labels.length - 3 : labels.length - 2;
+    return labels[i] || '';
+  } catch { return ''; }
+}
 function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } }
 
 // The status follows the evidence, not what the model says about itself.
@@ -459,8 +472,12 @@ function recipeFor(points, a, links) {
     '- A numbered list of ' + n + ' items, in this order. Each item: a heading that starts with a verb, then 2–3 sentences in your own words with one concrete detail, then "Source: [site name](URL)".', '',
     'Use only these points and these sources:', ...lines, '',
     'Rules:', '- Open each URL. Use only facts you find on that page.',
-    '- If a URL does not open or does not support the point, write [NOT CONFIRMED] after the item instead of guessing.',
-    '- Do not add sources, numbers, prices or advice that are not on the pages.', '- Do not copy sentences; write in your own words.'].join('\n');
+    '- You may confirm a point with any page in this list. Put the pages you actually used after "Source:".',
+    '- Write [NOT CONFIRMED] after an item only when none of the listed pages supports it; never guess.',
+    '- Do not add sources, numbers, prices or advice that are not on the pages.',
+    '- Do not name businesses, prices or opening hours unless a listed page states them.',
+    '- Do not copy sentences; write in your own words.',
+    '- End with one line per item: "1. Confirmed by <site>" or "1. NOT CONFIRMED".'].join('\n');
   return { title: r.title, formula: r.formula.replace('#', n), steps: r.steps.map(x => x.replace('#', n)), promptLabel: r.promptLabel, copy: r.copy, copied: r.copied, prompt };
 }
 
@@ -640,4 +657,4 @@ function text(v) {
   return out.filter(x => x !== '' || true).join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
 }
 
-module.exports = { whereLabel, build, text, statusOf, T };
+module.exports = { brandOf, whereLabel, build, text, statusOf, T };

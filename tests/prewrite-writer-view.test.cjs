@@ -398,3 +398,27 @@ test('"What the AI systems need": every checked system is shown, not only the fi
   assert.match(txt, /Microsoft Copilot/);
   assert.match(txt, /No need found in the answer of: Google AI Overviews \/ Gemini\./);
 });
+
+test('the list prompt: any listed page may confirm a point, a summary line per item; a competitor in another country domain is still left out (owner 2026-12-19)', () => {
+  // Owner 2026-12-19, Codex run on the Mindelo prompt: every item was "[NOT CONFIRMED]" although another listed page confirmed it,
+  // and tripadvisor.in (Perplexity) passed because the Google top 10 had tripadvisor.com.
+  const merge = require('../src/prewrite-ai-merge.cjs');
+  const o = (engine, a, urls) => ({ engine, checked: true, validation_status: 'valid', answer_excerpt: a, source_urls: urls || [] });
+  const P = 'Top things to do:\n1. Swim at Laginha Beach in the afternoon.\n2. Hear live morna music in the bars.';
+  const b = JSON.parse(JSON.stringify(BRIEF));
+  b.competitor_table = [...b.competitor_table, { rank: 2, domain: 'tripadvisor.com', exact_url: 'https://www.tripadvisor.com/Attractions-g482855' }];
+  b.ai_answer_merge = merge.resolve({ points: [{ point: 'Laginha Beach', h2: 'direct_answer', sources: [{ engine: 'perplexity', excerpt: 'Swim at Laginha Beach in the afternoon.' }] }] },
+    [o('perplexity', P, ['https://www.tripadvisor.in/Attraction_Review-g482855', 'https://www.tripguide.co.uk/mindelo/', 'https://visitcapverde.example/sao-vicente/'])], b.definitive_outline);
+  const v = view.build(b, { language: 'en' });
+  assert.deepEqual(v.ai.points[0].links.map(l => l.url), ['https://visitcapverde.example/sao-vicente/'], 'tripadvisor.in and tripguide.co.uk are the same brands as ranking competitors');
+  const p = v.ai.recipe.prompt;
+  assert.ok(!/tripadvisor|tripguide/.test(p));
+  assert.match(p, /You may confirm a point with any page in this list\./);
+  assert.match(p, /Write \[NOT CONFIRMED\] after an item only when none of the listed pages supports it/);
+  assert.match(p, /End with one line per item: "1\. Confirmed by <site>" or "1\. NOT CONFIRMED"\./);
+  assert.match(p, /Do not name businesses, prices or opening hours unless a listed page states them\./);
+  // The brand is the name before the country or company ending; brands under 4 letters are never matched.
+  assert.equal(view.brandOf('https://go.example/'), 'go');
+  assert.equal(view.brandOf('https://www.tripadvisor.in/x'), 'tripadvisor');
+  assert.equal(view.brandOf('https://shop.tripguide.co.uk/'), 'tripguide');
+});
