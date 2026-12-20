@@ -560,6 +560,8 @@ function view(row, strip) {
   const { failure: storedFailure, ...brief } = strip(row.brief_json) || {};
   // Rules, reasons and intent labels in the brief's language (owner 2026-12-14: English warnings in a Dutch report).
   require('./prewrite-research-only.cjs').localizeReport(brief);
+  // A brief saved before 2026-12-20 can still hold the English internal-links notice in a Dutch or Spanish report.
+  require('./prewrite-research-only.cjs').localizeLinkNotice(brief, row.language);
   let target, instructions, growth_url;
   const revised=researchQuestions(row);
   if(revised)brief.ai_quality_check=revised;

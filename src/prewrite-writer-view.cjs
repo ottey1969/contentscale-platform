@@ -176,6 +176,22 @@ function placeIn(text, sections) {
   return score >= 0.3 ? best : '';
 }
 
+// What a ranking page covers is often spread over several of our sections (live brief 2026-12-20: Blunt Answers in one,
+// E-E-A-T in another, so "not in our plan"). Words match on their first six letters ("antwoorden"/"antwoordpassages"),
+// and E-E-A-T style abbreviations count. In the plan when at least half its words are in the plan; named by the one or
+// two sections that cover most.
+const planWords = s => { const f = clean(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  return [...new Set([...(f.match(/[a-z0-9]{5,}/g) || []).map(w => w.slice(0, 6)), ...(f.match(/\b(?:[a-z]-){2,}[a-z]\b/g) || []).map(x => x.replace(/-/g, ''))])]; };
+const planShare = (plan, text) => { const x = new Set(planWords(plan)), y = planWords(text); return y.length ? y.filter(w => x.has(w)).length / y.length : 0; };
+function coverIn(text, sections) {
+  const one = placeIn(text, sections);
+  if (one) return one;
+  const all = sections.map(s => [s.h2, s.write, ...s.cover].join(' ')).join(' ');
+  if (planShare(all, text) < 0.5) return '';
+  return sections.map(s => ({ h2: s.h2, v: planShare([s.h2, s.write, ...s.cover].join(' '), text) })).filter(x => x.v > 0)
+    .sort((a, b) => b.v - a.v).slice(0, 2).map(x => x.h2).join(' + ');
+}
+
 // Research passages: ranking pages and AI answers. Ranking pages are research only (a link to inspect, never to place).
 function refs(sources, competitorUrl) {
   return arr(sources).map(s => s.engine ? { label: AI_LABEL[s.engine] || s.engine, excerpt: clean(s.excerpt) }
@@ -282,7 +298,7 @@ function build(brief, options = {}) {
   const planned = page ? [...sections, ...page.changes.map(c => ({ h2: c.where || c.change, write: c.change, cover: [c.why] }))] : sections;
   const coverage = arr(b.competitor_table).filter(c => clean(c?.what_they_have)).sort((x, y) => (Number(x.rank) || 99) - (Number(y.rank) || 99)).slice(0, 10).map(c => {
     const url = clean(c.exact_url || c.url);
-    return { rank: Number(c.rank) || 0, has: plain(c.what_they_have), inPlan: placeIn(c.what_they_have, planned), gap: plain(c.the_gap), add: plain(c.what_to_add),
+    return { rank: Number(c.rank) || 0, has: plain(c.what_they_have), inPlan: coverIn(c.what_they_have, planned), gap: plain(c.the_gap), add: plain(c.what_to_add),
       url: /^https?:\/\//i.test(url) ? url : '', research: true };
   });
 
@@ -302,14 +318,16 @@ function build(brief, options = {}) {
     if (facts.some(f => f.text.includes(clean(String(value))))) continue;
     facts.push({ text: clean(String(value)), url, source: hostOf(url), status: 'verified' });
   }
-  const verifyFirst = arr(b.fact_safety?.verify_first).map(textOf).map(clean);
   for (const f of arr(b.quick_facts)) {
     const label = clean(f?.label), value = clean(String(f?.value ?? ''));
     if (!value) continue;
     const text = label ? label + ': ' + value : value;
     if (facts.some(x => overlap(x.text, value) >= 0.8)) continue;
     const src = https(f?.source_url) && !competitorUrl(f.source_url) ? f.source_url : '';
-    facts.push({ text: plain(text), url: src, source: src ? hostOf(src) : '', status: src ? 'verified' : (verifyFirst.some(v => overlap(v, text) >= 0.5) ? 'needs_verification' : 'needs_verification') });
+    // Researched facts are facts with a source page (live brief 2026-12-20: the model's own summaries were listed as
+    // "Nog controleren"). Without one it is not a researched fact and is left out.
+    if (!src) continue;
+    facts.push({ text: plain(text), url: src, source: hostOf(src), status: 'verified' });
   }
   for (const f of facts) f.place = placeIn(f.text, sections);
   facts.splice(8);
@@ -469,7 +487,7 @@ const LIST_READY_T = {
 function readyFor(section, lang) {
   if (!section || !Array.isArray(section.items) || !section.items.length) return null;
   const r = LIST_READY_T[lang] || LIST_READY_T.en, c = section.checked || {};
-  return { title: r.title, copy: r.copy, copied: r.copied, markdown: require('./prewrite-list-section.cjs').markdown(section),
+  return { title: r.title, copy: r.copy, copied: r.copied, markdown: require('./prewrite-list-section.cjs').markdown(section, lang),
     note: r.note.replace('#', Number(c.pages) || 0).replace('§', Number(c.kept) || 0).replace('%', Number(c.dropped) || 0) };
 }
 // Owner 2026-12-20: "zonder ai prompt" — the formula and the steps only.

@@ -1471,7 +1471,9 @@
     element('history').hidden = toGrowth;
     // Research only (no website, owner 2026-12-10): the brief to read, copy and download; no approval or publication steps.
     if (result.research_only || (result.owner_view && !result.growth_url)) {
-      if (result.research_note) addText(card, 'p', result.research_note).className = 'note';
+      // Once: the decision card already says it when the decision's reason is the same note (live brief 2026-12-20).
+      const said = String(result.brief?.content_decision?.reason || '').trim().slice(0, 60);
+      if (result.research_note && !(said && result.research_note.startsWith(said))) addText(card, 'p', result.research_note).className = 'note';
       element('implementation').hidden = true;
       element('handoff').hidden = false;
       renderReadable(result.editor_brief || {}, result);
