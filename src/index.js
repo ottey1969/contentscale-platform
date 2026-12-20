@@ -63989,7 +63989,7 @@ ${sourceText}`;
             if(_lsRes&&_lsRes.ok){
               _pwbRecordUsage('list_section',_lsRes.modelUsed||GEMINI_MODEL,_lsRes.data,{prompt_chars:_lsPrompt.length,max_output_tokens:8192,elapsed_ms:Date.now()-_ls0});
               const _lsObj=extractJsonFromText(((_lsRes.data.candidates||[])[0]&&((_lsRes.data.candidates[0].content||{}).parts||[]).map(x=>x&&x.text||'').join(''))||'');
-              brief.list_section=_lsMod.verify(_lsObj,{pages:_lsPages,points:_lsPoints,keyword});
+              brief.list_section=_lsMod.verify(_lsObj,{publication:true,pages:_lsPages,points:_lsPoints,keyword});
               brief.list_section.checked.pages_requested=_lsUrls.length;
             }
           }else brief.list_section={h2:'',intro:'',items:[],checked:{pages:0,kept:0,dropped:0,pages_requested:_lsUrls.length}};
