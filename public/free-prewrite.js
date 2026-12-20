@@ -1348,12 +1348,22 @@
     }
     const reason = result.brief.content_decision?.reason;
     if (reason) addText(card, 'p', reason);
+    // An existing page goes to Free Growth (owner 2026-12-20: "expand is voor growth … waarom in free pre write uitschrijven
+    // wat anders is en niet compleet?"): only the decision, why, and one clear button. No research, no not-passed list.
+    const toGrowth = !!result.growth_url && !result.growth;
+    if (toGrowth) {
+      const why = { en: 'This page already exists. Improve it in Free Growth: there you get the full writing brief next to what is on your page now — the direct answer, the AI points with their sources and the checked list section.',
+        nl: 'Deze pagina bestaat al. Verbeter hem in Free Growth: daar krijg je de volledige schrijfbrief naast wat nu op je pagina staat — het directe antwoord, de AI-punten met bronnen en de gecontroleerde lijst.',
+        es: 'Esta página ya existe. Mejórala en Free Growth: allí tienes el brief completo junto a lo que hay ahora en tu página — la respuesta directa, los puntos de IA con sus fuentes y la lista comprobada.' };
+      addText(card, 'p', why[result.language] || why[lang] || why.en).className = 'growth-why';
+      const go = addText(card, 'a', labels[8]); go.className = 'button-link growth-go'; go.href = result.growth_url + '#prewrite=' + key;
+    }
     // Made, but not passed: say so and why, in plain words, above the brief (owner 2026-11-28).
     const notPassedBox = element('not-passed'), np = window.prewriteNotPassed;
     if (notPassedBox) {
       notPassedBox.replaceChildren();
-      notPassedBox.hidden = !(result.not_passed && np);
-      if (result.not_passed && np) {
+      notPassedBox.hidden = toGrowth || !(result.not_passed && np);
+      if (!toGrowth && result.not_passed && np) {
         addText(notPassedBox, 'strong', np.title);
         const names = qualityNotices(result, np, result.language || lang);
         if (names.length) { addText(notPassedBox, 'p', np.missing + ':'); const ul = document.createElement('ul'); names.forEach(n => addText(ul, 'li', n)); notPassedBox.append(ul); }
@@ -1361,12 +1371,12 @@
       }
     }
     // Why links are or are not in the brief (owner 2026-11-28): never a silent empty list.
-    for (const side of ['internal', 'external']) {
+    for (const side of toGrowth ? [] : ['internal', 'external']) {
       const research = result.brief.link_research?.[side];
       if (research?.reason && research.state !== 'ok') addText(card, 'p', research.reason);
     }
         const pricing = result.brief.missing_information;
-    if (pricing?.state === 'needs_input') addText(card, 'p', window.prewritePricingHelp);
+    if (!toGrowth && pricing?.state === 'needs_input') addText(card, 'p', window.prewritePricingHelp);
     const adjust = element('intent-adjust');
     adjust.hidden = result.status === 'published';
     if (!adjust.__updatePrompt) { adjust.__draft = remember(adjust, 'cs-free-prewrite:adjust:' + (key || 'owner:'+ownerId)); wirePrompt(adjust, () => result.keyword || '', () => result.region || '', () => result.language || ''); wireFetch(adjust, () => result.keyword || '', () => result.region || '', () => result.language || ''); }
@@ -1472,12 +1482,8 @@
       return;
     }
     if (result.growth_url) {
-      const link = addText(card, 'a', labels[8]);
-      link.href = result.growth_url + '#prewrite=' + key;
-      const researchSection = element('expand-reading');
-      researchSection.append(element('brief-readable'));
-      renderReadable({}, result);
-      researchSection.hidden = false;
+      // The button is in the decision card; the research is for Free Growth, not repeated here (owner 2026-12-20).
+      element('expand-reading').hidden = true;
       const historyKey = key;
       ownerEngines.then(async info => {
         if (!info?.owner || key !== historyKey) return;
