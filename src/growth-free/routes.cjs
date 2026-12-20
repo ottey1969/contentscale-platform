@@ -1464,25 +1464,29 @@ var CB_T=({
 if(!CB_T)CB_T={title:'Your complete brief',lead:'',making:'Making your complete brief…',failed:'The complete brief could not be made.',again:'Make the brief again',againNote:'',copy:'Copy brief',download:'Download (.txt)',copied:'Copied.',left:'Briefs left: ',notPassed:'',busy:'Starting…'};
 // Owner 2026-12-20: "ik moet in deze growth niet veel zien … wat hebben we, wat hebben ze, wat hebben ze niet of wat kan
 // beter". Two tables first: the AI points with their sources and whether they are on this page, and the Google topics.
-var CMP_T=({nl:{read:'Gelezen in Google',readNone:'0 van de top 10 konden met uw pagina vergeleken worden',readOf:'van de top 10 leesbaar',add:'Een AI-antwoord toevoegen',missingSys:'ontbreekt',stale:'Er is een nieuw AI-antwoord opgeslagen dat nog niet in deze tabellen staat.',update:'Tabellen bijwerken',noLeft:'Geen brief meer over voor deze check; start een nieuwe check om de tabellen bij te werken.',updating:'Bezig met bijwerken…',title:'Wat u op deze pagina verandert',lead:'Eerst wat ontbreekt. Alleen wat de AI-systemen en Google tonen, met bronnen.',ai:'AI-systemen: wat ze tonen',google:'Google top 10: wat zij hebben',point:'Punt',shown:'Getoond door',src:'Bron',ours:'Uw pagina',action:'Actie',topic:'Onderwerp',they:'Pagina’s',aiWait:'De AI-tabel verschijnt als de brief klaar is.',aiNone:'Geen AI-antwoorden voor deze check.',gNone:'Geen leesbare rankende pagina’s om te vergelijken.',only:'Alleen op uw pagina (uw voorsprong, houden)',st:{ON_PAGE:'Op uw pagina',MISSING:'Ontbreekt',CHECK:'Nakijken'},act:{KEEP:'Houden',ADD:'Toevoegen',IMPROVE:'Sterker maken',CHECK:'Nakijken'},ready:'Klaar om te plakken: lijstsectie',full:'Volledige brief en research (optioneel)'},
- es:{read:'Leídos en Google',readNone:'0 del top 10 se pudieron comparar con tu página',readOf:'del top 10 legibles',add:'Añadir una respuesta de IA',missingSys:'falta',stale:'Hay una respuesta de IA nueva guardada que aún no está en estas tablas.',update:'Actualizar tablas',noLeft:'No quedan briefs para esta comprobación; inicia una nueva para actualizar las tablas.',updating:'Actualizando…',title:'Qué cambiar en esta página',lead:'Primero lo que falta. Solo lo que muestran los sistemas de IA y Google, con fuentes.',ai:'Sistemas de IA: lo que muestran',google:'Top 10 de Google: lo que tienen',point:'Punto',shown:'Mostrado por',src:'Fuente',ours:'Tu página',action:'Acción',topic:'Tema',they:'Páginas',aiWait:'La tabla de IA aparece cuando el brief está listo.',aiNone:'No hay respuestas de IA para esta comprobación.',gNone:'No hay páginas que posicionen legibles para comparar.',only:'Solo en tu página (tu ventaja, mantener)',st:{ON_PAGE:'En tu página',MISSING:'Falta',CHECK:'Revisar'},act:{KEEP:'Mantener',ADD:'Añadir',IMPROVE:'Reforzar',CHECK:'Revisar'},ready:'Lista para pegar: sección de lista',full:'Brief completo e investigación (opcional)'}})[PAGE_LANG]||
- {read:'Read in Google',readNone:'0 of the top 10 could be compared with your page',readOf:'of the top 10 readable',add:'Add an AI answer',missingSys:'missing',stale:'A new AI answer is saved that is not in these tables yet.',update:'Update the tables',noLeft:'No brief left for this check; start a new check to update the tables.',updating:'Updating…',title:'What to change on this page',lead:'What is missing first. Only what the AI systems and Google show, with sources.',ai:'AI systems: what they show',google:'Google top 10: what they have',point:'Point',shown:'Shown by',src:'Source',ours:'Your page',action:'Action',topic:'Topic',they:'Pages',aiWait:'The AI table appears when the brief is ready.',aiNone:'No AI answers for this check.',gNone:'No readable ranking pages to compare.',only:'Only on your page (your edge, keep)',st:{ON_PAGE:'On your page',MISSING:'Add',CHECK:'Check'},act:{KEEP:'Keep',ADD:'Add',IMPROVE:'Strengthen',CHECK:'Check'},ready:'Ready to paste: list section',full:'Complete brief and research (optional)'};
+var CMP_T=({nl:{qTitle:'Een specifiekere vraag',qNow:'Deze check gebruikte',qBtn:'Specifiekere vragen voorstellen',qMaking:'Bezig: 3 vragen maken en elk één keer in Google zoeken…',qNote:'Uit uw H1, de top 3 van Google en “Mensen vragen ook”. Het label zegt wie Google voor die vraag toont, vergeleken met uw pagina.',qRun:'Check met deze vraag →',from:{YOUR_H1:'uit uw H1',TOP3:'uit de top 3',PAA:'uit “Mensen vragen ook”'},fit:{FITS:'Past bij uw pagina',PARTLY:'Past half',OTHER:'Andere doelgroep',UNCHECKED:'Niet gecontroleerd'},qNone:'Geen specifiekere vraag gevonden.',read:'Gelezen in Google',readNone:'0 van de top 10 konden met uw pagina vergeleken worden',readOf:'van de top 10 leesbaar',add:'Een AI-antwoord toevoegen',missingSys:'ontbreekt',stale:'Er is een nieuw AI-antwoord opgeslagen dat nog niet in deze tabellen staat.',update:'Tabellen bijwerken',noLeft:'Geen brief meer over voor deze check; start een nieuwe check om de tabellen bij te werken.',updating:'Bezig met bijwerken…',title:'Wat u op deze pagina verandert',lead:'Eerst wat ontbreekt. Alleen wat de AI-systemen en Google tonen, met bronnen.',ai:'AI-systemen: wat ze tonen',google:'Google top 10: wat zij hebben',point:'Punt',shown:'Getoond door',src:'Bron',ours:'Uw pagina',action:'Actie',topic:'Onderwerp',they:'Pagina’s',aiWait:'De AI-tabel verschijnt als de brief klaar is.',aiNone:'Geen AI-antwoorden voor deze check.',gNone:'Geen leesbare rankende pagina’s om te vergelijken.',only:'Alleen op uw pagina (uw voorsprong, houden)',st:{ON_PAGE:'Op uw pagina',PARTLY:'Half',MISSING:'Niet op uw pagina',CHECK:'Niet gelezen'},act:{EDGE:'Uw voorsprong',ADD:'Toevoegen',STRENGTHEN:'Sterker maken',OPTIONAL:'Optioneel',KEEP:'Houden',CHECK:'Nakijken'},together:'Zij samen',aig:'AI + Google',other:'Andere doelgroep: niet voor deze pagina',edgeNote:'zij hebben dit niet',why:{LONG_FIRST_SENTENCE:'eerste zin is {n} woorden: begin met een direct antwoord',NO_NUMBER:'zij noemen een cijfer, u niet',NO_SOURCE:'zij noemen bronnen, u linkt er geen',SHORT:'kort: {n} woorden'},key:'Toevoegen = de meesten hebben het, u niet · Sterker maken = de meesten hebben het, u half · Optioneel = één heeft het · Uw voorsprong = alleen u. Een kleine steekproef is een signaal, geen bewijs.',ready:'Klaar om te plakken: lijstsectie',full:'Volledige brief en research (optioneel)'},
+ es:{qTitle:'Una pregunta más concreta',qNow:'Esta comprobación usó',qBtn:'Proponer preguntas más concretas',qMaking:'Creando 3 preguntas y buscando cada una una vez en Google…',qNote:'De tu H1, el top 3 de Google y «Otras preguntas de los usuarios». La etiqueta dice a quién muestra Google para esa pregunta, comparado con tu página.',qRun:'Comprobar con esta pregunta →',from:{YOUR_H1:'de tu H1',TOP3:'del top 3',PAA:'de «Otras preguntas»'},fit:{FITS:'Encaja con tu página',PARTLY:'Encaja a medias',OTHER:'Otro público',UNCHECKED:'No comprobada'},qNone:'No se encontró una pregunta más concreta.',read:'Leídos en Google',readNone:'0 del top 10 se pudieron comparar con tu página',readOf:'del top 10 legibles',add:'Añadir una respuesta de IA',missingSys:'falta',stale:'Hay una respuesta de IA nueva guardada que aún no está en estas tablas.',update:'Actualizar tablas',noLeft:'No quedan briefs para esta comprobación; inicia una nueva para actualizar las tablas.',updating:'Actualizando…',title:'Qué cambiar en esta página',lead:'Primero lo que falta. Solo lo que muestran los sistemas de IA y Google, con fuentes.',ai:'Sistemas de IA: lo que muestran',google:'Top 10 de Google: lo que tienen',point:'Punto',shown:'Mostrado por',src:'Fuente',ours:'Tu página',action:'Acción',topic:'Tema',they:'Páginas',aiWait:'La tabla de IA aparece cuando el brief está listo.',aiNone:'No hay respuestas de IA para esta comprobación.',gNone:'No hay páginas que posicionen legibles para comparar.',only:'Solo en tu página (tu ventaja, mantener)',st:{ON_PAGE:'En tu página',PARTLY:'A medias',MISSING:'No está en tu página',CHECK:'No leída'},act:{EDGE:'Tu ventaja',ADD:'Añadir',STRENGTHEN:'Reforzar',OPTIONAL:'Opcional',KEEP:'Mantener',CHECK:'Revisar'},together:'Ellos juntos',aig:'IA + Google',other:'Otro público: no es para esta página',edgeNote:'ellos no lo tienen',why:{LONG_FIRST_SENTENCE:'la primera frase tiene {n} palabras: empieza con una respuesta directa',NO_NUMBER:'ellos dan una cifra, tú no',NO_SOURCE:'ellos citan fuentes, tú no enlazas ninguna',SHORT:'corta: {n} palabras'},key:'Añadir = la mayoría lo tiene, tú no · Reforzar = la mayoría lo tiene, tú a medias · Opcional = solo uno lo tiene · Tu ventaja = solo tú. Una muestra pequeña es una señal, no una prueba.',ready:'Lista para pegar: sección de lista',full:'Brief completo e investigación (opcional)'}})[PAGE_LANG]||
+ {qTitle:'A more specific question',qNow:'This check used',qBtn:'Suggest more specific questions',qMaking:'Making 3 questions and searching each once in Google…',qNote:'From your H1, the Google top 3 and People also ask. The label says whom Google shows for that question, compared with your page.',qRun:'Check with this question →',from:{YOUR_H1:'from your H1',TOP3:'from the top 3',PAA:'from People also ask'},fit:{FITS:'Fits your page',PARTLY:'Fits partly',OTHER:'Another audience',UNCHECKED:'Not checked'},qNone:'No more specific question found.',read:'Read in Google',readNone:'0 of the top 10 could be compared with your page',readOf:'of the top 10 readable',add:'Add an AI answer',missingSys:'missing',stale:'A new AI answer is saved that is not in these tables yet.',update:'Update the tables',noLeft:'No brief left for this check; start a new check to update the tables.',updating:'Updating…',title:'What to change on this page',lead:'What is missing first. Only what the AI systems and Google show, with sources.',ai:'AI systems: what they show',google:'Google top 10: what they have',point:'Point',shown:'Shown by',src:'Source',ours:'Your page',action:'Action',topic:'Topic',they:'Pages',aiWait:'The AI table appears when the brief is ready.',aiNone:'No AI answers for this check.',gNone:'No readable ranking pages to compare.',only:'Only on your page (your edge, keep)',st:{ON_PAGE:'On your page',PARTLY:'Partly',MISSING:'Not on your page',CHECK:'Not read'},act:{EDGE:'Your edge',ADD:'Add',STRENGTHEN:'Strengthen',OPTIONAL:'Optional',KEEP:'Keep',CHECK:'Check'},together:'They share',aig:'AI + Google',other:'Another audience: not for this page',edgeNote:'they do not have this',why:{LONG_FIRST_SENTENCE:'first sentence is {n} words: start with a direct answer',NO_NUMBER:'they give a number, you do not',NO_SOURCE:'they name sources, you link none',SHORT:'short: {n} words'},key:'Add = most have it, you do not · Strengthen = most have it, you partly · Optional = one has it · Your edge = only you. A small sample is a signal, not proof.',ready:'Ready to paste: list section',full:'Complete brief and research (optional)'};
 function cmpBadge(k,txt){return '<span class="cmp-'+esc(String(k).toLowerCase())+'">'+esc(txt)+'</span>'}
+function cmpWhy(r){return (r.why||[]).length?'<br><small class="cmp-why">'+esc(r.why.map(function(w){return String(CMP_T.why[w.code]||w.code).replace('{n}',w.n)}).join(' · '))+'</small>':''}
+function cmpAct(r){return cmpBadge(r.action,CMP_T.act[r.action]||r.action)+(r.ai_google?' <span class="cmp-aig">'+esc(CMP_T.aig)+'</span>':'')}
+function cmpYours(r,heading){if(r.status==='CHECK')return esc(CMP_T.st.CHECK);var h=heading?'<br><small>“'+esc(heading)+'”</small>':'';return esc(CMP_T.st[r.status]||r.status)+h+cmpWhy(r)}
+function cmpEdgeRows(list,cols){return (list||[]).map(function(t){return '<tr class="cmp-edge-row"><td>'+esc(t)+'</td><td>0 · '+esc(CMP_T.edgeNote)+'</td>'+(cols===5?'<td>–</td>':'')+'<td>'+esc(CMP_T.st.ON_PAGE)+'</td><td>'+cmpBadge('EDGE',CMP_T.act.EDGE)+'</td></tr>'}).join('')}
+function cmpOther(list){return (list||[]).length?'<details class="cmp-other"><summary>'+esc(CMP_T.other)+' ('+list.length+')</summary><ul>'+list.map(function(t){return '<li>'+esc(t)+'</li>'}).join('')+'</ul></details>':''}
+// Both tables have the same columns and groups (owner 2026-12-20: "search en ai hetzelfde principe").
 function cmpGoogleHtml(g){
  var rows=g&&g.rows||[],only=g&&g.ours_only||[],read=g&&g.read||[];
  // Which Google results were read, with their position (owner 2026-12-20: "#1, #4 welke tot 10?").
  var h='<p id="cmpGoogleRead"><strong>'+esc(CMP_T.read)+':</strong> '+(read.length?esc(read.map(function(r){return (r.position?'#'+r.position+' ':'')+r.site}).join(' · '))+' <small class="muted">('+esc(read.length+' '+CMP_T.readOf)+')</small>':esc(CMP_T.readNone))+'</p>';
- if(!rows.length&&!only.length)return h+(read.length?'':'<p class="muted">'+esc(CMP_T.gNone)+'</p>');
- h+='<table class="cmp-table"><thead><tr><th>'+esc(CMP_T.topic)+'</th><th>'+esc(CMP_T.they)+'</th><th>'+esc(CMP_T.ours)+'</th><th>'+esc(CMP_T.action)+'</th></tr></thead><tbody>'+
-  rows.map(function(r){return '<tr><td>'+esc(r.topic)+'</td><td>'+esc((r.sites||[]).join(', '))+'</td><td>'+(r.ours?esc(r.ours):'–')+'</td><td>'+cmpBadge(r.action,CMP_T.act[r.action]||r.action)+'</td></tr>'}).join('')+'</tbody></table>';
- if(only.length)h+='<p><strong>'+esc(CMP_T.only)+':</strong> '+esc(only.join(' · '))+'</p>';
- return h;
+ if(!rows.length&&!only.length)return h+(read.length?'':'<p class="muted">'+esc(CMP_T.gNone)+'</p>')+cmpOther(g&&g.other);
+ h+='<table class="cmp-table"><thead><tr><th>'+esc(CMP_T.topic)+'</th><th>'+esc(CMP_T.together)+'</th><th>'+esc(CMP_T.ours)+'</th><th>'+esc(CMP_T.action)+'</th></tr></thead><tbody>'+cmpEdgeRows(only,4)+
+  rows.map(function(r){return '<tr><td>'+esc(r.topic)+'</td><td>'+(r.total?'<strong>'+esc(r.count+'/'+r.total)+'</strong> ':'')+esc((r.sites||[]).join(', '))+'</td><td>'+cmpYours(r,r.ours)+'</td><td>'+cmpAct(r)+'</td></tr>'}).join('')+'</tbody></table>';
+ return h+cmpOther(g&&g.other);
 }
-function cmpAiHtml(rows){
+function cmpAiHtml(rows,edge){
  if(!rows||!rows.length)return '<p class="muted">'+esc(CMP_T.aiNone)+'</p>';
- var order={ADD:0,CHECK:1,KEEP:2};rows=rows.slice().sort(function(a,b){return (order[a.action]||0)-(order[b.action]||0)});
- return '<table class="cmp-table"><thead><tr><th>'+esc(CMP_T.point)+'</th><th>'+esc(CMP_T.shown)+'</th><th>'+esc(CMP_T.src)+'</th><th>'+esc(CMP_T.ours)+'</th></tr></thead><tbody>'+
-  rows.map(function(r){return '<tr><td>'+esc(r.point)+'</td><td>'+esc(r.shown)+'</td><td>'+((r.sources||[]).map(function(x){return '<a href="'+esc(x.url)+'" target="_blank" rel="noopener noreferrer">'+esc(x.site)+' ↗</a>'}).join(' · ')||'–')+'</td><td>'+cmpBadge(r.status,CMP_T.st[r.status]||r.status)+'</td></tr>'}).join('')+'</tbody></table>';
+ return '<table class="cmp-table"><thead><tr><th>'+esc(CMP_T.point)+'</th><th>'+esc(CMP_T.together)+'</th><th>'+esc(CMP_T.src)+'</th><th>'+esc(CMP_T.ours)+'</th><th>'+esc(CMP_T.action)+'</th></tr></thead><tbody>'+cmpEdgeRows(edge,5)+
+  rows.map(function(r){return '<tr><td>'+esc(r.point)+'</td><td><strong>'+esc(r.shown)+'</strong></td><td>'+((r.sources||[]).map(function(x){return '<a href="'+esc(x.url)+'" target="_blank" rel="noopener noreferrer">'+esc(x.site)+' ↗</a>'}).join(' · ')||'–')+'</td><td>'+cmpYours(r,r.yours)+'</td><td>'+cmpAct(r)+'</td></tr>'}).join('')+'</tbody></table>';
 }
 // Adding an AI answer, next to the AI table (owner 2026-12-20: "hier kan ik niets toevoegen na een scan").
 function cmpAddHtml(d){
@@ -1501,14 +1505,35 @@ function cmpStale(x,d,s){
    box.innerHTML='';var ca=document.getElementById('cmpAi');if(ca)ca.innerHTML='<p class="muted">'+esc(CMP_T.aiWait)+'</p>';loadCompleteBrief(d,s)})
   .catch(function(){b.disabled=false;document.getElementById('cmpUpdateStatus').textContent=''})};
 }
-function compareShell(d){
+// A more specific question (owner 2026-12-20): candidates from your H1, the top 3 and People also ask, with whom Google shows.
+function cmpQuestionsHtml(c,d,s){
+ if(!c)return '<p><button type="button" class="ghost" id="cmpQBtn">'+esc(CMP_T.qBtn)+'</button> <small id="cmpQStatus" role="status"></small></p>';
+ if(!(c.questions||[]).length)return '<p class="muted">'+esc(CMP_T.qNone)+'</p>';
+ return '<p class="muted"><small>'+esc(CMP_T.qNote)+'</small></p><ul class="cmp-q">'+c.questions.map(function(q){
+  return '<li><strong>“'+esc(q.text)+'”</strong> <small class="muted">· '+esc(CMP_T.from[q.from]||q.from)+'</small><br>'+cmpBadge('fit_'+q.fit,CMP_T.fit[q.fit]||q.fit)+
+   (q.reason?' <small>'+esc(q.reason)+'</small>':'')+((q.titles||[]).length?'<br><small class="muted">Google: '+esc(q.titles.join(' · '))+'</small>':'')+
+   (q.fit!=='OTHER'?'<br><a href="'+esc(questionLink(d,s,q.text))+'">'+esc(CMP_T.qRun)+'</a>':'')+'</li>'}).join('')+'</ul>';
+}
+function wireCmpQuestions(d,s){
+ var b=document.getElementById('cmpQBtn');if(!b)return;
+ b.onclick=function(){b.disabled=true;var st=document.getElementById('cmpQStatus');st.textContent=CMP_T.qMaking;
+  fetch(API+'/questions'+Q,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(function(r){return r.json()}).then(function(v){
+   if(!v.success){b.disabled=false;st.textContent=v.error||'';return}
+   d.question_choice=v.question_choice;document.getElementById('cmpQBox').innerHTML=cmpQuestionsHtml(v.question_choice,d,s)})
+  .catch(function(){b.disabled=false;st.textContent=''})};
+}
+function compareShell(d,s){
  return '<section class="card growth-compare" id="growthCompare" aria-labelledby="cmpTitle" data-no-translate><h2 id="cmpTitle">'+esc(CMP_T.title)+'</h2><p class="muted">'+esc(CMP_T.lead)+'</p>'+
+  '<div class="cmp-qcard" id="cmpQuestions"><strong>'+esc(CMP_T.qTitle)+'</strong> <small class="muted">· '+esc(CMP_T.qNow)+' “'+esc((d.customer_question&&d.customer_question.text)||(s&&s.checked&&s.checked.search_term)||'')+'”</small><div id="cmpQBox">'+cmpQuestionsHtml(d.question_choice,d,s)+'</div></div>'+
+  '<p class="muted cmp-key">'+esc(CMP_T.key)+'</p>'+
   '<h3>'+esc(CMP_T.ai)+'</h3><div id="cmpStaleBox"></div><div id="cmpAi"><p class="muted">'+esc(CMP_T.aiWait)+'</p></div>'+cmpAddHtml(d)+'<div id="cmpReady"></div>'+
   '<h3>'+esc(CMP_T.google)+'</h3><div id="cmpGoogle">'+cmpGoogleHtml(d.compare_google)+'</div>'+
   '<style>.cmp-table{width:100%;border-collapse:collapse;margin:8px 0 14px;font-size:14px}.cmp-table th,.cmp-table td{text-align:left;vertical-align:top;padding:8px;border-bottom:1px solid rgba(148,163,184,.35)}'+
   '.cmp-table th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;opacity:.75}.cmp-table a{white-space:nowrap}'+
   '[class^=cmp-]{border-radius:999px}.cmp-add,.cmp-missing{background:#fee2e2;color:#991b1b;padding:2px 9px;font-weight:700}.cmp-improve,.cmp-check{background:#fef3c7;color:#92400e;padding:2px 9px;font-weight:700}'+
-  '.cmp-keep,.cmp-on_page{background:#dcfce7;color:#166534;padding:2px 9px;font-weight:700}.cmp-ready{background:rgba(15,23,42,.06);border-radius:8px;padding:12px;font-size:13px}#completeBrief>summary{cursor:pointer}</style></section>';
+  '.cmp-keep,.cmp-on_page{background:#dcfce7;color:#166534;padding:2px 9px;font-weight:700}.cmp-strengthen{background:#fef3c7;color:#92400e;padding:2px 9px;font-weight:700}.cmp-optional{background:#e2e8f0;color:#334155;padding:2px 9px;font-weight:700}'+
+  '.cmp-edge{background:#dbeafe;color:#1e3a8a;padding:2px 9px;font-weight:700}.cmp-aig{display:inline-block;margin-top:4px;background:#4338ca;color:#fff;padding:2px 8px;font-size:12px;font-weight:700}.cmp-why{color:#9a3412}.cmp-edge-row td{background:rgba(219,234,254,.35)}'+
+  '.cmp-other{margin:6px 0 14px}.cmp-other summary{cursor:pointer;color:#64748b}.cmp-qcard{border:1px solid rgba(148,163,184,.45);border-radius:10px;padding:10px 14px;margin:8px 0 12px}.cmp-q{padding-left:18px}.cmp-q li{margin:8px 0}.cmp-fit_fits{background:#dcfce7;color:#166534;padding:2px 9px;font-weight:700}.cmp-fit_partly{background:#fef3c7;color:#92400e;padding:2px 9px;font-weight:700}.cmp-fit_other,.cmp-fit_unchecked{background:#e2e8f0;color:#334155;padding:2px 9px;font-weight:700}.cmp-ready{background:rgba(15,23,42,.06);border-radius:8px;padding:12px;font-size:13px}#completeBrief>summary{cursor:pointer}</style></section>';
 }
 function cmpReadyHtml(r){
  if(!r||!r.markdown)return '';
@@ -1565,7 +1590,9 @@ function loadCompleteBrief(d,s){
    document.getElementById('cbActions').hidden=true;var rb=document.getElementById('cbReadable');rb.hidden=true;rb.replaceChildren();
    st.textContent=x.state==='FAILED'||x.state==='NOT_STARTED'?CB_T.failed+(x.state==='FAILED'?' '+cbWhy(x.brief&&x.brief.failure):''):'';return}
   var b=x.brief;st.textContent=b.not_passed?CB_T.notPassed:'';
-  var ca=document.getElementById('cmpAi');if(ca)ca.innerHTML=cmpAiHtml(x.compare_ai);
+  var cmp=x.compare||{},ca=document.getElementById('cmpAi');if(ca)ca.innerHTML=cmpAiHtml(cmp.ai&&cmp.ai.rows,cmp.ai&&cmp.ai.edge);
+  // With the page read and the brief's audience check, the Google table gets "why" and "another audience" too.
+  var cg=document.getElementById('cmpGoogle');if(cg&&cmp.google)cg.innerHTML=cmpGoogleHtml(cmp.google);
   var cr=document.getElementById('cmpReady'),rd=b.writer&&b.writer.ai&&b.writer.ai.ready;
   if(cr){cr.innerHTML=cmpReadyHtml(rd);var rc=document.getElementById('cmpReadyCopy');if(rc)rc.onclick=function(){navigator.clipboard.writeText(rd.markdown).then(function(){document.getElementById('cmpReadyStatus').textContent=rd.copied||'Copied.'}).catch(function(){})}}
   var fold=document.getElementById('completeBrief');if(fold&&!fold.__folded){fold.open=false;fold.__folded=true}
@@ -1628,7 +1655,7 @@ function render(d){if(langRedirect(d))return;IMPLEMENTATION=d.implementation||{}
  if(!BRIEFS)h+=growthBriefHtml(s,d);
  h+=refineQuestionHtml(d,s);
  h+=toolAccessHtml(d.tool_access);
- if(BRIEFS)h+=compareShell(d)+completeBriefShell();
+ if(BRIEFS)h+=compareShell(d,s)+completeBriefShell();
  else if(published||hasConcepts||(chosen&&!blocker&&canWrite))h+='<section class="growth-cockpit '+(blocker?'needs-evidence':noChange?'no-change':'')+'" id="freeNextAction" aria-labelledby="freeActionTitle">'+cockpitInner(NOW_CTX,chosen)+'</section>';
  h+=${js("<style>\n.growth-ai-prominent{--ink:#172337;--muted:#475569;--accent:#1d4ed8;--accent-ink:#fff;--line:#cbd5e1;--bg:#f8fafc;--card:#fff;--warn:#fff7ed;--warn-line:#fed7aa;color:var(--ink)!important;border:2px solid #bfdbfe!important;background:linear-gradient(145deg,#eff6ff,#fff 60%)!important;box-shadow:0 9px 28px rgba(29,78,216,.09);animation:growthAiArrive .3s ease-out;scroll-margin-top:24px}\n.growth-ai-prominent h2,.growth-ai-prominent h3{color:#1e40af}.growth-ai-progress{height:9px;background:#dbeafe;border-radius:99px;overflow:hidden;margin:10px 0 14px}.growth-ai-progress span{display:block;background:#2563eb;height:100%;border-radius:99px;transition:width .4s ease}\n.growth-ai-manual{background:white;border:1px solid #cbd5e1;border-radius:10px;padding:14px;margin:14px 0}.growth-ai-manual>summary{font-weight:700;cursor:pointer}.growth-ai-prominent:focus-within{outline-offset:3px}\n@keyframes growthAiArrive{from{opacity:.45;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}@media(prefers-reduced-motion:reduce){.growth-ai-prominent{animation:none}.growth-ai-progress span{transition:none}}\n</style>")};
  // Free and Tracker have the same visible AI research step, before selecting the editorial changes.
@@ -1662,7 +1689,7 @@ function render(d){if(langRedirect(d))return;IMPLEMENTATION=d.implementation||{}
  o.innerHTML=h;
  wireNoRewrite();
  if(BRIEFS)loadCompleteBrief(d,s);
- var activeStage=published?'stepPublish':hasConcepts?'stepPrepare':chosen&&!blocker&&canWrite?'stepPrepare':null;document.querySelectorAll('details.journey-section').forEach(function(el){el.open=el.id===activeStage});wireNowBar();updateNow(chosen);loadLive(d);wireAi();wireGsc();wireGaps(s.gaps,s,d);wireCompleteBrief(s.gaps,s,d);wireSideBySide(d.competitors);wirePub(d.gsc);wireTrackerProof();wireSelf();wireGraaf(d);importLegacyDone();
+ var activeStage=published?'stepPublish':hasConcepts?'stepPrepare':chosen&&!blocker&&canWrite?'stepPrepare':null;document.querySelectorAll('details.journey-section').forEach(function(el){el.open=el.id===activeStage});wireNowBar();updateNow(chosen);loadLive(d);wireAi();wireCmpQuestions(d,s);wireGsc();wireGaps(s.gaps,s,d);wireCompleteBrief(s.gaps,s,d);wireSideBySide(d.competitors);wirePub(d.gsc);wireTrackerProof();wireSelf();wireGraaf(d);importLegacyDone();
  var ho=document.getElementById('hireOpen');if(ho)ho.onclick=function(){var f=document.getElementById('hf');f.hidden=false;ho.hidden=true;var n=f.querySelector('input[name=name]');if(n)n.focus()};
  document.getElementById('hf').addEventListener('submit',async function(e){e.preventDefault();var f=e.target,st=document.getElementById('hs'),b=f.querySelector('button');if(!f.consent.checked){st.textContent='Please tick the contact box.';return}b.disabled=true;
   try{var r=await fetch(API+'/hire'+Q,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:f.name.value,email:f.email.value,company:f.company.value,phone:f.phone.value,message:f.message.value,consent:true})});var x=await r.json();if(!x.success)throw Error(x.error||'Not sent');f.outerHTML='<p><strong>Thank you — your request was received.</strong> You will get a reply by email.</p>'}catch(err){st.textContent=err.message;st.className='error';b.disabled=false}});
@@ -2581,6 +2608,7 @@ function registerFreeGrowth(app,pool,{completeBrief=null,config=freeGrowthConfig
    customer_question:row.report&&row.report.customer_question||null,competitors:competitorsOf(row.report,row.summary&&row.summary.gaps),
    // Google: what they have and we lack, and what only we have (owner 2026-12-20).
    compare_google:require('./compare.cjs').googleRows(row.report),
+   question_choice:row.report&&row.report.question_choice||null,
    // One list, most to least important, from the observed research signals (owner 2026-11-19). Never a publish instruction.
    content_priorities:row.status==='DONE'?buildContentPriorities({summary:shown.summary,aiGap:shown.aiGap,report:row.report,bestOwnPage:bestOwn}):null,
    summary:withPlainEvidence(withGscLimits(withAiLimits(shown.summary,aiPart),gscPart),row)||null,cached:!!row.cached_from,error_code:row.error_code||null,
@@ -2626,12 +2654,15 @@ function registerFreeGrowth(app,pool,{completeBrief=null,config=freeGrowthConfig
   try{const b=await require('../free-prewrite.cjs').growthBriefResult(pool,row.brief_key);
    if(!b)return res.json({success:true,state:'NOT_STARTED',remaining:BRIEF_MAX-Number(row.brief_requests||0)});
    // AI: every point with its sources, and whether it is on our page, by code on the page's own text (owner 2026-12-20).
-   let compare_ai=null;
-   if(b.target&&b.writer&&b.writer.ai){const ownText=await ownTextFor(row).catch(()=>'');compare_ai=require('./compare.cjs').aiRows(b.writer.ai.points,ownText,b.writer.ai.checked)}
+   // Google: the same groups, with "why" from the page's own sections and "another audience" from the brief's audience check.
+   let compare=null;
+   if(b.target){const own=await ownPageFor(row).catch(()=>({html:'',text:''})),ac=b.brief&&b.brief.growth_audience_check;
+    compare=require('./compare.cjs').compare({points:b.writer&&b.writer.ai&&b.writer.ai.points||[],checked:b.writer&&b.writer.ai&&b.writer.ai.checked||0,report:row.report,
+     ownHtml:own.html,ownText:own.text,ownUrl:row.url,query:searchTermOf(row)||row.query||'',otherAudience:!!(ac&&ac.same_audience===false)})}
    // AI answers saved after this brief was made: the tables do not have them yet (owner 2026-12-20).
    let ai_newer=0;
    if(b.made_at&&b.status!=='generating'){try{ai_newer=Number((await pool.query('SELECT count(*)::int n FROM growth_free_ai_answers WHERE check_id=$1 AND created_at>$2::timestamptz',[row.id,b.made_at])).rows[0].n)||0}catch(e){}}
-   res.json({success:true,state:b.status==='generating'?'GENERATING':b.target?'READY':'FAILED',remaining:BRIEF_MAX-Number(row.brief_requests||0),brief:b,compare_ai,ai_newer})}
+   res.json({success:true,state:b.status==='generating'?'GENERATING':b.target?'READY':'FAILED',remaining:BRIEF_MAX-Number(row.brief_requests||0),brief:b,compare,ai_newer})}
   catch(e){res.status(503).json({success:false,error:'Temporarily unavailable'})}
  });
  // Make the brief again, for example after more AI answers were added. The previous brief stays reachable by its own key.
@@ -2939,13 +2970,13 @@ function registerFreeGrowth(app,pool,{completeBrief=null,config=freeGrowthConfig
    res.set('Cache-Control','no-store').json({success:true,...data});
   }catch(e){res.status(503).json({success:false,error:'Your page could not be read right now. Try again in a moment.'})}
  });
- // The page's own text, read once per check for a while (the brief is polled): for "on our page" in the AI table.
- const ownTextCache=new Map();
- async function ownTextFor(row){
-  const hit=ownTextCache.get(row.id);if(hit&&Date.now()-hit.at<15*60000)return hit.text;
-  let text='';try{const html=await readOwnPage(row);text=html?sourceFacts(html).text:''}catch(e){}
-  ownTextCache.set(row.id,{at:Date.now(),text});if(ownTextCache.size>500)ownTextCache.delete(ownTextCache.keys().next().value);
-  return text;
+ // The page itself, read once per check for a while (the brief is polled): for "on your page" and "why" in the tables.
+ const ownPageCache=new Map();
+ async function ownPageFor(row){
+  const hit=ownPageCache.get(row.id);if(hit&&Date.now()-hit.at<15*60000)return hit.page;
+  let page={html:'',text:''};try{const html=await readOwnPage(row);page={html:html||'',text:html?sourceFacts(html).text:''}}catch(e){}
+  ownPageCache.set(row.id,{at:Date.now(),page});if(ownPageCache.size>200)ownPageCache.delete(ownPageCache.keys().next().value);
+  return page;
  }
  async function readOwnPage(row){
   const live=await (engineDeps.fetchLive||fetchPublicGrowthHtml)(row.url);
@@ -3049,6 +3080,31 @@ function registerFreeGrowth(app,pool,{completeBrief=null,config=freeGrowthConfig
     ai:{search_term:aiPart.search_term,ai_question:aiPart.ai_question,prompt:aiPart.prompt,engines:aiPart.engines,max_paste:aiPart.max_paste,summary:aiPart.summary,gap:aiPart.gap},
     summary:withAiLimits(row.summary,aiPart)});
   }catch(e){console.error('[free-growth] AI answer failed',e.message);res.status(503).json({success:false,error:'Could not analyse the answer. Please try again.'})}
+ });
+ // More specific questions for this check (owner 2026-12-20): from your H1, the top 3 Google titles and People also ask,
+ // each searched once and labelled fits / partly / another audience. Made once per check (3 searches); the model only
+ // with approved access, as for the automatic customer question; otherwise shared words label them.
+ const questionRuns=new Set();
+ app.post(apiPath+'/checks/:id/questions',async(req,res)=>{
+  const row=await load(req,res);if(!row)return;
+  if(row.status!=='DONE'||!row.report)return res.status(409).json({success:false,error:'Research has not finished'});
+  if(row.report.question_choice)return res.json({success:true,question_choice:row.report.question_choice});
+  if(questionRuns.has(row.id))return res.status(409).json({success:false,error:'The questions are being made.'});
+  questionRuns.add(row.id);
+  try{
+   const m=row.market||null,first=String(m&&m.countries&&m.countries[0]||'US').toUpperCase(),us=first==='US';
+   const {glOf}=require('../growth-search-locale.cjs'),{DEFAULT_LANGUAGE}=require('../rank-free/engine.cjs');
+   const gl=us?'us':glOf(first),hl=us?'en':(m&&m.language||DEFAULT_LANGUAGE[gl]||'en');
+   const lookup=engineDeps.searchLive||require('../growth-public-search-discovery.cjs').discoverGrowthCompetitorsWithFallback;
+   const market=m&&m.location?{states:us?require('../growth-serp-quality.cjs').statesIn(m.location):[],country:gl,...(us?{}:{gl,hl}),location:m.location,source:'VISITOR_SELECTED_SEARCH_LOCATION'}:null;
+   const search=q=>lookup({query:q,ownUrl:row.url,...(market?{market}:{})});
+   const approved=row.access_label==='admin'||!!row.invite_id;
+   const model=approved?(engineDeps.questionModel!==undefined?engineDeps.questionModel:require('../growth-task-meaning.cjs').geminiModel()):null;
+   const choice=await require('./question-choice.cjs').choose({report:row.report,query:searchTermOf(row),search,model,language:m&&m.language||''});
+   if(typeof storage.saveQuestionChoice==='function')await storage.saveQuestionChoice(pool,{checkId:row.id,choice});
+   res.json({success:true,question_choice:choice});
+  }catch(e){console.error('[free-growth] questions failed',e.message);res.status(503).json({success:false,error:'Could not make questions. Please try again.'})}
+  finally{questionRuns.delete(row.id)}
  });
  app.post(apiPath+'/checks/:id/hire',async(req,res)=>{
   const row=await load(req,res);if(!row)return;
