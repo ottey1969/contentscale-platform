@@ -434,13 +434,6 @@
         }));
         tb.className = 'wb-ai-points';
       }
-      if (v.ai.merged) {
-        const m = v.ai.merged;
-        addText(box, 'h4', a.merged + ' ' + (m.place || a.direct));
-        addText(box, 'blockquote', m.text).className = 'wb-quote wb-merged';
-        const p = addText(box, 'p', a.covered.replace('§', m.covered).replace('#', m.total)); badge(p, 'recommended');
-        if (m.missing.length) { const q = addText(box, 'p', ''); addText(q, 'strong', a.missing + ': '); q.append(m.missing.join('; ')); }
-      }
     }
     if (v.ai && v.ai.ready) {
       // Its own section, right after the AI block (owner 2026-12-19): the deliverable, open, not folded.
