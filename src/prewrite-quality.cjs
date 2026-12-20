@@ -260,7 +260,8 @@ function competitorBrands({ serpUrls = [], aiLeads = [], competitorTable = [], o
   const ordinary = ordinaryLanguage([ordinaryText, briefText].filter(Boolean).join('\n'));
   const add = (name, source) => {
     const key = fold(name).replace(/[^\p{L}\p{N}]+/gu, '');
-    if (key.length < 4 || GENERIC_BRANDS.has(key) || out.has(key)) return;
+    // The search engines and AI vendors themselves are never a competitor name, whatever domain they came from.
+    if (key.length < 4 || GENERIC_BRANDS.has(key) || OFFICIAL_VENDORS.has(key) || out.has(key)) return;
     const letters = [...key].map(ch => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\-_.]?');
     const re = new RegExp('(?<![\\p{L}\\p{N}])' + letters + '(?![\\p{L}\\p{N}])', 'u');
     // Used as an ordinary word in the research: only the written-out domain (ranked.ai) names the competitor.

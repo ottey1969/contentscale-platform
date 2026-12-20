@@ -15,6 +15,8 @@ function siteOf(u) {
 const OFFICIAL = [
   /(^|\.)gov(\.[a-z]{2})?$/, /(^|\.)gob\.[a-z]{2}$/, /(^|\.)overheid\.nl$/, /(^|\.)rijksoverheid\.nl$/, /(^|\.)europa\.eu$/, /(^|\.)boe\.es$/,
   /(^|\.)edu(\.[a-z]{2})?$/, /(^|\.)ac\.[a-z]{2}$/, /(^|\.)wikipedia\.org$/, /(^|\.)wikidata\.org$/, /(^|\.)schema\.org$/, /(^|\.)w3\.org$/, /(^|\.)iso\.org$/,
+  // The search engines on their country domains too (live brief 2026-12-20: developers.google.cn made "Google" a competitor).
+  /(^|\.)(?:google|bing|microsoft|apple)\.(?:[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/,
   /(^|\.)openai\.com$/, /(^|\.)google\.com$/, /(^|\.)googleblog\.com$/, /(^|\.)blog\.google$/, /(^|\.)web\.dev$/, /(^|\.)microsoft\.com$/, /(^|\.)bing\.com$/,
   /(^|\.)anthropic\.com$/, /(^|\.)perplexity\.ai$/, /(^|\.)apple\.com$/, /(^|\.)mozilla\.org$/, /(^|\.)arxiv\.org$/, /(^|\.)acm\.org$/, /(^|\.)ieee\.org$/,
   // Data-protection authorities and regional or national governments without a gov/gob domain (owner 2026-12-12: the AEPD
