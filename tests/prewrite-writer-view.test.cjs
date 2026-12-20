@@ -164,7 +164,7 @@ test('hollow words in the direct answer make it a fix, named in the check and in
   assert.equal(v.decision.steps[0], 'Fix what "Ready for the five AI systems" marks: answer in the first paragraph.');
 });
 
-test('"What to do" names what the top 10 covers and our plan lacks, and where the combined AI text goes', () => {
+test('"What to do" names what the top 10 covers and our plan lacks; no step for a combined AI text (owner 2026-12-20)', () => {
   const merge = require('../src/prewrite-ai-merge.cjs');
   const b = JSON.parse(JSON.stringify(BRIEF));
   b.opening_passage = { direct_answer: 'Things to do in Mindelo, Cape Verde: the Mercado Municipal, Laginha Beach and live morna music at night.' };
@@ -175,10 +175,10 @@ test('"What to do" names what the top 10 covers and our plan lacks, and where th
     [{ engine: 'perplexity', checked: true, validation_status: 'valid', answer_excerpt: P, source_urls: [] }], b.definitive_outline);
   const steps = view.build(b, { language: 'en' }).decision.steps;
   assert.ok(steps.includes('Add the topic from the top 10 that is not in our plan yet (see "Top 10 and our plan").'), JSON.stringify(steps));
-  assert.ok(steps.includes('Place the combined AI text in the direct answer (covers 1 of 1 AI points).'), JSON.stringify(steps));
+  assert.ok(!steps.some(x => /combined AI text/.test(x)), 'owner 2026-12-20: no combined text, so no step to place it');
 });
 
-test('five AI systems: form per system, points with how many systems show them, one combined text and where it goes', () => {
+test('five AI systems: form per system, points with how many systems show them; no combined text (owner 2026-12-20)', () => {
   const merge = require('../src/prewrite-ai-merge.cjs');
   const o = (engine, a, urls) => ({ engine, checked: true, validation_status: 'valid', answer_excerpt: a, source_urls: urls || [] });
   const P = 'Top things to do:\n1. Visit the Mercado Municipal in the morning.\n2. Swim at Laginha Beach.\n3. Hear live morna music.\n4. Walk up Monte Verde.\n5. Take the ferry to Santo Antão.\nAccording to travel writer Ana Lopes, carnival is the highlight.';
@@ -201,13 +201,13 @@ test('five AI systems: form per system, points with how many systems show them, 
   assert.ok(v.ai.style.some(x => /list of 5 items \(1\/2 answer with a list\)/.test(x)), JSON.stringify(v.ai.style));
   assert.ok(v.ai.style.some(x => /Name who said it/.test(x)));
   assert.ok(!v.ai.style.some(x => /no system shows all/.test(x)), 'Perplexity shows both points');
-  assert.equal(v.ai.merged.covered, 2); assert.equal(v.ai.merged.place, '');
+  assert.equal(v.ai.merged, undefined, 'owner 2026-12-20: no combined text');
   assert.deepEqual(v.sections[0].ai, ['Mercado Municipal in the morning (2/2)']);
   const txt = view.text(v);
   const at = txt.indexOf('# AI systems');
   assert.ok(at > txt.indexOf('# TL;DR') && at < txt.indexOf('# H2 plan'), 'after the TL;DR, before the H2 plan');
   assert.match(txt, /Microsoft Copilot: Not checked/);
-  assert.match(txt, /Combined text: place it in Direct answer:\nStart your day/);
+  assert.ok(!/Combined text/.test(txt), 'owner 2026-12-20: no combined text in the copy');
   assert.equal(view.build(BRIEF, { language: 'en' }).ai, null, 'no captured answers: no AI block');
 });
 
@@ -444,4 +444,23 @@ test('live run 2026-12-19: with a checked list section the recipe and prompt are
   const v = view.build(b, { language: 'en' });
   assert.equal(v.ai.recipe, null, 'owner: "als firecrawl het doet moet dit niet zo blijven"');
   assert.ok(!view.text(v).includes('Write the list section yourself'));
+});
+
+test('no combined AI text anywhere: no place, no sources (owner 2026-12-20, "waar zet je het? en er zijn dan geen bronnen")', () => {
+  const merge = require('../src/prewrite-ai-merge.cjs');
+  const b = JSON.parse(JSON.stringify(BRIEF));
+  const P = 'Visit the Mercado Municipal in the morning and swim at Laginha Beach after lunch, then hear morna.';
+  b.ai_answer_merge = merge.resolve({ points: [{ point: 'Mercado Municipal in the morning', h2: 'direct_answer', sources: [{ engine: 'perplexity', excerpt: 'Visit the Mercado Municipal in the morning' }] }],
+    merged_text: 'Start at the Mercado Municipal in the morning before the beach.', place: 'direct_answer' },
+    [{ engine: 'perplexity', checked: true, validation_status: 'valid', answer_excerpt: P, source_urls: ['https://voja.example/m/'] }], b.definitive_outline);
+  assert.ok(b.ai_answer_merge.merged, 'a stored brief may still hold it');
+  for (const withSection of [false, true]) {
+    if (withSection) b.list_section = { h2: 'x', intro: '', items: [{ heading: 'Visit the market', text: 'A market.', sources: [{ site: 'voja.example', url: 'https://voja.example/m/' }] }], checked: { pages: 1, kept: 1, dropped: 0 } };
+    const v = view.build(b, { language: 'en' });
+    assert.equal(v.ai.merged, undefined, 'not in the view');
+    assert.ok(!v.decision.steps.some(s => /combined AI text/.test(s)), 'not in What to do');
+    const txt = view.text(v);
+    assert.ok(!/Combined text|Covers \d+ of \d+ points|Not yet in the combined text|Start at the Mercado Municipal in the morning before the beach/.test(txt), 'not in the copy text');
+    assert.ok(v.ai.points.length === 1 && v.ai.points[0].links.length === 1, 'the points and their sources stay');
+  }
 });
