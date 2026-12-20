@@ -1461,11 +1461,45 @@ var CB_T=({
  es:{title:'Su brief completo',lead:'Todo para esta página en un solo brief: qué cambiar y dónde, las brechas de citas en IA, los competidores, entidades, preguntas y los hallazgos del GRAAF ContentScore. Déselo a su redactor o péguelo en una IA.',making:'Estamos preparando su brief completo. Tarda de 2 a 5 minutos; deje esta página abierta.',failed:'No se pudo preparar el brief completo.',again:'Preparar el brief de nuevo',againNote:'¿Ha añadido o cambiado respuestas de IA? Prepare el brief de nuevo para usarlas.',copy:'Copiar brief',download:'Descargar (.txt)',copied:'Copiado. Péguelo en su IA o envíelo a su redactor.',left:'Briefs disponibles para este análisis: ',notPassed:'Este brief no superó todos los controles de calidad. Úselo como investigación y revise los puntos indicados abajo.',busy:'Iniciando…'}
 })[PAGE_LANG]||null;
 if(!CB_T)CB_T={title:'Your complete brief',lead:'',making:'Making your complete brief…',failed:'The complete brief could not be made.',again:'Make the brief again',againNote:'',copy:'Copy brief',download:'Download (.txt)',copied:'Copied.',left:'Briefs left: ',notPassed:'',busy:'Starting…'};
+// Owner 2026-12-20: "ik moet in deze growth niet veel zien … wat hebben we, wat hebben ze, wat hebben ze niet of wat kan
+// beter". Two tables first: the AI points with their sources and whether they are on this page, and the Google topics.
+var CMP_T=({nl:{title:'Wat u op deze pagina verandert',lead:'Eerst wat ontbreekt. Alleen wat de AI-systemen en Google tonen, met bronnen.',ai:'AI-systemen: wat ze tonen',google:'Google top 10: wat zij hebben',point:'Punt',shown:'Getoond door',src:'Bron',ours:'Uw pagina',action:'Actie',topic:'Onderwerp',they:'Pagina’s',aiWait:'De AI-tabel verschijnt als de brief klaar is.',aiNone:'Geen AI-antwoorden voor deze check.',gNone:'Geen leesbare rankende pagina’s om te vergelijken.',only:'Alleen op uw pagina (uw voorsprong, houden)',st:{ON_PAGE:'Op uw pagina',MISSING:'Ontbreekt',CHECK:'Nakijken'},act:{KEEP:'Houden',ADD:'Toevoegen',IMPROVE:'Sterker maken',CHECK:'Nakijken'},ready:'Klaar om te plakken: lijstsectie',full:'Volledige brief en research (optioneel)'},
+ es:{title:'Qué cambiar en esta página',lead:'Primero lo que falta. Solo lo que muestran los sistemas de IA y Google, con fuentes.',ai:'Sistemas de IA: lo que muestran',google:'Top 10 de Google: lo que tienen',point:'Punto',shown:'Mostrado por',src:'Fuente',ours:'Tu página',action:'Acción',topic:'Tema',they:'Páginas',aiWait:'La tabla de IA aparece cuando el brief está listo.',aiNone:'No hay respuestas de IA para esta comprobación.',gNone:'No hay páginas que posicionen legibles para comparar.',only:'Solo en tu página (tu ventaja, mantener)',st:{ON_PAGE:'En tu página',MISSING:'Falta',CHECK:'Revisar'},act:{KEEP:'Mantener',ADD:'Añadir',IMPROVE:'Reforzar',CHECK:'Revisar'},ready:'Lista para pegar: sección de lista',full:'Brief completo e investigación (opcional)'}})[PAGE_LANG]||
+ {title:'What to change on this page',lead:'What is missing first. Only what the AI systems and Google show, with sources.',ai:'AI systems: what they show',google:'Google top 10: what they have',point:'Point',shown:'Shown by',src:'Source',ours:'Your page',action:'Action',topic:'Topic',they:'Pages',aiWait:'The AI table appears when the brief is ready.',aiNone:'No AI answers for this check.',gNone:'No readable ranking pages to compare.',only:'Only on your page (your edge, keep)',st:{ON_PAGE:'On your page',MISSING:'Add',CHECK:'Check'},act:{KEEP:'Keep',ADD:'Add',IMPROVE:'Strengthen',CHECK:'Check'},ready:'Ready to paste: list section',full:'Complete brief and research (optional)'};
+function cmpBadge(k,txt){return '<span class="cmp-'+esc(String(k).toLowerCase())+'">'+esc(txt)+'</span>'}
+function cmpGoogleHtml(g){
+ var rows=g&&g.rows||[],only=g&&g.ours_only||[];
+ if(!rows.length&&!only.length)return '<p class="muted">'+esc(CMP_T.gNone)+'</p>';
+ var h='<table class="cmp-table"><thead><tr><th>'+esc(CMP_T.topic)+'</th><th>'+esc(CMP_T.they)+'</th><th>'+esc(CMP_T.ours)+'</th><th>'+esc(CMP_T.action)+'</th></tr></thead><tbody>'+
+  rows.map(function(r){return '<tr><td>'+esc(r.topic)+'</td><td>'+esc((r.sites||[]).join(', '))+'</td><td>'+(r.ours?esc(r.ours):'–')+'</td><td>'+cmpBadge(r.action,CMP_T.act[r.action]||r.action)+'</td></tr>'}).join('')+'</tbody></table>';
+ if(only.length)h+='<p><strong>'+esc(CMP_T.only)+':</strong> '+esc(only.join(' · '))+'</p>';
+ return h;
+}
+function cmpAiHtml(rows){
+ if(!rows||!rows.length)return '<p class="muted">'+esc(CMP_T.aiNone)+'</p>';
+ var order={ADD:0,CHECK:1,KEEP:2};rows=rows.slice().sort(function(a,b){return (order[a.action]||0)-(order[b.action]||0)});
+ return '<table class="cmp-table"><thead><tr><th>'+esc(CMP_T.point)+'</th><th>'+esc(CMP_T.shown)+'</th><th>'+esc(CMP_T.src)+'</th><th>'+esc(CMP_T.ours)+'</th></tr></thead><tbody>'+
+  rows.map(function(r){return '<tr><td>'+esc(r.point)+'</td><td>'+esc(r.shown)+'</td><td>'+((r.sources||[]).map(function(x){return '<a href="'+esc(x.url)+'" target="_blank" rel="noopener noreferrer">'+esc(x.site)+' ↗</a>'}).join(' · ')||'–')+'</td><td>'+cmpBadge(r.status,CMP_T.st[r.status]||r.status)+'</td></tr>'}).join('')+'</tbody></table>';
+}
+function compareShell(d){
+ return '<section class="card growth-compare" id="growthCompare" aria-labelledby="cmpTitle" data-no-translate><h2 id="cmpTitle">'+esc(CMP_T.title)+'</h2><p class="muted">'+esc(CMP_T.lead)+'</p>'+
+  '<h3>'+esc(CMP_T.ai)+'</h3><div id="cmpAi"><p class="muted">'+esc(CMP_T.aiWait)+'</p></div><div id="cmpReady"></div>'+
+  '<h3>'+esc(CMP_T.google)+'</h3><div id="cmpGoogle">'+cmpGoogleHtml(d.compare_google)+'</div>'+
+  '<style>.cmp-table{width:100%;border-collapse:collapse;margin:8px 0 14px;font-size:14px}.cmp-table th,.cmp-table td{text-align:left;vertical-align:top;padding:8px;border-bottom:1px solid rgba(148,163,184,.35)}'+
+  '.cmp-table th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;opacity:.75}.cmp-table a{white-space:nowrap}'+
+  '[class^=cmp-]{border-radius:999px}.cmp-add,.cmp-missing{background:#fee2e2;color:#991b1b;padding:2px 9px;font-weight:700}.cmp-improve,.cmp-check{background:#fef3c7;color:#92400e;padding:2px 9px;font-weight:700}'+
+  '.cmp-keep,.cmp-on_page{background:#dcfce7;color:#166534;padding:2px 9px;font-weight:700}.cmp-ready{background:rgba(15,23,42,.06);border-radius:8px;padding:12px;font-size:13px}#completeBrief>summary{cursor:pointer}</style></section>';
+}
+function cmpReadyHtml(r){
+ if(!r||!r.markdown)return '';
+ return '<h3>'+esc(r.title||CMP_T.ready)+'</h3><p class="muted">'+esc(r.note||'')+'</p><pre class="cmp-ready" style="white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%">'+esc(r.markdown)+'</pre><p><button type="button" class="btn" id="cmpReadyCopy">'+esc(r.copy||'Copy')+'</button> <small id="cmpReadyStatus" role="status"></small></p>';
+}
 function completeBriefShell(){
- return '<section class="card complete-brief" id="completeBrief" aria-labelledby="cbTitle" data-no-translate><h2 id="cbTitle">'+esc(CB_T.title)+'</h2><p class="muted">'+esc(CB_T.lead)+'</p>'+
+ // Folded once the brief is ready (owner 2026-12-20); open while it is being made, so the steps stay visible.
+ return '<details class="card complete-brief" id="completeBrief" open data-no-translate><summary><h2 id="cbTitle" style="display:inline">'+esc(CMP_T.full)+'</h2></summary><p class="muted">'+esc(CB_T.lead)+'</p>'+
   '<div id="cbStatus" role="status"></div><div id="cbReadable" class="readable" hidden></div>'+
   '<p class="actions" id="cbActions" hidden><button type="button" class="btn" id="cbCopy">'+esc(CB_T.copy)+'</button> <a class="btn ghost" id="cbDownload" download="growth-complete-brief.txt">'+esc(CB_T.download)+'</a> <small id="cbCopyStatus" role="status"></small></p>'+
-  '<p id="cbAgainRow" hidden><button type="button" class="ghost" id="cbAgain">'+esc(CB_T.again)+'</button> <small class="muted" id="cbAgainNote"></small></p></section>';
+  '<p id="cbAgainRow" hidden><button type="button" class="ghost" id="cbAgain">'+esc(CB_T.again)+'</button> <small class="muted" id="cbAgainNote"></small></p></details>';
 }
 var CB_TIMER=null,CB_URL=null;
 // Why the brief could not be made, in plain words (owner 2026-12-16: a failed brief said nothing and showed dead buttons).
@@ -1510,6 +1544,10 @@ function loadCompleteBrief(d,s){
    document.getElementById('cbActions').hidden=true;var rb=document.getElementById('cbReadable');rb.hidden=true;rb.replaceChildren();
    st.textContent=x.state==='FAILED'||x.state==='NOT_STARTED'?CB_T.failed+(x.state==='FAILED'?' '+cbWhy(x.brief&&x.brief.failure):''):'';return}
   var b=x.brief;st.textContent=b.not_passed?CB_T.notPassed:'';
+  var ca=document.getElementById('cmpAi');if(ca)ca.innerHTML=cmpAiHtml(x.compare_ai);
+  var cr=document.getElementById('cmpReady'),rd=b.writer&&b.writer.ai&&b.writer.ai.ready;
+  if(cr){cr.innerHTML=cmpReadyHtml(rd);var rc=document.getElementById('cmpReadyCopy');if(rc)rc.onclick=function(){navigator.clipboard.writeText(rd.markdown).then(function(){document.getElementById('cmpReadyStatus').textContent=rd.copied||'Copied.'}).catch(function(){})}}
+  var fold=document.getElementById('completeBrief');if(fold&&!fold.__folded){fold.open=false;fold.__folded=true}
   cbReadable(function(){
    var box=document.getElementById('cbReadable');if(!box)return;box.hidden=false;
    window.renderPrewriteReadable(box,b.editor_brief||{},b,{questionLink:function(q){return questionLink(d,s,q)}});
@@ -1568,7 +1606,7 @@ function render(d){if(langRedirect(d))return;IMPLEMENTATION=d.implementation||{}
  if(!BRIEFS)h+=growthBriefHtml(s,d);
  h+=refineQuestionHtml(d,s);
  h+=toolAccessHtml(d.tool_access);
- if(BRIEFS)h+=completeBriefShell();
+ if(BRIEFS)h+=compareShell(d)+completeBriefShell();
  else if(published||hasConcepts||(chosen&&!blocker&&canWrite))h+='<section class="growth-cockpit '+(blocker?'needs-evidence':noChange?'no-change':'')+'" id="freeNextAction" aria-labelledby="freeActionTitle">'+cockpitInner(NOW_CTX,chosen)+'</section>';
  h+=${js("<style>\n.growth-ai-prominent{--ink:#172337;--muted:#475569;--accent:#1d4ed8;--accent-ink:#fff;--line:#cbd5e1;--bg:#f8fafc;--card:#fff;--warn:#fff7ed;--warn-line:#fed7aa;color:var(--ink)!important;border:2px solid #bfdbfe!important;background:linear-gradient(145deg,#eff6ff,#fff 60%)!important;box-shadow:0 9px 28px rgba(29,78,216,.09);animation:growthAiArrive .3s ease-out;scroll-margin-top:24px}\n.growth-ai-prominent h2,.growth-ai-prominent h3{color:#1e40af}.growth-ai-progress{height:9px;background:#dbeafe;border-radius:99px;overflow:hidden;margin:10px 0 14px}.growth-ai-progress span{display:block;background:#2563eb;height:100%;border-radius:99px;transition:width .4s ease}\n.growth-ai-manual{background:white;border:1px solid #cbd5e1;border-radius:10px;padding:14px;margin:14px 0}.growth-ai-manual>summary{font-weight:700;cursor:pointer}.growth-ai-prominent:focus-within{outline-offset:3px}\n@keyframes growthAiArrive{from{opacity:.45;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}@media(prefers-reduced-motion:reduce){.growth-ai-prominent{animation:none}.growth-ai-progress span{transition:none}}\n</style>")};
  // Free and Tracker have the same visible AI research step, before selecting the editorial changes.
@@ -2519,6 +2557,8 @@ function registerFreeGrowth(app,pool,{completeBrief=null,config=freeGrowthConfig
    tool_access:row.report?.tool_access||null,
    sitemap_import:row.report?.sitemap_import||null,
    customer_question:row.report&&row.report.customer_question||null,competitors:competitorsOf(row.report,row.summary&&row.summary.gaps),
+   // Google: what they have and we lack, and what only we have (owner 2026-12-20).
+   compare_google:require('./compare.cjs').googleRows(row.report),
    // One list, most to least important, from the observed research signals (owner 2026-11-19). Never a publish instruction.
    content_priorities:row.status==='DONE'?buildContentPriorities({summary:shown.summary,aiGap:shown.aiGap,report:row.report,bestOwnPage:bestOwn}):null,
    summary:withPlainEvidence(withGscLimits(withAiLimits(shown.summary,aiPart),gscPart),row)||null,cached:!!row.cached_from,error_code:row.error_code||null,
@@ -2563,7 +2603,10 @@ function registerFreeGrowth(app,pool,{completeBrief=null,config=freeGrowthConfig
   if(!row.brief_key)return res.json({success:true,state:row.status==='DONE'&&!briefStarting.has(row.id)?'NOT_STARTED':'WAITING',remaining:BRIEF_MAX-Number(row.brief_requests||0)});
   try{const b=await require('../free-prewrite.cjs').growthBriefResult(pool,row.brief_key);
    if(!b)return res.json({success:true,state:'NOT_STARTED',remaining:BRIEF_MAX-Number(row.brief_requests||0)});
-   res.json({success:true,state:b.status==='generating'?'GENERATING':b.target?'READY':'FAILED',remaining:BRIEF_MAX-Number(row.brief_requests||0),brief:b})}
+   // AI: every point with its sources, and whether it is on our page, by code on the page's own text (owner 2026-12-20).
+   let compare_ai=null;
+   if(b.target&&b.writer&&b.writer.ai){const ownText=await ownTextFor(row).catch(()=>'');compare_ai=require('./compare.cjs').aiRows(b.writer.ai.points,ownText,b.writer.ai.checked)}
+   res.json({success:true,state:b.status==='generating'?'GENERATING':b.target?'READY':'FAILED',remaining:BRIEF_MAX-Number(row.brief_requests||0),brief:b,compare_ai})}
   catch(e){res.status(503).json({success:false,error:'Temporarily unavailable'})}
  });
  // Make the brief again, for example after more AI answers were added. The previous brief stays reachable by its own key.
@@ -2871,6 +2914,14 @@ function registerFreeGrowth(app,pool,{completeBrief=null,config=freeGrowthConfig
    res.set('Cache-Control','no-store').json({success:true,...data});
   }catch(e){res.status(503).json({success:false,error:'Your page could not be read right now. Try again in a moment.'})}
  });
+ // The page's own text, read once per check for a while (the brief is polled): for "on our page" in the AI table.
+ const ownTextCache=new Map();
+ async function ownTextFor(row){
+  const hit=ownTextCache.get(row.id);if(hit&&Date.now()-hit.at<15*60000)return hit.text;
+  let text='';try{const html=await readOwnPage(row);text=html?sourceFacts(html).text:''}catch(e){}
+  ownTextCache.set(row.id,{at:Date.now(),text});if(ownTextCache.size>500)ownTextCache.delete(ownTextCache.keys().next().value);
+  return text;
+ }
  async function readOwnPage(row){
   const live=await (engineDeps.fetchLive||fetchPublicGrowthHtml)(row.url);
   return String(live&&live.html||'');
