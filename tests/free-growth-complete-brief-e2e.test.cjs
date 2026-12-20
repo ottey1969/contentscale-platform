@@ -93,8 +93,23 @@ test('Free Growth: the result is one complete brief, made for the checked page, 
       return !!(c && b && (c.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)); });
     assert.ok(order, 'the comparison comes before the complete brief');
     const aiRows = await p.locator('#cmpAi tbody tr').allInnerTexts();
-    assert.ok(aiRows.some(r => /A brief and a human check keep quality/.test(r) && /2\/2/.test(r) && /On your page/.test(r)), aiRows.join(' | '));
-    assert.ok(aiRows.some(r => /Repurpose long guides/.test(r) && /Add/.test(r) && /source\.example/.test(r)), aiRows.join(' | '));
+    // Owner 2026-12-20: the same groups for AI and Google. Both systems give it and the page has it: keep.
+    // One system of two gives it and the page does not: optional (one is not "most").
+    assert.ok(aiRows.some(r => /A brief and a human check keep quality/.test(r) && /2\/2/.test(r) && /On your page/.test(r) && /Keep/.test(r)), aiRows.join(' | '));
+    assert.ok(aiRows.some(r => /Repurpose long guides/.test(r) && /1\/2/.test(r) && /Not on your page/.test(r) && /Optional/.test(r) && /source\.example/.test(r)), aiRows.join(' | '));
+    assert.match(await p.locator('.cmp-key').innerText(), /Add = most have it, you do not · Strengthen = most have it, you partly · Optional = one has it · Your edge = only you/);
+    // A more specific question (owner 2026-12-20): asked on request; this check has no H1 question and no People-also-ask list.
+    assert.match(await p.locator('#cmpQuestions').innerText(), /This check used “content scaling”/);
+    await p.click('#cmpQBtn');
+    await p.locator('#cmpQBox', { hasText: 'No more specific question found.' }).waitFor({ timeout: 30000 });
+    // With candidates, the page's own renderer shows the source, whom Google shows, and a new check only where it fits.
+    const qs = await p.evaluate(() => { const box = document.createElement('div'); box.innerHTML = cmpQuestionsHtml({ questions: [
+      { text: 'How do I track if AI tools cite my content?', from: 'PAA', fit: 'FITS', reason: 'AI visibility tools', titles: ['Track AI citations'] },
+      { text: 'What is content at scale for enterprises?', from: 'TOP3', fit: 'OTHER', titles: ['DAM glossary'] }] }, window.__d || {}, { url: 'https://contentscale-test.example/' });
+      return { text: box.innerText, links: [...box.querySelectorAll('a')].map(a => a.href) }; });
+    assert.match(qs.text, /from People also ask/); assert.match(qs.text, /Fits your page/); assert.match(qs.text, /Another audience/); assert.match(qs.text, /Google: DAM glossary/);
+    assert.equal(qs.links.length, 1, 'no new check offered for another audience');
+    assert.match(qs.links[0], /query=How(\+|%20)do(\+|%20)I(\+|%20)track/);
     assert.equal(await p.locator('#cmpAi a[href="https://source.example/guide"]').count(), 2, 'the source is a link at both points Perplexity shows');
     assert.equal(await p.locator('#cmpGoogle').count(), 1, 'the Google table is there');
     assert.equal(await p.locator('#completeBrief').evaluate(el => el.tagName === 'DETAILS' && !el.open), true, 'the complete brief is folded');
