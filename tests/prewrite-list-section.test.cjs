@@ -40,7 +40,7 @@ test('verify: a sentence stays only when its passage is on the page it names and
         { text: 'Monte Verde is reachable by road, with views of the bay and Santo Antão.', source_url: 'https://wimup.example/city/mindelo', evidence: 'Monte Verde is reachable by road, with the bay and Santo Antão from the top' },
         { text: 'On a clear day you also see Santa Luzia.', source_url: 'https://wimup.example/city/mindelo', evidence: 'with the bay and Santo Antão from the top' }] },
       { heading: 'Browse the Mindelo markets', sentences: [
-        { text: 'Stalls sell papayas, mangoes and cassava.', source_url: 'https://voja.example/mindelo/', evidence: 'heeft papaja\'s, mango\'s, cassave' },
+        { text: 'Market stalls in town sell fresh papayas, mangoes and cassava to locals and visitors alike.', source_url: 'https://voja.example/mindelo/', evidence: 'heeft papaja\'s, mango\'s, cassave' },
         { text: 'The market opens at 6 am.', source_url: 'https://elsewhere.example/', evidence: 'opens at 6 am' }] },
       { heading: 'Book a turtle tour', sentences: [
         { text: 'Turtle Bay Tours runs trips every day.', source_url: 'https://wimup.example/city/mindelo', evidence: 'Turtle Bay Tours runs trips every day' }] }] };
@@ -48,7 +48,7 @@ test('verify: a sentence stays only when its passage is on the page it names and
   assert.deepEqual(r.items.map(i => i.heading), ['Relax at Laginha Beach', 'Visit Monte Verde', 'Browse the Mindelo markets'], 'an item with no supported sentence is left out');
   assert.deepEqual(r.items[0].text, 'Laginha has white sand beside dark volcanic rocks. Have a drink at Kalimba beach club.');
   assert.deepEqual(r.items[1].text, 'Monte Verde is reachable by road, with views of the bay and Santo Antão.', 'Santa Luzia is not on the page');
-  assert.deepEqual(r.items[2].text, 'Stalls sell papayas, mangoes and cassava.', 'a page that was not read never confirms');
+  assert.deepEqual(r.items[2].text, 'Market stalls in town sell fresh papayas, mangoes and cassava to locals and visitors alike.', 'a page that was not read never confirms');
   assert.deepEqual(r.items[2].sources.map(s => s.url), ['https://voja.example/mindelo/']);
   assert.equal(r.items[0].sources[0].site, 'voja.example');
   assert.equal(r.checked.kept, 4);
@@ -93,10 +93,26 @@ test('live run 2026-12-19: when the first sentence of an item fails, the item is
       { text: 'Turtle Bay Tours tells her story every day.', source_url: 'https://voja.example/mindelo/', evidence: 'Laginha heeft wit zand en donkere vulkanische rotsen' },
       { text: 'Her beach has white sand beside dark volcanic rocks.', source_url: 'https://voja.example/mindelo/', evidence: 'Laginha heeft wit zand en donkere vulkanische rotsen' }] },
     { heading: 'Relax at Laginha Beach', sentences: [
-      { text: 'Laginha has white sand beside dark volcanic rocks.', source_url: 'https://voja.example/mindelo/', evidence: 'Laginha heeft wit zand en donkere vulkanische rotsen' },
+      { text: 'Laginha beach has white sand beside dark volcanic rocks, a calm spot for an afternoon swim.', source_url: 'https://voja.example/mindelo/', evidence: 'Laginha heeft wit zand en donkere vulkanische rotsen' },
       { text: 'It is 2 km away.', source_url: 'https://voja.example/mindelo/', evidence: 'Laginha heeft wit zand en donkere vulkanische rotsen' }] }] };
   const r = L.verify(proposed, { pages: PAGES, points: POINTS, keyword: 'mindelo' });
   assert.deepEqual(r.items.map(i => i.heading), ['Relax at Laginha Beach'], 'a later sentence leans on the first one: no orphan');
-  assert.equal(r.items[0].text, 'Laginha has white sand beside dark volcanic rocks.', 'a later sentence that fails is simply left out');
+  assert.equal(r.items[0].text, 'Laginha beach has white sand beside dark volcanic rocks, a calm spot for an afternoon swim.', 'a later sentence that fails is simply left out');
   assert.equal(r.checked.dropped, 3);
+});
+
+test('live run 2026-12-19: a heading may not promise more than its item and pages state; an item under 12 words is left out', () => {
+  const HOSTEL = 'Mindelo guide. Monte Verde is the highest peak on São Vicente. Cachupa is a stew of corn, beans and fish or meat, often fried with an egg for breakfast. The market hall has fruit, vegetables and spices for sale every morning in the old town.';
+  const pages = [...PAGES, { url: 'https://hostel.example/mindelo/', text: HOSTEL }];
+  const pts = [...POINTS, { point: 'Monte Verde', links: [{ url: 'https://hostel.example/mindelo/' }] }, { point: 'Cachupa', links: [{ url: 'https://hostel.example/mindelo/' }] }];
+  const s = (text, evidence) => ({ text, source_url: 'https://hostel.example/mindelo/', evidence });
+  const proposed = { h2: 'Things to do in Mindelo', intro: '', items: [
+    { heading: 'Enjoy panoramic island views from Monte Verde', sentences: [s('Monte Verde is the highest peak on São Vicente, a climb well worth making for any visitor.', 'Monte Verde is the highest peak on São Vicente')] },
+    { heading: 'Sample Cachupa and sugarcane grogue', sentences: [s('Try Cachupa, a stew of corn, beans and fish or meat that locals often eat fried with an egg for breakfast.', 'Cachupa is a stew of corn, beans and fish or meat')] },
+    { heading: 'Try Cachupa for breakfast', sentences: [s('Locals often eat Cachupa, a hearty dish of corn, beans and fish or meat, fried with an egg at breakfast.', 'Cachupa is a stew of corn, beans and fish or meat')] },
+    { heading: 'Climb Monte Verde', sentences: [s('Monte Verde is the highest peak.', 'Monte Verde is the highest peak on São Vicente')] }] };
+  const r = L.verify(proposed, { pages, points: pts, keyword: 'mindelo cape verde things to do' });
+  assert.deepEqual(r.items.map(i => i.heading), ['Try Cachupa for breakfast'],
+    '"panoramic views" and "grogue" are on no page; "Climb Monte Verde" has 5 words of text');
+  assert.match(L.prompt({ keyword: 'k', language: 'en', points: POINTS, pages: PAGES }), /The heading uses only facts that its own sentences state/);
 });
