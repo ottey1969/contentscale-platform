@@ -376,6 +376,9 @@ test('"Write the list section yourself": the formula, the steps and a prompt for
   assert.match(r.prompt, /Google top 10|competitor/i);
   const nlRecipe = view.build({ ...b, language: 'nl' }, { language: 'nl' }).ai.recipe;
   assert.match(nlRecipe.prompt, / in Dutch\./); assert.match(nlRecipe.prompt, /"Bron: \[sitenaam\]\(URL\)"/);
+  assert.match(nlRecipe.prompt, /AI-specific markup/);
+  assert.match(nlRecipe.prompt, /separate final line/);
+  assert.doesNotMatch(nlRecipe.prompt, /NOT CONFIRMED|find an official page/);
   assert.equal(nlRecipe.promptLabel, 'Prompt voor een externe AI (ChatGPT, Gemini, Claude)');
   // Dutch report: the recipe in Dutch.
   const nl = view.build({ ...b, language: 'nl' }, { language: 'nl' }).ai.recipe;
