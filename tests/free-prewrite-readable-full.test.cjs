@@ -113,7 +113,7 @@ test('the verified CTA and image brief are readable in EN, NL and ES', { skip: !
   }
 });
 
-test('EXPAND shows concrete gaps before handoff without offering CREATE publication actions', {
+test('EXPAND: an existing page goes to Free Growth; the Pre-Write page shows no research, only where to go (owner 2026-12-20)', {
   skip: !chromium && 'Playwright not installed', timeout: 30000
 }, async () => {
   const server = app().listen(0);
@@ -121,10 +121,12 @@ test('EXPAND shows concrete gaps before handoff without offering CREATE publicat
   try {
     browser = await chromium.launch();
     const origin = 'http://127.0.0.1:' + server.address().port;
-    for (const [lang, title] of [
-      ['en', 'Research and recommendations for this page'],
-      ['nl', 'Onderzoek en aanbevelingen voor deze pagina'],
-      ['es', 'Investigación y recomendaciones para esta página']
+    // Owner 2026-12-20: "als het een bestaande pagina is, dan moet er niet zoveel in komen … duidelijk aangeven om naar growth
+    // te gaan". The research and the not-passed list are for Free Growth, where the writing brief for this page is.
+    for (const [lang, button, why] of [
+      ['en', 'Open in Free Growth', 'This page already exists. Improve it in Free Growth'],
+      ['nl', 'Open in Free Growth', 'Deze pagina bestaat al. Verbeter hem in Free Growth'],
+      ['es', 'Abrir en Free Growth', 'Esta página ya existe. Mejórala en Free Growth']
     ]) {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
       let implementationReads = 0;
@@ -135,18 +137,21 @@ test('EXPAND shows concrete gaps before handoff without offering CREATE publicat
       const growth = '/free-growth?' + new URLSearchParams({ url, query: brief.keyword, lang });
       await page.route('**/api/free-pre-write/result', route => route.fulfill({ json: {
         status: 'open', language: lang, keyword: brief.keyword, brief, website: 'https://customer.example/',
-        target: { mode: 'EXPAND', url }, growth_url: growth
+        target: { mode: 'EXPAND', url }, growth_url: growth, not_passed: { missing: ['paa_answers'], unanswered_questions: ['How much does it cost?'] }
       } }));
       await page.route('**/api/free-pre-write/implementation-report', route => {
         implementationReads++;
         return route.fulfill({ status: 409 });
       });
       await page.goto(origin + '/free-pre-write/r?lang=' + lang + '#' + KEY);
-      await page.getByRole('heading', { name: title, exact: true }).waitFor({ timeout: 4000 });
-      const gaps = page.locator('#expand-reading #brief-readable');
-      assert.equal(await gaps.getByText('No da un método para saber si ya te menciona.', { exact: true }).isVisible(), true);
-      assert.equal(await gaps.getByText('Un método paso a paso de verificación.', { exact: true }).isVisible(), true);
-      assert.equal(await page.locator('#decision a').getAttribute('href'), growth + '#prewrite=' + KEY);
+      const go = page.locator('#decision a.growth-go');
+      await go.waitFor({ timeout: 4000 });
+      assert.equal(await go.innerText(), button);
+      assert.equal(await go.getAttribute('href'), growth + '#prewrite=' + KEY);
+      assert.match(await page.locator('#decision').innerText(), new RegExp(why));
+      assert.equal(await page.locator('#expand-reading').isVisible(), false, 'no research on this page');
+      assert.equal(await page.getByText('No da un método para saber si ya te menciona.', { exact: true }).count(), 0);
+      assert.equal(await page.locator('#not-passed').isVisible(), false, 'the open question is handled in Free Growth');
       assert.equal(await page.locator('#implementation').isVisible(), false);
       assert.equal(await page.locator('#copy-brief').isVisible(), false);
       assert.equal(implementationReads, 0);
