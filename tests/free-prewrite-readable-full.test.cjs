@@ -152,6 +152,8 @@ test('EXPAND: an existing page goes to Free Growth; the Pre-Write page shows no 
       assert.equal(await page.locator('#expand-reading').isVisible(), false, 'no research on this page');
       assert.equal(await page.getByText('No da un método para saber si ya te menciona.', { exact: true }).count(), 0);
       assert.equal(await page.locator('#not-passed').isVisible(), false, 'the open question is handled in Free Growth');
+      // Owner 2026-12-20: "wat en waarom dan nog deze optie": no correction form; the AI answers go along to Free Growth.
+      assert.equal(await page.locator('#intent-adjust').isVisible(), false, 'no correction form for an existing page');
       assert.equal(await page.locator('#implementation').isVisible(), false);
       assert.equal(await page.locator('#copy-brief').isVisible(), false);
       assert.equal(implementationReads, 0);
