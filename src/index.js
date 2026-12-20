@@ -63092,7 +63092,7 @@ ${claimsBlock.slice(0,2400)}`;
       if(!_pwbRealPaaQuestions.every(function(q){return _pwbCanonicalGood(_paaMap.get(_pwbPaaKey(q)));}))_pwbCanonicalNeeds.push('paa_questions');
     }
     // Named competitors in a reader-facing field: that field is repaired by the model with the names forbidden.
-    try{const _pwbAiNamed=Object.values(brief.ai_systems_analysis&&typeof brief.ai_systems_analysis==='object'?brief.ai_systems_analysis:{}).flatMap(function(x){return x&&typeof x==='object'?[].concat(x.mentioned_companies||[],x.recommended_companies||[]):[];});_pwbBrands=_pwbQuality.competitorBrands({serpUrls,aiLeads:_pwbAiSourceLeads,competitorTable:brief.competitor_table||[],ownUrl:_pwbOwnOrigin,aiCompanies:_pwbAiNamed,ordinaryText:_pwbOrdinaryText});}catch(e){}
+    try{const _pwbAiNamed=Object.values(brief.ai_systems_analysis&&typeof brief.ai_systems_analysis==='object'?brief.ai_systems_analysis:{}).flatMap(function(x){return x&&typeof x==='object'?[].concat(x.mentioned_companies||[],x.recommended_companies||[]):[];});_pwbBrands=_pwbQuality.competitorBrands({serpUrls,aiLeads:_pwbAiSourceLeads,competitorTable:brief.competitor_table||[],ownUrl:_pwbOwnOrigin,aiCompanies:_pwbAiNamed,ordinaryText:_pwbOrdinaryText,briefText:_pwbQuality.readerText(brief)});}catch(e){}
     const _pwbCompetitorKeys=_pwbQuality.competitorFields(brief,_pwbBrands).filter(function(k){return ['opening_passage','page_blueprint','definitive_outline','ai_answer','quick_facts','use_cases','paa_questions','action_plan'].includes(k);});
     _pwbCompetitorKeys.forEach(function(k){if(!_pwbCanonicalNeeds.includes(k))_pwbCanonicalNeeds.push(k);});
     // Free Growth: the surgical changes on the page, covering the verified topics, are made here when the model left them out.
