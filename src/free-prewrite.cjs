@@ -1200,13 +1200,15 @@ async function growthBriefResult(pool, key) {
   await pool.query(`UPDATE prewrite_briefs b SET status='failed', brief_json=COALESCE(b.brief_json,'{}'::jsonb)||jsonb_build_object('failure',
       jsonb_build_object('stage',COALESCE((SELECT p.progress->>'stage' FROM free_prewrite_progress p WHERE p.brief_id=b.id),'website'),'reason','TIMEOUT'))
     WHERE b.public_access_hash=$1 AND b.status='generating' AND b.created_at < NOW() - INTERVAL '15 minutes'`, [hash(key)]).catch(() => {});
-  const row = (await pool.query(`SELECT id,status,keyword,language,region,public_site,brief_json,published_url,created_at
+  const row = (await pool.query(`SELECT id,status,keyword,language,region,public_site,brief_json,published_url,created_at,created_at::timestamptz AS made_at
     FROM prewrite_briefs WHERE client_id IS NULL AND public_access_hash=$1`, [hash(key)])).rows[0];
   if (!row) return null;
   if (row.status === 'generating') return { status: 'generating', language: row.language, keyword: row.keyword, progress: await readProgress(pool, row) };
   const v = view(row, publicBriefData);
   const out = { status: row.status, language: row.language, keyword: row.keyword, region: row.region, website: row.public_site, target: v.target,
-    brief: v.brief, ...(v.not_passed ? { not_passed: v.not_passed } : {}), ...(v.failure ? { failure: v.failure } : {}), growth: true };
+    brief: v.brief, ...(v.not_passed ? { not_passed: v.not_passed } : {}), ...(v.failure ? { failure: v.failure } : {}), growth: true,
+    // created_at has no time zone; the database reads it in its own zone (as NOW() wrote it), node would read it in local time.
+    made_at: row.made_at ? new Date(row.made_at).toISOString() : null };
   if (v.target) {
     out.editor_brief = require('./prewrite-quality.cjs').writerBrief(v.brief);
     try { out.instructions = editorInstructions(v.brief, row.public_site); } catch {}

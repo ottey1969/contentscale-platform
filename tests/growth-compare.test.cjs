@@ -38,5 +38,13 @@ test('Google rows: what they have and we lack, what we have only partly, and wha
     ['Definition of content at scale', 'KEEP', 'cognizant.example']], 'off-search topics are left out; add first, then improve, then keep');
   assert.equal(g.rows[1].ours, 'Track your AI citations');
   assert.deepEqual(g.ours_only, ['Pricing and plans'], 'our own sections no ranking page has: your edge, keep');
-  assert.deepEqual(C.googleRows(null), { rows: [], ours_only: [] });
+  assert.deepEqual(C.googleRows(null), { rows: [], ours_only: [], read: [] });
+});
+
+test('Google rows say which results were read, with their Google position (owner: "#1, #4 welke tot 10?")', () => {
+  const report = { competitor_overview: { ranking_pages: [{ host: 'www.mediavalet.example', serp_position: 4 }, { host: 'protiviti.example', serp_position: 1 }, { host: 'x.example', serp_position: null }],
+    topics: [{ topic: 'Metadata at scale', ranking_pages: 2, sections: [{ host: 'www.mediavalet.example' }, { host: 'protiviti.example' }], this_page: 'NO' }] } };
+  const g = C.googleRows(report);
+  assert.deepEqual(g.read, [{ site: 'protiviti.example', position: 1 }, { site: 'mediavalet.example', position: 4 }, { site: 'x.example', position: null }], 'by position, without www');
+  assert.deepEqual(g.rows[0].sites, ['protiviti.example #1', 'mediavalet.example #4'], 'each site with its position');
 });

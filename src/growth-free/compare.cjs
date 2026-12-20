@@ -32,17 +32,26 @@ function aiRows(points, ownText, checked) {
 
 const G_ACTION = { NO: 'ADD', PARTLY: 'IMPROVE', YES: 'KEEP', UNKNOWN: 'CHECK' };
 const G_ORDER = { ADD: 0, IMPROVE: 1, CHECK: 2, KEEP: 3 };
+const bare = h => clean(h, 120).replace(/^www\./i, '');
 function googleRows(report) {
-  const topics = arr(report && report.competitor_overview && report.competitor_overview.topics);
+  const ov = report && report.competitor_overview || {};
+  const topics = arr(ov.topics);
+  // Which Google results were read, with their position (owner 2026-12-20: "#1, #4 welke tot 10?").
+  const pos = new Map();
+  for (const p of arr(ov.ranking_pages)) { const site = bare(p && p.host); if (!site || pos.has(site)) continue;
+    const n = Number(p.serp_position); pos.set(site, Number.isInteger(n) && n > 0 ? n : null); }
+  const read = [...pos].map(([site, position]) => ({ site, position })).sort((a, b) => (a.position ?? 99) - (b.position ?? 99));
+  const named = site => pos.get(site) ? site + ' #' + pos.get(site) : site;
   const rows = topics.filter(t => t && clean(t.topic) && String(t.fits_search || '').toUpperCase() !== 'NO').map(t => ({
-    topic: clean(t.topic, 160), sites: [...new Set(arr(t.sections).map(s => clean(s && s.host, 120)).filter(Boolean))],
+    topic: clean(t.topic, 160), sites: [...new Set(arr(t.sections).map(s => bare(s && s.host)).filter(Boolean))]
+      .sort((a, b) => (pos.get(a) ?? 99) - (pos.get(b) ?? 99)).map(named),
     ours: t.this_page_heading ? clean(t.this_page_heading, 200) : null, action: G_ACTION[t.this_page] || 'CHECK' }))
     .sort((a, b) => G_ORDER[a.action] - G_ORDER[b.action]);
   // Our own H2 sections that no ranking-page topic matches: what only we have, the edge to keep.
   const used = new Set(topics.map(t => clean(t && t.this_page_heading).toLowerCase()).filter(Boolean));
   const h = report && report.page_content && report.page_content.headings || {};
   const ours_only = topics.length ? [...new Set(arr(h.h2).map(x => clean(x, 200)).filter(x => x && !used.has(x.toLowerCase())))].slice(0, 8) : [];
-  return { rows: rows.slice(0, 15), ours_only };
+  return { rows: rows.slice(0, 15), ours_only, read };
 }
 
 module.exports = { aiRows, googleRows, coverage };
