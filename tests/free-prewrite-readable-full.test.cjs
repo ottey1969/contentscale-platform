@@ -154,6 +154,9 @@ test('EXPAND: an existing page goes to Free Growth; the Pre-Write page shows no 
       assert.equal(await page.locator('#not-passed').isVisible(), false, 'the open question is handled in Free Growth');
       // Owner 2026-12-20: "wat en waarom dan nog deze optie": no correction form; the AI answers go along to Free Growth.
       assert.equal(await page.locator('#intent-adjust').isVisible(), false, 'no correction form for an existing page');
+      // Owner 2026-12-20 ("nog daar Proof & History"): no raw research JSON either; it goes to Free Growth with the brief.
+      assert.equal(await page.locator('#history').isVisible(), false, 'no Proof & History for an existing page');
+      assert.equal(await page.locator('#research').textContent(), '', 'the research JSON is not in the page');
       assert.equal(await page.locator('#implementation').isVisible(), false);
       assert.equal(await page.locator('#copy-brief').isVisible(), false);
       assert.equal(implementationReads, 0);

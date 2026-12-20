@@ -1464,9 +1464,9 @@
         busy(adjust.querySelector('button[type=submit]'), false);
       }
     };
-    const research = JSON.stringify(result.brief, null, 2);
-    element('research').textContent = research;
-    element('history').hidden = false;
+    // An existing page: the research and its history go to Free Growth, not shown here (owner 2026-12-20).
+    element('research').textContent = toGrowth ? '' : JSON.stringify(result.brief, null, 2);
+    element('history').hidden = toGrowth;
     // Research only (no website, owner 2026-12-10): the brief to read, copy and download; no approval or publication steps.
     if (result.research_only || (result.owner_view && !result.growth_url)) {
       if (result.research_note) addText(card, 'p', result.research_note).className = 'note';
@@ -1485,12 +1485,6 @@
     if (result.growth_url) {
       // The button is in the decision card; the research is for Free Growth, not repeated here (owner 2026-12-20).
       element('expand-reading').hidden = true;
-      const historyKey = key;
-      ownerEngines.then(async info => {
-        if (!info?.owner || key !== historyKey) return;
-        const display = await call('/implementation-report');
-        if (key === historyKey) renderHistory(display.history);
-      }).catch(() => {});
       return;
     }
     if (result.growth_handoff_url) {
