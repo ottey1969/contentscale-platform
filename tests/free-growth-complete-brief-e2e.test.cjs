@@ -97,6 +97,13 @@ test('Free Growth: the result is one complete brief, made for the checked page, 
     // One system of two gives it and the page does not: optional (one is not "most").
     assert.ok(aiRows.some(r => /A brief and a human check keep quality/.test(r) && /2\/2/.test(r) && /On your page/.test(r) && /Keep/.test(r)), aiRows.join(' | '));
     assert.ok(aiRows.some(r => /Repurpose long guides/.test(r) && /1\/2/.test(r) && /Not on your page/.test(r) && /Optional/.test(r) && /source\.example/.test(r)), aiRows.join(' | '));
+    // Owner 2026-12-20 (screenshot): "Your edge" / "Optional" broke inside the word in the narrow Action column.
+    await p.setViewportSize({ width: 390, height: 800 });
+    const badges = await p.locator('#cmpAi td span[class^="cmp-"]').evaluateAll(els => els.map(el => {
+      const cs = getComputedStyle(el); return { text: el.textContent, ws: cs.whiteSpace, lines: Math.round(el.getBoundingClientRect().height / parseFloat(cs.lineHeight || '20')) }; }));
+    assert.ok(badges.length >= 2, 'badges in the AI table');
+    for (const b of badges) { assert.equal(b.ws, 'nowrap', b.text + ' stays on one line'); assert.ok(b.lines <= 1, b.text + ' is one line: ' + JSON.stringify(b)); }
+    await p.setViewportSize({ width: 1280, height: 800 });
     assert.match(await p.locator('.cmp-key').innerText(), /Add = most have it, you do not · Strengthen = most have it, you partly · Optional = one has it · Your edge = only you/);
     // A more specific question (owner 2026-12-20): asked on request; this check has no H1 question and no People-also-ask list.
     assert.match(await p.locator('#cmpQuestions').innerText(), /This check used “content scaling”/);
