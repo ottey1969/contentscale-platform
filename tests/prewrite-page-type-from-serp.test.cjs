@@ -97,7 +97,8 @@ test('the generator is told what Google shows, and the placement runs after the 
   // _pwbResearchOnly is the generator's own yes/no for "no website"; the module has its own name (a clash broke the start).
   assert.equal((SRC.match(/const _pwbResearchOnly\b/g) || []).length, 1);
   const plan = SRC.indexOf('brief.intent_plan=_pwbQuality.intentPlan(');
-  const place = SRC.indexOf('_pwbPlacement.serpPlacement(brief)');
+  // Since 2026-12-20 with the report language (the brief's own language is only set later in the generator).
+  const place = SRC.indexOf('_pwbPlacement.serpPlacement(brief,language)');
   assert.ok(plan > 0 && place > plan, 'placement after the page type');
   assert.doesNotMatch(SRC, /require\('\.\/prewrite-research-only\.cjs'\)\.researchOnlyAdvice\(brief\)/, 'one call, not two');
   assert.match(SRC, /shop, category or product page\(s\) in the top/);

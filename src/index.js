@@ -63662,7 +63662,7 @@ ${sourceText}`;
     brief.intent_plan=_pwbQuality.intentPlan(_chosenIntent,_observedFormats,_pwbOwnOffers,_finalTreatment);
     // Buying intent or shops in Google: the buying guide goes on the category page first (owner 2026-12-14, "Koopgids-advies",
     // "Paginatype uit Google"). Research only and with a website; an existing page to expand stays as it is.
-    _pwbPlacement.serpPlacement(brief);
+    _pwbPlacement.serpPlacement(brief,language);
     brief.image_brief=_pwbQuality.imageBrief(brief.intent_plan,_pwbSerpMarket.hl);
     brief.seed_research=_pwbQuality.seedResearch(keyword,_pwbRelatedSearches,publicBrief?.seedRevision);
     const _schemaTarget=_finalTreatment==='CREATE_NEW_PAGE'?null:_pwbOwnPages.find(page=>page.url===brief.content_decision.closest_existing_url);
