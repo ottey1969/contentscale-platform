@@ -224,6 +224,11 @@ test('private public briefs in Chromium use the canonical publication history fo
     assert.equal(await resolveGrowthSource(pool, key, existingUrl.slice(0, -1), 'Existing'), null);
     assert.equal(await resolveGrowthSource(pool, key, existingUrl, 'Other question'), null);
     assert.equal((await sourceForGrowth(pool, id, existingUrl, 'Existing')).brief.keyword, 'Existing');
+    // Owner 2026-12-20: "naar free growth moet alles overgaan dus zeker de ai search tekst". The AI answers saved with the
+    // Pre-Write brief become the Growth check's answers when nothing new is pasted; the page has not changed yet.
+    const carriedAnswer = 'ANSWER:\nExisting is the planning check a visitor needs before deciding.\n\nRESOURCES:\nhttps://source.example/existing-guide';
+    await pool.query('UPDATE prewrite_briefs SET brief_json=brief_json||$2::jsonb WHERE id=$1', [id, JSON.stringify({
+      ai_system_evidence: { perplexity: { text: carriedAnswer, checked_at: '2026-12-20T03:00:00.000Z' }, chatgpt: { text: '' } } })]);
     const input = { url: existingUrl, query: 'Existing', consent: true, no_gsc: true, prewrite_ref: key,
       email: 'standalone-grower@new-prewrite.example', key: 'public-test-key', lang: 'nl' };
     await api.post('/api/free-growth/checks').send({ ...input, url: existingUrl + 'other/' }).expect(409);
@@ -233,6 +238,9 @@ test('private public briefs in Chromium use the canonical publication history fo
     await api.get(growthPath).expect(404);
     const result = await api.get(growthPath + '?k=' + accepted.body.key).expect(200);
     assert.equal(result.body.status, 'DONE');
+    const { rows: carriedAnswers } = await pool.query(`SELECT a.engine, a.raw_text FROM growth_free_ai_answers a JOIN growth_free_checks c ON c.id=a.check_id
+      WHERE c.public_id=$1 ORDER BY a.engine`, [accepted.body.id]);
+    assert.deepEqual(carriedAnswers.map(r => [r.engine, r.raw_text]), [['perplexity', carriedAnswer]], 'the Pre-Write AI answer is in Growth, the empty one is not');
     assert.equal(result.body.proof_history.prewrite.target.url, existingUrl);
     assert.equal(result.body.proof_history.prewrite.brief.keyword, 'Existing');
     assert.deepEqual(result.body.proof_history.prewrite.additions, [{
@@ -248,6 +256,10 @@ test('private public briefs in Chromium use the canonical publication history fo
     const report = await api.get(growthPath + '/report.json?k=' + accepted.body.key).expect(200);
     assert.deepEqual(report.body.proof_history.prewrite, result.body.proof_history.prewrite);
 
+    // A brief that was made but did not pass (an unanswered price question) still hands over: Growth finishes it.
+    await pool.query(`UPDATE prewrite_briefs SET status='failed', brief_json=brief_json||'{"ai_quality_check":{"ready_for_generation":false,"missing":["paa_answers"]}}'::jsonb WHERE id=$1`, [id]);
+    assert.equal(await resolveGrowthSource(pool, key, existingUrl, 'Existing'), id);
+    await pool.query(`UPDATE prewrite_briefs SET status='open' WHERE id=$1`, [id]);
     const { rows } = await pool.query('SELECT client_id, tracker_page_id, keyword FROM prewrite_briefs');
     assert.equal(rows.length, 6);
     assert.equal(rows.filter(row => row.keyword === 'Planning guide').length, 1);

@@ -1075,13 +1075,35 @@ async function resolveOwnerGrowthHandoff(pool, key, url, query) {
   return {id:row.id,answers,market:row.region,language:row.language};
 }
 
-async function resolveGrowthSource(pool, key, url, query) {
+// An existing page goes to Free Growth (owner 2026-12-20): an open brief, or one that was made but did not pass (Growth
+// finishes it, e.g. the unanswered price question).
+async function growthSourceRow(pool, key, url, query) {
   if (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key)) return null;
-  const { rows: [row] } = await pool.query(`SELECT id,brief_json,public_site,keyword
-    FROM prewrite_briefs WHERE public_access_hash=$1 AND client_id IS NULL AND status='open'`, [hash(key)]);
-  if (!row || row.keyword !== query) return null;
-  const target = resolveTarget(row.brief_json, row.public_site);
-  return target.mode !== 'CREATE' && target.url === url ? row.id : null;
+  const { rows: [row] } = await pool.query(`SELECT id,status,brief_json,public_site,keyword,created_at
+    FROM prewrite_briefs WHERE public_access_hash=$1 AND client_id IS NULL AND status IN ('open','failed')`, [hash(key)]);
+  if (!row || row.keyword !== query || (row.status === 'failed' && !notPassed(row.brief_json))) return null;
+  let target;
+  try { target = resolveTarget(row.brief_json, row.public_site); } catch { return null; }
+  return target.mode !== 'CREATE' && target.url === url ? row : null;
+}
+async function resolveGrowthSource(pool, key, url, query) {
+  const row = await growthSourceRow(pool, key, url, query);
+  return row ? row.id : null;
+}
+// Owner 2026-12-20: "naar free growth moet alles overgaan dus zeker de ai search tekst". The AI answers saved with the
+// brief, for the same page and question, before the page changed: they are the Growth check's answers.
+async function growthSourceAnswers(pool, key, url, query) {
+  const row = await growthSourceRow(pool, key, url, query);
+  if (!row) return [];
+  const ai = require('./growth-free/ai-answers.cjs');
+  const { answerOf } = require('./growth-prewrite-ai-evidence.cjs');
+  const out = [];
+  for (const engine of ai.ENGINE_IDS) {
+    const record = answerOf(row.brief_json, engine, engine === 'google_aio' ? 'google' : engine);
+    if (!record.raw.trim() || record.raw.length > ai.MAX_PASTE || record.observation_status === 'invalid') continue;
+    out.push({ engine, text: record.raw });
+  }
+  return out;
 }
 
 async function sourceForGrowth(pool, id, url, query, {owner = false} = {}) {
@@ -1204,4 +1226,4 @@ function readableEmbed(lang) {
     ';window.prewriteReadable=' + JSON.stringify(readableTexts[l]) + ';window.prewriteFailures=' + JSON.stringify(failureTexts[l]) + ';window.prewriteSteps=' + JSON.stringify(stepTexts[l]) + ';window.prewriteIntentTexts=' + JSON.stringify({ ...currentIntentTexts[l], labels: Object.fromEntries(intents.slice(1).map((value, index) => [value, intentLabels[l][index + 2]])) }) +
     ';</script><script src="/free-prewrite.js?v=' + assetVersion('free-prewrite.js') + '" defer></script>';
 }
-module.exports = { __test: { view, reportTexts: readableTexts, aiFieldsHtml: lang => aiFields(lang) }, aiChecked, briefLanguageOf, withPerplexityAnswer, withGoogleAnswer, withAutomaticAnswers, cleanTopic, prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug, generatorResponse, startGrowthBrief, growthBriefResult, readableEmbed };
+module.exports = { growthSourceAnswers, __test: { view, reportTexts: readableTexts, aiFieldsHtml: lang => aiFields(lang) }, aiChecked, briefLanguageOf, withPerplexityAnswer, withGoogleAnswer, withAutomaticAnswers, cleanTopic, prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug, generatorResponse, startGrowthBrief, growthBriefResult, readableEmbed };

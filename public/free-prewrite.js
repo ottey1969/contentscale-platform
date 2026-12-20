@@ -1378,7 +1378,8 @@
         const pricing = result.brief.missing_information;
     if (!toGrowth && pricing?.state === 'needs_input') addText(card, 'p', window.prewritePricingHelp);
     const adjust = element('intent-adjust');
-    adjust.hidden = result.status === 'published';
+    // An existing page: everything, the AI answers too, goes to Free Growth (owner 2026-12-20); no correction form here.
+    adjust.hidden = result.status === 'published' || toGrowth;
     if (!adjust.__updatePrompt) { adjust.__draft = remember(adjust, 'cs-free-prewrite:adjust:' + (key || 'owner:'+ownerId)); wirePrompt(adjust, () => result.keyword || '', () => result.region || '', () => result.language || ''); wireFetch(adjust, () => result.keyword || '', () => result.region || '', () => result.language || ''); }
     const seedField = adjust.elements['refined-seed'];
     if (!seedField.value) seedField.value = result.keyword || '';
