@@ -88,6 +88,9 @@ test('Free Growth: while the complete brief starts, the page waits and a second 
     const again = await fetch(api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
     assert.equal(again.status, 409, 'no second brief while the first starts');
     release();
+    // The complete brief folds once it is ready (owner 2026-12-20); open it, then it must be there.
+    await p.waitForFunction(() => { const d = document.getElementById('completeBrief'); return d && !d.open; }, null, { timeout: 60000 });
+    await p.locator('#completeBrief > summary').click();
     await p.locator('#cbReadable h3').first().waitFor({ timeout: 60000 });
     assert.equal(generated.length, 1);
     assert.equal((await (await fetch(api)).json()).remaining, 2, 'one brief used');

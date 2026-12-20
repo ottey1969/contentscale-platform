@@ -48,6 +48,13 @@ test('Free Growth: the result is one complete brief, made for the checked page, 
       preserve_sections: ['The AI Citations Tracker'],
       competitor_table: [{ rank: 1, domain: 'creator-a.example', page_title: 'How to scale content creation', exact_url: 'https://creator-a.example/scale-content/', what_they_have: 'A content calendar', the_gap: 'No quality review', what_to_add: 'A review step' }],
       ai_systems_analysis: { claude: { checked: true, answer_summary: 'Claude names briefs, brand voice and human review.', domain_citations: ['developers.google.com'], citation_sources: [{ source_name: 'Google Search Central', exact_url: 'https://developers.google.com/search/docs/essentials/spam-policies' }], citation_needs: ['A definition of scaled content abuse and how your process avoids it'] } },
+      // Two AI systems with points (owner 2026-12-20: the AI table with "on our page").
+      ai_answer_merge: { checked: 2, engines: [
+        { engine: 'perplexity', label: 'Perplexity', checked: true, shape: 'list', items: 3, words: 120, sources: 1, urls: ['https://source.example/guide'] },
+        { engine: 'claude', label: 'Claude', checked: true, shape: 'prose', items: 0, words: 90, sources: 0, urls: [] }],
+        points: [
+          { point: 'A brief and a human check keep quality', h2: 'direct_answer', engines: ['perplexity', 'claude'], sources: [{ engine: 'perplexity', excerpt: 'A brief and a human check keep the quality' }] },
+          { point: 'Repurpose long guides into newsletters and social posts', h2: 'direct_answer', engines: ['perplexity'], sources: [{ engine: 'perplexity', excerpt: 'Repurpose long guides into newsletters' }] }] },
       growth_audience_check: { same_audience: false, page_audience: 'Businesses that buy SEO content', ranking_audience: 'Social media creators', why: 'Both ranking pages are written for creators.', better_queries: ['content at scale for SEO'] }
     }, context.growthContext);
     await pool.query(`UPDATE prewrite_briefs SET brief_json=$2, status='open' WHERE id=$1 AND status='generating'`, [context.id, JSON.stringify(brief)]);
@@ -79,6 +86,19 @@ test('Free Growth: the result is one complete brief, made for the checked page, 
     await p.click('#f button[type=submit]');
     await p.waitForURL(/\/free-growth\/r\//, { timeout: 30000 });
     await service.idle();
+    // Owner 2026-12-20: "ik moet in deze growth niet veel zien". First the two comparison tables; the complete brief is folded.
+    try { await p.locator('#cmpAi tbody tr').first().waitFor({ timeout: 60000 }); }
+    catch (e) { throw Error('No AI comparison. generated=' + generated.length + ' errors=' + errors.join(' | ') + ' html=' + await p.locator('#growthCompare').innerHTML().catch(() => '?')); }
+    const order = await p.evaluate(() => { const c = document.getElementById('growthCompare'), b = document.getElementById('completeBrief');
+      return !!(c && b && (c.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)); });
+    assert.ok(order, 'the comparison comes before the complete brief');
+    const aiRows = await p.locator('#cmpAi tbody tr').allInnerTexts();
+    assert.ok(aiRows.some(r => /A brief and a human check keep quality/.test(r) && /2\/2/.test(r) && /On your page/.test(r)), aiRows.join(' | '));
+    assert.ok(aiRows.some(r => /Repurpose long guides/.test(r) && /Add/.test(r) && /source\.example/.test(r)), aiRows.join(' | '));
+    assert.equal(await p.locator('#cmpAi a[href="https://source.example/guide"]').count(), 2, 'the source is a link at both points Perplexity shows');
+    assert.equal(await p.locator('#cmpGoogle').count(), 1, 'the Google table is there');
+    assert.equal(await p.locator('#completeBrief').evaluate(el => el.tagName === 'DETAILS' && !el.open), true, 'the complete brief is folded');
+    await p.locator('#completeBrief > summary').click();
     try { await p.locator('#cbReadable h3').first().waitFor({ timeout: 60000 }); }
     catch (e) { throw Error('No brief on the page. generated=' + generated.length + ' status=' + await p.locator('#cbStatus').innerText().catch(() => '?') + ' complete=' + await p.locator('#completeBrief').count() + ' errors=' + errors.join(' | ')); }
 
