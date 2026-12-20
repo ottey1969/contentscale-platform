@@ -121,7 +121,7 @@ test('the writer brief first, in writing order; the research folded; much shorte
   } finally { await browser.close(); srv.close(); }
 });
 
-test('without a checked list section: "Write the list section yourself" with the formula and steps, no AI prompt', { skip: !chromium && 'Playwright not installed', timeout: 60000 }, async () => {
+test('without a checked list section: "Write the list section yourself" with the formula, steps and a prompt to copy', { skip: !chromium && 'Playwright not installed', timeout: 60000 }, async () => {
   const srv = app().listen(0), base = 'http://127.0.0.1:' + srv.address().port;
   const browser = await chromium.launch();
   try {
@@ -132,8 +132,10 @@ test('without a checked list section: "Write the list section yourself" with the
     const recipe = box.locator('.wb-recipe');
     await recipe.locator(':scope > summary').click();
     assert.match(await recipe.innerText(), /Write the list section yourself[\s\S]*Question H2 → 1–2 sentence answer[\s\S]*open each link and confirm/);
-    assert.equal(await recipe.locator('pre, button').count(), 0);
-    assert.ok(!/Prompt for an external AI/.test(await recipe.innerText()));
+    // Owner 2026-12-20 evening: the prompt for an external AI is back, with a copy button.
+    assert.match(await recipe.innerText(), /Prompt for an external AI/);
+    assert.match(await recipe.locator('pre.wb-prompt').innerText(), /Write a list section for a web page about/);
+    assert.equal(await recipe.locator('button.wb-prompt-copy').count(), 1);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); srv.close(); }
 });
