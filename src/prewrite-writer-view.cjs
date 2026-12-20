@@ -503,18 +503,19 @@ function recipeFor(points, a, links, checked) {
     const said = arr(p.sources).filter(x => x.label && x.excerpt).slice(0, 3).map(x => '   ' + x.label + ': "' + clean(x.excerpt).slice(0, 180) + '"');
     const urls = arr(p.links).slice(0, 3).map(l => l.url);
     return [(i + 1) + '. ' + p.point + ' — shown by ' + p.count + '/' + checked + (arr(p.by).length ? ' (' + p.by.join(', ') + ')' : ''),
-      ...said, '   Link to: ' + (urls.length ? urls.join(', ') : 'no source page found: find an official page and check it yourself, or leave the point out')].join('\n');
+      ...said, '   Link to: ' + (urls.length ? urls.join(', ') : 'no source page found: omit this point')].join('\n');
   });
   const prompt = ['Write a list section for a web page about "' + (links.keyword || '') + '" in ' + (LANG_NAME[links.lang] || 'English') + '.', '',
     'Format:', '- H2: the question a searcher asks.', '- 1–2 sentences that answer it directly.',
-    '- A numbered list of ' + n + ' items, in this order. Each item: a heading of 3–8 words that starts with a verb, then 2–3 sentences in your own words with one concrete detail, then "' + r.source + ': [' + r.site + '](URL)".', '',
+    '- A numbered list of up to ' + n + ' items, in this order. Each item: a heading of 3–8 words that starts with a verb, then exactly 2–3 sentences in your own words with one concrete detail. No inline links or source labels. End each item on a separate final line with "' + r.source + ': [' + r.site + '](URL)".', '',
     'The points below come from ' + checked + ' AI systems. Combine what the AI systems say into one item per point: keep what they agree on, add the detail only one of them gives when a listed page confirms it, and leave out what no page confirms.', '',
     ...lines, '',
     'Rules:', '- Open each URL. Use only facts you find on that page; the page may be in another language, write in ' + (LANG_NAME[links.lang] || 'English') + '.',
     '- Put the pages you actually used after "' + r.source + ':". Link only to pages from these lists; never to a page from the Google top 10 (competitors).',
-    '- Write [NOT CONFIRMED] after an item only when none of the listed pages supports it; never guess.',
+    require('./prewrite-list-section.cjs').scopeRule,
+    '- Omit unsupported items and renumber the rest. If none remain, return an empty list. Never invent evidence, never guess.',
     '- Do not add numbers, prices, names or advice that are not on the pages. Do not copy sentences; write in your own words.',
-    '- End with one line per item: "1. Confirmed by <site>" or "1. NOT CONFIRMED".'].join('\n');
+    '- Return only the section. Check each sentence count and source line before answering.'].join('\n');
   return { title: r.title, formula: r.formula.replace('#', n), steps: r.steps.map(x => x.replace('#', n)), promptLabel: r.promptLabel, copy: r.copy, copied: r.copied, prompt };
 }
 
