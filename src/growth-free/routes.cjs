@@ -2162,6 +2162,8 @@ function registerFreeGrowth(app,pool,{completeBrief=null,config=freeGrowthConfig
      } else {
       input.prewriteBriefId = await prewrite.resolveGrowthSource(pool,b.prewrite_ref,input.url,input.query);
       if (!input.prewriteBriefId) return res.status(409).json({success:false,error:'The Pre-Write Brief does not match this published page and question.'});
+      // The Pre-Write AI answers come along when none were pasted here (owner 2026-12-20).
+      if (!input.aiAnswers.length) input.aiAnswers = await prewrite.growthSourceAnswers(pool,b.prewrite_ref,input.url,input.query).catch(()=>[]);
      }
     }
     return await start(res,input,{accessLabel:'admin',marketingConsent:tipsOf(b),fresh:b.fresh===true});
@@ -2190,6 +2192,8 @@ function registerFreeGrowth(app,pool,{completeBrief=null,config=freeGrowthConfig
    if(b.prewrite_ref){
     prewriteBriefId=await require('../free-prewrite.cjs').resolveGrowthSource(pool,b.prewrite_ref,v.url,query);
     if(!prewriteBriefId)return res.status(409).json({success:false,error:'The Pre-Write Brief does not match this exact page and question.'});
+    // The Pre-Write AI answers come along when none were pasted here (owner 2026-12-20).
+    if(!aiAnswers.length)aiAnswers.push(...await require('../free-prewrite.cjs').growthSourceAnswers(pool,b.prewrite_ref,v.url,query).catch(()=>[]));
    }
    const cacheEligible=!gsc&&!sitemap&&!topic&&!aiAnswers.length&&!prewriteBriefId;
    const cached=cacheEligible?await storage.recentResult(pool,{url:v.url,query,market,engineVersion:engineVersion(),accessLabel:entry.label}):null;
