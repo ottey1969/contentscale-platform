@@ -10,6 +10,16 @@
 // page does not state.
 const { contains } = require('./prewrite-passage.cjs');
 
+const scopeRule = 'Keep the exact scope of each claim. For AI Overviews, distinguish special AI files (such as llms.txt) and AI-specific markup from ordinary structured data. Never imply that ordinary structured data are useless or should be removed. Mention these only if supported and relevant.';
+
+const sentences = new Intl.Segmenter('nl', { granularity: 'sentence' });
+function validCopy(text) {
+  if (/(?:bron|source|fuente)\s*:|https?:|www\.|\[[^\]]*\]\(|<a\b/i.test(text)) return false;
+  // Avoid ambiguous blanket advice about schema. This is a wording guard, not fact checking.
+  return !(/\b(structured data|gestructureerde gegevens|gestructureerde data|datos estructurados)\b/i.test(text)
+    && /\b(geen|niet nodig|overbodig|onnodig|weglaten|verwijder|unnecessary|not needed|no|remove|useless|innecesarios|elimina)\b/i.test(text));
+}
+
 const MAX_PAGES = 12, LINKS_PER_POINT = 2, PAGE_CHARS = 7000;
 const clean = s => typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : '';
 const fold = s => clean(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[’`]/g, "'");
@@ -46,6 +56,8 @@ function prompt({ keyword, language, points, pages }) {
     + 'Return JSON only: {"h2":"the question a searcher asks","intro":"1-2 sentences that answer it, only with facts from the items",'
     + '"items":[{"heading":"3-8 words, starts with a verb","sentences":[{"text":"one sentence","source_url":"the PAGE url it comes from",'
     + '"evidence":"the exact passage from that page that supports it, copied character for character (15-300 characters)"}]}]}\n'
+    + scopeRule + '\n'
+    + 'Exactly one complete sentence per text field. No links or source labels in prose. Use source_url for the separate final line.\n'
     + '2-3 sentences per item. No numbers, prices, opening hours or business names that are not on the page you cite.\n'
     + 'The heading uses only facts that its own sentences state: no views, dishes, drinks or activities the sentences do not name.\n\n' + texts;
 }
@@ -88,13 +100,19 @@ function headingBacked(heading, text, pageText, keyword) {
   return words(heading).slice(1).filter(w => w.length >= 4 && !FILLER.has(w) && !/^\d/.test(w)).every(w => pool.has(w.slice(0, 5)));
 }
 
-function verify(proposed, { pages, points, keyword } = {}) {
+function verify(proposed, { pages, points, keyword, publication = false } = {}) {
   const read = new Map((Array.isArray(pages) ? pages : []).filter(p => p && p.url && clean(p.text)).map(p => [p.url, p.text]));
   const known = new Set([...words(keyword), ...(Array.isArray(points) ? points : []).flatMap(p => words(p.point))]);
   const out = { h2: '', intro: '', items: [], checked: { pages: read.size, kept: 0, dropped: 0 } };
   const p = proposed && typeof proposed === 'object' ? proposed : {};
   for (const item of (Array.isArray(p.items) ? p.items : []).slice(0, 12)) {
     const heading = clean(item?.heading);
+    const rows = Array.isArray(item?.sentences) ? item.sentences : [];
+    if (publication && (rows.length < 2 || rows.length > 3 || !validCopy(heading) ||
+        rows.some(s => !validCopy(clean(s?.text)) || [...sentences.segment(clean(s?.text))].length !== 1))) {
+      out.checked.dropped += rows.length;
+      continue;
+    }
     const kept = [], sources = [];
     let first = true;
     for (const s of Array.isArray(item?.sentences) ? item.sentences.slice(0, 4) : []) {
@@ -112,15 +130,16 @@ function verify(proposed, { pages, points, keyword } = {}) {
     // Live run 2026-12-19 (owner: "ja"): a heading may not promise what its item and its pages do not state ("panoramic
     // views", "sugarcane grogue"), and an item of one thin sentence (under 12 words) is left out.
     // A heading of one word ("Beantwoord", live revision 2026-12-20) says nothing: at least three words.
-    if (kept.length && words(text).length >= MIN_ITEM_WORDS && words(heading).length >= MIN_HEADING_WORDS && supported(heading, [...read.values()].join(' '), known)
+    if (kept.length >= (publication ? 2 : 1) && words(text).length >= MIN_ITEM_WORDS && words(heading).length >= MIN_HEADING_WORDS && supported(heading, [...read.values()].join(' '), known)
         && headingBacked(heading, text, sources.map(x => read.get(x.url)).join(' '), keyword)) out.items.push({ heading, text, sources });
     else if (kept.length) { out.checked.kept -= kept.length; out.checked.dropped += kept.length; }
   }
   if (!out.items.length) return out;
-  out.h2 = clean(p.h2).slice(0, 160);
+  if (publication) out.formatVersion = 2; // Preserve the Markdown of saved briefs.
+  out.h2 = publication && !validCopy(clean(p.h2)) ? '' : clean(p.h2).slice(0, 160);
   // The intro may only repeat what the kept items say: every name and number in it is in the items or the points.
   const intro = clean(p.intro), itemText = out.items.map(i => i.heading + ' ' + i.text).join(' ');
-  out.intro = intro && intro.length <= 400 && supported(intro, itemText, known) ? intro : '';
+  out.intro = (!publication || validCopy(intro)) && intro && intro.length <= 400 && supported(intro, itemText, known) ? intro : '';
   return out;
 }
 
@@ -132,9 +151,9 @@ function markdown(section, lang) {
   const lines = [];
   if (section.h2) lines.push('## ' + section.h2, '');
   if (section.intro) lines.push(section.intro, '');
-  section.items.forEach((x, i) => lines.push((i + 1) + '. **' + x.heading + '**', '   ' + x.text,
+  section.items.forEach((x, i) => lines.push((i + 1) + '. **' + x.heading + '**', '   ' + x.text + (section.formatVersion === 2 ? '  ' : ''),
     '   ' + label + ': ' + x.sources.map(s => '[' + s.site + '](' + s.url + ')').join(' · ')));
   return lines.join('\n') + '\n';
 }
 
-module.exports = { MAX_PAGES, pagesToRead, prompt, verify, markdown, copies, supported };
+module.exports = { scopeRule, MAX_PAGES, pagesToRead, prompt, verify, markdown, copies, supported };
