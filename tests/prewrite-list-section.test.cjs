@@ -118,3 +118,22 @@ test('live run 2026-12-19: a heading may not promise more than its item and page
     '"panoramic views" and "grogue" are on no page; "Climb Monte Verde" has 5 words of text');
   assert.match(L.prompt({ keyword: 'k', language: 'en', points: POINTS, pages: PAGES }), /The heading uses only facts that its own sentences state/);
 });
+
+test('FREE generated items keep two or three real sentences and one final source line', () => {
+  const url = 'https://example.org/seo', evidence = 'Ordinary structured data can describe visible content. No special AI markup is necessary.';
+  const check = (...texts) => L.verify({ items: [{ heading: 'Controleer de zichtbare tekst',
+    sentences: texts.map(text => ({ text, evidence, source_url: url })) }] },
+    { pages: [{ url, text: evidence }], keyword: 'AI Overview SEO', publication: true });
+  const a = 'Controleer of de zichtbare tekst op je pagina de inhoud goed beschrijft.';
+  const b = 'Speciale AI-markup is hiervoor niet nodig.';
+  const c = 'Gewone structured data kunnen de zichtbare inhoud beschrijven.';
+  for (const texts of [[a], [a,b,c,a], [a,b+' '+c+' '+a], [a,'Aanvullende structured data zijn niet nodig.'],
+    [a,'Je hebt geen gestructureerde gegevens nodig.'], [a,'Bron: example.org'], [a,'Lees [de bron](link).']]) {
+    assert.equal(check(...texts).items.length, 0, texts.join(' '));
+  }
+  for (const texts of [[a,b],[a,b,c]]) {
+    const md = L.markdown(check(...texts), 'nl');
+    assert.ok(md.endsWith(texts.join(' ')+'  \n   Bron: [example.org]('+url+')\n'), md);
+  }
+  assert.match(L.prompt({keyword:'SEO',language:'nl',points:[],pages:[]}), /AI-specific markup/);
+});
