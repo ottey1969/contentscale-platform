@@ -42,7 +42,8 @@ function prompt({ keyword, language, points, pages }) {
     + 'Return JSON only: {"h2":"the question a searcher asks","intro":"1-2 sentences that answer it, only with facts from the items",'
     + '"items":[{"heading":"starts with a verb","sentences":[{"text":"one sentence","source_url":"the PAGE url it comes from",'
     + '"evidence":"the exact passage from that page that supports it, copied character for character (15-300 characters)"}]}]}\n'
-    + '2-3 sentences per item. No numbers, prices, opening hours or business names that are not on the page you cite.\n\n' + texts;
+    + '2-3 sentences per item. No numbers, prices, opening hours or business names that are not on the page you cite.\n'
+    + 'The heading uses only facts that its own sentences state: no views, dishes, drinks or activities the sentences do not name.\n\n' + texts;
 }
 
 // Ten words in a row from a page is a copy (own words, owner 2026-12-18).
@@ -68,6 +69,17 @@ function supported(text, pageText, known) {
   return true;
 }
 
+const MIN_ITEM_WORDS = 12;
+const FILLER = new Set(['and', 'with', 'from', 'like', 'the', 'for', 'your', 'their', 'into', 'near', 'over', 'along', 'through', 'this', 'that',
+  'these', 'those', 'such', 'about', 'around', 'its', 'some', 'more', 'most', 'best', 'local', 'een', 'het', 'van', 'met', 'voor', 'naar', 'langs',
+  'door', 'over', 'zoals', 'del', 'los', 'las', 'con', 'para', 'por', 'una', 'unos', 'como', 'sus']);
+// Every word of a heading after its first (the verb) is in the item's text, on its source pages or in the keyword; a word
+// matches on its first five letters (beach/beaches, explore/exploring).
+function headingBacked(heading, text, pageText, keyword) {
+  const pool = new Set([...words(text), ...words(pageText), ...words(keyword)].map(w => w.slice(0, 5)));
+  return words(heading).slice(1).filter(w => w.length >= 4 && !FILLER.has(w) && !/^\d/.test(w)).every(w => pool.has(w.slice(0, 5)));
+}
+
 function verify(proposed, { pages, points, keyword } = {}) {
   const read = new Map((Array.isArray(pages) ? pages : []).filter(p => p && p.url && clean(p.text)).map(p => [p.url, p.text]));
   const known = new Set([...words(keyword), ...(Array.isArray(points) ? points : []).flatMap(p => words(p.point))]);
@@ -88,7 +100,12 @@ function verify(proposed, { pages, points, keyword } = {}) {
       out.checked.kept++; kept.push(text);
       if (!sources.some(x => x.url === url)) sources.push({ site: hostOf(url), url });
     }
-    if (kept.length && supported(heading, [...read.values()].join(' '), known)) out.items.push({ heading, text: kept.join(' '), sources });
+    const text = kept.join(' ');
+    // Live run 2026-12-19 (owner: "ja"): a heading may not promise what its item and its pages do not state ("panoramic
+    // views", "sugarcane grogue"), and an item of one thin sentence (under 12 words) is left out.
+    if (kept.length && words(text).length >= MIN_ITEM_WORDS && supported(heading, [...read.values()].join(' '), known)
+        && headingBacked(heading, text, sources.map(x => read.get(x.url)).join(' '), keyword)) out.items.push({ heading, text, sources });
+    else if (kept.length) { out.checked.kept -= kept.length; out.checked.dropped += kept.length; }
   }
   if (!out.items.length) return out;
   out.h2 = clean(p.h2).slice(0, 160);
