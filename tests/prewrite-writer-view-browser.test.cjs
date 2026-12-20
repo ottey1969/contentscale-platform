@@ -102,6 +102,11 @@ test('the writer brief first, in writing order; the research folded; much shorte
     assert.equal(await readyHead.count(), 1);
     const ready = box.locator('.wb-list-ready');
     assert.match(await ready.innerText(), /checked against the page it links to \(2 pages read\): 3 kept, 2 left out/);
+    // Owner 2026-12-20 (screenshot in Free Growth): long lines ran out of the box. The text wraps, on any page.
+    // Free Growth has no Pre-Write stylesheet, so the wrapping is set on the box itself.
+    const box2 = await ready.locator('pre').evaluate(el => ({ inline: el.style.whiteSpace, ws: getComputedStyle(el).whiteSpace, over: el.scrollWidth - el.clientWidth }));
+    assert.equal(box2.inline, 'pre-wrap', 'set on the element, so it holds in Free Growth too');
+    assert.equal(box2.ws, 'pre-wrap'); assert.ok(box2.over <= 1, 'no horizontal overflow: ' + box2.over);
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await ready.locator('button.wb-list-ready-copy').click();
     await ready.locator('button.wb-list-ready-copy', { hasText: '✓ Copied' }).waitFor({ timeout: 5000 });

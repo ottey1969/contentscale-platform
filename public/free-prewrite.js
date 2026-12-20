@@ -442,6 +442,8 @@
       head(r.title);
       addText(wrap, 'p', r.note).className = 'note';
       const pre = addText(wrap, 'pre', r.markdown); pre.className = 'wb-prompt';
+      // Long lines wrap inside the box, also in Free Growth, which has no Pre-Write stylesheet (owner 2026-12-20).
+      Object.assign(pre.style, { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '100%' });
       const btn = addText(wrap, 'button', '📋 ' + r.copy); btn.type = 'button'; btn.className = 'wb-list-ready-copy';
       btn.addEventListener('click', async () => {
         try { await navigator.clipboard.writeText(r.markdown); btn.textContent = '✓ ' + r.copied; }
