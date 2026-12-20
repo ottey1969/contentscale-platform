@@ -251,10 +251,13 @@ function ordinaryLanguage(text) {
     return tokens.map(token => /^[\p{Ll}\p{N}'’-]+[,;:]?$/u.test(token) ? fold(token).replace(/[,;:]$/, '') : '|').join(' ');
   }).join(' | ');
 }
-function competitorBrands({ serpUrls = [], aiLeads = [], competitorTable = [], ownUrl = '', aiCompanies = [], ordinaryText = '' } = {}) {
+// briefText: the brief's own sentences (live revision 2026-12-20: keyword.com was an AI source, so every sentence with
+// the ordinary word "keyword" went, and with it the H1, the SEO title and the direct answer). A word the brief itself
+// writes lowercase inside a sentence is an ordinary word there too; a brand name is written as a name or as its domain.
+function competitorBrands({ serpUrls = [], aiLeads = [], competitorTable = [], ownUrl = '', aiCompanies = [], ordinaryText = '', briefText = '' } = {}) {
   const own = siteOf(ownUrl);
   const out = new Map();
-  const ordinary = ordinaryLanguage(ordinaryText);
+  const ordinary = ordinaryLanguage([ordinaryText, briefText].filter(Boolean).join('\n'));
   const add = (name, source) => {
     const key = fold(name).replace(/[^\p{L}\p{N}]+/gu, '');
     if (key.length < 4 || GENERIC_BRANDS.has(key) || out.has(key)) return;
@@ -307,12 +310,15 @@ function stringsOf(value, skipKeys = []) {
   if (value && typeof value === 'object') return Object.entries(value).filter(([key]) => !skipKeys.includes(key)).flatMap(([, child]) => stringsOf(child, skipKeys));
   return [];
 }
+// The reader-facing text of a brief, for the ordinary-word check of the competitor names.
+const readerText = brief => READER_FIELDS.flatMap(key => stringsOf(brief && brief[key], key === 'paa_questions' ? ['q'] : [])).join('\n');
 // The reader-facing fields that name a competitor (a real Google question in paa_questions[].q stays verbatim).
 function competitorFields(brief, brands) {
   return READER_FIELDS.filter(key => stringsOf(brief && brief[key], key === 'paa_questions' ? ['q'] : []).some(text => namedCompetitors(text, brands).length));
 }
 // Starts with a link word, or has a pointing word among its first three words ("Koppel dit aan…", "Use this to…").
-const LEANS_ON_BEFORE = /^\s*(?:(?:daarom|daarnaast|daarmee|daarbij|hiermee|hierbij|ook|zo|so|also|then|así|también|además)\b|(?:[\p{L}-]+\s+){0,2}(?:dit|dat|deze|this|that|these|those|it|esto|eso|esta|este|estos|estas|ello)\b)/iu;
+// "dat/that/it/eso" only at the start: inside a sentence they are mostly a conjunction ("Zorg dat…", "Make sure that…").
+const LEANS_ON_BEFORE = /^\s*(?:(?:daarom|daarnaast|daarmee|daarbij|hiermee|hierbij|ook|zo|dat|that|it|those|eso|so|also|then|así|también|además)\b|(?:[\p{L}-]+\s+){0,2}(?:dit|deze|this|these|esto|esta|este|estos|estas|ello)\b)/iu;
 // Last resort after the model repair: remove only the sentences (and outline sections) that name a competitor.
 function scrubCompetitorSentences(brief, brands) {
   let removed = 0;
@@ -878,6 +884,6 @@ module.exports = { softenPromise, privateUrl, stems, fold, siteWideStems, compet
   serpFormats, websitePage, firstPartyOffers, offerResearch, seedResearch, intentPlan, imageBrief, publicDiscoveryUrl, readOwnPage, contentMatch, pricingEvidenceUrl, missingInformation, repairPricingDraft, alignOpening, overlappingPlan,
   prewritePublicationBlockers, metadataIssues, metadataRecommendations, gapReview, schemaAdvice, relevantInternalLinks, verifiedSourceTargets, sourceCaptureOrder, reviewSourceTargets, writerBrief, writerFilter, googleObservation, aiObservations,
   cutOff, isQuestionField, cleanPaa, sameSite, siteOf, suggestInternalLinks, linkResearch,
-  competitorBrands, namedCompetitors, competitorFields, scrubCompetitorSentences, alignH1,
+  competitorBrands, namedCompetitors, competitorFields, scrubCompetitorSentences, readerText, alignH1,
   selectIntent, zeroThinkingModel, geminiUsage
 };
