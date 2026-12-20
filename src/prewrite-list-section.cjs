@@ -44,7 +44,7 @@ function prompt({ keyword, language, points, pages }) {
     + 'Use only facts that are on the pages below. Write in your own words: never copy ten words in a row from a page.\n'
     + 'One item per point, in this order (leave a point out when no page supports it):\n' + list + '\n\n'
     + 'Return JSON only: {"h2":"the question a searcher asks","intro":"1-2 sentences that answer it, only with facts from the items",'
-    + '"items":[{"heading":"starts with a verb","sentences":[{"text":"one sentence","source_url":"the PAGE url it comes from",'
+    + '"items":[{"heading":"3-8 words, starts with a verb","sentences":[{"text":"one sentence","source_url":"the PAGE url it comes from",'
     + '"evidence":"the exact passage from that page that supports it, copied character for character (15-300 characters)"}]}]}\n'
     + '2-3 sentences per item. No numbers, prices, opening hours or business names that are not on the page you cite.\n'
     + 'The heading uses only facts that its own sentences state: no views, dishes, drinks or activities the sentences do not name.\n\n' + texts;
@@ -68,12 +68,16 @@ function supported(text, pageText, known) {
     if (!/^\p{Lu}/u.test(raw) || /[.!?:]$/.test(tokens[i - 1])) continue;
     const w = fold(raw);
     if (w.length < 3) continue;
+    // A compound that starts with an abbreviation ("AI-systemen" in a Dutch sentence, live revision 2026-12-20) names the
+    // abbreviation, not a business: it is enough that the abbreviation is on the page or in the points.
+    const abbr = /^(\p{Lu}{2,})-\p{Ll}/u.exec(raw);
+    if (abbr && (page.includes(' ' + fold(abbr[1]) + ' ') || known.has(fold(abbr[1])))) continue;
     if (!page.includes(' ' + w + ' ') && !known.has(w)) return false;
   }
   return true;
 }
 
-const MIN_ITEM_WORDS = 12;
+const MIN_ITEM_WORDS = 12, MIN_HEADING_WORDS = 3;
 const FILLER = new Set(['and', 'with', 'from', 'like', 'the', 'for', 'your', 'their', 'into', 'near', 'over', 'along', 'through', 'this', 'that',
   'these', 'those', 'such', 'about', 'around', 'its', 'some', 'more', 'most', 'best', 'local', 'een', 'het', 'van', 'met', 'voor', 'naar', 'langs',
   'door', 'over', 'zoals', 'del', 'los', 'las', 'con', 'para', 'por', 'una', 'unos', 'como', 'sus']);
@@ -107,7 +111,8 @@ function verify(proposed, { pages, points, keyword } = {}) {
     const text = kept.join(' ');
     // Live run 2026-12-19 (owner: "ja"): a heading may not promise what its item and its pages do not state ("panoramic
     // views", "sugarcane grogue"), and an item of one thin sentence (under 12 words) is left out.
-    if (kept.length && words(text).length >= MIN_ITEM_WORDS && supported(heading, [...read.values()].join(' '), known)
+    // A heading of one word ("Beantwoord", live revision 2026-12-20) says nothing: at least three words.
+    if (kept.length && words(text).length >= MIN_ITEM_WORDS && words(heading).length >= MIN_HEADING_WORDS && supported(heading, [...read.values()].join(' '), known)
         && headingBacked(heading, text, sources.map(x => read.get(x.url)).join(' '), keyword)) out.items.push({ heading, text, sources });
     else if (kept.length) { out.checked.kept -= kept.length; out.checked.dropped += kept.length; }
   }

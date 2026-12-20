@@ -99,3 +99,43 @@ test('6. researched facts only with a source page: the model\'s own summaries wi
   assert.deepEqual(v.facts.map(f => f.status), ['verified']);
   assert.ok(!v.facts.some(f => /Kern van AI Overview/.test(f.text)));
 });
+
+// Revision of the same brief (owner 2026-12-20, after #837): "niet geslaagd" — no H1, no SEO title, no direct answer.
+// The competitor scrub removed 35 sentences: keyword.com was one of the AI sources, so the ordinary word "keyword" counted
+// as a competitor name (15 times in the research fields, 0 left in the reader text). A domain whose name the brief itself
+// uses as an ordinary word (lowercase, inside a sentence) only counts when written as the domain, as for the research text.
+test('7. keyword.com among the sources: "keyword" in the brief\'s own sentences is an ordinary word, Semrush still a name', () => {
+  const briefText = 'Begin met keyword research en zoek welke vragen mensen stellen. Gebruik het keyword in de eerste zin.';
+  const brands = Q.competitorBrands({ aiLeads: ['https://keyword.com/blog/x', 'https://www.semrush.com/blog/'], ordinaryText: 'Dit is een pagina zonder dat woord.', briefText });
+  const brief = { meta_package: { h1: 'AI Overview-optimalisatie: van keyword naar citatie', seo_title: 'AI Overview-optimalisatie: van keyword naar citatie' },
+    opening_passage: { direct_answer: 'Begin bij de vraag achter het keyword. Semrush toont de zoekvolumes. Gebruik dit om te prioriteren.' } };
+  Q.scrubCompetitorSentences(brief, brands);
+  assert.equal(brief.meta_package.h1, 'AI Overview-optimalisatie: van keyword naar citatie');
+  assert.equal(brief.opening_passage.direct_answer, 'Begin bij de vraag achter het keyword.', 'Semrush goes, and "Gebruik dit" leans on it');
+  assert.deepEqual(Q.namedCompetitors('Kijk op keyword.com.', brands), ['keyword'], 'written as the domain it is still the site');
+  // The generator gives the brief's own text to the scrub's brand list.
+  const src = require('node:fs').readFileSync(require.resolve('../src/index.js'), 'utf8');
+  assert.match(src, /competitorBrands\(\{serpUrls,aiLeads:_pwbAiSourceLeads,competitorTable:brief\.competitor_table\|\|\[\][^}]*briefText:/);
+});
+
+test('8. "Zorg dat…" after a removed sentence is not a back-reference; "Dat helpt…" is', () => {
+  const brands = [{ name: 'semrush', re: /semrush/ }];
+  const b = { ai_answer: { direct_answer: 'Semrush meet dit. Zorg dat elke sectie een direct antwoord geeft. Dat helpt AI-systemen.' } };
+  Q.scrubCompetitorSentences(b, brands);
+  assert.equal(b.ai_answer.direct_answer, 'Zorg dat elke sectie een direct antwoord geeft. Dat helpt AI-systemen.');
+  const c = { ai_answer: { direct_answer: 'Semrush meet dit. Dat helpt AI-systemen.' } };
+  Q.scrubCompetitorSentences(c, brands);
+  assert.equal(c.ai_answer.direct_answer, '');
+});
+
+test('9. a list item needs a heading of at least three words ("Beantwoord" alone is no heading)', () => {
+  const page = 'Place the answer to the main question at the start of the page or section so it can be extracted easily by AI systems and search engines.';
+  const s = { text: 'Plaats het antwoord op de hoofdvraag aan het begin van de pagina, zodat AI-systemen en zoekmachines het makkelijk kunnen overnemen.', source_url: LINKS[0].url, evidence: 'Place the answer to the main question at the start of the page' };
+  const one = LS.verify({ h2: 'Vraag?', items: [{ heading: 'Beantwoord', sentences: [s] }] }, { pages: [{ url: LINKS[0].url, text: page }], points: [], keyword: 'AI Overview' });
+  assert.equal(one.items.length, 0);
+  const three = LS.verify({ h2: 'Vraag?', items: [{ heading: 'Plaats het antwoord aan het begin', sentences: [s] }] }, { pages: [{ url: LINKS[0].url, text: page }], points: [], keyword: 'AI Overview' });
+  // "AI-systemen" in a Dutch sentence from an English page: the abbreviation AI is on the page, the Dutch word after it
+  // cannot be (it is not a name). Before, such a sentence was dropped as an unknown name.
+  assert.equal(three.items.length, 1, JSON.stringify(three.checked));
+  assert.match(LS.prompt({ keyword: 'x', language: 'nl', points: [], pages: [] }), /heading.*3-8 words/i);
+});
