@@ -56,12 +56,16 @@ test('competitor names never reach the writer text; their pages only as research
   assert.match(text, /Google #1 \(https:\/\/www\.tripguide\.example\/mindelo\/, Research only\)/);
 });
 
-test('facts and quotes: a source page or "needs verification"; empty facts dropped; placed in an H2', () => {
+// Owner 2026-12-20 ("brief bekijken en problemen oplossen", after the list that said the unsourced facts do not belong
+// there) and AGENTS.md "No invented data … without one it is left out": a fact without a source page is no longer shown
+// as "needs verification"; it is left out of the researched facts.
+test('facts and quotes: only with a source page; without one left out; empty facts dropped; placed in an H2', () => {
   const v = view.build(BRIEF);
   const byText = Object.fromEntries(v.facts.map(f => [f.text, f]));
   assert.equal(byText['“Morna is the soul of Cape Verde.” — Cesária Évora'].status, 'verified');
   assert.equal(byText['Ferry to Santo Antão: about 1 hour'].status, 'verified');
-  assert.equal(byText['Population: 70,000'].status, 'needs_verification');
+  assert.equal(byText['Population: 70,000'], undefined, 'a number without a source page is not a researched fact');
+  assert.ok(v.facts.every(f => f.status === 'verified'));
   assert.ok(!v.facts.some(f => /Empty/.test(f.text)));
   assert.equal(byText['“Morna is the soul of Cape Verde.” — Cesária Évora'].place, 'Live morna music in Mindelo');
 });

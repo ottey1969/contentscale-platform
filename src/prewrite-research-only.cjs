@@ -53,8 +53,23 @@ const NO_SELL = {
 };
 const serpCount = b => { const p = b.intent_plan || {}; return shopSerp(b) && p.serp_pages_seen ? SERP_COUNT[langOf(b)](p.serp_shop_pages, p.serp_pages_seen) + ' ' : ''; };
 
-function researchOnlyAdvice(b) {
+// Live brief 2026-12-20: serpPlacement ran before brief.language was set, so a Dutch report got the English notice.
+// The caller's language is used when the brief has none yet.
+function withLanguage(b, language) {
+  if (b && typeof b === 'object' && !b.language && language) b.language = String(language).toLowerCase().slice(0, 5);
+  return b;
+}
+// A brief saved before that fix: the English (or other-language) internal-links notice in the report's language.
+function localizeLinkNotice(b, lang) {
+  const internal = b && b.link_research && b.link_research.internal;
+  if (!internal || typeof internal.reason !== 'string') return b;
+  const l = ['en', 'nl', 'es'].includes(String(lang || '').slice(0, 2)) ? String(lang).slice(0, 2) : langOf(b);
+  if (Object.values(ADVICE).some(t => t.links === internal.reason.trim())) internal.reason = ADVICE[l].links;
+  return b;
+}
+function researchOnlyAdvice(b, language) {
   if (!b || typeof b !== 'object' || !b.research_only) return b;
+  withLanguage(b, language);
   const t = ADVICE[langOf(b)];
   const internal = b.link_research && b.link_research.internal;
   if (internal && typeof internal === 'object' && !(Number(internal.targets_selected) > 0) && !(Array.isArray(b.internal_link_targets) && b.internal_link_targets.length)) internal.reason = t.links;
@@ -71,8 +86,9 @@ function researchOnlyAdvice(b) {
   return b;
 }
 // With a website: a new page among shops becomes the category page; expanding an existing page stays as it is.
-function serpPlacement(b) {
+function serpPlacement(b, language) {
   if (!b || typeof b !== 'object') return b;
+  withLanguage(b, language);
   if (b.research_only) return researchOnlyAdvice(b);
   const d = b.content_decision || {};
   if (!shopSerp(b) || String(d.recommended_treatment || '').toUpperCase() !== 'CREATE_NEW_PAGE' || d.placement === 'CATEGORY_PAGE_FIRST') return b;
@@ -198,4 +214,4 @@ function localizeReport(b) {
   return b;
 }
 
-module.exports = { researchOnlyAdvice, serpPlacement, serpFormatPrompt, researchInstructions, localizeReport, buyingIntent };
+module.exports = { localizeLinkNotice, researchOnlyAdvice, serpPlacement, serpFormatPrompt, researchInstructions, localizeReport, buyingIntent };

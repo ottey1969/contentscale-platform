@@ -84,7 +84,9 @@ test('Generator: the list section reads the "Link to" pages with the brief reade
 test('live run 2026-12-19: a video is never read as a source page; the next link of the point is read instead', () => {
   const pts = [{ point: 'Laginha Beach', links: [{ url: 'https://www.youtube.com/watch?v=dnpx8ES8l38' }, { url: 'https://visitcapverde.example/sv/' }, { url: 'https://voja.example/m/' }] },
     { point: 'Monte Verde', links: [{ url: 'https://youtu.be/abc' }, { url: 'https://vimeo.com/1' }, { url: 'https://wimup.example/m' }] }];
-  assert.deepEqual(L.pagesToRead(pts), ['https://visitcapverde.example/sv/', 'https://voja.example/m/', 'https://wimup.example/m']);
+  // Since 2026-12-20 the pages are taken in rounds (each point its first page, then its second), so the order changed;
+  // the videos are still never read.
+  assert.deepEqual(L.pagesToRead(pts), ['https://visitcapverde.example/sv/', 'https://wimup.example/m', 'https://voja.example/m/']);
 });
 
 test('live run 2026-12-19: when the first sentence of an item fails, the item is left out ("related to her life" stood alone)', () => {
