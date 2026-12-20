@@ -483,3 +483,18 @@ test('no combined AI text anywhere: no place, no sources (owner 2026-12-20, "waa
     assert.ok(v.ai.points.length === 1 && v.ai.points[0].links.length === 1, 'the points and their sources stay');
   }
 });
+
+test('Audit: five excerpts, localized prompt and retry only missing points', () => {
+  const engines = ['google','chatgpt','claude','perplexity','copilot'];
+  const sources = engines.map(engine=>({engine,excerpt:'Passage '+engine+' '+ 'x'.repeat(181)+' einde'}));
+  const ai_answer_merge = {checked:5,engines:engines.map(engine=>({engine,checked:true,urls:['https://example.org']})),
+    points:['Eerste onderwerp','Tweede onderwerp'].map(point=>({point,engines,sources}))};
+  for(const [language,start] of [['nl','Schrijf'],['es','Escribe'],['en','Write']]){
+    const ai = view.build({...BRIEF,language,ai_answer_merge,list_section:{checked:{missing:[2]},items:[{heading:'Titel',text:'Tekst.',sources:[]}]}},{language}).ai;
+    assert.ok(ai.ready && ai.recipe);
+    assert.ok(ai.recipe.prompt.startsWith(start));
+    assert.equal(ai.recipe.prompt.split(' einde').length,6);
+    assert.ok(ai.recipe.prompt.includes('Tweede onderwerp'));
+    assert.ok(!ai.recipe.prompt.includes('Eerste onderwerp'));
+  }
+});

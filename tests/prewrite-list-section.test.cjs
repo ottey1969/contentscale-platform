@@ -137,3 +137,29 @@ test('FREE generated items keep two or three real sentences and one final source
   }
   assert.match(L.prompt({keyword:'SEO',language:'nl',points:[],pages:[]}), /AI-specific markup/);
 });
+
+test('Audit: compare numbers with the cited passage, preserving units, currency and polarity', () => {
+  for (const [claim, evidence] of [['5','15'],['5','5.5'],['€5','$5'],['5%','5 dagen'],['5 kg','5 km'],
+    ['Je moet altijd een speciaal bestand aanmaken.', 'Een speciaal bestand is niet verplicht.']]) {
+    assert.equal(L.grounded(claim, evidence), false, claim);
+  }
+  assert.equal(L.grounded('Het kost €5,50.', 'It costs €5.50.'), true);
+});
+test('Audit: only keep explicitly approved point IDs and expose gaps', async () => {
+  const url = 'https://example.org', evidence = 'De pagina heeft een duidelijke titel en goed leesbare tekst.';
+  const points = ['Titel','Inhoud','Links'].map(point => ({point}));
+  const item = {heading:'Controleer de duidelijke titel', sentences:['Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'].map(text=>({text,evidence,source_url:url}))};
+  const options = {keyword:'titel',pages:[{url,text:evidence}],points,publication:true};
+  const draft = {items:[{...item,point_id:2},{...item,point_id:1}]};
+  const review = await L.review(draft,options,async prompt=>{
+    assert.ok(prompt.includes(evidence));
+    return {approved:[2]};
+  });
+  const result = L.verify(review,options);
+  assert.equal(result.items.length,1);
+  assert.deepEqual(result.checked.missing,[1,3]);
+  for (const response of [null,{}, {approved:['2']}]) {
+    const failed = await L.review(draft,options,async()=>response);
+    assert.equal(L.verify(failed,options).items.length,0);
+  }
+});
