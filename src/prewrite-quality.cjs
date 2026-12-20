@@ -311,13 +311,22 @@ function stringsOf(value, skipKeys = []) {
 function competitorFields(brief, brands) {
   return READER_FIELDS.filter(key => stringsOf(brief && brief[key], key === 'paa_questions' ? ['q'] : []).some(text => namedCompetitors(text, brands).length));
 }
+// Starts with a link word, or has a pointing word among its first three words ("Koppel dit aan…", "Use this to…").
+const LEANS_ON_BEFORE = /^\s*(?:(?:daarom|daarnaast|daarmee|daarbij|hiermee|hierbij|ook|zo|so|also|then|así|también|además)\b|(?:[\p{L}-]+\s+){0,2}(?:dit|dat|deze|this|that|these|those|it|esto|eso|esta|este|estos|estas|ello)\b)/iu;
 // Last resort after the model repair: remove only the sentences (and outline sections) that name a competitor.
 function scrubCompetitorSentences(brief, brands) {
   let removed = 0;
   const clean = text => {
     if (!namedCompetitors(text, brands).length) return text;
     const parts = String(text).split(/(?<=[.!?])\s+/u);
-    const kept = parts.filter(part => !namedCompetitors(part, brands).length);
+    // A sentence that leans on the one removed before it ("Koppel dit aan…", "This also…") goes with it (live brief
+    // 2026-12-20: an FAQ answer was left as "Koppel dit aan organisch verkeer en conversies.").
+    const kept = [];
+    let dropped = false;
+    for (const part of parts) {
+      dropped = namedCompetitors(part, brands).length > 0 || (dropped && LEANS_ON_BEFORE.test(part));
+      if (!dropped) kept.push(part);
+    }
     removed += parts.length - kept.length;
     return kept.join(' ').trim();
   };

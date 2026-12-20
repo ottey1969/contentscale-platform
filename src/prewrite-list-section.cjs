@@ -19,24 +19,28 @@ const hostOf = url => { try { return new URL(url).hostname.replace(/^www\./, '')
 // A video has no text to check a sentence against (live run 2026-12-19: a YouTube link took a slot at every point, so
 // Monte Verde and the carnival were never read): it is skipped and the next link of the point is read instead.
 const VIDEO = /^https?:\/\/(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be|vimeo\.com|tiktok\.com|dailymotion\.com)\//i;
+// Live brief 2026-12-20 ("AI Overview optimalisatie", 1 item where 8 were asked): every point listed the same top links,
+// so two links per point gave the same 5 pages. Now in rounds: each point first gets its own first page not read yet,
+// then its second, so the pages spread over the points, up to MAX_PAGES.
 function pagesToRead(points) {
+  const lists = (Array.isArray(points) ? points : []).map(p => (Array.isArray(p?.links) ? p.links : [])
+    .map(l => l && l.url).filter(u => u && /^https?:\/\//i.test(u) && !VIDEO.test(u)));
   const out = [];
-  for (const p of Array.isArray(points) ? points : []) {
-    let taken = 0;
-    for (const l of Array.isArray(p?.links) ? p.links : []) {
-      if (taken === LINKS_PER_POINT) break;
-      if (!l?.url || !/^https?:\/\//i.test(l.url) || VIDEO.test(l.url)) continue;
-      taken++;
-      if (!out.includes(l.url)) out.push(l.url);
+  for (let round = 0; round < LINKS_PER_POINT; round++) {
+    for (const links of lists) {
+      if (out.length === MAX_PAGES) return out;
+      const next = links.find(u => !out.includes(u));
+      if (next) out.push(next);
     }
   }
-  return out.slice(0, MAX_PAGES);
+  return out;
 }
 
 function prompt({ keyword, language, points, pages }) {
   const list = (Array.isArray(points) ? points : []).map((p, i) => (i + 1) + '. ' + clean(p.point)).join('\n');
   const texts = (Array.isArray(pages) ? pages : []).map(p => 'PAGE ' + p.url + '\n' + clean(p.text).slice(0, PAGE_CHARS)).join('\n\n');
-  return 'Write a list section for a web page about "' + clean(keyword) + '" in language "' + clean(language || 'en') + '".\n'
+  return 'Write a list section for a web page about "' + clean(keyword) + '": headings and sentences in language "' + clean(language || 'en') + '".\n'
+    + 'The pages may be in another language. The "evidence" is always copied from the page in the page\'s own language, exactly as it is there, never translated; only "heading" and "text" are written in language "' + clean(language || 'en') + '".\n'
     + 'Use only facts that are on the pages below. Write in your own words: never copy ten words in a row from a page.\n'
     + 'One item per point, in this order (leave a point out when no page supports it):\n' + list + '\n\n'
     + 'Return JSON only: {"h2":"the question a searcher asks","intro":"1-2 sentences that answer it, only with facts from the items",'
@@ -115,13 +119,16 @@ function verify(proposed, { pages, points, keyword } = {}) {
   return out;
 }
 
-function markdown(section) {
+// "Source:" in the report's language (live brief 2026-12-20: "Source:" inside a Dutch section).
+const SOURCE_LABEL = { en: 'Source', nl: 'Bron', es: 'Fuente' };
+function markdown(section, lang) {
   if (!section || !Array.isArray(section.items) || !section.items.length) return '';
+  const label = SOURCE_LABEL[String(lang || '').slice(0, 2).toLowerCase()] || SOURCE_LABEL.en;
   const lines = [];
   if (section.h2) lines.push('## ' + section.h2, '');
   if (section.intro) lines.push(section.intro, '');
   section.items.forEach((x, i) => lines.push((i + 1) + '. **' + x.heading + '**', '   ' + x.text,
-    '   Source: ' + x.sources.map(s => '[' + s.site + '](' + s.url + ')').join(' · ')));
+    '   ' + label + ': ' + x.sources.map(s => '[' + s.site + '](' + s.url + ')').join(' · ')));
   return lines.join('\n') + '\n';
 }
 
