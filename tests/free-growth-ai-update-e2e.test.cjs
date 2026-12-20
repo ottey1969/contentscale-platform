@@ -14,7 +14,7 @@ const local = /^postgres(?:ql)?:\/\/[^@]+@(?:127\.0\.0\.1|localhost)(?::\d+)?\//
 let pg = null, chromium = null; try { pg = require('pg'); } catch (e) {} try { ({ chromium } = require('playwright')); } catch (e) {}
 const skip = !local ? 'set PREWRITE_E2E_DATABASE_URL to a local, disposable PostgreSQL' : !pg ? 'pg not installed' : !chromium && 'Playwright not installed';
 
-const URL_ = 'https://contentscale-test.example/';
+const URL_ = 'https://contentscale-update-test.example/'; // its own page: a check of the same page and question is a cached result
 const ownHtml = '<html><head><title>Content at scale | ContentScale</title></head><body><h1>Content at scale for SEO and AI answers</h1>' +
   '<h2>What is content at scale?</h2><p>Content at scale means publishing more useful pages without losing quality, with a brief for every page and a human check before anything goes live on your site.</p>' +
   '<h2>The AI Citations Tracker</h2><p>The tracker asks AI systems the questions your customers ask and records which pages they cite, so you can see where your site is missing from the answers.</p></body></html>';
