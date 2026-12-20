@@ -348,8 +348,10 @@ test('"Link the original sources": every AI point lists the pages to link to, on
   assert.deepEqual(view.build(b, { language: 'en' }).ai.points[0].links.map(x => x.url), ['https://en.wikivoyage.org/wiki/Mindelo']);
 });
 
-test('"Write the list section yourself": the formula and the steps, without a prompt for an external AI (owner 2026-12-20)', () => {
-  // Owner 2026-12-19: "geef me een formule die er kan staan"; 2026-12-20: "zonder ai prompt".
+test('"Write the list section yourself": the formula, the steps and a prompt for an external AI that combines the systems (owner 2026-12-20)', () => {
+  // Owner 2026-12-19: "geef me een formule die er kan staan"; 2026-12-20 morning: "zonder ai prompt"; 2026-12-20 evening,
+  // after the live brief "AI Overview optimalisatie": "ik moet voor externe ai hier een prompt hebben om de ai verschillen
+  // te schrijven onder het mom schrijf het zelf". The prompt is back, with which systems show each point.
   const merge = require('../src/prewrite-ai-merge.cjs');
   const o = (engine, a, urls) => ({ engine, checked: true, validation_status: 'valid', answer_excerpt: a, source_urls: urls || [] });
   const P = 'Top things to do:\n1. Swim at Laginha Beach in the afternoon.\n2. Hear live morna music in the bars.\n3. Walk up Monte Verde.';
@@ -363,14 +365,24 @@ test('"Write the list section yourself": the formula and the steps, without a pr
   assert.match(r.formula, /Question H2 → 1–2 sentence answer → 2 numbered items → each item: verb heading \+ 2–3 sentences \+ source link\./);
   assert.ok(r.steps.some(s => /open each link and confirm/.test(s)), 'the check before publishing is a step');
   assert.ok(r.steps.some(s => /Google top 10/.test(s)), 'never a competitor');
-  assert.equal(r.prompt, undefined, 'owner 2026-12-20: "zonder ai prompt"');
-  assert.ok(!('promptLabel' in r) && !('copy' in r), 'no prompt label and no copy button');
+  assert.equal(r.promptLabel, 'Prompt for an external AI (ChatGPT, Gemini, Claude)');
+  assert.equal(r.copy, 'Copy prompt');
+  assert.match(r.prompt, /^Write a list section for a web page about ".+" in English\./);
+  assert.match(r.prompt, /1\. Laginha Beach — shown by 1\/1 \(Perplexity\)/, 'how many systems show the point, and which');
+  assert.match(r.prompt, /https:\/\/en\.wikivoyage\.org\/wiki\/Mindelo(?!\?utm)/, 'the links to use, without tracking');
+  assert.match(r.prompt, /Combine what the AI systems say/);
+  assert.match(r.prompt, /"Source: \[site name\]\(URL\)"/);
+  assert.match(r.prompt, /never guess/);
+  assert.match(r.prompt, /Google top 10|competitor/i);
+  const nlRecipe = view.build({ ...b, language: 'nl' }, { language: 'nl' }).ai.recipe;
+  assert.match(nlRecipe.prompt, / in Dutch\./); assert.match(nlRecipe.prompt, /"Bron: \[sitenaam\]\(URL\)"/);
+  assert.equal(nlRecipe.promptLabel, 'Prompt voor een externe AI (ChatGPT, Gemini, Claude)');
   // Dutch report: the recipe in Dutch.
   const nl = view.build({ ...b, language: 'nl' }, { language: 'nl' }).ai.recipe;
   assert.equal(nl.title, 'Schrijf de lijst zelf');
   const txt = view.text(view.build(b, { language: 'en' }));
   assert.ok(txt.includes('Write the list section yourself'), 'the recipe in the copy text');
-  assert.ok(!txt.includes('Prompt for an external AI') && !txt.includes('Write a list section for a web page about'), 'no prompt in the copy text');
+  assert.ok(txt.includes('Prompt for an external AI') && txt.includes('Write a list section for a web page about'), 'the prompt in the copy text too (owner 2026-12-20 evening)');
   assert.equal(view.build(BRIEF, { language: 'en' }).ai, null, 'no AI answers: no recipe');
 });
 

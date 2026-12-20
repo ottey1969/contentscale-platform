@@ -399,6 +399,17 @@
         addText(wrap, 'summary', r.title);
         addText(wrap, 'p', r.formula).className = 'wb-formula';
         const ol = document.createElement('ol'); for (const x of r.steps) addText(ol, 'li', x); wrap.append(ol);
+        // The prompt for an external AI, filled with the points, what each system said and the links (owner 2026-12-20 evening).
+        if (r.prompt) {
+          const head = addText(wrap, 'p', ''); addText(head, 'strong', r.promptLabel);
+          const pre = addText(wrap, 'pre', r.prompt); pre.className = 'wb-prompt';
+          Object.assign(pre.style, { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '100%' });
+          const btn = addText(wrap, 'button', '📋 ' + r.copy); btn.type = 'button'; btn.className = 'wb-prompt-copy';
+          btn.addEventListener('click', async () => {
+            try { await navigator.clipboard.writeText(r.prompt); btn.textContent = '✓ ' + r.copied; }
+            catch { const range = document.createRange(); range.selectNodeContents(pre); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range); btn.textContent = 'Ctrl+C'; }
+          });
+        }
         box.append(wrap);
       }
       // Per point (owner 2026-12-19): first the pages to link to, once each with who cited them, then what each system said.
