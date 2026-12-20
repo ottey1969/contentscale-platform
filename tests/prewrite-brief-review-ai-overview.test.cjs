@@ -139,3 +139,23 @@ test('9. a list item needs a heading of at least three words ("Beantwoord" alone
   assert.equal(three.items.length, 1, JSON.stringify(three.checked));
   assert.match(LS.prompt({ keyword: 'x', language: 'nl', points: [], pages: [] }), /heading.*3-8 words/i);
 });
+
+// Second live revision (owner 2026-12-20, after #838): again "niet geslaagd", 20 sentences removed. An AI system cited
+// developers.google.cn (Google Search Central's China mirror); google.cn was no official source, so "google" became a
+// competitor name and every sentence with "Google" went, the H1 too. The list section had 0 sentences from 9 pages:
+// 3000 output tokens were too few once more pages were read, so the JSON was cut off.
+test('10. Google on a country domain is the official vendor, never a competitor name', () => {
+  const { isOfficial } = require('../src/prewrite-competitor-links.cjs');
+  for (const u of ['https://developers.google.cn/search/docs/appearance/ai-features', 'https://www.google.nl/search?q=x', 'https://www.google.co.uk/', 'https://www.bing.co.uk/'])
+    assert.equal(isOfficial(u), true, u);
+  const brands = Q.competitorBrands({ aiLeads: ['https://developers.google.cn/search/docs/x', 'https://www.semrush.com/blog/'], serpUrls: ['https://googleanalyticsguide.example/x'] });
+  assert.deepEqual(Q.namedCompetitors('AI Overview-optimalisatie: zo citeert Google je pagina', brands), []);
+  assert.deepEqual(Q.namedCompetitors('Semrush meet het.', brands), ['semrush']);
+});
+
+test('11. the list section has room for every item: enough output tokens for 8 items with passages', () => {
+  const src = require('node:fs').readFileSync(require.resolve('../src/index.js'), 'utf8');
+  const call = src.slice(src.indexOf('_lsRes=await callGeminiWithFallback'), src.indexOf('_lsRes=await callGeminiWithFallback') + 400);
+  const n = Number((/maxOutputTokens:(\d+)/.exec(call) || [])[1]);
+  assert.ok(n >= 8000, 'maxOutputTokens ' + n);
+});
