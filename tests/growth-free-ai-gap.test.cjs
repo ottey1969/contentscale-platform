@@ -69,3 +69,22 @@ test('facts are detected in visible text only',()=>{
  assert.ok(gap.factsOf('<p>We arrive within 45 minutes.</p>').response_time);
  assert.ok(gap.factsOf('<ol><li>a</li><li>b</li><li>c</li></ol>').process);
 });
+
+// Owner 2026-12-20 ("kijk ook even naar wat je van de research vindt"): Claude cited slashdot.org/software/p/Content-at-Scale/,
+// the listing of a software product that is called like the search term. Its price ($99/$249/$599) and "Overview of Content
+// at Scale software platform" were advised as missing on the page. That page is about another product, not about the topic:
+// it stays listed as cited, but is not compared.
+test('a product listing named like the search term is listed as cited but not compared',async()=>{
+ const own='https://contentscale.example/content-at-scale/',dir='https://softdir.example/software/p/Content-at-Scale/',dam='https://dam.example/glossary/content-at-scale';
+ const html={[own]:'<html><body><h1>Content at scale</h1><h2>What is content at scale?</h2>'+para('Content at scale means publishing many useful pages with a brief and a review.')+'</body></html>',
+  [dir]:'<html><body><h1>Content at Scale</h1><h2>Content at Scale Description</h2>'+para('Content at Scale is a platform for SEO writers to produce articles fast.')+
+   '<h2>Content at Scale Pricing</h2>'+para('Starter $99, Growth $249 or Pro $599 a month after the free trial.')+'</body></html>',
+  [dam]:'<html><body><h1>Content at scale</h1><h2>Tools you need for content at scale</h2>'+para('A digital asset management system keeps every file findable for the team.')+'</body></html>'};
+ const fh=async u=>{if(!html[u])throw Error('unreachable');return {html:html[u]}};
+ const g=await gap.buildAiGap({answers:[{engine:'claude',parsed:parsed([dir,dam])}],pageUrl:own,query:'content at scale',engines:ai.ENGINES,fetchHtml:fh});
+ const d=g.pages.find(p=>p.site==='softdir.example');
+ assert.equal(d.read,false);assert.equal(d.status,'A product called like the search term, not compared');
+ assert.ok(!g.missing_facts.some(f=>f.sites.includes('softdir.example')),'no price from another product');
+ assert.ok(!g.missing_topics.some(t=>t.sites.includes('softdir.example')),'no topics from another product');
+ assert.ok(g.missing_topics.some(t=>t.sites.includes('dam.example')),'the topic page is still compared');
+});

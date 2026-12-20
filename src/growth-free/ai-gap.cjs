@@ -56,6 +56,16 @@ function citedPages(answers,pageUrl,query){
 }
 const answersFingerprint=(answers,pageUrl,query)=>citedPages(answers,pageUrl,query).map(p=>p.url+'|'+[...p.engines].sort().join(',')).join('\n');
 
+// A page about a product that is called like the search term (a software listing, its review or price page) is about
+// another product, not about the topic: listed as cited, never compared (owner 2026-12-20, slashdot "Content at Scale").
+const PRODUCT_PATH=/\/(software|products?|apps?|tools?|reviews?|pricing|alternatives|vendors?)\//i;
+const PRODUCT_HEADING=/^(description|reviews?|pricing|prices|alternatives|features|pros and cons|overview|ratings?)$/i;
+function namedProduct(url,headings,query){
+ const term=String(query||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();if(term.split(' ').length<2)return false;
+ let path='';try{path=decodeURIComponent(new URL(url).pathname).toLowerCase().replace(/[^\p{L}\p{N}/]+/gu,' ')}catch{return false}
+ if(PRODUCT_PATH.test(new URL(url).pathname)&&path.includes(term))return true;
+ return headings.some(h=>{const t=String(h||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();return t.startsWith(term+' ')&&PRODUCT_HEADING.test(t.slice(term.length+1))});
+}
 async function buildAiGap({answers,pageUrl,query='',engines=[],fetchHtml,ownHtml=null,model=null,limit=MAX_PAGES}){
  const cited=citedPages(answers,pageUrl,query);
  const FACT_LIST=informational(query)?FACTS.filter(f=>f.key==='process'):FACTS;
@@ -72,6 +82,7 @@ async function buildAiGap({answers,pageUrl,query='',engines=[],fetchHtml,ownHtml
   const base={url:c.url,site:c.site,cited_by:[...c.engines].map(e=>label.get(e)||e)};
   let html='',readProvider=null;try{const live=await fetchHtml(c.url);html=String(live?.html||'');readProvider=live?.source||null}catch(e){return {...base,read:false,status:'Could not be opened'}}
   const sections=contentSections(c.url,html);
+  if(namedProduct(c.url,sections.map(x=>x.heading),query))return {...base,read:false,status:'A product called like the search term, not compared'};
   if(!sections.length&&plain(html).split(' ').length<150)return {...base,read:false,status:'Opened, but too little readable text'};
   const facts=factsOf(html);
   return {...base,read:true,status:'Read',read_provider:readProvider,html,elements:pageElements(html),
