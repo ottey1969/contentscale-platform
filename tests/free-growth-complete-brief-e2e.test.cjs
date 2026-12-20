@@ -98,12 +98,32 @@ test('Free Growth: the result is one complete brief, made for the checked page, 
     assert.equal(await p.locator('#cmpAi a[href="https://source.example/guide"]').count(), 2, 'the source is a link at both points Perplexity shows');
     assert.equal(await p.locator('#cmpGoogle').count(), 1, 'the Google table is there');
     assert.equal(await p.locator('#completeBrief').evaluate(el => el.tagName === 'DETAILS' && !el.open), true, 'the complete brief is folded');
+    // Owner 2026-12-20: "het is niet duidelijk wat ik heb gescanned, #1, #4 welke tot 10, tot 5?" Which Google results were read.
+    // In this fixture Google shows another audience, so no ranking page is compared: the line says so instead of being silent.
+    assert.match(await p.locator('#cmpGoogleRead').innerText(), /Read in Google: 0 of the top 10 could be compared/);
+    // With read pages (compare.cjs gives them with their position), the page's own renderer shows each position.
+    const shown = await p.evaluate(() => cmpGoogleHtml({ read: [{ site: 'mediavalet.example', position: 1 }, { site: 'protiviti.example', position: 4 }],
+      rows: [{ topic: 'Metadata at scale', sites: ['mediavalet.example #1'], ours: null, action: 'ADD' }], ours_only: [] }));
+    assert.match(shown, /#1 mediavalet\.example · #4 protiviti\.example/); assert.match(shown, /2 of the top 10 readable/); assert.match(shown, /mediavalet\.example #1/);
+    // "Saved research & actions" (eight jump buttons) is gone: the two tables say what to do (owner 2026-12-20).
+    assert.equal(await p.locator('#growthResearchNav').count(), 0, 'no research navigation');
+    // The AI research panel keeps only what helps: no provenance essay, no repeated source list, no contradiction.
+    const aiPanel = await p.locator('#freeAiResearch').evaluate(el => el.textContent);
+    for (const gone of ['AI answer provenance', 'Sources mentioned in the AI answers', 'This is not a Google AI Overview', 'AI visibility observations'])
+      assert.ok(!aiPanel.includes(gone), gone);
+    assert.match(aiPanel, /\d+ sources|not checked/, 'the number on each AI system says what it counts');
+    // Adding an AI answer is offered next to the AI table, with the systems that are missing.
+    const addLink = p.locator('#cmpAiAdd');
+    assert.match(await addLink.innerText(), /Add an AI answer/);
+    await addLink.click();
+    assert.equal(await p.locator('#aiRecheck').evaluate(el => el.open), true, 'the form opens');
+    assert.ok(await p.locator('#aiText').isVisible(), 'the answer box is visible');
+    assert.equal(generated.length, 1);
     await p.locator('#completeBrief > summary').click();
     try { await p.locator('#cbReadable h3').first().waitFor({ timeout: 60000 }); }
     catch (e) { throw Error('No brief on the page. generated=' + generated.length + ' status=' + await p.locator('#cbStatus').innerText().catch(() => '?') + ' complete=' + await p.locator('#completeBrief').count() + ' errors=' + errors.join(' | ')); }
 
     // The generator made the brief for this page, with what Growth checked and the GRAAF findings.
-    assert.equal(generated.length, 1);
     assert.equal(generated[0].targetUrl, URL_);
     assert.equal(generated[0].growthContext.page_url, URL_);
     assert.equal(generated[0].growthContext.graaf.recommendations[0].title, 'Add a direct answer under the H1');

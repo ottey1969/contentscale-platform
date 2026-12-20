@@ -491,7 +491,8 @@ const ROWS = [
   ['The JSON contains the full research for independent analysis.', 'De JSON bevat het volledige onderzoek voor eigen analyse.', 'El JSON contiene la investigación completa para un análisis independiente.'],
   ['Download JSON', 'Download JSON', 'Descargar JSON'],
   // AI tab
-  ['Number = sources the AI answer listed. Links inside its text are not counted.', 'Getal = bronnen die het AI-antwoord noemde. Links in de tekst zelf tellen niet mee.', 'Número = fuentes que citó la respuesta de IA. Los enlaces dentro del texto no cuentan.'],
+  ['Sources = the source links the AI answer listed; links inside its text are not counted. Not a ranking position.', 'Bronnen = de bronlinks die het AI-antwoord noemde; links in de tekst zelf tellen niet mee. Geen positie in een ranglijst.', 'Fuentes = los enlaces de fuentes que citó la respuesta de IA; los enlaces dentro del texto no cuentan. No es una posición en un ranking.'],
+  ['{n} sources', '{n} bronnen', '{n} fuentes'], ['{n} source', '{n} bron', '{n} fuente'],
   ['not checked', 'niet gecontroleerd', 'no analizado'], ['does not cite you', 'noemt je niet', 'no te cita'], ['cites your site', 'noemt je site', 'cita tu web'], ['cites this page', 'noemt deze pagina', 'cita esta página'],
   ['no sources given', 'geen bronnen gegeven', 'sin fuentes'], ['no source list pasted — not verified', 'geen bronnenlijst geplakt — niet gecontroleerd', 'sin lista de fuentes pegada — sin verificar'],
   ['Sources mentioned in the AI answers ({n})', 'Bronnen genoemd in de AI-antwoorden ({n})', 'Fuentes mencionadas en las respuestas de IA ({n})'],

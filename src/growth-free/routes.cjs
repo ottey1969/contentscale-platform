@@ -463,6 +463,7 @@ var ENG_STATE={};
 function openJourney(id){var el=document.getElementById(id);if(!el)return;if(el.matches('details'))el.open=true;var aiPanel=el.closest('#freeAiResearch');if(aiPanel)aiPanel.open=true;var root=el.closest('details.journey-section')||(el.matches('details.journey-section')?el:null);if(root){document.querySelectorAll('details.journey-section').forEach(function(x){if(x!==root)x.open=false});root.open=true}var rt=el.id==='stepResearch'?el:el.closest('#stepResearch');if(rt){rt.open=true;var pane=el.closest('.rtab-pane');if(pane)rtab(pane.getAttribute('data-tab'))}var inner=el.closest('details.research-details');if(inner)inner.open=true}
 // Evidence tabs (Google · AI answers · Search Console): one pane visible at a time.
 function rtab(name){document.querySelectorAll('.rtab-pane').forEach(function(p){p.hidden=p.getAttribute('data-tab')!==name});document.querySelectorAll('.rtabs button').forEach(function(b){b.setAttribute('aria-selected',String(b.getAttribute('data-tab')===name))})}
+document.addEventListener('click',function(e){if(!e.target.closest('#cmpAiAdd'))return;e.preventDefault();var p=document.getElementById('freeAiResearch');if(p)p.open=true;var f=document.getElementById('aiRecheck');if(f){f.open=true;f.scrollIntoView({block:'start'});var t=document.getElementById('aiText');if(t)t.focus({preventScroll:true})}});
 document.addEventListener('click',function(e){var b=e.target.closest('.rtabs button');if(b)rtab(b.getAttribute('data-tab'))});
 document.addEventListener('click',function(e){var a=e.target.closest('a[href^="#"]');if(!a)return;var id=a.getAttribute('href').slice(1);if(!id||!document.getElementById(id))return;e.preventDefault();showStep(id,id);if(a.dataset.researchTab)rtab(a.dataset.researchTab)});
 // Close other main steps synchronously on a deliberate summary click; never in a delayed toggle event.
@@ -474,15 +475,15 @@ function showStep(id,targetId){openJourney(id);requestAnimationFrame(function(){
 
 function aiHtml(a,auto){var x=a.summary,h='<h3 id="ai">AI systems <small>('+esc(x.checked)+' of 5 stored answers'+(x.checked===5?' · all stored':'')+')</small></h3>'+
  '<div class="growth-ai-progress" role="progressbar" aria-label="AI systems checked" aria-valuemin="0" aria-valuemax="5" aria-valuenow="'+esc(x.checked)+'"><span style="width:'+esc(Math.round(Math.min(5,Number(x.checked)||0)*20))+'%"></span></div>';
- if(auto&&auto.gemini){var g=auto.gemini,status=g.status||'UNKNOWN';h+='<p class="note"><strong>Automatic AI research · Gemini with Google Search:</strong> '+(status==='SUCCESS'?'Completed and saved. See Gemini results below.':status==='NOT_CONFIGURED'?'Not configured on this server.':status==='NO_GROUNDED_ANSWER'?'No verifiable source-backed answer was returned.':status==='PROVIDER_UNAVAILABLE'?'The provider was unavailable.':status==='INCOMPLETE'?'The provider returned an incomplete answer.':'No verified automatic answer ('+esc(status)+').')+' This is not a Google AI Overview. ChatGPT, Claude, Perplexity and Copilot are only marked checked when their actual responses are supplied.</p>'}
+ if(auto&&auto.gemini){var g=auto.gemini,status=g.status||'UNKNOWN';h+='<p class="note"><strong>Automatic AI research · Gemini with Google Search:</strong> '+(status==='SUCCESS'?'Completed and saved. See Gemini results below.':status==='NOT_CONFIGURED'?'Not configured on this server.':status==='NO_GROUNDED_ANSWER'?'No verifiable source-backed answer was returned.':status==='PROVIDER_UNAVAILABLE'?'The provider was unavailable.':status==='INCOMPLETE'?'The provider returned an incomplete answer.':'No verified automatic answer ('+esc(status)+').')+' ChatGPT, Claude, Perplexity and Copilot are only marked checked when their actual responses are supplied.</p>'}
  h+='<p class="muted"><strong>'+esc(x.headline)+'.</strong> '+esc(x.explanation)+'</p>';
- if(x.checked)h+='<p class="note"><strong>AI answer provenance:</strong> '+esc(x.checked)+' answer(s) are saved with this check. The historical record does not identify whether each answer was supplied at check creation, pasted later, or retrieved automatically. Firecrawl only reads public web pages; it did not independently question these AI systems. The source counts are not ranking positions. Review each original saved answer in the research JSON before treating its citations as verified.</p>';
+ // Owner 2026-12-20: the provenance paragraph is internal; it is in the research JSON.
  h+='<div class="grid five">'+x.engines.map(function(e){var st=!e.checked?(e.invalid?'INVALID, not counted':'not checked'):e.topic_warning?'check the topic (no shared word with the search term) — counted':!e.verifiable?'no source list pasted — not verified':!e.sources?'no sources given':e.exact_page_cited?'cites this page':e.own_site_cited?'cites your site':'does not cite you';
-  return '<div class="eng '+(e.checked&&e.verifiable?(e.own_site_cited?'yes':'no'):'')+'"><strong>'+(e.checked&&e.verifiable?esc(e.sources):'–')+'</strong><small>'+esc(e.label)+'</small><small>'+esc(st)+'</small></div>'}).join('')+'</div><p class="muted">Number = sources the AI answer listed. Links inside its text are not counted.</p>';
- if(x.top_cited_sites.length)h+='<details class="research-details"><summary>Sources mentioned in the AI answers ('+esc(x.top_cited_sites.length)+')</summary><h3>Sites AI cites for “'+esc(a.search_term)+'”</h3><ul>'+x.top_cited_sites.map(function(t){return '<li>'+esc(t.site)+' <small>— in '+esc(t.ai_systems)+' of '+esc(x.checked)+' AI answers'+(x.also_in_google.indexOf(t.site)>=0?' · also ranks in Google':'')+'</small></li>'}).join('')+'</ul></details>';
+  return '<div class="eng '+(e.checked&&e.verifiable?(e.own_site_cited?'yes':'no'):'')+'"><strong>'+(e.checked&&e.verifiable?esc(e.sources)+' '+(Number(e.sources)===1?'source':'sources'):'–')+'</strong><small>'+esc(e.label)+'</small><small>'+esc(st)+'</small></div>'}).join('')+'</div><p class="muted">Sources = the source links the AI answer listed; links inside its text are not counted. Not a ranking position.</p>';
+ // The cited sites are in the AI table at the top, per point (owner 2026-12-20).
  h+=aiGapHtml(a.gap);
- h+='<p class="muted">These source mentions are AI visibility observations, not verified content gaps. Growth compares the readable ranking pages automatically and labels missing evidence separately.</p>';
- h+='<details id="aiImport" class="research-details"><summary>Reuse previously saved AI answers (optional)</summary>'+
+ // Restoring answers from an earlier check only helps when this check has none yet.
+ if(!x.checked)h+='<details id="aiImport" class="research-details"><summary>Reuse previously saved AI answers (optional)</summary>'+
   '<p class="muted">A fresh check has its own AI answers. To reuse answers from an earlier Free Growth result, paste its complete result link. The page, customer question and market must be identical. The original answers and dates remain unchanged; these are not new live AI responses.</p>'+
   '<label>Earlier result link<input type="url" id="aiImportUrl" placeholder="https://app.contentscale.site/free-growth/r/..."></label>'+
   '<p><button type="button" id="aiImportBtn" class="ghost">Restore saved AI answers</button> <small role="status" id="aiImportStatus"></small></p></details>';
@@ -1463,14 +1464,16 @@ var CB_T=({
 if(!CB_T)CB_T={title:'Your complete brief',lead:'',making:'Making your complete brief…',failed:'The complete brief could not be made.',again:'Make the brief again',againNote:'',copy:'Copy brief',download:'Download (.txt)',copied:'Copied.',left:'Briefs left: ',notPassed:'',busy:'Starting…'};
 // Owner 2026-12-20: "ik moet in deze growth niet veel zien … wat hebben we, wat hebben ze, wat hebben ze niet of wat kan
 // beter". Two tables first: the AI points with their sources and whether they are on this page, and the Google topics.
-var CMP_T=({nl:{title:'Wat u op deze pagina verandert',lead:'Eerst wat ontbreekt. Alleen wat de AI-systemen en Google tonen, met bronnen.',ai:'AI-systemen: wat ze tonen',google:'Google top 10: wat zij hebben',point:'Punt',shown:'Getoond door',src:'Bron',ours:'Uw pagina',action:'Actie',topic:'Onderwerp',they:'Pagina’s',aiWait:'De AI-tabel verschijnt als de brief klaar is.',aiNone:'Geen AI-antwoorden voor deze check.',gNone:'Geen leesbare rankende pagina’s om te vergelijken.',only:'Alleen op uw pagina (uw voorsprong, houden)',st:{ON_PAGE:'Op uw pagina',MISSING:'Ontbreekt',CHECK:'Nakijken'},act:{KEEP:'Houden',ADD:'Toevoegen',IMPROVE:'Sterker maken',CHECK:'Nakijken'},ready:'Klaar om te plakken: lijstsectie',full:'Volledige brief en research (optioneel)'},
- es:{title:'Qué cambiar en esta página',lead:'Primero lo que falta. Solo lo que muestran los sistemas de IA y Google, con fuentes.',ai:'Sistemas de IA: lo que muestran',google:'Top 10 de Google: lo que tienen',point:'Punto',shown:'Mostrado por',src:'Fuente',ours:'Tu página',action:'Acción',topic:'Tema',they:'Páginas',aiWait:'La tabla de IA aparece cuando el brief está listo.',aiNone:'No hay respuestas de IA para esta comprobación.',gNone:'No hay páginas que posicionen legibles para comparar.',only:'Solo en tu página (tu ventaja, mantener)',st:{ON_PAGE:'En tu página',MISSING:'Falta',CHECK:'Revisar'},act:{KEEP:'Mantener',ADD:'Añadir',IMPROVE:'Reforzar',CHECK:'Revisar'},ready:'Lista para pegar: sección de lista',full:'Brief completo e investigación (opcional)'}})[PAGE_LANG]||
- {title:'What to change on this page',lead:'What is missing first. Only what the AI systems and Google show, with sources.',ai:'AI systems: what they show',google:'Google top 10: what they have',point:'Point',shown:'Shown by',src:'Source',ours:'Your page',action:'Action',topic:'Topic',they:'Pages',aiWait:'The AI table appears when the brief is ready.',aiNone:'No AI answers for this check.',gNone:'No readable ranking pages to compare.',only:'Only on your page (your edge, keep)',st:{ON_PAGE:'On your page',MISSING:'Add',CHECK:'Check'},act:{KEEP:'Keep',ADD:'Add',IMPROVE:'Strengthen',CHECK:'Check'},ready:'Ready to paste: list section',full:'Complete brief and research (optional)'};
+var CMP_T=({nl:{read:'Gelezen in Google',readNone:'0 van de top 10 konden met uw pagina vergeleken worden',readOf:'van de top 10 leesbaar',add:'Een AI-antwoord toevoegen',missingSys:'ontbreekt',stale:'Er is een nieuw AI-antwoord opgeslagen dat nog niet in deze tabellen staat.',update:'Tabellen bijwerken',noLeft:'Geen brief meer over voor deze check; start een nieuwe check om de tabellen bij te werken.',updating:'Bezig met bijwerken…',title:'Wat u op deze pagina verandert',lead:'Eerst wat ontbreekt. Alleen wat de AI-systemen en Google tonen, met bronnen.',ai:'AI-systemen: wat ze tonen',google:'Google top 10: wat zij hebben',point:'Punt',shown:'Getoond door',src:'Bron',ours:'Uw pagina',action:'Actie',topic:'Onderwerp',they:'Pagina’s',aiWait:'De AI-tabel verschijnt als de brief klaar is.',aiNone:'Geen AI-antwoorden voor deze check.',gNone:'Geen leesbare rankende pagina’s om te vergelijken.',only:'Alleen op uw pagina (uw voorsprong, houden)',st:{ON_PAGE:'Op uw pagina',MISSING:'Ontbreekt',CHECK:'Nakijken'},act:{KEEP:'Houden',ADD:'Toevoegen',IMPROVE:'Sterker maken',CHECK:'Nakijken'},ready:'Klaar om te plakken: lijstsectie',full:'Volledige brief en research (optioneel)'},
+ es:{read:'Leídos en Google',readNone:'0 del top 10 se pudieron comparar con tu página',readOf:'del top 10 legibles',add:'Añadir una respuesta de IA',missingSys:'falta',stale:'Hay una respuesta de IA nueva guardada que aún no está en estas tablas.',update:'Actualizar tablas',noLeft:'No quedan briefs para esta comprobación; inicia una nueva para actualizar las tablas.',updating:'Actualizando…',title:'Qué cambiar en esta página',lead:'Primero lo que falta. Solo lo que muestran los sistemas de IA y Google, con fuentes.',ai:'Sistemas de IA: lo que muestran',google:'Top 10 de Google: lo que tienen',point:'Punto',shown:'Mostrado por',src:'Fuente',ours:'Tu página',action:'Acción',topic:'Tema',they:'Páginas',aiWait:'La tabla de IA aparece cuando el brief está listo.',aiNone:'No hay respuestas de IA para esta comprobación.',gNone:'No hay páginas que posicionen legibles para comparar.',only:'Solo en tu página (tu ventaja, mantener)',st:{ON_PAGE:'En tu página',MISSING:'Falta',CHECK:'Revisar'},act:{KEEP:'Mantener',ADD:'Añadir',IMPROVE:'Reforzar',CHECK:'Revisar'},ready:'Lista para pegar: sección de lista',full:'Brief completo e investigación (opcional)'}})[PAGE_LANG]||
+ {read:'Read in Google',readNone:'0 of the top 10 could be compared with your page',readOf:'of the top 10 readable',add:'Add an AI answer',missingSys:'missing',stale:'A new AI answer is saved that is not in these tables yet.',update:'Update the tables',noLeft:'No brief left for this check; start a new check to update the tables.',updating:'Updating…',title:'What to change on this page',lead:'What is missing first. Only what the AI systems and Google show, with sources.',ai:'AI systems: what they show',google:'Google top 10: what they have',point:'Point',shown:'Shown by',src:'Source',ours:'Your page',action:'Action',topic:'Topic',they:'Pages',aiWait:'The AI table appears when the brief is ready.',aiNone:'No AI answers for this check.',gNone:'No readable ranking pages to compare.',only:'Only on your page (your edge, keep)',st:{ON_PAGE:'On your page',MISSING:'Add',CHECK:'Check'},act:{KEEP:'Keep',ADD:'Add',IMPROVE:'Strengthen',CHECK:'Check'},ready:'Ready to paste: list section',full:'Complete brief and research (optional)'};
 function cmpBadge(k,txt){return '<span class="cmp-'+esc(String(k).toLowerCase())+'">'+esc(txt)+'</span>'}
 function cmpGoogleHtml(g){
- var rows=g&&g.rows||[],only=g&&g.ours_only||[];
- if(!rows.length&&!only.length)return '<p class="muted">'+esc(CMP_T.gNone)+'</p>';
- var h='<table class="cmp-table"><thead><tr><th>'+esc(CMP_T.topic)+'</th><th>'+esc(CMP_T.they)+'</th><th>'+esc(CMP_T.ours)+'</th><th>'+esc(CMP_T.action)+'</th></tr></thead><tbody>'+
+ var rows=g&&g.rows||[],only=g&&g.ours_only||[],read=g&&g.read||[];
+ // Which Google results were read, with their position (owner 2026-12-20: "#1, #4 welke tot 10?").
+ var h='<p id="cmpGoogleRead"><strong>'+esc(CMP_T.read)+':</strong> '+(read.length?esc(read.map(function(r){return (r.position?'#'+r.position+' ':'')+r.site}).join(' · '))+' <small class="muted">('+esc(read.length+' '+CMP_T.readOf)+')</small>':esc(CMP_T.readNone))+'</p>';
+ if(!rows.length&&!only.length)return h+(read.length?'':'<p class="muted">'+esc(CMP_T.gNone)+'</p>');
+ h+='<table class="cmp-table"><thead><tr><th>'+esc(CMP_T.topic)+'</th><th>'+esc(CMP_T.they)+'</th><th>'+esc(CMP_T.ours)+'</th><th>'+esc(CMP_T.action)+'</th></tr></thead><tbody>'+
   rows.map(function(r){return '<tr><td>'+esc(r.topic)+'</td><td>'+esc((r.sites||[]).join(', '))+'</td><td>'+(r.ours?esc(r.ours):'–')+'</td><td>'+cmpBadge(r.action,CMP_T.act[r.action]||r.action)+'</td></tr>'}).join('')+'</tbody></table>';
  if(only.length)h+='<p><strong>'+esc(CMP_T.only)+':</strong> '+esc(only.join(' · '))+'</p>';
  return h;
@@ -1481,9 +1484,26 @@ function cmpAiHtml(rows){
  return '<table class="cmp-table"><thead><tr><th>'+esc(CMP_T.point)+'</th><th>'+esc(CMP_T.shown)+'</th><th>'+esc(CMP_T.src)+'</th><th>'+esc(CMP_T.ours)+'</th></tr></thead><tbody>'+
   rows.map(function(r){return '<tr><td>'+esc(r.point)+'</td><td>'+esc(r.shown)+'</td><td>'+((r.sources||[]).map(function(x){return '<a href="'+esc(x.url)+'" target="_blank" rel="noopener noreferrer">'+esc(x.site)+' ↗</a>'}).join(' · ')||'–')+'</td><td>'+cmpBadge(r.status,CMP_T.st[r.status]||r.status)+'</td></tr>'}).join('')+'</tbody></table>';
 }
+// Adding an AI answer, next to the AI table (owner 2026-12-20: "hier kan ik niets toevoegen na een scan").
+function cmpAddHtml(d){
+ var sum=d&&d.ai&&d.ai.summary,eng=sum&&sum.engines||[],miss=eng.filter(function(e){return !e.checked}).map(function(e){return e.label});
+ return '<p class="cmpline"><a href="#aiRecheck" id="cmpAiAdd">'+esc(CMP_T.add)+'</a>'+(eng.length?' <small class="muted">· '+esc((sum.checked||0)+'/5')+(miss.length?' · '+esc(miss.join(', '))+' '+esc(CMP_T.missingSys):'')+'</small>':'')+'</p>';
+}
+function cmpStale(x,d,s){
+ var box=document.getElementById('cmpStaleBox');if(!box)return;
+ if(!(x.state==='READY'&&Number(x.ai_newer)>0)){box.innerHTML='';return}
+ var left=Number(x.remaining)>0;
+ box.innerHTML='<p id="cmpStale" role="status" style="background:#fff7ed;border:1px solid #fed7aa;border-left:4px solid #c2410c;border-radius:10px;padding:10px 14px;color:#431407">'+esc(CMP_T.stale)+' '+(left?'<button type="button" class="btn" id="cmpUpdate">'+esc(CMP_T.update)+'</button>':'<small>'+esc(CMP_T.noLeft)+'</small>')+' <small id="cmpUpdateStatus"></small></p>';
+ var b=document.getElementById('cmpUpdate');if(!b)return;
+ b.onclick=function(){b.disabled=true;document.getElementById('cmpUpdateStatus').textContent=CMP_T.updating;
+  fetch(API+'/brief'+Q,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(function(r){return r.json()}).then(function(v){
+   if(!v.success){b.disabled=false;document.getElementById('cmpUpdateStatus').textContent=v.error||'';return}
+   box.innerHTML='';var ca=document.getElementById('cmpAi');if(ca)ca.innerHTML='<p class="muted">'+esc(CMP_T.aiWait)+'</p>';loadCompleteBrief(d,s)})
+  .catch(function(){b.disabled=false;document.getElementById('cmpUpdateStatus').textContent=''})};
+}
 function compareShell(d){
  return '<section class="card growth-compare" id="growthCompare" aria-labelledby="cmpTitle" data-no-translate><h2 id="cmpTitle">'+esc(CMP_T.title)+'</h2><p class="muted">'+esc(CMP_T.lead)+'</p>'+
-  '<h3>'+esc(CMP_T.ai)+'</h3><div id="cmpAi"><p class="muted">'+esc(CMP_T.aiWait)+'</p></div><div id="cmpReady"></div>'+
+  '<h3>'+esc(CMP_T.ai)+'</h3><div id="cmpStaleBox"></div><div id="cmpAi"><p class="muted">'+esc(CMP_T.aiWait)+'</p></div>'+cmpAddHtml(d)+'<div id="cmpReady"></div>'+
   '<h3>'+esc(CMP_T.google)+'</h3><div id="cmpGoogle">'+cmpGoogleHtml(d.compare_google)+'</div>'+
   '<style>.cmp-table{width:100%;border-collapse:collapse;margin:8px 0 14px;font-size:14px}.cmp-table th,.cmp-table td{text-align:left;vertical-align:top;padding:8px;border-bottom:1px solid rgba(148,163,184,.35)}'+
   '.cmp-table th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;opacity:.75}.cmp-table a{white-space:nowrap}'+
@@ -1538,6 +1558,7 @@ function loadCompleteBrief(d,s){
   note.textContent=CB_T.againNote+' '+CB_T.left+Math.max(0,Number(x.remaining)||0);
   again.hidden=!(x.state==='READY'||x.state==='FAILED'||x.state==='NOT_STARTED')||!(Number(x.remaining)>0);
   btn.onclick=function(){btn.disabled=true;btn.textContent=CB_T.busy;fetch(API+'/brief'+Q,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(function(r){return r.json()}).then(function(v){btn.disabled=false;btn.textContent=CB_T.again;if(!v.success){st.textContent=v.error||CB_T.failed;return}loadCompleteBrief(d,s)}).catch(function(){btn.disabled=false;btn.textContent=CB_T.again;st.textContent=CB_T.failed})};
+  cmpStale(x,d,s);
   if(x.state==='GENERATING'||x.state==='WAITING'){cbProgress(st,x);CB_TIMER=setTimeout(function(){loadCompleteBrief(d,s)},4000);return}
   if(x.state!=='READY'){
    // No brief: no Copy, Download or earlier brief on screen, and the reason when there is one.
@@ -1576,7 +1597,8 @@ function render(d){if(langRedirect(d))return;IMPLEMENTATION=d.implementation||{}
  h+='<p class="muted">Page: <a href="'+esc(s.url)+'" target="_blank" rel="noopener noreferrer">'+esc(s.url)+'</a></p>';
  // The WordPress tools live in WP Connect (owner 2026-12-03); the owner gets one link that takes this report along.
  if(WP_PREVIEW_OWNER)h+='<p class="wp-connect-open"><a href="/wp-connect#links&report='+encodeURIComponent(WP_PREVIEW_ID)+'&k='+encodeURIComponent(WP_PREVIEW_KEY)+'">Open in WP Connect →</a></p>';
- h+=researchNavHtml();
+ // Owner 2026-12-20: "Saved research & actions" is not needed when the two tables say what to do.
+ if(!BRIEFS)h+=researchNavHtml();
  var ev='';if(d.research_reader){var rd=d.research_reader;
   ev+='<details class="research-details" id="firecrawlResearchStatus"><summary>Page reading · '+(rd.enabled?'Firecrawl pilot':'Standard reader')+'</summary>'+
    '<p class="muted">'+(rd.enabled?'Hosted Firecrawl used on '+esc(rd.used)+' of '+esc(rd.attempted)+' attempted page(s); '+esc(rd.fallbacks)+' used the normal reader instead. Maximum '+esc(rd.limit)+' Firecrawl requests for this check.':'Firecrawl pilot is not enabled for this check. The normal ContentScale reader was used.')+'</p>'+
@@ -2606,7 +2628,10 @@ function registerFreeGrowth(app,pool,{completeBrief=null,config=freeGrowthConfig
    // AI: every point with its sources, and whether it is on our page, by code on the page's own text (owner 2026-12-20).
    let compare_ai=null;
    if(b.target&&b.writer&&b.writer.ai){const ownText=await ownTextFor(row).catch(()=>'');compare_ai=require('./compare.cjs').aiRows(b.writer.ai.points,ownText,b.writer.ai.checked)}
-   res.json({success:true,state:b.status==='generating'?'GENERATING':b.target?'READY':'FAILED',remaining:BRIEF_MAX-Number(row.brief_requests||0),brief:b,compare_ai})}
+   // AI answers saved after this brief was made: the tables do not have them yet (owner 2026-12-20).
+   let ai_newer=0;
+   if(b.made_at&&b.status!=='generating'){try{ai_newer=Number((await pool.query('SELECT count(*)::int n FROM growth_free_ai_answers WHERE check_id=$1 AND created_at>$2::timestamptz',[row.id,b.made_at])).rows[0].n)||0}catch(e){}}
+   res.json({success:true,state:b.status==='generating'?'GENERATING':b.target?'READY':'FAILED',remaining:BRIEF_MAX-Number(row.brief_requests||0),brief:b,compare_ai,ai_newer})}
   catch(e){res.status(503).json({success:false,error:'Temporarily unavailable'})}
  });
  // Make the brief again, for example after more AI answers were added. The previous brief stays reachable by its own key.
