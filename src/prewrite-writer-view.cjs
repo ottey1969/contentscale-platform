@@ -400,7 +400,6 @@ function build(brief, options = {}) {
   if (page && page.changes.length) steps.push(page.changes.length === 1 ? pt.step1 : pt.steps.replace('#', page.changes.length));
   const notInPlan = coverage.filter(c => !c.inPlan).length;
   if (notInPlan) steps.push(notInPlan === 1 ? st.cover1 : st.cover.replace('#', notInPlan));
-  if (ai && ai.merged) steps.push(st.merged.replace('§', ai.merged.place ? '"' + ai.merged.place + '"' : st.direct).replace('#', ai.merged.covered).replace('%', ai.merged.total));
   for (const x of decision.steps) if (!PLAIN.genericStep(x, specifics) && !steps.some(y => same(y, x))) steps.push(x);
   decision.steps = steps.slice(0, 5);
 
@@ -529,12 +528,12 @@ function aiSystems(m, a, plain, links = {}) {
   if (who.length) style.push(a.style.who.replace('§', names(who.map(e => e.engine)).join(', ')));
   if (cite.length) style.push(a.style.cite.replace('§', of(cite)));
   if (points.length > 1 && !m.engines.some(e => e.checked && arr(m.points).every(p => arr(p.engines).includes(e.engine)))) style.push(a.style.all);
-  const merged = m.merged && clean(m.merged.text) ? { text: plain(m.merged.text), place: m.merged.place === 'direct_answer' ? '' : plain(m.merged.place),
-    covered: m.merged.covered || 0, total: points.length, missing: arr(m.merged.missing).map(plain) } : null;
+  // No combined AI text (owner 2026-12-20: "waar zet je het? en er zijn dan geen bronnen"): it competed with the direct
+  // answer for the same place and came from the AI answers, not from source pages. The checked list section does its job.
   // The recipe is the way to write it only while there is no checked section (owner 2026-12-19: "als firecrawl het doet
   // moet dit niet zo blijven").
   const ready = readyFor(links.listSection, links.lang);
-  return { checked: m.checked, engines, points, style, merged, recipe: points.length && !ready ? recipeFor(points, a, links) : null, ready };
+  return { checked: m.checked, engines, points, style, recipe: points.length && !ready ? recipeFor(points, a, links) : null, ready };
 }
 
 // Four checks, each with a status the code decides: ok, fix, or check on publication (nothing to read yet).
@@ -620,10 +619,6 @@ function text(v) {
       out.push('', a.point + ':');
       for (const p of v.ai.points) out.push('- ' + p.point + ' — ' + a.shownBy.toLowerCase() + ' ' + p.count + '/' + v.ai.checked + ' (' + (p.systems.join(', ') || a.all) + ') → ' + (p.place || a.direct),
         ...arr(p.links).map(l => '  ' + a.linkTo + ': ' + l.url + ' (' + a.citedBy.replace('§', l.by.join(', ')) + ')'), src(p.sources));
-    }
-    if (v.ai.merged) {
-      out.push('', a.merged + ' ' + (v.ai.merged.place || a.direct) + ':', v.ai.merged.text, a.covered.replace('§', v.ai.merged.covered).replace('#', v.ai.merged.total));
-      if (v.ai.merged.missing.length) out.push(a.missing + ': ' + v.ai.merged.missing.join('; '));
     }
   }
   if (v.ready && v.ready.length) {
