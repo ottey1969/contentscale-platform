@@ -465,17 +465,20 @@ const RECIPE_T = {
     steps: ['H2: the question in the searcher\'s words.', 'Intro: 1–2 sentences that answer the question directly.', '# numbered items, in the order of the points above.',
       'Each item: a heading that starts with a verb, 2–3 sentences in your own words with one concrete detail, then "Source: [site name](URL)" from the "Link to" list of that point.',
       'Before you publish: open each link and confirm that the detail you wrote is on that page. If it is not, remove the detail or pick another link.',
-      'Never copy sentences from the AI answers, invent numbers, or link to a page from the Google top 10 (competitors).'] },
+      'Never copy sentences from the AI answers, invent numbers, or link to a page from the Google top 10 (competitors).'],
+    promptLabel: 'Prompt for an external AI (ChatGPT, Gemini, Claude)', copy: 'Copy prompt', copied: 'Copied', source: 'Source', site: 'site name' },
   nl: { title: 'Schrijf de lijst zelf', formula: 'Vraag als H2 → antwoord in 1–2 zinnen → # genummerde punten → elk punt: kop met werkwoord + 2–3 zinnen + bronlink.',
     steps: ['H2: de vraag in de woorden van de zoeker.', 'Intro: 1–2 zinnen die de vraag direct beantwoorden.', '# genummerde punten, in de volgorde van de punten hierboven.',
       'Elk punt: een kop die met een werkwoord begint, 2–3 zinnen in eigen woorden met één concreet detail, dan "Bron: [sitenaam](URL)" uit de lijst "Link naar" van dat punt.',
       'Voor publicatie: open elke link en controleer dat het detail dat je schreef op die pagina staat. Staat het er niet, haal het detail weg of kies een andere link.',
-      'Nooit zinnen uit de AI-antwoorden kopiëren, getallen verzinnen of linken naar een pagina uit de Google top 10 (concurrenten).'] },
+      'Nooit zinnen uit de AI-antwoorden kopiëren, getallen verzinnen of linken naar een pagina uit de Google top 10 (concurrenten).'],
+    promptLabel: 'Prompt voor een externe AI (ChatGPT, Gemini, Claude)', copy: 'Kopieer prompt', copied: 'Gekopieerd', source: 'Bron', site: 'sitenaam' },
   es: { title: 'Escribe tú mismo la lista', formula: 'Pregunta como H2 → respuesta en 1–2 frases → # elementos numerados → cada elemento: título con verbo + 2–3 frases + enlace a la fuente.',
     steps: ['H2: la pregunta con las palabras de quien busca.', 'Intro: 1–2 frases que respondan directamente.', '# elementos numerados, en el orden de los puntos de arriba.',
       'Cada elemento: un título que empiece con un verbo, 2–3 frases con tus palabras y un detalle concreto, luego "Fuente: [nombre del sitio](URL)" de la lista "Enlaza a" de ese punto.',
       'Antes de publicar: abre cada enlace y confirma que el detalle está en esa página. Si no está, quita el detalle o elige otro enlace.',
-      'Nunca copies frases de las respuestas de IA, inventes cifras ni enlaces a una página del top 10 de Google (competidores).'] }
+      'Nunca copies frases de las respuestas de IA, inventes cifras ni enlaces a una página del top 10 de Google (competidores).'],
+    promptLabel: 'Prompt para una IA externa (ChatGPT, Gemini, Claude)', copy: 'Copiar prompt', copied: 'Copiado', source: 'Fuente', site: 'nombre del sitio' }
 };
 // The checked list section (owner 2026-12-19: "ik wil het goed hebben in het systeem"): written from the cited pages and
 // checked sentence by sentence by code (prewrite-list-section.cjs). Shown only when something passed.
@@ -490,10 +493,29 @@ function readyFor(section, lang) {
   return { title: r.title, copy: r.copy, copied: r.copied, markdown: require('./prewrite-list-section.cjs').markdown(section, lang),
     note: r.note.replace('#', Number(c.pages) || 0).replace('§', Number(c.kept) || 0).replace('%', Number(c.dropped) || 0) };
 }
-// Owner 2026-12-20: "zonder ai prompt" — the formula and the steps only.
-function recipeFor(points, a, links) {
+// Owner 2026-12-20 evening (after "zonder ai prompt" that morning): "ik moet voor externe ai hier een prompt hebben om de
+// ai verschillen te schrijven onder het mom schrijf het zelf". The prompt carries every point with how many systems show
+// it and which, what each said (short), and only the pages to link to; the external AI combines them into one list.
+const LANG_NAME = { en: 'English', nl: 'Dutch', es: 'Spanish' };
+function recipeFor(points, a, links, checked) {
   const r = RECIPE_T[links.lang] || RECIPE_T.en, n = points.length;
-  return { title: r.title, formula: r.formula.replace('#', n), steps: r.steps.map(x => x.replace('#', n)) };
+  const lines = points.map((p, i) => {
+    const said = arr(p.sources).filter(x => x.label && x.excerpt).slice(0, 3).map(x => '   ' + x.label + ': "' + clean(x.excerpt).slice(0, 180) + '"');
+    const urls = arr(p.links).slice(0, 3).map(l => l.url);
+    return [(i + 1) + '. ' + p.point + ' — shown by ' + p.count + '/' + checked + (arr(p.by).length ? ' (' + p.by.join(', ') + ')' : ''),
+      ...said, '   Link to: ' + (urls.length ? urls.join(', ') : 'no source page found: find an official page and check it yourself, or leave the point out')].join('\n');
+  });
+  const prompt = ['Write a list section for a web page about "' + (links.keyword || '') + '" in ' + (LANG_NAME[links.lang] || 'English') + '.', '',
+    'Format:', '- H2: the question a searcher asks.', '- 1–2 sentences that answer it directly.',
+    '- A numbered list of ' + n + ' items, in this order. Each item: a heading of 3–8 words that starts with a verb, then 2–3 sentences in your own words with one concrete detail, then "' + r.source + ': [' + r.site + '](URL)".', '',
+    'The points below come from ' + checked + ' AI systems. Combine what the AI systems say into one item per point: keep what they agree on, add the detail only one of them gives when a listed page confirms it, and leave out what no page confirms.', '',
+    ...lines, '',
+    'Rules:', '- Open each URL. Use only facts you find on that page; the page may be in another language, write in ' + (LANG_NAME[links.lang] || 'English') + '.',
+    '- Put the pages you actually used after "' + r.source + ':". Link only to pages from these lists; never to a page from the Google top 10 (competitors).',
+    '- Write [NOT CONFIRMED] after an item only when none of the listed pages supports it; never guess.',
+    '- Do not add numbers, prices, names or advice that are not on the pages. Do not copy sentences; write in your own words.',
+    '- End with one line per item: "1. Confirmed by <site>" or "1. NOT CONFIRMED".'].join('\n');
+  return { title: r.title, formula: r.formula.replace('#', n), steps: r.steps.map(x => x.replace('#', n)), promptLabel: r.promptLabel, copy: r.copy, copied: r.copied, prompt };
 }
 
 function aiSystems(m, a, plain, links = {}) {
@@ -533,7 +555,7 @@ function aiSystems(m, a, plain, links = {}) {
     return { links: found.slice(0, 8), sources };
   }
   const points = arr(m.points).map(p => ({ point: plain(p.point), place: p.h2 === 'direct_answer' ? '' : plain(p.h2), count: arr(p.engines).length,
-    systems: arr(p.engines).length === m.checked ? [] : names(arr(p.engines)), ...pointLinks(p) })).filter(p => p.point);
+    systems: arr(p.engines).length === m.checked ? [] : names(arr(p.engines)), by: names(arr(p.engines)), ...pointLinks(p) })).filter(p => p.point);
   // How to write it: only what the checked answers actually show.
   const listed = m.engines.filter(e => e.checked && ['steps', 'list'].includes(e.shape));
   const who = m.engines.filter(e => e.checked && clean(e.attribution));
@@ -551,7 +573,7 @@ function aiSystems(m, a, plain, links = {}) {
   // The recipe is the way to write it only while there is no checked section (owner 2026-12-19: "als firecrawl het doet
   // moet dit niet zo blijven").
   const ready = readyFor(links.listSection, links.lang);
-  return { checked: m.checked, engines, points, style, recipe: points.length && !ready ? recipeFor(points, a, links) : null, ready };
+  return { checked: m.checked, engines, points, style, recipe: points.length && !ready ? recipeFor(points, a, links, m.checked) : null, ready };
 }
 
 // Four checks, each with a status the code decides: ok, fix, or check on publication (nothing to read yet).
@@ -632,7 +654,7 @@ function text(v) {
     for (const e of v.ai.engines) out.push('- ' + e.label + ': ' + (e.checked ? e.form + ', ' + e.words + ' ' + a.words.toLowerCase() + ', ' + e.sources + ' ' + a.sources.toLowerCase() + (e.who ? ', ' + a.who.toLowerCase() + ': “' + e.who + '”' : '') : a.notChecked));
     if (v.ai.style.length) out.push('', a.write + ':', ...v.ai.style.map(x => '- ' + x));
     if (v.ai.ready) out.push('', '# ' + v.ai.ready.title, v.ai.ready.note, '', v.ai.ready.markdown.trim());
-    if (v.ai.recipe) { const r = v.ai.recipe; out.push('', '## ' + r.title, r.formula, ...r.steps.map((x, i) => (i + 1) + '. ' + x)); }
+    if (v.ai.recipe) { const r = v.ai.recipe; out.push('', '## ' + r.title, r.formula, ...r.steps.map((x, i) => (i + 1) + '. ' + x), '', r.promptLabel + ':', '```', r.prompt, '```'); }
     if (v.ai.points.length) {
       out.push('', a.point + ':');
       for (const p of v.ai.points) out.push('- ' + p.point + ' — ' + a.shownBy.toLowerCase() + ' ' + p.count + '/' + v.ai.checked + ' (' + (p.systems.join(', ') || a.all) + ') → ' + (p.place || a.direct),
