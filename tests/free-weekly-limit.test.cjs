@@ -170,6 +170,14 @@ test('Free Pre-Write: one brief per week per e-mail, browser or IP; corrections 
    await settle();
   }
   assert.equal((await post(key(),'203.0.113.1',body('piet@example.com',{keyword:'emergency roof repair',intentOverride:'commercial',revisionOf:prevKey}),device)).status,429);
+  // After the correction allowance, the email prompt must leave the weekly slot available.
+  const retryIp='203.0.113.77';
+  const missingEmail=await post(key(),retryIp,body('',{revisionOf:prevKey}));
+  assert.equal(missingEmail.status,400);
+  assert.equal(missingEmail.body.code,'EMAIL');
+  await post(key(),retryIp,body('retry@example.com',{revisionOf:prevKey}),deviceOf(missingEmail)).expect(202);
+  await settle();
+  await post(key(),retryIp,body('retry@example.com',{revisionOf:prevKey})).expect(429);
   // Someone else's brief key is not a free correction for you.
   assert.equal((await post(key(),'203.0.113.1',body('piet@example.com',{revisionOf:key()}),device)).status,429);
   // Two requests at the same moment from one new browser: one brief.
