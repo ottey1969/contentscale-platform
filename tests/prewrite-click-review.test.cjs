@@ -104,3 +104,15 @@ test('only readable rivals inform the implementation, no fabricated gap required
  assert.doesNotMatch(c.handoff(table),/Dakinspectie [124]/);
  assert.match(c.handoff(table),/Controleer aansluiting 3/);
 });
+test('bounded body evidence keeps #3 and lower ranks despite long snippets, without own or blocked text',()=>{
+ const c=createReview(),items=Array.from({length:10},(_,i)=>({...page(i+1),snippet:'s'.repeat(2000)}));
+ const reads=items.map(x=>({...read,text:'Onderwerp '+x.rank+' '+('a'.repeat(5000))}));
+ reads[4].truncated=true;
+ c.search(items,items,reads,items[7].url);
+ const data=c.excerpts(5000);
+ assert.ok(data.length<=5000);
+ assert.match(data,/RANK 3: .*\n  Body excerpt: Onderwerp 3 a{600}/);
+ assert.match(data,/RANK 10: .*\n  Body excerpt: Onderwerp 10/);
+ assert.doesNotMatch(data,/Onderwerp [58]/);
+ assert.doesNotMatch(JSON.stringify(c.report(null,brief)),/Onderwerp 3/);
+});
