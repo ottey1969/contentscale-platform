@@ -73,3 +73,20 @@ test('the form shows the availability; with nothing left, Generate brief is disa
   }
  }finally{await browser.close();srv.close()}
 });
+
+test('FREE Prewrite shows configured weekly quota separately from shared daily capacity',async()=>{
+ const {registerFreePrewrite}=require('../src/free-prewrite.cjs');
+ for(const perWeek of [0,1,2]){
+  const app=express();
+  registerFreePrewrite(app,{query:async sql=>({rows:sql.includes('AS daily')?[{daily:2,active:0}]:[]})},{perWeek});
+  for(const lang of ['nl','en','es']){
+   const {body}=await request(app).get('/api/free-pre-write/availability?lang='+lang).expect(200);
+   assert.equal(body.daily_left,3);
+   assert.equal(body.weekly_limit,perWeek);
+   const {text}=await request(app).get('/free-pre-write?lang='+lang).expect(200);
+   if(perWeek===2) for(const s of [text,body.message]) assert.match(s,/2 (gratis briefs|free briefs|briefs gratuitos)/);
+   if(perWeek!==1) assert.doesNotMatch(text+body.message,/Eén gratis brief per persoon|One free brief per person|Un brief gratuito por persona/i);
+   if(lang==='nl'&&perWeek) assert.match(body.message,/alle bezoekers samen.*e-mailadres/i);
+  }
+ }
+});
