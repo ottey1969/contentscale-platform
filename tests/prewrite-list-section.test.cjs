@@ -275,3 +275,42 @@ test('Malformed output differs from a valid omission',async()=>{
   }
   assert.equal((await L.review({items:[]},options,assert.fail)).gaps[1],'omitted');
 });
+
+test('Compound terms require the full term on the page',()=>{
+  for(const term of ['E-E-A-T','H2/H3']){
+    assert.ok(!L.supported(term+' staat hier.',term+'-X staat hier.',new Set()));
+    assert.ok(L.supported('Gebruik '+term+'.','Controleer '+term+'.',new Set()));
+    assert.ok(!L.supported('Gebruik '+term+'.','Controleer E-A-T en H2/H4 of H3.',new Set()));
+  }
+});
+
+test('Only the surviving pair and its sources reach review and publication',async()=>{
+  const url='https://example.org', evidence='De pagina heeft een duidelijke titel en goed leesbare tekst.';
+  const options={publication:true,points:[{point:'Titel'}],pages:[{url,text:evidence}]};
+  const good=['Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'].map(text=>({text,evidence,source_url:url}));
+  const bad={text:'Voeg een misleidende bron toe.',source_url:'https://invalid.example',evidence:'Een verzonnen bronpassage.'};
+  const draft=sentences=>({items:[{point_id:1,heading:'Controleer de duidelijke titel',sentences}]});
+  for(const rows of [[...good,bad],[good[0],bad,good[1]]]){
+    const result=await L.review(draft(rows),options,async prompt=>{
+      assert.doesNotMatch(prompt,/misleidende|invalid.example/);
+      return {approved:[1]};
+    });
+    const section=L.verify(result,options);
+    assert.equal(section.checked.dropped,1);
+    assert.equal(section.checked.kept,2);
+    assert.deepEqual(section.items[0].sources.map(x=>x.url),[url]);
+    assert.equal((await L.review(draft(rows),options,async()=>({approved:[]}))).items.length,0);
+  }
+  assert.equal((await L.review(draft([bad,...good]),options,assert.fail)).items.length,0);
+});
+
+test('The general link status distinguishes separate list evidence',()=>{
+  const links=require('../src/prewrite-quality.cjs').linkResearch();
+  assert.equal(links.external.state,'none_verified');
+  assert.match(links.external.reason,/list section/);
+  const {localizeReport}=require('../src/prewrite-research-only.cjs');
+  for(const [language,pattern] of [['nl',/lijstpunten worden apart gecontroleerd/],['es',/lista se comprueban por separado/]]){
+    const report=localizeReport({language,link_research:structuredClone(links)});
+    assert.match(report.link_research.external.reason,pattern);
+  }
+});

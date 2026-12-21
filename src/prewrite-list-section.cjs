@@ -185,12 +185,19 @@ async function review(draft, options, judge, requested) {
     }
     gaps[id] = 'validation';
     if (Array.isArray(row.sentences)) dropped += row.sentences.length;
-    const checked = verify({items:[row]},options);
-    if (!checked.items.length || checked.checked.dropped || !exactNumbers(row.heading,checked.items[0].text)) continue;
+    // Keep the lead sentence. Recheck the heading and evidence against the exact
+    // version sent for semantic approval, including when an optional sentence fails.
+    const [lead,second,third] = row.sentences;
+    const variants = third ? [row.sentences,[lead,second],[lead,third]] : [row.sentences];
+    const validated = variants.find(sentences => {
+      const checked = verify({items:[{...row,sentences}]},options);
+      return checked.items.length && !checked.checked.dropped && exactNumbers(row.heading,checked.items[0].text);
+    });
+    if (!validated) continue;
     seen.add(id);
     gaps[id] = 'review_unavailable';
     items.push({point_id:id, point:options.points[id-1].point, heading:row.heading,
-      sentences:row.sentences.map(({text,evidence,source_url})=>({text,evidence,source_url}))});
+      sentences:validated.map(({text,evidence,source_url})=>({text,evidence,source_url}))});
   }
   if (malformed) {
     for (const id of Object.keys(gaps)) if (gaps[id] === 'omitted') gaps[id] = 'invalid_output';
@@ -221,9 +228,17 @@ function supported(text, pageText, known) {
   const page = ' ' + words(pageText).join(' ') + ' ';
   if (!exactNumbers(text,pageText)) return false;
   const tokens = clean(text).replace(/[’']s\b/g, '').split(/\s+/);
-  for (let i = 1; i < tokens.length; i++) {
-    const raw = tokens[i].replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
-    if (!/^\p{Lu}/u.test(raw) || /[.!?:]$/.test(tokens[i - 1])) continue;
+  let compounds;
+  for (let i = 0; i < tokens.length; i++) {
+    // Keep punctuation and digits, including when the term starts a sentence.
+    const term = tokens[i].replace(/^[^\p{L}]+|[^\p{L}\p{N}]+$/gu, '');
+    if (/^[\p{Lu}][\p{Lu}\d]*(?:[-/][\p{Lu}\d]+)+$/u.test(term)) {
+      compounds ??= new Set(clean(pageText).match(/[\p{L}\p{N}/-]+/gu));
+      if (!compounds.has(term)) return false;
+      continue;
+    }
+    const raw = term.replace(/[^\p{L}]+$/u, '');
+    if (!i || !/^\p{Lu}/u.test(raw) || /[.!?:]$/.test(tokens[i - 1])) continue;
     const w = fold(raw);
     if (w.length < 3) continue;
     // A compound that starts with an abbreviation ("AI-systemen" in a Dutch sentence, live revision 2026-12-20) names the
