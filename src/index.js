@@ -62442,9 +62442,10 @@ Return ONLY valid JSON, no markdown, no preamble.
       if(_pwbUsage.calls.length>=_pwbBudget.max_calls)return 'max_calls';
       if(_pwbUsage.input_tokens>=_pwbBudget.max_input_tokens)return 'max_input_tokens';
       if(_pwbUsage.billable_output_tokens>=_pwbBudget.max_billable_output_tokens)return 'max_billable_output_tokens';
-      if(!free || label==='quality_editor_check')return '';
+      if(!free || label==='quality_editor_check' || label==='quality_editor_recheck')return '';
 
-      // Reserve both editorial calls. Earlier optional work also leaves space for
+      // Prioritize the initial editorial pair, with a spare recheck slot before list generation.
+      // Earlier optional work also leaves space for
       // evidence extraction and a checked list. Never start a list without its judge.
       const remaining=_pwbBudget.max_calls-_pwbUsage.calls.length;
       const outputLeft=_pwbBudget.max_billable_output_tokens-_pwbUsage.billable_output_tokens;
@@ -62456,11 +62457,11 @@ Return ONLY valid JSON, no markdown, no preamble.
       const beforeEvidence=/^(?:opening_evidence|plain_opening|quality_)|_json_repair$/.test(label);
       const needed={
         prewrite_evidence:3, // permit evidence collection even if the list won't fit
-        ai_merge_text:5,
+        ai_merge_text:6,
         list_section:4,
         list_retry:4,
         list_review:3
-      }[label] ?? (beforeEvidence ? 7 : 6);
+      }[label] ?? (beforeEvidence ? 8 : 7);
       if(remaining<needed)return 'editorial_reserve';
 
       // Soft input estimate for two prompts of up to 95k characters each.
@@ -64090,19 +64091,25 @@ ${sourceText}`;
     delete brief.editorial_status;
     if(publicBrief && !publicBrief.growthContext && brief.ai_quality_check?.ready_for_generation){
       brief.editorial_status='review_needed';
+      const editorialIssues=[];
       let reason='internal', failure;
       try{
         const candidate=structuredClone(brief);
         const editor=require('./prewrite-editorial.cjs');
         reason=await editor.finish(candidate,language,[...editorialPages,..._pwbOwnPages],async(label,prompt)=>{
-          const phase=label==='quality_editor'?'editor':'check';
+          const phase=label==='quality_editor'?'editor':label==='quality_editor_recheck'?'recheck':'check';
           if(!geminiKey){failure='configuration';return null;}
           if(_pwbSkipForBudget(label)){failure=phase+'_budget';return null;}
           failure=phase+'_unavailable';
-          const start=Date.now(), maxOutputTokens=label==='quality_editor'?3072:256;
+          const start=Date.now();
+          const usage=_pwbUsageSnapshot();
+          const room=(usage.cost_guard?.max_billable_output_tokens??Infinity)-(usage.billable_output_tokens||0);
+          const limit=phase==='editor'?3072:phase==='check'?2048:512;
+          const maxOutputTokens=Math.min(limit,room);
+          if(maxOutputTokens<1){failure=phase+'_budget';return null;}
           const response=await callGeminiWithFallback(geminiKey,{
             contents:[{parts:[{text:prompt}]}],
-            generationConfig:{temperature:0,maxOutputTokens,responseMimeType:'application/json',responseSchema:editor.schemas[phase],thinkingConfig:{thinkingBudget:0}}
+            generationConfig:{temperature:0,maxOutputTokens,responseMimeType:'application/json',responseSchema:editor.schemas[phase==='editor'?'editor':'check'],thinkingConfig:{thinkingBudget:0}}
           },GEMINI_MODEL,'gemini-2.5-flash-lite',1,false);
           if(!response?.ok)return null;
           _pwbRecordUsage(label,response.modelUsed||GEMINI_MODEL,response.data,{
@@ -64114,7 +64121,7 @@ ${sourceText}`;
           const parsed=extractJsonFromText((choice?.content?.parts||[]).map(x=>x.text||'').join(''));
           if(parsed!=null)failure=null;
           return parsed;
-        },editorialCitations);
+        },editorialCitations,editorialIssues);
         if(candidate.editorial_status==='revised'){
           reason='readiness';
           candidate.ai_quality_check=_pwbReadiness(candidate,keyword);
@@ -64125,6 +64132,7 @@ ${sourceText}`;
         }else brief.editorial_status=candidate.editorial_status;
       }catch{console.warn('[prewrite-brief] final editorial check unavailable');}
       Object.assign(brief.generation_usage,_pwbUsageSnapshot(),{
+        editorial_issues:editorialIssues,
         editorial_reason:brief.editorial_status==='review_needed' ? failure||reason||'internal' : null
       });
     }
