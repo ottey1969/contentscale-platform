@@ -137,3 +137,76 @@ test('FREE generated items keep two or three real sentences and one final source
   }
   assert.match(L.prompt({keyword:'SEO',language:'nl',points:[],pages:[]}), /AI-specific markup/);
 });
+
+test('Audit: compare numbers with the cited passage, preserving units, currency and polarity', () => {
+  for (const [claim, evidence] of [['5','15'],['5','5.5'],['€5','$5'],['5%','5 dagen'],['5 kg','5 km'],
+    ['Je moet altijd een speciaal bestand aanmaken.', 'Een speciaal bestand is niet verplicht.']]) {
+    assert.equal(L.grounded(claim, evidence), false, claim);
+  }
+  assert.equal(L.grounded('Het kost €5,50.', 'It costs €5.50.'), true);
+});
+test('Audit: only keep explicitly approved point IDs and expose gaps', async () => {
+  const url = 'https://example.org', evidence = 'De pagina heeft een duidelijke titel en goed leesbare tekst.';
+  const points = ['Titel','Inhoud','Links'].map(point => ({point}));
+  const item = {heading:'Controleer de duidelijke titel', sentences:['Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'].map(text=>({text,evidence,source_url:url}))};
+  const options = {keyword:'titel',pages:[{url,text:evidence}],points,publication:true};
+  const draft = {items:[{...item,point_id:2},{...item,point_id:1}]};
+  const review = await L.review(draft,options,async prompt=>{
+    assert.ok(prompt.includes(evidence));
+    return {approved:[2]};
+  });
+  const result = L.verify(review,options);
+  assert.equal(result.items.length,1);
+  assert.deepEqual(result.checked.missing,[1,3]);
+  assert.equal(result.checked.dropped,2);
+  assert.deepEqual(review.gaps,{1:"unconfirmed",3:"omitted"});
+  for (const response of [null,{}, {approved:['2']}]) {
+    const failed = await L.review(draft,options,async()=>response);
+    assert.equal(L.verify(failed,options).items.length,0);
+  }
+});
+
+test('Audit: never use a different number elsewhere on the page or cut a digit off a quote', () => {
+  const url = 'https://example.org', text = '15 dagen wachten op levering. Retourneren binnen 5 dagen.';
+  for (const evidence of ['15 dagen wachten op levering.', '5 dagen wachten op levering.']) {
+    const row = {text:'Je moet 5 dagen wachten tot je bestelling aan huis wordt afgeleverd.',source_url:url,evidence};
+    assert.equal(L.verify({items:[{heading:'Controleer de levering',sentences:[row]}]}, {pages:[{url,text}]}).items.length,0);
+  }
+});
+
+test('FREE generator to writer view: check the second call, cost guard and failure fallback', async () => {
+  const src = require('node:fs').readFileSync(require.resolve('../src/index.js'),'utf8');
+  const start = src.indexOf("let _lsStage='points'");
+  assert.ok(start>0);
+  const block = src.slice(start,src.indexOf('// Owner',start));
+  const url='https://example.org/seo', evidence='De pagina heeft een duidelijke titel en goed leesbare tekst.';
+  const draft={items:[{point_id:1,heading:'Controleer de duidelijke titel',sentences:[
+    'Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'
+  ].map(text=>({text,evidence,source_url:url}))}]};
+  for(const scenario of ['approved','budget','offline','rejected','unreadable']){
+    const calls=[], logs=[];
+    const brief={keyword:'Titel', language:'nl',ai_answer_merge:{checked:1,
+      engines:[{engine:'google',checked:true,urls:[url]}],
+      points:[{point:'Titel',engines:['google'],sources:[{engine:'google',excerpt:evidence}]}]}};
+    const deps={brief,language:'nl',keyword:brief.keyword,geminiKey:'test',GEMINI_MODEL:'test',
+      require:require('node:module').createRequire(require.resolve('../src/index.js')),
+      console:{warn:(...args)=>logs.push(args)},_langPrefix:()=>'',extractJsonFromText:JSON.parse,
+      _pwbRecordUsage:label=>calls.push(label),_pwbSkipForBudget:label=>scenario==='budget'&&label==='list_review',
+      readResearchPage:async()=>({text:scenario==='unreadable'?'':evidence.repeat(5)}),
+      callGeminiWithFallback:async()=>{
+        if(calls.length && scenario==='offline') throw Error('offline');
+        const answer=calls.length ? {approved:scenario==='approved'?[1]:[]} : draft;
+        return {ok:true,data:{candidates:[{content:{parts:[{text:JSON.stringify(answer)}]}}]}};
+      }};
+    await new (async()=>{}).constructor(...Object.keys(deps),block)(...Object.values(deps));
+    const ai=require('../src/prewrite-writer-view.cjs').build(brief,{language:'nl'}).ai;
+    if(scenario==='approved'){
+      assert.deepEqual(calls,['list_section','list_review']);
+      assert.ok(ai.ready.markdown.includes('Bron: [example.org]'));
+      assert.equal(ai.recipe,null);
+    }else{
+      assert.ok(!ai.ready && ai.recipe && logs.length,scenario);
+      if(scenario==='budget') assert.deepEqual(calls,['list_section']);
+    }
+  }
+});
