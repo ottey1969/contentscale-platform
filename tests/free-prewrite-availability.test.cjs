@@ -85,6 +85,7 @@ test('FREE Prewrite shows configured weekly quota separately from shared daily c
    assert.equal(body.weekly_limit,perWeek);
    const {text}=await request(app).get('/free-pre-write?lang='+lang).expect(200);
    if(perWeek===2) for(const s of [text,body.message]) assert.match(s,/2 (gratis briefs|free briefs|briefs gratuitos)/);
+   if(perWeek!==1) assert.doesNotMatch(text,/één brief per week|one brief per week|un brief por semana/i);
    if(perWeek!==1) assert.doesNotMatch(text+body.message,/Eén gratis brief per persoon|One free brief per person|Un brief gratuito por persona/i);
    if(lang==='nl'&&perWeek) assert.match(body.message,/alle bezoekers samen.*e-mailadres/i);
   }
