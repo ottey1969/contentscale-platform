@@ -63938,6 +63938,7 @@ ${sourceText}`;
         brief.opening_review_reason=openingDiagnostic.reason || 'changed';
       }
     }
+    let editorialPages=[], editorialCitations=[];
     if(sectionGuide){
       const _sbOutline=Array.isArray(brief.definitive_outline)&&brief.definitive_outline.length?brief.definitive_outline:(brief.page_blueprint||[]);
       // Owner 2026-12-18: the evidence comes from one small call of its own (src/prewrite-evidence-call.cjs); as extra keys of
@@ -63986,6 +63987,7 @@ ${sourceText}`;
         if(_lsStage==='read'){
           const _lsPages=(await Promise.all(_lsUrls.map(async u=>{try{const sc=await readResearchPage(u,8000);return {url:u,text:String(sc&&sc.text||'')}}catch(_e){return {url:u,text:''}}}))).filter(p=>p.text.trim().length>=200);
           if(_lsPages.length){
+            editorialPages=_lsPages;
             _lsStage='generation';
             const generate=async (label,retryIds,locked)=>{
               const prompt=_langPrefix(language)+_lsMod.prompt({keyword,language,points:_lsPoints,pages:_lsPages,retryIds,locked});
@@ -64003,6 +64005,7 @@ ${sourceText}`;
               await _lsMod.retryMissing(reviewed,options,judge,(ids,locked)=>
                 _pwbSkipForBudget('list_retry') ? null : generate('list_retry',ids,locked));
               brief.list_section=_lsMod.verify(reviewed,options);
+              editorialCitations=reviewed.items.flatMap(item=>item.sentences);
               async function judge(prompt){
                 if(_pwbSkipForBudget('list_review')){_lsStage='review_budget';return null;}
                 const start=Date.now();
@@ -64051,6 +64054,38 @@ ${sourceText}`;
       }
       const _arPage=_arUrl?_pwbOwnPages.find(p=>String(p.url).replace(/\/$/,'')===_arUrl.replace(/\/$/,'')):null;
       brief.ai_readiness={url:_arUrl||null,crawlers:_arUrl?readinessGuide.crawlerAccess(_arRobots,_arUrl):null,trust:readinessGuide.trust(_arPage),existing_page:!!_arPage};
+    }
+    // FREE Pre-Write only. The saved version must still pass readiness after editing.
+    delete brief.editorial_status;
+    if(publicBrief && !publicBrief.growthContext && brief.ai_quality_check?.ready_for_generation){
+      brief.editorial_status='review_needed';
+      try{
+        const candidate=structuredClone(brief);
+        const editor=require('./prewrite-editorial.cjs');
+        await editor.finish(candidate,language,[...editorialPages,..._pwbOwnPages],async(label,prompt)=>{
+          if(!geminiKey || _pwbSkipForBudget(label))return null;
+          const start=Date.now(), maxOutputTokens=label==='quality_editor'?3072:256;
+          const response=await callGeminiWithFallback(geminiKey,{
+            contents:[{parts:[{text:prompt}]}],
+            generationConfig:{temperature:0,maxOutputTokens,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}
+          },GEMINI_MODEL,'gemini-2.5-flash-lite',1,false);
+          if(!response?.ok)return null;
+          _pwbRecordUsage(label,response.modelUsed||GEMINI_MODEL,response.data,{
+            prompt_chars:prompt.length,max_output_tokens:maxOutputTokens,elapsed_ms:Date.now()-start
+          });
+          const choice=response.data?.candidates?.[0];
+          if(choice?.finishReason && choice.finishReason!=='STOP')return null;
+          return extractJsonFromText((choice?.content?.parts||[]).map(x=>x.text||'').join(''));
+        },editorialCitations);
+        if(candidate.editorial_status==='revised'){
+          candidate.ai_quality_check=_pwbReadiness(candidate,keyword);
+          if(candidate.ai_quality_check.ready_for_generation){
+            Object.assign(brief,candidate);
+            if(!candidate.answer_basis)delete brief.answer_basis;
+          }
+        }else brief.editorial_status=candidate.editorial_status;
+      }catch{console.warn('[prewrite-brief] final editorial check unavailable');}
+      Object.assign(brief.generation_usage,_pwbUsageSnapshot());
     }
     delete brief.click_review;
     if(clickReview) brief.click_review=clickReview.report(_schemaTarget?.url,brief);
