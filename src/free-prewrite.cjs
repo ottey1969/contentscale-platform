@@ -1039,6 +1039,10 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
         result.writer = wv.build(result.brief, { language: row.language, researchOnly: !!result.research_only, targetUrl: result.target?.url });
         result.writer_text = wv.text(result.writer);
       }
+      if (!shared && ownerSessionValid(req) && row.status === 'open') {
+        const note = require('./prewrite-editorial.cjs').diagnosis(row.brief_json);
+        if (note) result.editorial_note = note;
+      }
       const handoff = ownerSessionValid(req) ? publishedGrowthTarget(row) : null;
       const growth_handoff_url = handoff && !shared ? '/free-growth?' + new URLSearchParams({
         url: handoff.url, query: handoff.query, lang: row.language, language: row.language,
