@@ -414,3 +414,25 @@ test('Numbered passages cannot bypass amount checks or lend titles unrelated pag
   row.sentences[0].text='Controleer de kosten van de levering van 15 euro.';
   assert.equal((await run()).failures[0].rule,'heading_support');
 });
+
+test('Resolve copied reference lines only for the exact page and quote', async()=>{
+  const url='https://example.org/seo';
+  const a='Een duidelijke titel helpt bezoekers het onderwerp te herkennen.';
+  const b='De tekst moet goed leesbaar zijn voor bezoekers.';
+  const options={publication:true,points:[{point:'Titel'}],pages:[{url,text:a+' '+b}]};
+  const row={point_id:1,heading:'Geef een duidelijke titel',sentences:[
+    {text:a,source_url:url,evidence:'@P1.1 '+a},
+    {text:b,source_url:url,evidence:'@P1.2'}
+  ]};
+  const run=judge=>L.review({items:[row]},options,judge);
+  assert.equal((await run(async()=>({approved:[1]}))).items[0]?.sentences[0].evidence,a);
+  row.sentences[0].evidence='@P1.1 '+b;
+  assert.equal((await run(assert.fail)).failures[0].rule,'reference');
+});
+
+test('Long source sentences with independent clauses get contiguous numbered quotes',()=>{
+  const a='Gebruik een duidelijke titel voor elke pagina met informatie over '+ 'moderne SEO en vindbaarheid '.repeat(4).trim()+';';
+  const b='zorg voor goed leesbare informatie over '+ 'toegankelijkheid en indexering '.repeat(5).trim()+'.';
+  const prompt=L.prompt({points:[{point:'Titel'}],pages:[{url:'https://example.org',text:a+' '+b}]});
+  assert.ok(prompt.includes('@P1.1 '+a+'\n@P1.2 '+b));
+});

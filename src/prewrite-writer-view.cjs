@@ -611,6 +611,7 @@ function aiSystems(m, a, plain, links = {}) {
       copy_format:['link, bronlabel of te brede uitspraak over schema','link, citation label or blanket schema claim','enlace, etiqueta de fuente o afirmación general sobre schema'],
       sentence_count:['precies één zin vereist','expected one sentence','se requiere una sola frase'],
       page:['bronpagina niet in gelezen selectie','source page outside read set','página fuera de la selección leída'],
+      reference:['broncode onbekend of past niet bij de URL of passage','unknown reference or URL or passage mismatch','referencia desconocida o URL o pasaje incorrecto'],
       quote_length:['bronpassage buiten 15–300 tekens','passage outside 15–300 characters','pasaje fuera de 15–300 caracteres'],
       quote:['passage niet exact of getal afgekapt','passage mismatch or truncated number','pasaje distinto o cifra incompleta'],
       quantity:['getal of eenheid wijkt af','number or unit mismatch','cifra o unidad distinta'],
