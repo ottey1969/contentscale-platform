@@ -183,7 +183,7 @@ test('FREE generator to writer view: check the second call, cost guard and failu
   const draft={items:[{point_id:1,heading:'Controleer de duidelijke titel',sentences:[
     'Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'
   ].map(text=>({text,evidence,source_url:url}))}]};
-  for(const scenario of ['approved','retry','invalid','budget','offline','rejected','unreadable']){
+  for(const scenario of ['approved','retry','invalid','budget','offline','rejected','unreadable','transient']){
     const calls=[], logs=[], schemas=[];
     const brief={keyword:'Titel', language:'nl',ai_answer_merge:{checked:1,
       engines:[{engine:'google',checked:true,urls:[url]}],
@@ -196,9 +196,10 @@ test('FREE generator to writer view: check the second call, cost guard and failu
       callGeminiWithFallback:async(key,body)=>{
         schemas.push(body.generationConfig.responseSchema);
         if(scenario==='invalid') return {ok:true,data:{candidates:[{content:{parts:[{text:'null'}]}}]}};
+        if(scenario==='transient' && schemas.length===2)return {ok:false};
         if(calls.length && scenario==='offline') throw Error('offline');
         if(scenario==='retry' && calls.length===2) assert.equal(calls[1],'list_review');
-        const answer=scenario==='retry' ? [draft,{approved:[]},draft,{approved:[1]}][calls.length] : calls.length ? {approved:scenario==='approved'?[1]:[]} : draft;
+        const answer=scenario==='retry' ? [draft,{approved:[]},draft,{approved:[1]}][calls.length] : calls.length ? {approved:['approved','transient'].includes(scenario)?[1]:[]} : draft;
         return {ok:true,data:{candidates:[{content:{parts:[{text:JSON.stringify(answer)}]}}]}};
       }};
     await new (async()=>{}).constructor(...Object.keys(deps),block)(...Object.values(deps));
@@ -207,7 +208,7 @@ test('FREE generator to writer view: check the second call, cost guard and failu
       assert.equal(calls.length,4);
       assert.deepEqual(schemas.map(s=>s.properties.items?.items.properties.point_id.type || s.properties.approved.items.type),Array(4).fill('INTEGER'));
       assert.ok(ai.ready.markdown.includes('Bron: [example.org]'));
-    }else if(scenario==='approved'){
+    }else if(['approved','transient'].includes(scenario)){
       assert.deepEqual(calls,['list_section','list_review']);
       assert.ok(ai.ready.markdown.includes('Bron: [example.org]'));
       assert.equal(ai.recipe,null);
@@ -217,6 +218,7 @@ test('FREE generator to writer view: check the second call, cost guard and failu
       if(scenario==='rejected') assert.match(ai.style.join(' '),/bronpassages bevestigen/);
       if(scenario==='unreadable') assert.match(ai.style.join(' '),/Geen bruikbare brontekst/);
       if(scenario==='budget') assert.deepEqual(calls,['list_section']);
+      if(scenario==='offline') assert.equal(schemas.length,3,'at most two attempts to obtain a verdict');
     }
   }
 });

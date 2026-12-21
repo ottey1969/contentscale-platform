@@ -4,6 +4,41 @@ const {finish}=require('../src/prewrite-editorial.cjs');
 const pages=[{url:'https://example.org/info',text:'Check availability before departure. Seats may be limited.'}];
 const brief=()=>({keyword:'reizen',opening_passage:{direct_answer:'Altijd plaats.'},ai_answer:{direct_answer:'Altijd plaats.',key_takeaways:['Geen reservering nodig.']},faq_questions:[{q:'Plaats?',a:'Altijd.'}],schema_advice:{add:['FAQPage']},paa_questions:[{q:'Vooraf?',a:'Ja.'}],list_section:{items:[{heading:'Bekijk de reis',text:'Controleer de beschikbaarheid.',sources:[{url:pages[0].url}]}]}});
 const change={id:0,text:'Controleer voor vertrek of er plaats is.',source:1};
+test('editor checks top-three proposals against actual copy and stages separate metadata safely',async()=>{
+  for(const approved of [false,true]){
+    const b=brief();
+    b.meta_package={seo_title:'Altijd plaats',h1:'Altijd plaats',meta_description:'Altijd plaats',url_slug:'/reis/'};
+    b.competitor_table=[3,4,1].map(rank=>({rank,what_they_have:'Vervoer '+rank,the_gap:'Voor vertrek',what_to_add:'Toon beschikbaarheid '+rank}));
+    const original=structuredClone(b.meta_package);
+    const prompts=[];
+    await finish(b,'nl',pages,async(label,prompt)=>{
+      const data=JSON.parse(prompt.split(' Input: ').at(-1));
+      prompts.push(data);
+      if(label==='quality_editor')return {edits:[{...change,id:data.fields.find(f=>f.kind==='seo_title').id}]};
+      return {approved};
+    });
+    assert.deepEqual(prompts[0].rivals.map(x=>x.rank),[1,3]);
+    assert.equal(prompts[1].meta.seo_title,change.text);
+    assert.deepEqual(b.meta_package,{...original,seo_title:approved?change.text:original.seo_title});
+  }
+});
+
+test('duplicate heading and title hold back staged edits even when the model approves',async()=>{
+  const b=brief();
+  b.meta_package={seo_title:'Reisadvies',h1:'REISADVIES'};
+  b.competitor_table=[1,2,3].map(rank=>({rank,what_they_have:'Reisinformatie'}));
+  b.click_review={rows:[{rank:1,own:true,readable:true},{rank:2,readable:false},{rank:3,readable:true}]};
+  let inputs=[];
+  const result=await finish(b,'nl',pages,async(label,prompt)=>{
+    inputs.push(JSON.parse(prompt.split(' Input: ').at(-1)));
+    return label==='quality_editor'?{edits:[change]}:{approved:true};
+  });
+  assert.deepEqual(inputs[0].rivals.map(r=>r.rank),[3]);
+  assert.equal(result,'rejected');
+  assert.equal(b.opening_passage.direct_answer,'Altijd plaats.');
+  assert.equal(b.editorial_status,'review_needed');
+});
+
 test('review sees list, schema and FAQ and checks exact edit before release',async()=>{
   const b=brief();
   await finish(b,'nl',pages,async(label,prompt)=>{
