@@ -64115,7 +64115,7 @@ ${sourceText}`;
         const candidate=structuredClone(brief);
         if(typeof clickReview!=='undefined' && clickReview)candidate.click_review=clickReview.report(_schemaTarget?.url,candidate);
         const editor=require('./prewrite-editorial.cjs');
-        reason=await editor.finish(candidate,language,[...editorialPages,..._pwbOwnPages],async(label,prompt)=>{
+        reason=await editor.finish(candidate,language,[...editorialPages,..._pwbOwnPages],async(label,prompt,responseSchema)=>{
           const phase=label==='quality_editor'?'editor':label==='quality_editor_recheck'?'recheck':'check';
           if(!geminiKey){failure='configuration';return null;}
           if(_pwbSkipForBudget(label)){failure=phase+'_budget';return null;}
@@ -64128,7 +64128,7 @@ ${sourceText}`;
           if(maxOutputTokens<1){failure=phase+'_budget';return null;}
           const response=await callGeminiWithFallback(geminiKey,{
             contents:[{parts:[{text:prompt}]}],
-            generationConfig:{temperature:0,maxOutputTokens,responseMimeType:'application/json',responseSchema:editor.schemas[phase==='editor'?'editor':'check'],thinkingConfig:{thinkingBudget:0}}
+            generationConfig:{temperature:0,maxOutputTokens,responseMimeType:'application/json',responseSchema,thinkingConfig:{thinkingBudget:0}}
           },GEMINI_MODEL,'gemini-2.5-flash-lite',1,false);
           if(!response?.ok)return null;
           _pwbRecordUsage(label,response.modelUsed||GEMINI_MODEL,response.data,{

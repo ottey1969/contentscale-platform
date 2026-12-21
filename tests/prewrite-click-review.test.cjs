@@ -116,3 +116,8 @@ test('bounded body evidence keeps #3 and lower ranks despite long snippets, with
  assert.doesNotMatch(data,/Onderwerp [58]/);
  assert.doesNotMatch(JSON.stringify(c.report(null,brief)),/Onderwerp 3/);
 });
+test('drafting distinguishes how-to steps and title roles before the final review',()=>{
+ const prompt=createReview().prompt();
+ assert.match(prompt,/first executable step/i);
+ assert.match(prompt,/appending the keyword/i);
+});
