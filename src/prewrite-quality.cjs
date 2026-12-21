@@ -772,7 +772,7 @@ function linkResearch({ sitemapUrls = 0, pagesRead = 0, internal = [], external 
         : 'Read ' + pagesRead + ' of ' + sitemapUrls + ' sitemap pages; fewer than three share this topic. Add internal links by hand.' },
     external: { state: external.length ? 'ok' : 'none_verified', count: external.length, candidates: externalCandidates,
       reason: external.length ? 'Each external link was verified on its source page.'
-        : 'No primary source was verified: an external link is kept only when its claim is on that page (government, standards body, official documentation, never a competitor). Add one only after checking it.' }
+        : 'No primary source was verified for the general link recommendations. Sources in the list section are checked separately.' }
   };
 }
 
