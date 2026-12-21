@@ -436,3 +436,30 @@ test('Long source sentences with independent clauses get contiguous numbered quo
   const prompt=L.prompt({points:[{point:'Titel'}],pages:[{url:'https://example.org',text:a+' '+b}]});
   assert.ok(prompt.includes('@P1.1 '+a+'\n@P1.2 '+b));
 });
+
+test('A numbered passage supplies its own URL on both attempts without guessing missing sources',async()=>{
+  const url='https://example.org/title?lang=nl';
+  const a='Een duidelijke titel helpt bezoekers het onderwerp te herkennen.';
+  const b='De tekst moet goed leesbaar zijn voor bezoekers.';
+  const options={publication:true,points:[{point:'Titel'}],pages:[
+    {url:'https://example.org/other',text:a+' '+b},{url,text:a+' '+b}
+  ]};
+  const row={point_id:1,heading:'Geef een duidelijke titel',sentences:[
+    {text:a,source_url:'',evidence:'@P2.1'}, {text:b,source_url:'',evidence:'@P2.2'}
+  ]};
+  const judge=async input=>{
+    assert.ok(input.includes(url));
+    assert.ok(!input.includes('@P2'));
+    return {approved:[1]};
+  };
+  const draft={items:[row]};
+  const result=await L.review(draft,options,judge);
+  assert.deepEqual(result.items[0]?.sentences.map(s=>s.source_url),[url,url]);
+  const retry=await L.review({items:[]},options,assert.fail);
+  await L.retryMissing(retry,options,judge,async()=>draft);
+  assert.equal(retry.items[0].sentences[0].source_url,url);
+  for(const patch of [{source_url:options.pages[0].url},{evidence:'@P9.1'},{evidence:a},{evidence:'@P2.1 '+b}]){
+    const bad={...row,sentences:[{...row.sentences[0],...patch},row.sentences[1]]};
+    assert.equal((await L.review({items:[bad]},options,assert.fail)).items.length,0);
+  }
+});
