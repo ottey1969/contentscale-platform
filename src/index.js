@@ -64040,12 +64040,18 @@ ${sourceText}`;
               brief.list_section=_lsMod.verify(reviewed,options);
               editorialCitations=reviewed.items.flatMap(item=>item.sentences);
               async function judge(prompt){
+                // Retry only an unavailable verdict. Never override a negative decision.
+                const first=await judgeOnce(prompt).catch(()=>null);
+                if(first!=null || _lsStage==='review_budget')return first;
+                return judgeOnce(prompt).catch(()=>null);
+              }
+              async function judgeOnce(prompt){
                 if(_pwbSkipForBudget('list_review')){_lsStage='review_budget';return null;}
                 const start=Date.now();
-                const response=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0,maxOutputTokens:1024,responseMimeType:'application/json',responseSchema:_lsMod.reviewSchema,thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
+                const response=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0,maxOutputTokens:1024,responseMimeType:'application/json',responseSchema:_lsMod.reviewSchema,thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',1,false);
                 if(!response?.ok)return null;
                 _pwbRecordUsage('list_review',response.modelUsed||GEMINI_MODEL,response.data,{prompt_chars:prompt.length,max_output_tokens:1024,elapsed_ms:Date.now()-start});
-                return extractJsonFromText((response.data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('')) ?? {};
+                return extractJsonFromText((response.data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('')) ?? null;
               }
               brief.list_section.checked.pages_requested=_lsUrls.length;
               if(reviewed.failures.length) console.warn('[prewrite-brief] list validation',JSON.stringify(reviewed.failures));
@@ -64096,6 +64102,7 @@ ${sourceText}`;
       let reason='internal', failure;
       try{
         const candidate=structuredClone(brief);
+        if(typeof clickReview!=='undefined' && clickReview)candidate.click_review=clickReview.report(_schemaTarget?.url,candidate);
         const editor=require('./prewrite-editorial.cjs');
         reason=await editor.finish(candidate,language,[...editorialPages,..._pwbOwnPages],async(label,prompt)=>{
           const phase=label==='quality_editor'?'editor':label==='quality_editor_recheck'?'recheck':'check';
