@@ -30,6 +30,9 @@ test('index.js filters the whitelist, the chosen targets and the fallback', () =
   assert.ok(s.includes('const _pwbLinkableCandidates=_pwbExternalCandidates.filter(x=>!_pwbCompLinks.isCompetitorLink('));
   assert.ok(s.includes("' + _pwbLinkableCandidates.map("));
   assert.ok(s.includes('brief.external_link_targets=brief.external_link_targets.filter(x=>!_pwbCompLinks.isCompetitorLink(x.exact_url,_pwbCompSites))'));
-  assert.ok(s.includes('brief.external_link_targets=_pwbNonCompetitorCandidates.slice(0,3)'));
+  assert.ok(s.includes('const _pwbNonCompetitorCandidates=_pwbExternalCandidates.filter(x=>!_pwbCompLinks.isCompetitorLink(x.exact_url,_pwbCompSites))'));
+  assert.ok(s.includes('const _pwbSourceReview=_pwbQuality.reviewSourceTargets(_pwbNonCompetitorCandidates,brief.external_link_targets,_pwbCorpusMap)'));
+  assert.ok(s.includes('brief.external_link_targets=_pwbSourceReview.links'));
+  assert.ok(!s.includes('brief.external_link_targets=_pwbNonCompetitorCandidates.slice(0,3)'), 'no unverified fallback');
   assert.ok(s.includes('competitor_links_removed:_pwbCompRemoved'));
 });

@@ -5,6 +5,7 @@
 // model: verified (a non-competitor source page), observed (a passage found in a ranking page or AI answer), recommended
 // (editorial, with its reason), potential (a gap that is likely but not proven) or needs_verification (no checkable source).
 // The full research stays available, folded, under "Research and sources".
+const { isOfficial } = require('./prewrite-competitor-links.cjs');
 const { writerFilter } = require('./prewrite-quality.cjs');
 const { stripTracking: STRIP, NOT_A_SOURCE: NOT_SOURCE } = require('./prewrite-brief-research.cjs');
 
@@ -483,9 +484,9 @@ const RECIPE_T = {
 // The checked list section (owner 2026-12-19: "ik wil het goed hebben in het systeem"): written from the cited pages and
 // checked sentence by sentence by code (prewrite-list-section.cjs). Shown only when something passed.
 const LIST_READY_T = {
-  en: { title: 'Ready to paste: list section', note: 'Every sentence was checked against the page it links to (# pages read): § kept, % left out because the page did not state them.', copy: 'Copy section', copied: 'Copied' },
-  nl: { title: 'Klaar om te plakken: lijstsectie', note: 'Elke zin is gecontroleerd op de pagina waarnaar hij linkt (# pagina\'s gelezen): § behouden, % weggelaten omdat de pagina het niet vermeldde.', copy: 'Kopieer sectie', copied: 'Gekopieerd' },
-  es: { title: 'Lista para pegar: sección de lista', note: 'Cada frase se comprobó en la página que enlaza (# páginas leídas): § conservadas, % omitidas porque la página no lo decía.', copy: 'Copiar sección', copied: 'Copiado' }
+  en: { title: 'Ready to paste: list section', note: 'Every sentence was checked against the page it links to (# pages read): § kept, % left out.', copy: 'Copy section', copied: 'Copied' },
+  nl: { title: 'Klaar om te plakken: lijstsectie', note: 'Elke zin is gecontroleerd op de pagina waarnaar hij linkt (# pagina\'s gelezen): § behouden, % weggelaten.', copy: 'Kopieer sectie', copied: 'Gekopieerd' },
+  es: { title: 'Lista para pegar: sección de lista', note: 'Cada frase se comprobó en la página que enlaza (# páginas leídas): § conservadas, % omitidas.', copy: 'Copiar sección', copied: 'Copiado' }
 };
 function readyFor(section, lang) {
   if (!section || !Array.isArray(section.items) || !section.items.length) return null;
@@ -567,7 +568,7 @@ function aiSystems(m, a, plain, links = {}) {
       sources.push({ note: (n ? a.noLinks.replace('#', n) : a.noCite).replace('§', label) });
     }
     const first = new Map(found.map((f, i) => [f.url, i]));
-    found.sort((q, r) => r.by.length - q.by.length || first.get(q.url) - first.get(r.url));
+    found.sort((q, r) => Number(isOfficial(r.url)) - Number(isOfficial(q.url)) || r.by.length - q.by.length || first.get(q.url) - first.get(r.url));
     return { links: found.slice(0, 8), sources };
   }
   const points = arr(m.points).map(p => ({ point: plain(p.point), place: p.h2 === 'direct_answer' ? '' : plain(p.h2), count: arr(p.engines).length,
@@ -593,7 +594,21 @@ function aiSystems(m, a, plain, links = {}) {
   const pending = ready ? points.filter((_,i) => arr(missing).includes(i+1)) : points;
   if (Array.isArray(missing) && pending.length) {
     const label = {nl:'Nog niet bevestigd',es:'Pendientes de confirmar',en:'Awaiting confirmation'}[links.lang] || 'Awaiting confirmation';
-    style.push(label + ' (' + pending.length + '/' + points.length + '): ' + pending.map(p=>p.point).join(' · '));
+    const reasons = {
+      omitted:['Geen tekst voorgesteld','No draft provided','Sin propuesta'],
+      validation:['Tekst of bronpassage voldoet niet aan de controles','Text or passage failed validation','Texto o pasaje no válido'],
+      unconfirmed:['De bronpassages bevestigen het punt onvoldoende','Insufficient support in passages','Respaldo insuficiente'],
+      review_unavailable:['Inhoudelijke controle niet afgerond','Review incomplete','Revisión incompleta'],
+      no_sources:['Geen geschikte bronlinks','No eligible links','Sin enlaces aptos'],
+      read:['Geen bruikbare brontekst opgehaald','No usable text retrieved','Sin texto utilizable'],
+      unavailable:['Controle niet afgerond','Check incomplete','Control incompleto']
+    };
+    const lang = links.lang==='nl' ? 0 : links.lang==='es' ? 2 : 1;
+    const checked = links.listSection.checked;
+    style.push(label + ' (' + pending.length + '/' + points.length + '): ' + pending.map(p=>{
+      const reason = checked.gaps?.[points.indexOf(p)+1] || checked.issue;
+      return reason ? p.point + ' (' + (reasons[reason] || reasons.unavailable)[lang] + ')' : p.point;
+    }).join(' · '));
   }
   return { checked: m.checked, engines, points, style, recipe: pending.length ? recipeFor(pending, a, links, m.checked) : null, ready };
 }
