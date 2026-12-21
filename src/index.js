@@ -62160,7 +62160,7 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
     const top10 = (publicBrief ? serpUrls.filter(r=>r.rank>=1 && r.rank<=10).slice(0,10) : serpUrls)
       .filter(r => !/youtube\.com|reddit\.com|facebook\.com|linkedin\.com|twitter\.com|x\.com|pinterest\.|quora\.com|instagram\.com|tiktok\.com/i.test(r.url))
       .slice(0, _pwbNetworkFastLane ? 5 : 10);
-    const compScrapes = await Promise.all(top10.map(e => readResearchPage(e.url, 6000)));
+    const compScrapes = await Promise.all(top10.map(e => readResearchPage(e.url, publicBrief && e.rank<=3 ? 24000 : 6000)));
     if(clickReview) clickReview.search(serpUrls,top10,compScrapes,_pwbOwnOrigin);
     const _detectSchema = h => Array.from(new Set(((h || '').match(/"@type"\s*:\s*"([^"]+)"/g) || []).map(x => x.replace(/.*"([^"]+)"$/, '$1')))).slice(0, 6);
     const compSummary = top10.map((e, i) => {
@@ -62277,7 +62277,7 @@ Also per AI system: citation_needs = at most 3 concrete things THIS page must co
 `;
     // AI answer research for writing: the same prompt the Research Prompt tab shows (src/prewrite-brief-research.cjs).
     // Observed AI answers inform the writing; they never prove that this website is cited.
-    const {research:_pwbAiResearch,prompt:_pwbAiWritingPrompt}=_prewriteBriefResearch.researchForRequest({keyword,language,region,manualAi:_manualAi,perplexityEvidenceText:_perplexityEvidenceText,rejected:_manualAiRejected,googleSource:_manualAiGoogleSource,aiQuestion:_pwbAiQuestion});
+    const {research:_pwbAiResearch,prompt:_pwbAiWritingPrompt}=_prewriteBriefResearch.researchForRequest({fullAnswers:!!publicBrief,keyword,language,region,manualAi:_manualAi,perplexityEvidenceText:_perplexityEvidenceText,rejected:_manualAiRejected,googleSource:_manualAiGoogleSource,aiQuestion:_pwbAiQuestion});
     // Same two research lenses as Free / Tracker Growth, bounded and best-effort.
     const _pwbVisibilityResearch=await require('./prewrite-visibility-research.cjs').readPrewriteVisibility({googleText:compSummary,aiResearch:_pwbAiResearch}).catch(_e=>null);
     const _pwbVisibilityPrompt=require('./prewrite-visibility-research.cjs').prewriteVisibilityPrompt(_pwbVisibilityResearch);
@@ -62547,7 +62547,7 @@ ${raw.slice(0,16000)}`;
       };
       _pwbCompactCall=_compactCall;
 
-      const _decisionPrompt = `PART 1 OF 3 — DECISION & STRATEGY. Return ONLY compact valid JSON, no markdown.\nPRE-PUBLICATION WRITING RESEARCH:\n${_pwbAiWritingPrompt.slice(0,7000)}\nUse this to plan original and verified answers, never to score existing citations.
+      const _decisionPrompt = `PART 1 OF 3 — DECISION & STRATEGY. Return ONLY compact valid JSON, no markdown.\nPRE-PUBLICATION WRITING RESEARCH:\n${_prewriteBriefResearch.compact(_pwbAiResearch,_pwbAiWritingPrompt,7000)}\nUse this to plan original and verified answers, never to score existing citations.
 KEYWORD: ${keyword}
 WORKING TITLE: ${workingTitle||'none'}
 SEARCH INTENT: primary=${_chosenIntent}; secondary=${_intentDir.secondary||'none'}; query_format=${_autoIntent.query_format||'standard'}; strategy=${_intentDir.strategy_label}\nINTENT BRIDGE: ${_intentDir.bridge||'none'}\nTOP RANKING EVIDENCE:\n${clickReview?clickReview.excerpts(6500):compSummary.slice(0,6500)}
@@ -62561,7 +62561,7 @@ KEYWORD: ${keyword}
 LIVE TOP RESULTS:
 ${clickReview?clickReview.excerpts(7200):compSummary.slice(0,7200)}
 AI ANSWER RESEARCH — NOT CITATION TRACKING:
-${_pwbAiWritingPrompt.slice(0,7600)}
+${_prewriteBriefResearch.compact(_pwbAiResearch,_pwbAiWritingPrompt,7600)}
 FACT SAFETY:
 ${claimsBlock.slice(0,2800)}
 Return EXACTLY these top-level keys:
@@ -62572,7 +62572,7 @@ Return EXACTLY these top-level keys:
 - beat_number1_instructions: array
 - fact_safety: object with verified_business_facts_used, verify_first, blocked_claims, rule
 Rules: keep answers concise. Never invent facts/citations. NOT CHECKED stays not checked. Manual evidence wins. Do not output competitor URLs — ContentScale will attach exact server-owned URLs after validation.`;
-      const _implementationPrompt = `PART 3 OF 3 — IMPLEMENTATION. Return ONLY compact valid JSON, no markdown.\nAI ANSWER RESEARCH FOR WRITING:\n${_pwbAiWritingPrompt.slice(0,9000)}\nCreate a useful original direct answer, specific headings and fact-checkable FAQ answers. Do not copy AI outputs or promise citations.
+      const _implementationPrompt = `PART 3 OF 3 — IMPLEMENTATION. Return ONLY compact valid JSON, no markdown.\nAI ANSWER RESEARCH FOR WRITING:\n${_prewriteBriefResearch.compact(_pwbAiResearch,_pwbAiWritingPrompt,9000)}\nCreate a useful original direct answer, specific headings and fact-checkable FAQ answers. Do not copy AI outputs or promise citations.
 KEYWORD: ${keyword}
 WORKING TITLE: ${workingTitle||'none'}
 SEARCH INTENT: primary=${_chosenIntent}; secondary=${_intentDir.secondary||'none'}; query_format=${_autoIntent.query_format||'standard'}; strategy=${_intentDir.strategy_label}\nINTENT BRIDGE: ${_intentDir.bridge||'none'}\nTOP RANKING EVIDENCE:\n${clickReview?clickReview.excerpts(6000):compSummary.slice(0,6000)}
@@ -63972,7 +63972,8 @@ ${sourceText}`;
         brief.opening_review_reason=openingDiagnostic.reason || 'changed';
       }
     }
-    let editorialPages=[], editorialCitations=[];
+    if(publicBrief && !publicBrief.growthContext)brief.coverage_version=2;
+    let editorialPages=[], editorialCitations=[], snapshotPoints=[];
     if(sectionGuide){
       const _sbOutline=Array.isArray(brief.definitive_outline)&&brief.definitive_outline.length?brief.definitive_outline:(brief.page_blueprint||[]);
       // Owner 2026-12-18: the evidence comes from one small call of its own (src/prewrite-evidence-call.cjs); as extra keys of
@@ -64016,6 +64017,7 @@ ${sourceText}`;
       try{
         const _lsMod=require('./prewrite-list-section.cjs');
         const _lsPoints=(require('./prewrite-writer-view.cjs').build(brief,{language}).ai||{}).points||[];
+        snapshotPoints=_lsPoints;
         const _lsUrls=_lsMod.pagesToRead(_lsPoints);
         const skipList=_lsUrls.length && geminiKey && _pwbSkipForBudget('list_section');
         _lsStage=!_lsPoints.length?'no_points':!_lsUrls.length?'no_sources':!geminiKey?'unavailable':skipList?'budget':'read';
@@ -64185,6 +64187,18 @@ ${sourceText}`;
       if (target.mode !== 'CREATE' && !publicBrief.urls.includes(target.url)) {
         return res.status(422).json({ success: false, stage: 'unverified_existing_page' });
       }
+      if(!publicBrief.growthContext){
+        const urls=top10.map(r=>r.url);
+        const before=publicBrief.previousUrls;
+        if(before)brief.research_changes={added:urls.filter(u=>!before.includes(u)),removed:before.filter(u=>!urls.includes(u))};
+        brief.generation_usage.snapshot={
+          version:1,captured_at:new Date().toISOString(),urls,workingTitle:workingTitle||"",
+          competitors:top10.map(({url,rank,title,snippet},i)=>({url,rank,title,snippet,text:compScrapes[i]?.text||''})),
+          points:snapshotPoints,pages:editorialPages,citations:editorialCitations,
+          own:_pwbOwnPages.map(({url,text})=>({url,text})),
+          reads:_pwbFallbackReader.stats.pages
+        };
+      }
       const saved = await pool.query(`UPDATE prewrite_briefs SET brief_json=$2, working_title=$3,
         competitors_scraped=$4,status='open' WHERE id=$1 AND client_id IS NULL
         AND status='generating' AND public_access_hash IS NOT NULL RETURNING id`,
@@ -64249,6 +64263,37 @@ require('./free-link-audit.cjs').registerFreeLinkAudit(app, pool);
 // One generator for the free brief and for the Free Growth complete brief (owner 2026-12-16).
 async function _freeBriefGenerate(context) {
   const { keyword, language, region, manualAiEvidence, intentOverride, pricingSource, slug, expertInput } = context;
+  if(context.replay){
+    const usage={provider:'gemini',calls:[],input_tokens:0,billable_output_tokens:0,total_tokens:0,output_tokens:0,thinking_tokens:0};
+    const maxInput=Math.max(30000,Number(process.env.PREWRITE_GEMINI_MAX_INPUT_TOKENS||120000));
+    const maxOutput=Math.max(8000,Number(process.env.PREWRITE_GEMINI_MAX_BILLABLE_OUTPUT_TOKENS||45000));
+    const ask=async(label,prompt,responseSchema)=>{
+      const key=process.env.GEMINI_API_KEY;
+      const limit=({list_retry:8192,list_review:1024,quality_editor:3072,quality_editor_check:2048,quality_editor_recheck:512})[label];
+      const maxOutputTokens=Math.min(limit,maxOutput-usage.billable_output_tokens);
+      if(!key || !(maxOutputTokens>0) || usage.calls.length>=5 || usage.input_tokens>=maxInput)return null;
+      const input=_langPrefix(language)+prompt;
+      const response=await callGeminiWithFallback(key,{contents:[{parts:[{text:input}]}],
+        generationConfig:{temperature:0,maxOutputTokens,responseMimeType:'application/json',responseSchema,thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',1,false);
+      if(!response?.ok)return null;
+      const tokens=require('./prewrite-quality.cjs').geminiUsage(response.modelUsed||GEMINI_MODEL,response.data);
+      usage.calls.push({label,...tokens});
+      for(const k of ['input_tokens','billable_output_tokens','total_tokens','output_tokens','thinking_tokens'])usage[k]+=tokens[k];
+      const choice=response.data?.candidates?.[0];
+      if(choice?.finishReason && choice.finishReason!=='STOP')return null;
+      return extractJsonFromText((choice?.content?.parts||[]).map(p=>p.text||'').join(''));
+    };
+    const previous=context.replay;
+    const brief=await require('./prewrite-replay.cjs').rewrite(previous.brief_json,{ask,language,keyword,readiness:_pwbReadiness});
+    Object.assign(brief.generation_usage,usage);
+    if(brief.click_review)brief.click_review=require('./prewrite-click-review.cjs').refreshReview(brief);
+    if(!_pwbReadiness(brief,keyword).ready_for_generation)throw Error('quality_gate');
+    const saved=await pool.query(`UPDATE prewrite_briefs SET brief_json=$2, working_title=$3, competitors_scraped=$4,status='open'
+      WHERE id=$1 AND client_id IS NULL AND status='generating' AND public_access_hash IS NOT NULL RETURNING id`,
+      [context.id,JSON.stringify(brief),brief.generation_usage.snapshot.workingTitle,brief.generation_usage.snapshot.urls.length]);
+    if(!saved.rowCount)throw Error('revision_conflict');
+    return;
+  }
   // Owner 2026-12-10: a refusal of the generator (no Google results, Gemini parse, ...) is raised with its step, not dropped.
   const res = require('./free-prewrite.cjs').generatorResponse();
   await _handlePrewriteBriefGeneration({ params: {}, query: {}, body: { keyword, language, region, manualAiEvidence, intentOverride, pricingSource, desiredSlug: slug || '', expertInput } }, res, context);

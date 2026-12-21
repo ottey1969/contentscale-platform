@@ -79,3 +79,32 @@ test('a counted revision asks for email before retry and keeps all five answers'
     assert.ok(!await page.evaluate(()=>JSON.stringify(localStorage).includes('retry@example.test')));
   } finally {await browser.close();server.close();}
 });
+
+test('saved research is a separate action and disappears when the query changes',{skip:!chromium},async()=>{
+ const app=express();
+ app.use(express.static(path.join(__dirname,'..','public')));
+ registerFreePrewrite(app,{query:()=>{throw Error('no database')}});
+ const browser=await chromium.launch(process.env.TEST_CHROMIUM?{executablePath:process.env.TEST_CHROMIUM}:{});
+ const server=app.listen(0);
+ try{
+  const page=await browser.newPage(),requests=[];
+  await page.route('**/api/free-pre-write/result',r=>r.fulfill({json:{success:true,status:'open',language:'es',region:'es',website:null,keyword:BRIEF.keyword,research_only:true,can_rewrite:true,target:{mode:'RESEARCH',url:'/seo-checker/'},brief:BRIEF}}));
+  await page.route('**/api/free-pre-write/implementation-report',r=>r.fulfill({json:{success:true,history:[]}}));
+  await page.route('**/api/free-pre-write',r=>{
+    requests.push(r.request().postDataJSON());
+    return r.fulfill({status:503,json:{success:false}});
+  });
+  await page.goto('http://127.0.0.1:'+server.address().port+'/free-pre-write/r?lang=nl#'+KEY);
+  const rewrite=page.locator('#rewrite-saved');
+  await rewrite.click({timeout:10000});
+  await page.waitForFunction(()=>!document.getElementById('rewrite-saved').disabled);
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].reuseResearch,true);
+  assert.equal(requests[0].revisionOf,KEY);
+  await page.locator('[name=refined-seed]').fill('another question');
+  assert.equal(await rewrite.isVisible(),false);
+  await page.locator('#intent-adjust button[type=submit]').click();
+  await page.waitForFunction(()=>!document.querySelector('#intent-adjust button[type=submit]').disabled);
+  assert.equal(requests[1].reuseResearch,false);
+ }finally{await browser.close();server.close();}
+});
