@@ -62590,7 +62590,7 @@ Rules: direct answers 40-60 words. Answer EVERY REAL PAA supplied above as {q,a}
         });
         delete _part2.obj.competitor_insights;
       }
-      const _part3=(_part1.ok&&_part2.ok) ? await _compactCall('part3_implementation',_implementationPrompt+answerRules+clickPlan+(clickReview?'\nPrioritize the original gain over #1: '+JSON.stringify(_part2.obj.beat_number1_instructions||[]).slice(0,900):''),5200,['meta_package','opening_passage','page_blueprint','action_plan']) : {ok:false,error:'not run because an earlier part failed',status:0,attempts:0,model:''};
+      const _part3=(_part1.ok&&_part2.ok) ? await _compactCall('part3_implementation',_implementationPrompt+answerRules+clickPlan+(clickReview?clickReview.handoff(_part2.obj.competitor_table):'')+(clickReview?'\nPrioritize the original gain over #1: '+JSON.stringify(_part2.obj.beat_number1_instructions||[]).slice(0,900):''),5200,['meta_package','opening_passage','page_blueprint','action_plan']) : {ok:false,error:'not run because an earlier part failed',status:0,attempts:0,model:''};
       _pwbGeminiAttempts=(_part1.attempts||0)+(_part2.attempts||0)+(_part3.attempts||0);
       _pwbGeminiTimedOut=!!(_part1.timed_out||_part2.timed_out||_part3.timed_out);
       _pwbGeminiNetworkFailure=!_part1.ok||!_part2.ok||!_part3.ok;
@@ -62608,7 +62608,8 @@ Rules: direct answers 40-60 words. Answer EVERY REAL PAA supplied above as {q,a}
           if(!_usable(b.recommended_title_h1))m.push('recommended_title_h1');
           if(!_usable(b.top10_gap))m.push('top10_gap');
           const _scrapedCompCount=(compScrapes||[]).filter(function(sc){return sc&&typeof sc.text==='string'&&sc.text.trim().length>=250;}).length;
-          if(_scrapedCompCount>=2){
+          if(clickReview && clickReview.needsResearch(b.competitor_table,_usable))m.push('competitor_table');
+          if(!clickReview && _scrapedCompCount>=2){
             const _need=Math.min(3,_scrapedCompCount), _good=Array.isArray(b.competitor_table)?b.competitor_table.filter(function(c){return c&&_usable(c.what_they_have)&&_usable(c.the_gap)&&_usable(c.what_to_add);}).length:0;
             if(_good<_need)m.push('competitor_table');
           }
@@ -62642,7 +62643,7 @@ Rules: direct answers 40-60 words. Answer EVERY REAL PAA supplied above as {q,a}
           const _completePrompt=`QUALITY COMPLETION — ${_group.name.toUpperCase()}. This is NEW content. Repair ONLY these top-level keys: ${_missing.join(', ')}. Return JSON ONLY with exactly those keys. Every returned field must be complete enough to publish from; do not return placeholders, insufficient_data, empty arrays or generic filler when the verified research below can support a useful answer. Never invent URLs, statistics, client claims, credentials or PAA questions.
 
 FIELD RULES:
-- competitor_table: return rows only for the supplied TOP RESULTS, preserving each rank. For every competitor whose Body excerpt is available, give one specific what_they_have, one specific the_gap, and one specific what_to_add grounded in that page. If Body excerpt says (not captured), use insufficient_data for those three fields rather than guessing. Never invent or change URLs.
+- competitor_table: return rows only for the supplied TOP RESULTS, preserving each rank. For every competitor whose Body excerpt is available, give specific what_they_have and only supported the_gap and what_to_add grounded in that page. Leave unsupported gaps and additions empty. If Body excerpt says (not captured), use insufficient_data for those three fields rather than guessing. Never invent or change URLs.
 - recommended_structure: format + at least 5 specific must_have_h2s + suitable schema.
 - meta_package: complete seo_title, meta_description, h1, url_slug.
 - opening_passage: direct 40-60 word answer + why_it_wins.
@@ -62672,7 +62673,7 @@ ${compSummary.slice(0,6000)}
 
 FACT SAFETY:
 ${claimsBlock.slice(0,2800)}`;
-          const _completion=await _compactCall('quality_'+_group.name,_completePrompt,_group.name==='core'?5600:(_group.name==='trust'?5000:(_group.name==='competitors'?4200:3000)),_missing);
+          const _completion=await _compactCall('quality_'+_group.name,_completePrompt+(clickReview && _group.name==='core'?clickReview.handoff(_merged.competitor_table):''),_group.name==='core'?5600:(_group.name==='trust'?5000:(_group.name==='competitors'?4200:3000)),_missing);
           _pwbGeminiAttempts+=(_completion.attempts||0);
           if(!_completion.ok){
             // A repair call is best-effort. Do not throw away an otherwise usable Brief
@@ -62719,7 +62720,7 @@ ${compSummary.slice(0,5000)}
 
 FACT SAFETY:
 ${claimsBlock.slice(0,2400)}`;
-            const _fieldCompletion=await _compactCall('quality_field_'+_key,_fieldPrompt,_key==='page_blueprint'?3400:(_key==='evidence'||_key==='ai_answer'?2600:(_key==='opening_passage'||_key==='quick_facts'||_key==='use_cases'?2400:2200)),[_key]);
+            const _fieldCompletion=await _compactCall('quality_field_'+_key,_fieldPrompt+(clickReview && ['opening_passage','page_blueprint','ai_answer'].includes(_key)?clickReview.handoff(_merged.competitor_table):''),_key==='page_blueprint'?3400:(_key==='evidence'||_key==='ai_answer'?2600:(_key==='opening_passage'||_key==='quick_facts'||_key==='use_cases'?2400:2200)),[_key]);
             _pwbGeminiAttempts+=(_fieldCompletion.attempts||0);
             if(_fieldCompletion.ok && _fieldCompletion.obj && Object.prototype.hasOwnProperty.call(_fieldCompletion.obj,_key)){
               _merged[_key]=_fieldCompletion.obj[_key];
