@@ -90,10 +90,24 @@ async function finish(b,language,pages,call,used=[],trace=[]) {
         seen.add(id);
         fields[id].text=text;
         fields[id].source=source;
+        delete fields[id].reviewOriginal;
       }
     }
-    const invalid=applyEdits(draft.edits);
-    if(invalid)return invalid;
+    // A bad initial suggestion leaves the original field in the full review.
+    // Ambiguous IDs and corrections after rejection still fail the entire batch.
+    const proposed=new Set();
+    let blocked;
+    for(const edit of draft.edits){
+      if(proposed.has(edit?.id))return 'invalid_field';
+      proposed.add(edit?.id);
+      const issue=applyEdits([edit]);
+      if(issue==='invalid_field')return issue;
+      if(issue){
+        if(!blocked || blocked==='term')blocked=issue;
+        fields[edit.id].reviewOriginal=true;
+      }
+    }
+    if(blocked && blocked!=='term' && !seen.size)return blocked;
 
     // The reviewer can only suggest replacements for named failures. Keep the
     // first-pass approvals private until all corrections have passed review.
@@ -101,7 +115,7 @@ async function finish(b,language,pages,call,used=[],trace=[]) {
     for(let attempt=1;attempt<=2;attempt++){
       const scope=retryIds
         ? 'Recheck only the replacement fields '+JSON.stringify(retryIds)+'. All other fields are locked context. Do not propose more edits.'
-        : 'Independently verify the entire final copy, including opening, headings, list, FAQ, summary and schema advice.';
+        : 'Independently verify the entire final copy, paying special attention to unchanged reviewOriginal fields whose suggested edits failed validation, including opening, headings, list, FAQ, summary and schema advice.';
       const prompt=rules+' '+scope+' Require every sourced field to follow directly from its numbered passage. Reject unsupported certainty, contradictions or missing evidence. Return approved=true with empty issues only if all checks pass. Otherwise report each failing field once by its exact id and reason code. For each rejection on the first pass, suggest a minimal corrected text in the requested language and its numbered source. Omit text and source when no supported correction exists. Use id -1 for an issue outside editable fields. Input: '+serialize();
       const verdict=await call(retryIds?'quality_editor_recheck':'quality_editor_check',prompt);
       if(verdict==null)return 'check_unavailable';
@@ -152,7 +166,7 @@ const reasons={
   outdated:'verouderde informatie',scope:'betekenis of reikwijdte wijkt af',
   source:'bron ondersteunt de tekst niet',action:'advies onvoldoende concreet'
 };
-const kinds={opening:'Inleiding',summary:'Samenvatting',FAQ:'FAQ',instruction:'Sectieadvies',
+const kinds={seo_title:'SEO-titel',h1:'H1',meta_description:'Metabeschrijving',opening:'Inleiding',summary:'Samenvatting',FAQ:'FAQ',instruction:'Sectieadvies',
   answer:'Antwoord',coverage:'Deelonderwerp',locked:'Vast onderdeel'};
 const schemas={
   editor:{type:'OBJECT',required:['edits'],properties:{edits:{type:'ARRAY',items:{

@@ -218,6 +218,8 @@ test('FREE generator to writer view: check the second call, cost guard and failu
       if(scenario==='rejected') assert.match(ai.style.join(' '),/bronpassages bevestigen/);
       if(scenario==='unreadable') assert.match(ai.style.join(' '),/Geen bruikbare brontekst/);
       if(scenario==='budget') assert.deepEqual(calls,['list_section']);
+      if(scenario==='budget') assert.equal(brief.list_section.checked.gaps[1],'review_deferred');
+      if(scenario==='offline') assert.equal(brief.list_section.checked.gaps[1],'review_service');
       if(scenario==='offline') assert.equal(schemas.length,3,'at most two attempts to obtain a verdict');
     }
   }
