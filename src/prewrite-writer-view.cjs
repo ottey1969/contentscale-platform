@@ -421,6 +421,10 @@ function build(brief, options = {}) {
   if (notInPlan) steps.push(notInPlan === 1 ? st.cover1 : st.cover.replace('#', notInPlan));
   for (const x of decision.steps) if (!PLAIN.genericStep(x, specifics) && !steps.some(y => same(y, x))) steps.push(x);
   decision.steps = steps.slice(0, 5);
+  if (b.editorial_status === 'review_needed') decision.steps.unshift(({
+    nl:'Eindcontrole onvolledig. Controleer de concepttekst en de bronnen vóór publicatie.',
+    es:'Revisión final incompleta. Comprueba el borrador y las fuentes antes de publicar.'
+  })[lang] || 'Final review incomplete. Check the draft and sources before publishing.');
 
   // The own page Google already ranks, and the own pages that compete with it (owner 2026-12-18, "content at scale").
   const own = b.ranking_owner;
