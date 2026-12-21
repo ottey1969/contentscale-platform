@@ -57,6 +57,7 @@ async function finish(b,language,pages,call,used=[]) {
       .map(r=>({rank:Number(r.rank),topics:anonymize(String(r.what_they_have||'')).slice(0,400),
         question:anonymize(String(r.the_gap||'')).slice(0,300),proposal:anonymize(String(r.what_to_add||'')).slice(0,400)}))
       .sort((a,b)=>a.rank-b.rank).slice(0,3);
+    const staged=[];
     const context={language,query:b.keyword,fields,evidence,rivals,schema:writer.schema,
       outline:writer.sections.map(s=>s.h2),steps:writer.decision.steps,
       opportunities:writer.opportunities.map(({add,why,h2})=>({add,why,h2})),
@@ -91,10 +92,13 @@ async function finish(b,language,pages,call,used=[]) {
     if(verdict==null)return 'check_unavailable';
     if(typeof verdict.approved!=='boolean')return 'invalid_verdict';
     if(!verdict.approved)return 'rejected';
-    const meta=context.meta;
-    if(meta.seo_title && meta.h1 && String(meta.seo_title).trim().toLowerCase()===String(meta.h1).trim().toLowerCase())return 'rejected';
     for(const id of seen){
       const {obj,key}=targets[id];
+      staged.push({obj,key,id});
+    }
+    const meta=context.meta;
+    if(meta.seo_title && meta.h1 && String(meta.seo_title).trim().toLowerCase()===String(meta.h1).trim().toLowerCase())return 'rejected';
+    for(const {obj,key,id} of staged){
       obj[key]=fields[id].text;
       if(fields[id].kind==='opening'){
         if(b.ai_answer)b.ai_answer.direct_answer=obj[key];
