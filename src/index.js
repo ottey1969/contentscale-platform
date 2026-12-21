@@ -62546,7 +62546,7 @@ ${raw.slice(0,16000)}`;
       const _decisionPrompt = `PART 1 OF 3 — DECISION & STRATEGY. Return ONLY compact valid JSON, no markdown.\nPRE-PUBLICATION WRITING RESEARCH:\n${_pwbAiWritingPrompt.slice(0,7000)}\nUse this to plan original and verified answers, never to score existing citations.
 KEYWORD: ${keyword}
 WORKING TITLE: ${workingTitle||'none'}
-SEARCH INTENT: primary=${_chosenIntent}; secondary=${_intentDir.secondary||'none'}; query_format=${_autoIntent.query_format||'standard'}; strategy=${_intentDir.strategy_label}\nINTENT BRIDGE: ${_intentDir.bridge||'none'}\nTOP RANKING EVIDENCE:\n${compSummary.slice(0,6500)}
+SEARCH INTENT: primary=${_chosenIntent}; secondary=${_intentDir.secondary||'none'}; query_format=${_autoIntent.query_format||'standard'}; strategy=${_intentDir.strategy_label}\nINTENT BRIDGE: ${_intentDir.bridge||'none'}\nTOP RANKING EVIDENCE:\n${clickReview?clickReview.excerpts(6500):compSummary.slice(0,6500)}
 REAL PAA:\n${peopleAlsoAsk.slice(0,8).map(x=>'- '+x.question).join('\n')||'none returned'}
 CLIENT FACT SAFETY:\n${claimsBlock.slice(0,4500)}
 TRACKER RECOMMENDATION:\n${recommendationBlock.slice(0,3500)||'none'}
@@ -62555,7 +62555,7 @@ Rules: treatment must be OPTIMIZE_EXISTING_PAGE, EXPAND_EXISTING_PAGE or CREATE_
       const _evidencePrompt = `PART 2 OF 3 — EVIDENCE. Return ONLY compact valid JSON, no markdown or prose.
 KEYWORD: ${keyword}
 LIVE TOP RESULTS:
-${compSummary.slice(0,7200)}
+${clickReview?clickReview.excerpts(7200):compSummary.slice(0,7200)}
 AI ANSWER RESEARCH — NOT CITATION TRACKING:
 ${_pwbAiWritingPrompt.slice(0,7600)}
 FACT SAFETY:
@@ -62571,7 +62571,7 @@ Rules: keep answers concise. Never invent facts/citations. NOT CHECKED stays not
       const _implementationPrompt = `PART 3 OF 3 — IMPLEMENTATION. Return ONLY compact valid JSON, no markdown.\nAI ANSWER RESEARCH FOR WRITING:\n${_pwbAiWritingPrompt.slice(0,9000)}\nCreate a useful original direct answer, specific headings and fact-checkable FAQ answers. Do not copy AI outputs or promise citations.
 KEYWORD: ${keyword}
 WORKING TITLE: ${workingTitle||'none'}
-SEARCH INTENT: primary=${_chosenIntent}; secondary=${_intentDir.secondary||'none'}; query_format=${_autoIntent.query_format||'standard'}; strategy=${_intentDir.strategy_label}\nINTENT BRIDGE: ${_intentDir.bridge||'none'}\nTOP RANKING EVIDENCE:\n${compSummary.slice(0,6000)}
+SEARCH INTENT: primary=${_chosenIntent}; secondary=${_intentDir.secondary||'none'}; query_format=${_autoIntent.query_format||'standard'}; strategy=${_intentDir.strategy_label}\nINTENT BRIDGE: ${_intentDir.bridge||'none'}\nTOP RANKING EVIDENCE:\n${clickReview?clickReview.excerpts(6000):compSummary.slice(0,6000)}
 REAL PAA:\n${peopleAlsoAsk.slice(0,8).map(x=>'- '+x.question).join('\n')||'none returned'}
 CLIENT FACT SAFETY:\n${claimsBlock.slice(0,3500)}
 TRACKER RECOMMENDATION:\n${recommendationBlock.slice(0,3000)||'none'}
@@ -62669,7 +62669,7 @@ VERIFIED EXTERNAL SOURCE WHITELIST:
 ${_externalSourceBlock.slice(0,7000)}
 
 TOP RESULTS:
-${compSummary.slice(0,6000)}
+${clickReview?clickReview.excerpts(6000):compSummary.slice(0,6000)}
 
 FACT SAFETY:
 ${claimsBlock.slice(0,2800)}`;
@@ -62716,7 +62716,7 @@ VERIFIED EXTERNAL SOURCE WHITELIST:
 ${_externalSourceBlock.slice(0,7000)}
 
 TOP RESULTS:
-${compSummary.slice(0,5000)}
+${clickReview?clickReview.excerpts(5000):compSummary.slice(0,5000)}
 
 FACT SAFETY:
 ${claimsBlock.slice(0,2400)}`;
