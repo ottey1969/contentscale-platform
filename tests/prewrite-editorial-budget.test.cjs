@@ -78,3 +78,21 @@ test('a targeted recheck can use the last slot but cannot exceed the limit',()=>
   assert.equal(setup(9).check('quality_editor_recheck'),'');
   assert.equal(setup(10).check('quality_editor_recheck'),'max_calls');
 });
+
+test('list verdict can finish when drafting crossed the soft input reserve',()=>{
+  const {check,usage}=setup(6);
+  usage.input_tokens=71000;
+  assert.equal(check('list_section'),'');
+  usage.calls.push({});
+  usage.input_tokens+=9000;
+  assert.equal(check('list_review'),'');
+  assert.ok(check('list_retry'));
+  usage.input_tokens=119999;
+  assert.ok(check('list_review'));
+  usage.input_tokens=120000;
+  assert.equal(check('list_review'),'max_input_tokens');
+  usage.input_tokens=0;
+  usage.billable_output_tokens=45000-3328-8192;
+  usage.calls.pop();
+  assert.ok(check('list_section'),'reserve output for the verdict as well');
+});

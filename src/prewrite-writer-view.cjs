@@ -603,6 +603,8 @@ function aiSystems(m, a, plain, links = {}) {
       omitted:['Geen tekst voorgesteld','No draft provided','Sin propuesta'],
       validation:['Tekst of bronpassage voldoet niet aan de controles','Text or passage failed validation','Texto o pasaje no válido'],
       unconfirmed:['De bronpassages bevestigen het punt onvoldoende','Insufficient support in passages','Respaldo insuficiente'],
+      review_deferred:['De broncontrole is uitgesteld','Source review deferred','Revisión de fuentes aplazada'],
+      review_service:['De controleservice gaf geen antwoord','No response from the review service','El servicio de revisión no respondió'],
       review_unavailable:['Inhoudelijke controle niet afgerond','Review incomplete','Revisión incompleta'],
       no_sources:['Geen geschikte bronlinks','No eligible links','Sin enlaces aptos'],
       read:['Geen bruikbare brontekst opgehaald','No usable text retrieved','Sin texto utilizable'],
