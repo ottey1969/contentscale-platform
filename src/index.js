@@ -64012,6 +64012,7 @@ ${sourceText}`;
                 return extractJsonFromText((response.data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('')) ?? {};
               }
               brief.list_section.checked.pages_requested=_lsUrls.length;
+              if(reviewed.failures.length) console.warn('[prewrite-brief] list validation',JSON.stringify(reviewed.failures));
               if(brief.list_section.checked.missing.length)
                 console.warn('[prewrite-brief] list gaps',_lsStage,reviewed.gaps);
             }

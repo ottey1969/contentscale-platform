@@ -337,3 +337,39 @@ test('A partial list cannot reintroduce a missing point through the introduction
   assert.equal((await L.review(draft,options,judge)).intro,'');
   assert.equal((await L.review(draft,{...options,points:options.points.slice(0,1)},judge)).intro,draft.intro);
 });
+
+test('Report each failing sentence even after a failed lead, without exposing draft data',async()=>{
+  const url='https://example.org', evidence='De pagina heeft een duidelijke titel en goed leesbare tekst.';
+  const options={publication:true,points:[{point:'Titel'}],pages:[{url,text:evidence}]};
+  const row={point_id:1,heading:'Controleer de duidelijke titel',sentences:[
+    {text:'Geef de pagina een duidelijke titel voor de bezoeker.',source_url:url,evidence:'Deze passage ontbreekt in de tekst.'},
+    {text:'Zorg dat de tekst goed leesbaar is.',source_url:'https://private.example',evidence},
+    {text:'Dit kost 99 euro.',source_url:url,evidence}
+  ]};
+  const draft={items:[row]};
+  const result=await L.review(draft,options,assert.fail);
+  await L.retryMissing(result,options,assert.fail,async()=>draft);
+  const section=L.verify(result,options);
+  assert.equal(section.items.length,0);
+  assert.deepEqual(section.checked.failures,[1,2].flatMap(attempt=>['quote','page','quantity'].map((rule,i)=>({point:1,attempt,sentence:i+1,rule}))));
+  const ai=require('../src/prewrite-writer-view.cjs').build({keyword:'Titel',language:'nl',list_section:section,ai_answer_merge:{
+    checked:1,engines:[{engine:'google',checked:true,urls:[url]}],points:[{point:'Titel',engines:['google'],sources:[{engine:'google',excerpt:evidence}]}]}},{language:'nl'}).ai;
+  assert.match(ai.style.join(' '),/Poging 2.*zin 2.*bronpagina/i);
+  assert.doesNotMatch(JSON.stringify(section),/private.example|99 euro/);
+});
+
+test('A successful retry preserves the original sentence number without leaking it into copy',async()=>{
+  const url='https://example.org', evidence='De pagina heeft een duidelijke titel en goed leesbare tekst.';
+  const options={publication:true,points:[{point:'Titel'}],pages:[{url,text:evidence}]};
+  const good={items:[{point_id:1,heading:'Controleer de duidelijke titel',sentences:[
+    'Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'
+  ].map(text=>({text,source_url:url,evidence}))}]};
+  const bad=structuredClone(good);
+  bad.items[0].sentences[1].text='Zorg voor tekst. Schrijf duidelijk.';
+  const result=await L.review(bad,options,assert.fail);
+  await L.retryMissing(result,options,async()=>({approved:[1]}),async()=>good);
+  const section=L.verify(result,options);
+  assert.deepEqual(section.checked.missing,[]);
+  assert.deepEqual(section.checked.failures,[{point:1,attempt:1,sentence:2,rule:'sentence_count'}]);
+  assert.doesNotMatch(L.markdown(section,'nl'),/sentence_count|Schrijf duidelijk/);
+});
