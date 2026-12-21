@@ -63990,13 +63990,13 @@ ${sourceText}`;
             const generate=async (label,retryIds)=>{
               const prompt=_langPrefix(language)+_lsMod.prompt({keyword,language,points:_lsPoints,pages:_lsPages,retryIds});
               const start=Date.now();
-              const _lsRes=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.2,maxOutputTokens:8192,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
+              const _lsRes=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.2,maxOutputTokens:8192,responseMimeType:'application/json',responseSchema:_lsMod.draftSchema,thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
               if(!_lsRes?.ok)return null;
               _pwbRecordUsage(label,_lsRes.modelUsed||GEMINI_MODEL,_lsRes.data,{prompt_chars:prompt.length,max_output_tokens:8192,elapsed_ms:Date.now()-start});
-              return extractJsonFromText((_lsRes.data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join(''));
+              return extractJsonFromText((_lsRes.data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('')) ?? {};
             };
             const _lsObj=await generate('list_section');
-            if(_lsObj){
+            if(_lsObj!=null){
               _lsStage='review';
               const options={publication:true,pages:_lsPages,points:_lsPoints,keyword};
               const reviewed=await _lsMod.review(_lsObj,options,judge);
@@ -64006,10 +64006,10 @@ ${sourceText}`;
               async function judge(prompt){
                 if(_pwbSkipForBudget('list_review')){_lsStage='review_budget';return null;}
                 const start=Date.now();
-                const response=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0,maxOutputTokens:1024,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
+                const response=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0,maxOutputTokens:1024,responseMimeType:'application/json',responseSchema:_lsMod.reviewSchema,thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
                 if(!response?.ok)return null;
                 _pwbRecordUsage('list_review',response.modelUsed||GEMINI_MODEL,response.data,{prompt_chars:prompt.length,max_output_tokens:1024,elapsed_ms:Date.now()-start});
-                return extractJsonFromText((response.data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join(''));
+                return extractJsonFromText((response.data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('')) ?? {};
               }
               brief.list_section.checked.pages_requested=_lsUrls.length;
               if(brief.list_section.checked.missing.length)

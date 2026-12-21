@@ -183,8 +183,8 @@ test('FREE generator to writer view: check the second call, cost guard and failu
   const draft={items:[{point_id:1,heading:'Controleer de duidelijke titel',sentences:[
     'Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'
   ].map(text=>({text,evidence,source_url:url}))}]};
-  for(const scenario of ['approved','retry','budget','offline','rejected','unreadable']){
-    const calls=[], logs=[];
+  for(const scenario of ['approved','retry','invalid','budget','offline','rejected','unreadable']){
+    const calls=[], logs=[], schemas=[];
     const brief={keyword:'Titel', language:'nl',ai_answer_merge:{checked:1,
       engines:[{engine:'google',checked:true,urls:[url]}],
       points:[{point:'Titel',engines:['google'],sources:[{engine:'google',excerpt:evidence}]}]}};
@@ -193,7 +193,9 @@ test('FREE generator to writer view: check the second call, cost guard and failu
       console:{warn:(...args)=>logs.push(args)},_langPrefix:()=>'',extractJsonFromText:JSON.parse,
       _pwbRecordUsage:label=>calls.push(label),_pwbSkipForBudget:label=>scenario==='budget'&&label==='list_review',
       readResearchPage:async()=>({text:scenario==='unreadable'?'':evidence.repeat(5)}),
-      callGeminiWithFallback:async()=>{
+      callGeminiWithFallback:async(key,body)=>{
+        schemas.push(body.generationConfig.responseSchema);
+        if(scenario==='invalid') return {ok:true,data:{candidates:[{content:{parts:[{text:'null'}]}}]}};
         if(calls.length && scenario==='offline') throw Error('offline');
         if(scenario==='retry' && calls.length===2) assert.equal(calls[1],'list_review');
         const answer=scenario==='retry' ? [draft,{approved:[]},draft,{approved:[1]}][calls.length] : calls.length ? {approved:scenario==='approved'?[1]:[]} : draft;
@@ -203,6 +205,7 @@ test('FREE generator to writer view: check the second call, cost guard and failu
     const ai=require('../src/prewrite-writer-view.cjs').build(brief,{language:'nl'}).ai;
     if(scenario==='retry'){
       assert.equal(calls.length,4);
+      assert.deepEqual(schemas.map(s=>s.properties.items?.items.properties.point_id.type || s.properties.approved.items.type),Array(4).fill('INTEGER'));
       assert.ok(ai.ready.markdown.includes('Bron: [example.org]'));
     }else if(scenario==='approved'){
       assert.deepEqual(calls,['list_section','list_review']);
@@ -210,6 +213,7 @@ test('FREE generator to writer view: check the second call, cost guard and failu
       assert.equal(ai.recipe,null);
     }else{
       assert.ok(!ai.ready && ai.recipe && logs.length,scenario);
+      if(scenario==='invalid') assert.match(ai.style.join(' '),/ongeldig antwoordformaat/);
       if(scenario==='rejected') assert.match(ai.style.join(' '),/bronpassages bevestigen/);
       if(scenario==='unreadable') assert.match(ai.style.join(' '),/Geen bruikbare brontekst/);
       if(scenario==='budget') assert.deepEqual(calls,['list_section']);
@@ -248,4 +252,26 @@ test('Retry cannot replace approved items or publish a fabricated passage', asyn
   assert.deepEqual(reviewed.items,[original]);
   assert.deepEqual(reviewed.gaps,{2:'validation'});
   assert.equal(reviewed.dropped,4);
+});
+
+test('Eight decimal draft IDs reach validation, with strict numeric approval IDs',async()=>{
+  const url='https://example.org', evidence='De pagina heeft een duidelijke titel en goed leesbare tekst.';
+  const options={publication:true,points:Array.from({length:8},()=>({point:'Titel'})),pages:[{url,text:evidence}]};
+  const items=options.points.map((_,i)=>({point_id:String(i+1),heading:'Controleer de duidelijke titel',
+    sentences:['Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'].map(text=>({text,evidence,source_url:url}))}));
+  const judge=async()=>({approved:[1,2,3,4,5,6,7,8]});
+  const first=await L.review({items},options,judge);
+  assert.deepEqual(first.items.map(x=>x.point_id),[1,2,3,4,5,6,7,8]);
+  const retry=await L.review({items:[]},options,judge);
+  await L.retryMissing(retry,options,judge,async()=>({items}));
+  assert.deepEqual(retry.items,first.items);
+  assert.equal((await L.review({items},options,async()=>({approved:['1']}))).gaps[1],'invalid_output');
+});
+
+test('Malformed output differs from a valid omission',async()=>{
+  const options={publication:true,points:[{point:'Titel'}]};
+  for(const draft of [null,{}, {items:{}},...[true,'1.0','1e0','01','1x',0,2,1].map(point_id=>({items:[{point_id}]}))]){
+    assert.equal((await L.review(draft,options,assert.fail)).gaps[1],'invalid_output');
+  }
+  assert.equal((await L.review({items:[]},options,assert.fail)).gaps[1],'omitted');
 });
