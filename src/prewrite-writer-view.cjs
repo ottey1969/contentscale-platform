@@ -606,8 +606,34 @@ function aiSystems(m, a, plain, links = {}) {
     };
     const lang = links.lang==='nl' ? 0 : links.lang==='es' ? 2 : 1;
     const checked = links.listSection.checked;
+    const rules = {
+      length:['tekst ontbreekt of langer dan 400 tekens','missing text or over 400 characters','texto ausente o supera 400 caracteres'],
+      copy_format:['link, bronlabel of te brede uitspraak over schema','link, citation label or blanket schema claim','enlace, etiqueta de fuente o afirmación general sobre schema'],
+      sentence_count:['precies één zin vereist','expected one sentence','se requiere una sola frase'],
+      page:['bronpagina niet in gelezen selectie','source page outside read set','página fuera de la selección leída'],
+      quote_length:['bronpassage buiten 15–300 tekens','passage outside 15–300 characters','pasaje fuera de 15–300 caracteres'],
+      quote:['passage niet exact of getal afgekapt','passage mismatch or truncated number','pasaje distinto o cifra incompleta'],
+      quantity:['getal of eenheid wijkt af','number or unit mismatch','cifra o unidad distinta'],
+      necessity:['optie als verplicht beschreven','option stated as mandatory','opción presentada como obligatoria'],
+      term:['naam, term of getal niet herkend','unmatched name, term or number','nombre, término o cifra sin coincidencia'],
+      copied:['tien opeenvolgende woorden overgenomen','ten consecutive words copied','diez palabras consecutivas copiadas'],
+      heading_format:['ongeldige kop','invalid heading','título inválido'],
+      ranking:['uitspraak over llms.txt en posities','llms.txt ranking claim','afirmación de posicionamiento sobre llms.txt'],
+      short:['minder dan twaalf woorden','under twelve words','menos de doce palabras'],
+      heading_short:['kop korter dan drie woorden','heading under three words','título de menos de tres palabras'],
+      heading_quantity:['getal in kop ontbreekt in tekst','heading number missing from text','cifra del título ausente del texto'],
+      heading_term:['term in kop niet herkend','unmatched heading term','término del título no reconocido'],
+      heading_support:['kop onvoldoende onderbouwd','unsupported heading','título sin respaldo']
+    };
     style.push(label + ' (' + pending.length + '/' + points.length + '): ' + pending.map(p=>{
-      const reason = checked.gaps?.[points.indexOf(p)+1] || checked.issue;
+      const id = points.indexOf(p)+1;
+      const reason = checked.gaps?.[id] || checked.issue;
+      const details = arr(checked.failures).filter(f=>f?.point===id && Object.hasOwn(rules,f.rule)).map(f=>{
+        const attempt = ['Poging','Attempt','Intento'][lang] + ' ' + f.attempt;
+        const where = f.sentence ? ['zin','sentence','frase'][lang] + ' ' + f.sentence : ['lijstpunt','item','punto'][lang];
+        return attempt + ', ' + where + ' – ' + rules[f.rule][lang];
+      });
+      if (details.length) return p.point + ' (' + [reason !== 'validation' && reasons[reason]?.[lang],...details].filter(Boolean).join(' · ') + ')';
       return reason ? p.point + ' (' + (reasons[reason] || reasons.unavailable)[lang] + ')' : p.point;
     }).join(' · '));
   }
