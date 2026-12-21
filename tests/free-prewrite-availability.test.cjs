@@ -61,7 +61,7 @@ test('the form shows the availability; with nothing left, Generate brief is disa
  const {registerFreePrewrite}=require('../src/free-prewrite.cjs');
  const a=express();a.use(express.json());a.use(express.static(path.join(__dirname,'..','public')));registerFreePrewrite(a,{query:()=>{throw Error('no database')}});
  const srv=a.listen(0),base='http://127.0.0.1:'+srv.address().port;
- const browser=await chromium.launch();
+ const browser=await chromium.launch(process.env.TEST_CHROMIUM ? {executablePath:process.env.TEST_CHROMIUM} : {});
  try{
   for(const [left,msg] of [[3,'Vandaag nog 3 van de 5 gratis briefs beschikbaar.'],[0,'De 5 gratis briefs van vandaag zijn op, voor alle bezoekers samen. Morgen kan het weer.']]){
    const page=await browser.newPage();
@@ -109,7 +109,7 @@ test('owner mode shares the Free Growth browser login and does not advertise a p
 test('weekly refusal replaces shared capacity in the browser',{skip:!chromium},async()=>{
  const app=express();app.use(express.static(path.join(__dirname,'..','public')));
  require('../src/free-prewrite.cjs').registerFreePrewrite(app,{}, {perWeek:2});
- const srv=app.listen(0),browser=await chromium.launch();
+ const srv=app.listen(0),browser=await chromium.launch(process.env.TEST_CHROMIUM ? {executablePath:process.env.TEST_CHROMIUM} : {});
  try {
   const p=await browser.newPage();
   p.setDefaultTimeout(7000);
@@ -123,4 +123,17 @@ test('weekly refusal replaces shared capacity in the browser',{skip:!chromium},a
   await p.locator('#intake button[type=submit]').click();
   await p.waitForFunction(()=>document.querySelector('#availability').textContent==='Weeklimiet bereikt');
  }finally{await browser.close();srv.close()}
+});
+
+test('retry on a saved report shows the same personal quota as intake in every language',async()=>{
+ for(const n of [0,1,2,5]){
+  const app=express();
+  require('../src/free-prewrite.cjs').registerFreePrewrite(app,{}, {perWeek:n});
+  for(const [lang,one,many] of [['nl','Eén gratis brief','gratis briefs'],['en','One free brief','free briefs'],['es','Un brief gratuito','briefs gratuitos']]){
+   const {text}=await request(app).get('/free-pre-write/r?lang='+lang).expect(200);
+   const notice=text.match(/id="revision-notice">([^<]*)</)[1];
+   if(n)assert.ok(notice.includes(n===1?one:n+' '+many),notice);
+   else assert.equal(notice,'');
+  }
+ }
 });
