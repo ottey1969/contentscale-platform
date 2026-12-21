@@ -889,6 +889,36 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
     if (!ownerSessionValid(req)) return res.json({ owner: false });
     res.json({ owner: true, engines: aiFetch.configuredEngines(aiEnv) });
   });
+  // Like the owner overview, exclude client briefs. Never return whole brief JSON or private links.
+  app.post(API + '/ai-answer/saved', async (req,res) => {
+    if (!ownerSessionValid(req)) return res.status(403).json({success:false,code:'OWNER_ONLY'});
+    const {question,country,language,searchLanguage} = req.body || {};
+    if (typeof question !== 'string' || !question.trim() || question.length > 300 ||
+        typeof country !== 'string' || !/^[a-z]{2}$/i.test(country)) return res.status(400).json({success:false});
+    const region = country.toLowerCase();
+    const locale = briefLanguageOf({region,language,searchLanguage});
+    if (!Object.hasOwn(texts,locale)) return res.status(400).json({success:false});
+    try {
+      const {rows} = await pool.query(`SELECT brief_json->'ai_system_evidence' AS evidence
+        FROM prewrite_briefs WHERE client_id IS NULL AND public_access_hash IS NOT NULL
+        AND region=$2 AND language=$3 AND status NOT IN ('generating','failed')
+        AND lower(trim(coalesce(nullif(brief_json#>>'{prewrite_ai_answer_research,ai_question,text}',''),
+          nullif(brief_json#>>'{ai_system_evidence,ai_question}',''),keyword)))=lower($1)
+        ORDER BY created_at DESC,id DESC LIMIT 50`,[question.trim(),region,locale]);
+      const answers = {};
+      let google_source = '';
+      for (const {evidence} of rows) for (const id of aiEngines) {
+        const answer = evidence?.[id];
+        if (answers[id] || answer?.checked !== true || typeof answer.text !== 'string' || !answer.text.trim()) continue;
+        if (id === 'google_aio') {
+          if (!['ai_overview','gemini'].includes(answer.google_source)) continue;
+          google_source = answer.google_source;
+        }
+        answers[id] = answer.text;
+      }
+      res.json({success:true,answers,google_source});
+    } catch { res.status(503).json({success:false}); }
+  });
   app.post(API + '/ai-answer', async (req, res) => {
     if (!ownerSessionValid(req)) return res.status(403).json({ success: false, code: 'OWNER_ONLY' });
     const { engine, question, language = '', country = '', searchLanguage = '' } = req.body || {};

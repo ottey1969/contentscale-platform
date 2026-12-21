@@ -116,10 +116,11 @@
         if (!info.engines || !info.engines[button.dataset.engine]) { button.disabled = true; button.title = t[3] || ''; const note = form.querySelector('.ai-fetch-note[data-engine="' + button.dataset.engine + '"]'); if (note) note.textContent = t[3] || ''; }
       });
     });
+    const context = () => ({question: ((form.querySelector('[name=ai-question]') || {}).value || '').trim() || topic(), language:lang, searchLanguage:language(), country:country()});
     async function one(button) {
       const engine = button.dataset.engine, note = form.querySelector('.ai-fetch-note[data-engine="' + engine + '"]');
       const field = form.querySelector('[name="ai-' + engine + '"]');
-      const question = ((form.querySelector('[name=ai-question]') || {}).value || '').trim() || topic();
+      const request=context(), question=request.question, previous=field.value;
       if (!question) { note.textContent = t[5] || ''; return; }
       busy(button, true); note.textContent = t[2] || '';
       try {
@@ -127,6 +128,10 @@
           body: JSON.stringify({ engine, question, language: lang, searchLanguage: language(), country: country() }) });
         const body = await response.json().catch(() => ({}));
         if (!response.ok || !body.success) throw Error([body.status || String(response.status), body.code, body.detail, body.note].filter(Boolean).join(' · '));
+        if (field.value !== previous || JSON.stringify(request)!==JSON.stringify(context())) { note.textContent=''; return; }
+        if (!body.text?.trim() && (previous.trim() || body.status !== 'NO_AI_OVERVIEW')) {
+          note.textContent=body.note || t[4]; return;
+        }
         field.value = body.text || '';
         if (engine === 'google_aio' && body.google_source) { const select = form.querySelector('[name=google-source]'); if (select) select.value = body.google_source; }
         field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -137,10 +142,59 @@
     }
     form.querySelectorAll('.ai-fetch').forEach(button => button.addEventListener('click', () => one(button)));
     const all = form.querySelector('.ai-fetch-all');
-    if (all) all.addEventListener('click', async () => {
-      busy(all, true);
-      try { await Promise.all(Array.from(form.querySelectorAll('.ai-fetch')).filter(b => !b.disabled).map(one)); } finally { busy(all, false); }
+    if (!all) return;
+    const fields = () => Array.from(form.querySelectorAll('.ai-fetch'));
+    const fieldFor = b => form.elements['ai-' + b.dataset.engine];
+    const labels = ({
+      nl:['Gebruik opgeslagen antwoorden','Haal alleen ontbrekende antwoorden op','Opgeslagen antwoorden gevonden','Opzoeken mislukt','Lege velden aangevuld'],
+      en:['Use saved answers','Fetch missing answers only','Saved answers found','Lookup failed','Empty fields filled'],
+      es:['Usar respuestas guardadas','Obtener solo las respuestas pendientes','Respuestas guardadas encontradas','Error de consulta','Campos vacíos completados']
+    })[lang];
+    const action = (cls,text) => {
+      const button=document.createElement('button');
+      button.type='button'; button.className=cls; button.textContent=text;
+      all.before(button); return button;
+    };
+    const restore=action('ai-restore',labels[0]), missing=action('ai-missing',labels[1]);
+    const status=document.createElement('span');
+    status.setAttribute('role','status'); all.after(status);
+    const run = async fn => {
+      for(const b of [restore,missing,all]) busy(b,true);
+      status.textContent=t[2] || '';
+      try { status.textContent=await fn() || ''; }
+      catch { status.textContent=labels[3]; }
+      finally { for(const b of [restore,missing,all]) busy(b,false); }
+    };
+    restore.addEventListener('click',()=>run(async()=>{
+      const request=context();
+      if (!request.question) return t[5];
+      const response=await fetch(api+'/ai-answer/saved',{method:'POST',cache:'no-store',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify(request)});
+      const data=await response.json();
+      if (!response.ok || !data.success) return labels[3];
+      if (JSON.stringify(request)!==JSON.stringify(context())) return '';
+      let added=0;
+      for(const b of fields()){
+        const id=b.dataset.engine, field=fieldFor(b), answer=data.answers[id];
+        if (!answer || field.value.trim() || b.hasAttribute('aria-busy')) continue;
+        if (id==='google_aio') {
+          const source=form.elements['google-source'];
+          if (source.value && source.value!==data.google_source) continue;
+          source.value=data.google_source;
+          source.dispatchEvent(new Event('change',{bubbles:true}));
+        }
+        field.value=answer; field.dispatchEvent(new Event('input',{bubbles:true})); added++;
+      }
+      return labels[2]+': '+Object.keys(data.answers).length+'. '+labels[4]+': '+added+'.';
+    }));
+    const fetchGroup = onlyMissing => run(async()=>{
+      const available=fields().filter(b=>!b.disabled && (!onlyMissing || !fieldFor(b).value.trim()));
+      await Promise.all(available.map(one));
+      return available.length ? '' : labels[4]+': 0.';
     });
+    missing.addEventListener('click',()=>fetchGroup(true));
+    all.addEventListener('click',()=>fetchGroup(false));
+
   }
   // The copied and downloaded brief ends with where it was made (owner 2026-12-14), in the report language, marked as not
   // part of the page so a writer or an AI does not publish it.
