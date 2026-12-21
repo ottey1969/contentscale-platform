@@ -202,13 +202,14 @@
       } catch {}
     }
     // Before anyone fills in the form: how many free briefs are left today and whether this computer may start one.
+    let quotaRefused = false;
     (async () => {
       const box = element('availability');
       if (!box) return;
       try {
         const response = await fetch(api + '/availability?lang=' + lang, { cache: 'no-store' });
         const info = await response.json();
-        if (!info || !info.message) return;
+        if (quotaRefused || !info || !info.message) return;
         let text = info.message;
         if (info.reason === 'DAILY_TOTAL' && info.daily_resets_at) {
           const at = new Date(info.daily_resets_at);
@@ -242,6 +243,11 @@
       } catch (error) {
         status.textContent = error.limit ? error.message : labels[7];
         if (error.limit) key = '';
+        if (['WEEKLY_LIMIT','DAILY_TOTAL','BUSY'].includes(error.code)) {
+          quotaRefused = true;
+          const box = element('availability');
+          if (box) { box.textContent = error.message; box.className = 'note blocked'; }
+        }
         busy(submit, false);
       }
     });
