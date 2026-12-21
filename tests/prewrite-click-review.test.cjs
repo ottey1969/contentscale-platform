@@ -83,3 +83,24 @@ test('Mindelo: editorial evidence excludes signup and follower headings',()=>{
  assert.match(c.prompt(),/reader decision/i);
  assert.match(c.prompt(),/when/i);
 });
+test('top three compare actual headings and require each readable rival even if lower ranks answered',()=>{
+ const c=createReview(),items=[3,1,4,2].map(n=>page(n));
+ c.search(items,items,items.map(()=>read),'');
+ const observations=JSON.parse(c.prompt().split('\n')[2]);
+ assert.deepEqual(observations.results.map(x=>x.h1),['Beans','Beans','Beans',undefined]);
+ const table=[1,1,3,4].map(rank=>({rank,what_they_have:'Maalgraad per zetmethode'}));
+ assert.deepEqual(c.missingRanks(table,Boolean),[2]);
+ assert.equal(c.needsResearch(table,Boolean),true);
+ table.push({rank:2,what_they_have:'Bewaren van koffie'});
+ assert.deepEqual(c.missingRanks(table,Boolean),[]);
+ assert.equal(c.needsResearch(table,Boolean),false);
+ assert.match(c.handoff(table),/Bewaren van koffie/);
+});
+test('only readable rivals inform the implementation, no fabricated gap required',()=>{
+ const c=createReview(),items=[1,2,3,4].map(n=>page(n));
+ c.search(items,items,[read,{...read,truncated:true},read,read],items[0].url);
+ const table=items.map(({rank})=>({rank,what_they_have:'Dakinspectie '+rank,what_to_add:'Controleer aansluiting '+rank}));
+ assert.deepEqual(c.missingRanks([],Boolean),[3]);
+ assert.doesNotMatch(c.handoff(table),/Dakinspectie [124]/);
+ assert.match(c.handoff(table),/Controleer aansluiting 3/);
+});
