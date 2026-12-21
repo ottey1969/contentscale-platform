@@ -188,7 +188,7 @@ test('FREE generator to writer view: check the second call, cost guard and failu
     const brief={keyword:'Titel', language:'nl',ai_answer_merge:{checked:1,
       engines:[{engine:'google',checked:true,urls:[url]}],
       points:[{point:'Titel',engines:['google'],sources:[{engine:'google',excerpt:evidence}]}]}};
-    const deps={brief,language:'nl',keyword:brief.keyword,geminiKey:'test',GEMINI_MODEL:'test',
+    const deps={editorialPages:[],editorialCitations:[],brief,language:'nl',keyword:brief.keyword,geminiKey:'test',GEMINI_MODEL:'test',
       require:require('node:module').createRequire(require.resolve('../src/index.js')),
       console:{warn:(...args)=>logs.push(args)},_langPrefix:()=>'',extractJsonFromText:JSON.parse,
       _pwbRecordUsage:label=>calls.push(label),_pwbSkipForBudget:label=>scenario==='budget'&&label==='list_review',
