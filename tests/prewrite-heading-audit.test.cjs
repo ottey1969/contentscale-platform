@@ -67,3 +67,23 @@ for (const [index, heading] of [
     assert.equal(result.items.length,0);
   });
 }
+
+for (const [point,original,title,a,b] of cases) {
+  test('Semantic route: '+point,async()=>{
+    const options={publication:true,semanticHeadings:true,points:[{point}],
+      pages:[{url:'https://example.org/fixture',text:a+' '+b}]};
+    const heading=original || title;
+    const row={point_id:1,heading,sentences:[a,b].map((text,i)=>({text,source_url:'',evidence:'@P1.'+(i+1)}))};
+    const result=await L.review({items:[row]},options,async input=>{
+      assert.ok(input.includes(heading));
+      return {approved:[],heading_only:original?[1]:[]};
+    });
+    assert.equal(result.gaps[1],'unconfirmed');
+    assert.equal(result.items.length,0);
+    if(original) {
+      await L.retryMissing(result,options,async()=>({approved:[1],heading_only:[]}),
+        async()=>({items:[{...row,heading:title}]}));
+      assert.equal(L.verify(result,options).items[0]?.heading,title);
+    }
+  });
+}
