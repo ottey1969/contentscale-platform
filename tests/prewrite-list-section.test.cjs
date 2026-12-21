@@ -373,3 +373,44 @@ test('A successful retry preserves the original sentence number without leaking 
   assert.deepEqual(section.checked.failures,[{point:1,attempt:1,sentence:2,rule:'sentence_count'}]);
   assert.doesNotMatch(L.markdown(section,'nl'),/sentence_count|Schrijf duidelijk/);
 });
+
+test('Select a sentence-backed heading and resolve exact passages before review',async()=>{
+  const url='https://example.org/seo';
+  const source='Een duidelijke titel helpt bezoekers het onderwerp te herkennen. De tekst moet goed leesbaar zijn voor bezoekers.';
+  const options={publication:true,points:[{point:'Titel'}],pages:[{url,text:source}]};
+  const prompt=L.prompt(options);
+  assert.match(prompt,/@P1\.1 Een duidelijke titel/);
+  const row={point_id:1,heading:'Garandeer meer zoekverkeer',alternative:'Geef een duidelijke titel',sentences:[
+    'Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'
+  ].map((text,i)=>({text,source_url:url,evidence:'@P1.'+(i+1)}))};
+  const judge=async input=>{
+    assert.ok(input.includes('Een duidelijke titel helpt bezoekers'));
+    assert.doesNotMatch(input,/zoekverkeer|@P1/);
+    return {approved:[1]};
+  };
+  const result=await L.review({items:[row]},options,judge);
+  assert.equal(L.verify(result,options).items[0].heading,row.alternative);
+  assert.equal((await L.review({items:[row]},options,async()=>({approved:[]}))).items.length,0);
+  const retry=await L.review({items:[]},options,assert.fail);
+  await L.retryMissing(retry,options,judge,async()=>({items:[row]}));
+  assert.equal(retry.items[0].heading,row.alternative);
+  row.alternative='Garandeer betere posities';
+  assert.equal((await L.review({items:[row]},options,assert.fail)).items.length,0);
+  row.alternative='Geef een duidelijke titel';
+  row.sentences[0].evidence='@P2.1';
+  options.pages.push({url:'https://example.org/other',text:source});
+  assert.equal((await L.review({items:[row]},options,assert.fail)).items.length,0);
+});
+
+test('Numbered passages cannot bypass amount checks or lend titles unrelated page details',async()=>{
+  const url='https://example.org/price';
+  const options={publication:true,points:[{point:'Levering'}],pages:[{url,text:'De levering kost 15 euro. U ontvangt een bevestiging per mail. De verzekering is apart verkrijgbaar.'}]};
+  const row={point_id:1,heading:'Controleer de verzekering',alternative:'Controleer de verzekering',sentences:[
+    {text:'Controleer de kosten van de levering van 50 euro.',evidence:'@P1.1',source_url:url},
+    {text:'U krijgt de bevestiging via de mail.',evidence:'@P1.2',source_url:url}
+  ]};
+  const run=()=>L.review({items:[row]},options,assert.fail);
+  assert.equal((await run()).failures[0].rule,'quantity');
+  row.sentences[0].text='Controleer de kosten van de levering van 15 euro.';
+  assert.equal((await run()).failures[0].rule,'heading_support');
+});
