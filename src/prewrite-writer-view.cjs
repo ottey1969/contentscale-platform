@@ -595,6 +595,7 @@ function aiSystems(m, a, plain, links = {}) {
   if (Array.isArray(missing) && pending.length) {
     const label = {nl:'Nog niet bevestigd',es:'Pendientes de confirmar',en:'Awaiting confirmation'}[links.lang] || 'Awaiting confirmation';
     const reasons = {
+      invalid_output:['De AI gaf een ongeldig antwoordformaat','Invalid AI response format','Formato de respuesta de IA no válido'],
       omitted:['Geen tekst voorgesteld','No draft provided','Sin propuesta'],
       validation:['Tekst of bronpassage voldoet niet aan de controles','Text or passage failed validation','Texto o pasaje no válido'],
       unconfirmed:['De bronpassages bevestigen het punt onvoldoende','Insufficient support in passages','Respaldo insuficiente'],
