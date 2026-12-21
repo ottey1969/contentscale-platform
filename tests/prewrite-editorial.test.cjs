@@ -232,3 +232,22 @@ test('even a single unsupported name can be replaced after checking the original
   assert.ok(calls[2].includes(change.text));
   assert.equal(b.ai_answer.direct_answer,change.text);
 });
+
+test('production response schemas bound source IDs to the passages of this request',async()=>{
+  const calls=[];
+  const b=brief();
+  await finish(b,'nl',pages,async(label,prompt,schema)=>{
+    const data=JSON.parse(prompt.split(' Input: ').at(-1));
+    calls.push({schema,size:data.evidence.length});
+    return label==='quality_editor'?{edits:[]}:{approved:true,issues:[]};
+  });
+  assert.equal(calls.length,2);
+  for(const [i,{schema,size}] of calls.entries()){
+    const item=schema.properties[i?'issues':'edits'].items;
+    assert.equal(item.properties.source.minimum,1);
+    assert.equal(item.properties.source.maximum,size);
+    assert.ok(item.required.includes('source'));
+    if(i)assert.equal(item.properties.source.nullable,true);
+  }
+  assert.equal(require('../src/prewrite-editorial.cjs').schemas.editor.properties.edits.items.properties.source.maximum,undefined);
+});
