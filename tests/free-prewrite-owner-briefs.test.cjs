@@ -147,3 +147,17 @@ test('owner can delete a brief; nobody else can, and only public briefs', async 
   assert.match(page, /confirm\(/);
   const js = page.match(/<script>([\s\S]*?)<\/script>/)[1]; assert.doesNotThrow(() => new Function(js));
 });
+
+test('only authenticated owner sees a fixed editorial diagnosis on a private report',async()=>{
+  const a=express();
+  const row={...RESULT_ROW,status:'open',language:'nl',brief_json:{keyword:'voorbeeld',editorial_status:'review_needed',
+    generation_usage:{cost_guard:{skipped_calls:[{label:'quality_editor',reason:'PRIVATE'}]}}}};
+  registerFreePrewrite(a,{query:async sql=>({rows:/FROM prewrite_briefs/.test(sql)?[row]:[]})});
+  const read=()=>request(a).get('/api/free-pre-write/result').set('Authorization','Bearer '+'a'.repeat(64));
+  const visitor=(await read().expect(200)).body;
+  assert.equal(visitor.editorial_note,undefined);
+  assert.doesNotMatch(JSON.stringify(visitor),/PRIVATE|generation_usage|interne limiet/);
+  const owner=(await read().set('Cookie',cookie()).expect(200)).body;
+  assert.match(owner.editorial_note,/interne limiet/);
+  assert.doesNotMatch(JSON.stringify(owner),/PRIVATE|generation_usage/);
+});

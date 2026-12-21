@@ -1399,6 +1399,7 @@
     const card = element('decision');
     card.replaceChildren();
     addText(card, 'h2', result.target.mode + ' · ' + result.target.url);
+    if (result.editorial_note) addText(card, 'p', 'Eindcontrole (alleen eigenaar) · ' + result.editorial_note);
     if(result.owner_view)ownerEditor(result,card);
     if (['EXPAND','OPTIMIZE'].includes(result.target.mode) && ['open','approved'].includes(result.status) && !result.not_passed) {
       const sourceKey = key;
