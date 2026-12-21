@@ -61,7 +61,7 @@ test('the form shows the availability; with nothing left, Generate brief is disa
  const {registerFreePrewrite}=require('../src/free-prewrite.cjs');
  const a=express();a.use(express.json());a.use(express.static(path.join(__dirname,'..','public')));registerFreePrewrite(a,{query:()=>{throw Error('no database')}});
  const srv=a.listen(0),base='http://127.0.0.1:'+srv.address().port;
- const browser=await chromium.launch();
+ const browser=await chromium.launch(process.env.TEST_CHROMIUM ? {executablePath:process.env.TEST_CHROMIUM} : {});
  try{
   for(const [left,msg] of [[3,'Vandaag nog 3 van de 5 gratis briefs beschikbaar.'],[0,'De 5 gratis briefs van vandaag zijn op, voor alle bezoekers samen. Morgen kan het weer.']]){
    const page=await browser.newPage();
@@ -72,4 +72,68 @@ test('the form shows the availability; with nothing left, Generate brief is disa
    await page.close();
   }
  }finally{await browser.close();srv.close()}
+});
+
+test('FREE Prewrite shows configured weekly quota separately from shared daily capacity',async()=>{
+ const {registerFreePrewrite}=require('../src/free-prewrite.cjs');
+ for(const perWeek of [0,1,2]){
+  const app=express();
+  registerFreePrewrite(app,{query:async sql=>({rows:sql.includes('AS daily')?[{daily:2,active:0}]:[]})},{perWeek});
+  for(const lang of ['nl','en','es']){
+   const {body}=await request(app).get('/api/free-pre-write/availability?lang='+lang).expect(200);
+   assert.equal(body.daily_left,3);
+   assert.equal(body.weekly_limit,perWeek);
+   const {text}=await request(app).get('/free-pre-write?lang='+lang).expect(200);
+   if(perWeek===2) for(const s of [text,body.message]) assert.match(s,/2 (gratis briefs|free briefs|briefs gratuitos)/);
+   if(perWeek!==1) assert.doesNotMatch(text,/één brief per week|one brief per week|un brief por semana/i);
+   if(perWeek!==1) assert.doesNotMatch(text+body.message,/Eén gratis brief per persoon|One free brief per person|Un brief gratuito por persona/i);
+   if(lang==='nl'&&perWeek) assert.match(body.message,/alle bezoekers samen.*e-mailadres/i);
+  }
+ }
+});
+
+test('owner mode shares the Free Growth browser login and does not advertise a personal limit',async()=>{
+ const old=process.env.GROWTH_FREE_ADMIN_KEY;
+ process.env.GROWTH_FREE_ADMIN_KEY=ADMIN;
+ try {
+  const app=express(),exp=String(Date.now()+60000);
+  require('../src/free-prewrite.cjs').registerFreePrewrite(app,{query:async()=>({rows:[{daily:5,active:0}]})},{perWeek:2});
+  const cookie='gf_admin='+exp+'.'+sign(ADMIN,exp);
+  const {body}=await request(app).get('/api/free-pre-write/availability?lang=nl').set('Cookie',cookie);
+  assert.equal(body.owner,true); assert.equal(body.can_start,true); assert.equal(body.weekly_limit,0);
+  const form=await request(app).get('/free-pre-write?lang=nl').set('Cookie',cookie);
+  assert.doesNotMatch(form.text,/per persoon per week/);
+ } finally { if(old===undefined)delete process.env.GROWTH_FREE_ADMIN_KEY;else process.env.GROWTH_FREE_ADMIN_KEY=old; }
+});
+
+test('weekly refusal replaces shared capacity in the browser',{skip:!chromium},async()=>{
+ const app=express();app.use(express.static(path.join(__dirname,'..','public')));
+ require('../src/free-prewrite.cjs').registerFreePrewrite(app,{}, {perWeek:2});
+ const srv=app.listen(0),browser=await chromium.launch(process.env.TEST_CHROMIUM ? {executablePath:process.env.TEST_CHROMIUM} : {});
+ try {
+  const p=await browser.newPage();
+  p.setDefaultTimeout(7000);
+  await p.route('**/api/free-pre-write/availability*',r=>r.fulfill({json:{can_start:true,message:'Vandaag nog 5 beschikbaar'}}));
+  await p.route('**/api/free-pre-write',r=>r.fulfill({status:429,json:{code:'WEEKLY_LIMIT',error:'Weeklimiet bereikt'}}));
+  await p.goto('http://127.0.0.1:'+srv.address().port+'/free-pre-write?lang=nl');
+  await p.locator('#availability').getByText('Vandaag nog 5 beschikbaar').waitFor();
+  await p.fill('#intake [name=keyword]','SEO');
+  await p.fill('#intake [name=email]','test@example.org');
+  await p.locator('#intake [name=country]').selectOption({index:1});
+  await p.locator('#intake button[type=submit]').click();
+  await p.waitForFunction(()=>document.querySelector('#availability').textContent==='Weeklimiet bereikt');
+ }finally{await browser.close();srv.close()}
+});
+
+test('retry on a saved report shows the same personal quota as intake in every language',async()=>{
+ for(const n of [0,1,2,5]){
+  const app=express();
+  require('../src/free-prewrite.cjs').registerFreePrewrite(app,{}, {perWeek:n});
+  for(const [lang,one,many] of [['nl','Eén gratis brief','gratis briefs'],['en','One free brief','free briefs'],['es','Un brief gratuito','briefs gratuitos']]){
+   const {text}=await request(app).get('/free-pre-write/r?lang='+lang).expect(200);
+   const notice=text.match(/id="revision-notice">([^<]*)</)[1];
+   if(n)assert.ok(notice.includes(n===1?one:n+' '+many),notice);
+   else assert.equal(notice,'');
+  }
+ }
 });
