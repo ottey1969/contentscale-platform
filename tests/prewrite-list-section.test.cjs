@@ -314,3 +314,26 @@ test('The general link status distinguishes separate list evidence',()=>{
     assert.match(report.link_research.external.reason,pattern);
   }
 });
+
+test('A requirement for llms.txt and a ranking effect are distinct claims',async()=>{
+  const url='https://example.org', evidence='Er is geen speciaal AI-bestand nodig voor de vermelding.';
+  const options={publication:true,points:[{point:'AI-bestanden'}],pages:[{url,text:evidence}]};
+  const run=second=>L.review({items:[{point_id:1,heading:'Controleer het speciale AI-bestand',
+    sentences:['Voor vermelding is een speciaal AI-bestand zoals llms.txt niet nodig.',second].map(text=>({text,source_url:url,evidence}))}]},options,async()=>({approved:[1]}));
+  for(const claim of ['De aanwezigheid ervan heeft geen negatieve noch positieve invloed op je positie.',
+    'Dit heeft geen effect op de ranking.', 'This has no impact on rankings.', 'No afecta al posicionamiento.']){
+    assert.equal((await run(claim)).items.length,0);
+  }
+  assert.equal((await run('Het bestand is dus geen vereiste voor deze vermelding.')).items.length,1);
+});
+
+test('A partial list cannot reintroduce a missing point through the introduction',async()=>{
+  const url='https://example.org', evidence='De pagina heeft een duidelijke titel en goed leesbare tekst.';
+  const options={publication:true,points:[{point:'Titel'},{point:'Basisprincipes'}],pages:[{url,text:evidence}]};
+  const draft={intro:'De basisprincipes blijven gelden.',items:[{point_id:1,heading:'Controleer de duidelijke titel',sentences:[
+    'Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'
+  ].map(text=>({text,source_url:url,evidence}))}]};
+  const judge=async()=>({approved:[1],intro_ok:true});
+  assert.equal((await L.review(draft,options,judge)).intro,'');
+  assert.equal((await L.review(draft,{...options,points:options.points.slice(0,1)},judge)).intro,draft.intro);
+});
