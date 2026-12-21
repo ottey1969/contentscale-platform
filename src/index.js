@@ -62434,7 +62434,7 @@ Return ONLY valid JSON, no markdown, no preamble.
         }
       }catch(_usageErr){}
     };
-    const _pwbOptionalGeminiCall=function(label){return /(?:_json_repair$|^quality_|^evidence_quality_expert_pass2$)/.test(String(label||''));};
+    const _pwbOptionalGeminiCall=function(label){return /(?:_json_repair$|^quality_|^list_(section|review|retry)$|^evidence_quality_expert_pass2$)/.test(String(label||''));};
     const _pwbBudgetReason=function(label){
       if(!_pwbOptionalGeminiCall(label))return '';
       if(_pwbUsage.calls.length>=_pwbBudget.max_calls)return 'max_calls';
@@ -63987,22 +63987,30 @@ ${sourceText}`;
           const _lsPages=(await Promise.all(_lsUrls.map(async u=>{try{const sc=await readResearchPage(u,8000);return {url:u,text:String(sc&&sc.text||'')}}catch(_e){return {url:u,text:''}}}))).filter(p=>p.text.trim().length>=200);
           if(_lsPages.length){
             _lsStage='generation';
-            const _lsPrompt=_langPrefix(language)+_lsMod.prompt({keyword,language,points:_lsPoints,pages:_lsPages});
-            const _ls0=Date.now(),_lsRes=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:_lsPrompt}]}],generationConfig:{temperature:0.2,maxOutputTokens:8192,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
-            if(_lsRes&&_lsRes.ok){
-              _pwbRecordUsage('list_section',_lsRes.modelUsed||GEMINI_MODEL,_lsRes.data,{prompt_chars:_lsPrompt.length,max_output_tokens:8192,elapsed_ms:Date.now()-_ls0});
-              const _lsObj=extractJsonFromText(((_lsRes.data.candidates||[])[0]&&((_lsRes.data.candidates[0].content||{}).parts||[]).map(x=>x&&x.text||'').join(''))||'');
+            const generate=async (label,retryIds)=>{
+              const prompt=_langPrefix(language)+_lsMod.prompt({keyword,language,points:_lsPoints,pages:_lsPages,retryIds});
+              const start=Date.now();
+              const _lsRes=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.2,maxOutputTokens:8192,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
+              if(!_lsRes?.ok)return null;
+              _pwbRecordUsage(label,_lsRes.modelUsed||GEMINI_MODEL,_lsRes.data,{prompt_chars:prompt.length,max_output_tokens:8192,elapsed_ms:Date.now()-start});
+              return extractJsonFromText((_lsRes.data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join(''));
+            };
+            const _lsObj=await generate('list_section');
+            if(_lsObj){
               _lsStage='review';
               const options={publication:true,pages:_lsPages,points:_lsPoints,keyword};
-              const reviewed=await _lsMod.review(_lsObj,options,async prompt=>{
+              const reviewed=await _lsMod.review(_lsObj,options,judge);
+              await _lsMod.retryMissing(reviewed,options,judge,ids=>
+                _pwbSkipForBudget('list_retry') ? null : generate('list_retry',ids));
+              brief.list_section=_lsMod.verify(reviewed,options);
+              async function judge(prompt){
                 if(_pwbSkipForBudget('list_review')){_lsStage='review_budget';return null;}
                 const start=Date.now();
                 const response=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0,maxOutputTokens:1024,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
                 if(!response?.ok)return null;
                 _pwbRecordUsage('list_review',response.modelUsed||GEMINI_MODEL,response.data,{prompt_chars:prompt.length,max_output_tokens:1024,elapsed_ms:Date.now()-start});
                 return extractJsonFromText((response.data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join(''));
-              });
-              brief.list_section=_lsMod.verify(reviewed,options);
+              }
               brief.list_section.checked.pages_requested=_lsUrls.length;
               if(brief.list_section.checked.missing.length)
                 console.warn('[prewrite-brief] list gaps',_lsStage,reviewed.gaps);
@@ -64011,11 +64019,11 @@ ${sourceText}`;
         }
         if(!brief.list_section&&_lsPoints.length){
           console.warn('[prewrite-brief] list unavailable',_lsStage);
-          brief.list_section={items:[],checked:{pages_requested:_lsUrls.length,missing:_lsPoints.map((_,i)=>i+1)}};
+          brief.list_section={items:[],checked:{issue:['read','no_sources'].includes(_lsStage)?_lsStage:'unavailable',pages_requested:_lsUrls.length,missing:_lsPoints.map((_,i)=>i+1)}};
         }
       }catch(_lse){
         console.warn('[prewrite-brief] list section failed at',_lsStage);
-        brief.list_section={items:[],checked:{missing:[]}};
+        brief.list_section={items:[],checked:{missing:[],issue:'unavailable'}};
       }
       // Owner 2026-12-18: how many passages the model quoted and how many were found, so an empty evidence column can be
       // told apart from a model that quoted nothing.

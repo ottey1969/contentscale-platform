@@ -183,7 +183,7 @@ test('FREE generator to writer view: check the second call, cost guard and failu
   const draft={items:[{point_id:1,heading:'Controleer de duidelijke titel',sentences:[
     'Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'
   ].map(text=>({text,evidence,source_url:url}))}]};
-  for(const scenario of ['approved','budget','offline','rejected','unreadable']){
+  for(const scenario of ['approved','retry','budget','offline','rejected','unreadable']){
     const calls=[], logs=[];
     const brief={keyword:'Titel', language:'nl',ai_answer_merge:{checked:1,
       engines:[{engine:'google',checked:true,urls:[url]}],
@@ -195,18 +195,57 @@ test('FREE generator to writer view: check the second call, cost guard and failu
       readResearchPage:async()=>({text:scenario==='unreadable'?'':evidence.repeat(5)}),
       callGeminiWithFallback:async()=>{
         if(calls.length && scenario==='offline') throw Error('offline');
-        const answer=calls.length ? {approved:scenario==='approved'?[1]:[]} : draft;
+        if(scenario==='retry' && calls.length===2) assert.equal(calls[1],'list_review');
+        const answer=scenario==='retry' ? [draft,{approved:[]},draft,{approved:[1]}][calls.length] : calls.length ? {approved:scenario==='approved'?[1]:[]} : draft;
         return {ok:true,data:{candidates:[{content:{parts:[{text:JSON.stringify(answer)}]}}]}};
       }};
     await new (async()=>{}).constructor(...Object.keys(deps),block)(...Object.values(deps));
     const ai=require('../src/prewrite-writer-view.cjs').build(brief,{language:'nl'}).ai;
-    if(scenario==='approved'){
+    if(scenario==='retry'){
+      assert.equal(calls.length,4);
+      assert.ok(ai.ready.markdown.includes('Bron: [example.org]'));
+    }else if(scenario==='approved'){
       assert.deepEqual(calls,['list_section','list_review']);
       assert.ok(ai.ready.markdown.includes('Bron: [example.org]'));
       assert.equal(ai.recipe,null);
     }else{
       assert.ok(!ai.ready && ai.recipe && logs.length,scenario);
+      if(scenario==='rejected') assert.match(ai.style.join(' '),/bronpassages bevestigen/);
+      if(scenario==='unreadable') assert.match(ai.style.join(' '),/Geen bruikbare brontekst/);
       if(scenario==='budget') assert.deepEqual(calls,['list_section']);
     }
   }
+});
+
+test('Official documentation survives the link cap and late passages reach the writer',()=>{
+  const url='https://developers.google.com/search/docs/fundamentals/ai-optimization-guide';
+  const urls=[...Array.from({length:9},(_,i)=>'https://example.org/'+i),url];
+  const points=require('../src/prewrite-writer-view.cjs').build({keyword:'Google',ai_answer_merge:{checked:1,
+    engines:[{engine:'google',checked:true,urls}],points:[{point:'Crawlbaarheid',sources:[{engine:'google',excerpt:'Crawlbaarheid'}],engines:['google']}]}} ,{language:'nl'}).ai.points;
+  assert.equal(L.pagesToRead(points)[0],url);
+  assert.match(L.prompt({points,pages:[{url,text:'Intro '.repeat(2300)+'Crawlbaarheid wordt hier besproken.'}]}),/wordt hier besproken/);
+});
+
+test('Real optional cost guard includes both list passes',()=>{
+  const src=require('node:fs').readFileSync(require.resolve('../src/index.js'),'utf8');
+  const optional=Function(src.slice(src.indexOf('const _pwbOptionalGeminiCall='),src.indexOf('const _pwbBudgetReason='))+'return _pwbOptionalGeminiCall')();
+  for(const name of ['list_section','list_review','list_retry']) assert.ok(optional(name),name);
+});
+
+test('Retry cannot replace approved items or publish a fabricated passage', async()=>{
+  const url='https://example.org/seo';
+  const options={publication:true,points:[{point:'Titel'},{point:'Tekst'}],pages:[{url,text:'Controleer de titel.'}]};
+  const original={point_id:1,heading:'Controleer de titel'};
+  const reviewed={items:[original],gaps:{2:'validation'},dropped:2,reason:'review'};
+  let judged=false;
+  await L.retryMissing(reviewed,options,async()=>{ judged=true;return {approved:[1,2]}; },async ids=>{
+    assert.deepEqual(ids,[2]);
+    return {items:[1,2].map(point_id=>({point_id,heading:'Controleer de duidelijke titel',sentences:[
+      'Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'
+    ].map(text=>({text,source_url:url,evidence:'Deze passage staat nergens in de bron.'}))}))};
+  });
+  assert.equal(judged,false);
+  assert.deepEqual(reviewed.items,[original]);
+  assert.deepEqual(reviewed.gaps,{2:'validation'});
+  assert.equal(reviewed.dropped,4);
 });
