@@ -274,12 +274,21 @@ const verificationFeedback = {
   es: { LIVE_PAGE_UNREADABLE: 'No se pudo leer la página publicada. Compruebe que la URL exacta es pública y vuelva a verificarla.', APPROVED_TEXT_NOT_FOUND: 'Se leyó la página, pero el texto aprobado no coincide. Pegue el texto publicado en el paso 2, apruébelo y vuelva a verificar.', LIVE_PROOF_UNAVAILABLE: 'La comprobación terminó sin pruebas utilizables. Vuelve a pulsar Verificar página publicada.' }
 };
 // Shown on the form before anyone fills it in (owner 2026-11-28: "niemand hoeft te gokken").
+function weeklyNotice(lang, n) {
+  if (!n) return '';
+  const text = {
+    en: [n === 1 ? 'One free brief per person per week.' : `${n} free briefs per person per week.`, 'We check your email address when you submit the form.'],
+    nl: [n === 1 ? 'Eén gratis brief per persoon per week.' : `${n} gratis briefs per persoon per week.`, 'Bij het indienen controleren we ook uw e-mailadres.'],
+    es: [n === 1 ? 'Un brief gratuito por persona y semana.' : `${n} briefs gratuitos por persona y semana.`, 'Al enviar el formulario también comprobamos su correo electrónico.']
+  };
+  return text[lang].join(' ');
+}
 const availabilityTexts = {
-  en: { ok: (left, limit) => `Today ${left} of the ${limit} free briefs are still available. One free brief per person per week.`,
+  en: { ok: (left, limit) => `Today ${left} of the ${limit} free briefs are still available across all visitors.`,
     daily: limit => `Today's ${limit} free briefs are used up, for all visitors together. You can try again tomorrow.`, owner: 'Owner mode: no limit.' },
-  nl: { ok: (left, limit) => `Vandaag nog ${left} van de ${limit} gratis briefs beschikbaar. Eén gratis brief per persoon per week.`,
+  nl: { ok: (left, limit) => `Vandaag nog ${left} van de ${limit} gratis briefs beschikbaar voor alle bezoekers samen.`,
     daily: limit => `De ${limit} gratis briefs van vandaag zijn op, voor alle bezoekers samen. Morgen kan het weer.`, owner: 'Eigenaarsmodus: geen limiet.' },
-  es: { ok: (left, limit) => `Hoy quedan ${left} de los ${limit} briefs gratuitos. Un brief gratuito por persona y semana.`,
+  es: { ok: (left, limit) => `Hoy quedan ${left} de los ${limit} briefs gratuitos para todos los visitantes en total.`,
     daily: limit => `Los ${limit} briefs gratuitos de hoy se han agotado, para todos los visitantes. Mañana se puede de nuevo.`, owner: 'Modo propietario: sin límite.' }
 };
 const inputErrors = {
@@ -338,9 +347,9 @@ function countryOptions(lang) {
 }
 const requiredNote = { en: 'Required field', nl: 'Verplicht veld', es: 'Campo obligatorio' };
 const limitTexts = {
-  en: ['E-mail address', 'One free brief per person per week. Your e-mail is only used for this limit and is not stored as text.'],
-  nl: ['E-mailadres', 'Eén gratis brief per persoon per week. Uw e-mailadres wordt alleen voor deze limiet gebruikt en niet als tekst opgeslagen.'],
-  es: ['Email', 'Un brief gratuito por persona y semana. Su email solo se usa para este límite y no se guarda como texto.']
+  en: ['E-mail address', 'Your e-mail is only used for this limit and is not stored as text.'],
+  nl: ['E-mailadres', 'Uw e-mailadres wordt alleen voor deze limiet gebruikt en niet als tekst opgeslagen.'],
+  es: ['Email', 'Su email solo se usa para este límite y no se guarda como texto.']
 };
 // The waiting page follows the real research step (owner 2026-11-28: "nu weet ik niet of het werkt of niet").
 const STEP_OF = { website: 1, start: 1, completion: 1, sitemap: 1, serp: 2, competitor_scrape: 3, gemini: 4, gemini_parse: 4,
@@ -485,7 +494,7 @@ function prefillOf(query = {}) {
   const slug = String(one(query.slug) || '').trim();
   return { website, keyword, slug: /^\/[^\s<>"']{0,119}$/.test(slug) ? slug : '' };
 }
-function page(lang, result, prefill = {}) {
+function page(lang, result, prefill = {}, weekly = 0) {
   const t = texts[lang];
   const labels = intentLabels[lang];
   const seed = seedTexts[lang];
@@ -526,7 +535,7 @@ function page(lang, result, prefill = {}) {
     `<p id="availability" class="note" role="status"></p><form id="intake"><p class="clear-row"><button type="button" class="clear-form" data-confirm="${esc(clearTexts[lang][1])}">${clearTexts[lang][0]}</button></p><p class="note req-note">* ${requiredNote[lang]}</p><label>${t[1]}<input name="website" type="url" placeholder="https://" maxlength="500" value="${esc(prefill.website)}"></label><p class="note" id="website-note">${websiteHints[lang]}</p>
     <label>${t[2]}<span class="req" aria-hidden="true">*</span><input name="keyword" maxlength="300" required value="${esc(prefill.keyword)}"></label>
     <label>${slugTexts[lang][0]}<input name="slug" maxlength="120" placeholder="/seo-checker/" autocomplete="off" value="${esc(prefill.slug)}"></label><p class="note">${slugTexts[lang][1]}</p>
-    <label>${limitTexts[lang][0]}<span class="req" aria-hidden="true">*</span><input name="email" type="email" maxlength="200" autocomplete="email" required></label><p class="note">${limitTexts[lang][1]}</p>
+    <label>${limitTexts[lang][0]}<span class="req" aria-hidden="true">*</span><input name="email" type="email" maxlength="200" autocomplete="email" required></label><p class="note">${weekly ? weeklyNotice(lang, weekly) + " " + limitTexts[lang][1] : ""}</p>
     <label>${t[3]}<span class="req" aria-hidden="true">*</span><select name="country" required>${countryOptions(lang)}</select></label><label>${searchLanguageTexts[lang][0]}<select name="search-language"><option value="">${searchLanguageTexts[lang][1]}</option><option value="en">${searchLanguageTexts[lang][2]}</option><option value="nl">${searchLanguageTexts[lang][3]}</option><option value="es">${searchLanguageTexts[lang][4]}</option></select></label><p class="note search-language-note">${searchLanguageTexts[lang][5]}</p><label>${reportLanguageTexts[lang][0]}<select name="report-language"><option value="">${reportLanguageTexts[lang][1]}</option><option value="en">${reportLanguageTexts[lang][2]}</option><option value="nl">${reportLanguageTexts[lang][3]}</option><option value="es">${reportLanguageTexts[lang][4]}</option></select></label><p class="note report-language-note">${reportLanguageTexts[lang][5]}</p>
     ${priceInput}${expertHtml}${aiFields(lang)}<button type="submit">${t[4]}</button></form><p id="status" role="status"></p>
     <form id="reopen"><h2>${t[19]}</h2><label>${t[20]}<span class="req" aria-hidden="true">*</span><input name="link" type="url" required></label><button>${t[21]}</button></form>`;
@@ -715,7 +724,7 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
   };
   app.use([ROOT, API], privateHeaders);
   for (const path of [ROOT, ROOT + '/r']) {
-    app.get(path, (req, res) => res.type('html').send(page(Object.hasOwn(texts, req.query.lang) ? req.query.lang : 'en', path.endsWith('/r'), prefillOf(req.query))));
+    app.get(path, (req, res) => res.type('html').send(page(Object.hasOwn(texts, req.query.lang) ? req.query.lang : 'en', path.endsWith('/r'), prefillOf(req.query), ownerSessionValid(req) ? 0 : perWeek)));
   }
 
   async function lookup(req) {
@@ -915,7 +924,7 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
       const resets = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)).toISOString();
       const left = Math.max(0, dailyLimit - quota.daily);
       const owner = ownerSessionValid(req);
-      const base = { success: true, daily_limit: dailyLimit, daily_left: left, daily_resets_at: resets, owner };
+      const base = { success: true, daily_limit: dailyLimit, daily_left: left, weekly_limit: owner ? 0 : perWeek, daily_resets_at: resets, owner };
       if (quota.active >= 2) return res.json({ ...base, can_start: false, reason: 'BUSY', message: busyTexts[lang] });
       if (owner) return res.json({ ...base, can_start: true, reason: null, message: t.owner });
       if (left <= 0) return res.json({ ...base, can_start: false, reason: 'DAILY_TOTAL', message: t.daily(dailyLimit) });
@@ -924,7 +933,7 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
         if (!week.ok) return res.json({ ...base, can_start: false, reason: 'WEEKLY_LIMIT', weekly_retry_at: week.retry_at,
           message: weeklyLimit.limitMessage('FREE_PREWRITE', week.limit, week.retry_at, lang, { contactUrl: process.env.GROWTH_FREE_CONTACT_URL || '' }) });
       }
-      res.json({ ...base, can_start: true, reason: null, message: t.ok(left, dailyLimit) });
+      res.json({ ...base, can_start: true, reason: null, message: [t.ok(left, dailyLimit), weeklyNotice(lang, perWeek)].filter(Boolean).join(' ') });
     } catch {
       res.status(503).json({ success: false, code: 'UNAVAILABLE', error: unavailableTexts[lang] });
     }

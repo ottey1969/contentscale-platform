@@ -90,3 +90,36 @@ test('FREE Prewrite shows configured weekly quota separately from shared daily c
   }
  }
 });
+
+test('owner mode shares the Free Growth browser login and does not advertise a personal limit',async()=>{
+ const old=process.env.GROWTH_FREE_ADMIN_KEY;
+ process.env.GROWTH_FREE_ADMIN_KEY=ADMIN;
+ try {
+  const app=express(),exp=String(Date.now()+60000);
+  require('../src/free-prewrite.cjs').registerFreePrewrite(app,{query:async()=>({rows:[{daily:5,active:0}]})},{perWeek:2});
+  const cookie='gf_admin='+exp+'.'+sign(ADMIN,exp);
+  const {body}=await request(app).get('/api/free-pre-write/availability?lang=nl').set('Cookie',cookie);
+  assert.equal(body.owner,true); assert.equal(body.can_start,true); assert.equal(body.weekly_limit,0);
+  const form=await request(app).get('/free-pre-write?lang=nl').set('Cookie',cookie);
+  assert.doesNotMatch(form.text,/per persoon per week/);
+ } finally { if(old===undefined)delete process.env.GROWTH_FREE_ADMIN_KEY;else process.env.GROWTH_FREE_ADMIN_KEY=old; }
+});
+
+test('weekly refusal replaces shared capacity in the browser',{skip:!chromium},async()=>{
+ const app=express();app.use(express.static(path.join(__dirname,'..','public')));
+ require('../src/free-prewrite.cjs').registerFreePrewrite(app,{}, {perWeek:2});
+ const srv=app.listen(0),browser=await chromium.launch();
+ try {
+  const p=await browser.newPage();
+  p.setDefaultTimeout(7000);
+  await p.route('**/api/free-pre-write/availability*',r=>r.fulfill({json:{can_start:true,message:'Vandaag nog 5 beschikbaar'}}));
+  await p.route('**/api/free-pre-write',r=>r.fulfill({status:429,json:{code:'WEEKLY_LIMIT',error:'Weeklimiet bereikt'}}));
+  await p.goto('http://127.0.0.1:'+srv.address().port+'/free-pre-write?lang=nl');
+  await p.locator('#availability').getByText('Vandaag nog 5 beschikbaar').waitFor();
+  await p.fill('#intake [name=keyword]','SEO');
+  await p.fill('#intake [name=email]','test@example.org');
+  await p.locator('#intake [name=country]').selectOption({index:1});
+  await p.locator('#intake button[type=submit]').click();
+  await p.waitForFunction(()=>document.querySelector('#availability').textContent==='Weeklimiet bereikt');
+ }finally{await browser.close();srv.close()}
+});

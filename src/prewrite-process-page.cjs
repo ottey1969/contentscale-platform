@@ -105,9 +105,13 @@ const COPY = {
   }
 };
 
-function copyFor(lang) {
-  if (lang === 'en-us') return JSON.parse(JSON.stringify(COPY['en-gb']).replace(/OPTIMISE/g, 'OPTIMIZE'));
-  return COPY[lang] || COPY['en-gb'];
+function copyFor(lang, weekly = require('./free-weekly-limit.cjs').perWeek('FREE_PREWRITE')) {
+  const base = lang === 'en-us' ? JSON.parse(JSON.stringify(COPY['en-gb']).replace(/OPTIMISE/g, 'OPTIMIZE')) : COPY[lang] || COPY['en-gb'];
+  if (weekly === 1) return base;
+  const notice = !weekly ? '' : lang === 'nl' ? weekly + ' gratis briefs per persoon per week.' :
+    lang === 'es' ? weekly + ' briefs gratuitos por persona y semana.' : weekly + ' free briefs per person per week.';
+  return { ...base, sub: [base.sub.replace(/ (Gratis|Free): [^.]+\.$/, ''), notice].filter(Boolean).join(' '),
+    endText: [notice, base.endText.replace(/^[^.]+\. /, '')].filter(Boolean).join(' ') };
 }
 
 const ICONS = {
