@@ -202,3 +202,33 @@ test('FREE generator saves approved repairs or reports an unfunded recheck only 
     assert.doesNotMatch(JSON.stringify(b.generation_usage),/beschikbaarheid/);
   }
 });
+
+test('a bad proposal leaves its original text for independent review alongside valid edits',async()=>{
+  for(const approved of [true,false]){
+    const b=brief();
+    let checked;
+    await finish(b,'nl',pages,async(label,prompt)=>{
+      if(label==='quality_editor')return {edits:[{id:1,text:'Reserveer bij SuperTravelBrand.',source:1},change]};
+      checked=JSON.parse(prompt.split(' Input: ').at(-1));
+      return {approved};
+    });
+    assert.equal(checked.fields[0].text,change.text);
+    assert.equal(checked.fields[1].text,'Geen reservering nodig.');
+    assert.equal(b.opening_passage.direct_answer,approved?change.text:'Altijd plaats.');
+    assert.equal(b.ai_answer.key_takeaways[0],'Geen reservering nodig.');
+  }
+});
+
+test('even a single unsupported name can be replaced after checking the original and rechecking the correction',async()=>{
+  const b=brief(),calls=[];
+  const replies=[{edits:[{...change,text:'Reserveer bij SuperTravelBrand.'}]},
+    {approved:false,issues:[{...change,reason:'certainty'}]},{approved:true,issues:[]}];
+  await finish(b,'nl',pages,async(label,prompt)=>{
+    calls.push(prompt);
+    return replies.shift();
+  });
+  assert.equal(calls.length,3);
+  assert.ok(!calls[1].includes('SuperTravelBrand'));
+  assert.ok(calls[2].includes(change.text));
+  assert.equal(b.ai_answer.direct_answer,change.text);
+});

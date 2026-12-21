@@ -62467,8 +62467,11 @@ Return ONLY valid JSON, no markdown, no preamble.
       // Soft input estimate for two prompts of up to 95k characters each.
       // The provider only reports actual usage after a call. Recheck it every time.
       const inputReserve=Math.min(48000,Math.floor(_pwbBudget.max_input_tokens*0.4));
-      const nextOutput={prewrite_evidence:6000,list_section:8192,list_retry:8192,list_review:1024}[label] || 1;
-      if(_pwbBudget.max_input_tokens-_pwbUsage.input_tokens<=inputReserve ||
+      // Allow the already-started list to spend one quarter of the soft reserve.
+      // Hard limits, remaining call slots and both editorial outputs still apply.
+      const reserve=label==='list_review'?Math.ceil(inputReserve*0.75):inputReserve;
+      const nextOutput={prewrite_evidence:6000,list_section:8192+1024,list_retry:8192+1024,list_review:1024}[label] || 1;
+      if(_pwbBudget.max_input_tokens-_pwbUsage.input_tokens<=reserve ||
           outputLeft<editorialOutput+nextOutput)return 'editorial_reserve';
       return '';
     };
@@ -64034,6 +64037,7 @@ ${sourceText}`;
             if(_lsObj!=null){
               _lsStage='review';
               const options={publication:true,semanticHeadings:true,pages:_lsPages,points:_lsPoints,keyword};
+              let reviewFailure;
               const reviewed=await _lsMod.review(_lsObj,options,judge);
               await _lsMod.retryMissing(reviewed,options,judge,(ids,locked)=>
                 _pwbSkipForBudget('list_retry') ? null : generate('list_retry',ids,locked));
@@ -64046,12 +64050,19 @@ ${sourceText}`;
                 return judgeOnce(prompt).catch(()=>null);
               }
               async function judgeOnce(prompt){
-                if(_pwbSkipForBudget('list_review')){_lsStage='review_budget';return null;}
+                if(_pwbSkipForBudget('list_review')){_lsStage='review_budget';reviewFailure='review_deferred';return null;}
+                reviewFailure='review_service';
                 const start=Date.now();
                 const response=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0,maxOutputTokens:1024,responseMimeType:'application/json',responseSchema:_lsMod.reviewSchema,thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',1,false);
                 if(!response?.ok)return null;
                 _pwbRecordUsage('list_review',response.modelUsed||GEMINI_MODEL,response.data,{prompt_chars:prompt.length,max_output_tokens:1024,elapsed_ms:Date.now()-start});
+                reviewFailure='invalid_output';
                 return extractJsonFromText((response.data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('')) ?? null;
+              }
+              if(reviewFailure && reviewed.reason==='review_unavailable'){
+                for(const [id,gap] of Object.entries(reviewed.gaps)){
+                  if(gap==='review_unavailable')brief.list_section.checked.gaps[id]=reviewFailure;
+                }
               }
               brief.list_section.checked.pages_requested=_lsUrls.length;
               if(reviewed.failures.length) console.warn('[prewrite-brief] list validation',JSON.stringify(reviewed.failures));
