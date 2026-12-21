@@ -46,9 +46,38 @@ function pagesToRead(points) {
   return out;
 }
 
-function prompt({ keyword, language, points, pages }) {
-  const list = (Array.isArray(points) ? points : []).map((p, i) => (i + 1) + '. ' + clean(p.point) + ' ' + JSON.stringify((p.sources || []).filter(x=>x.excerpt).map(x=>[x.label,x.excerpt]))).join('\n');
-  const texts = (Array.isArray(pages) ? pages : []).map(p => 'PAGE ' + p.url + '\n' + clean(p.text).slice(0, PAGE_CHARS)).join('\n\n');
+// Reserve space for the opening, then share the remaining text budget across points.
+function passages(text, points) {
+  const body = clean(text);
+  if (body.length <= PAGE_CHARS) return body;
+  const windows = [];
+  for (let i=0; i<body.length; i+=500) {
+    windows.push(new Set(words(body.slice(i,i+500))));
+  }
+  const selected = new Set([0]);
+  const limit = Math.floor(PAGE_CHARS / 510);
+  for (const point of points) {
+    const terms = [...new Set(words(point.point).filter(w=>w.length>=4 || w==='seo'))];
+    const scores = windows.map(w=>terms.filter(t=>w.has(t)).length);
+    const best = Math.max(...scores);
+    if (best) selected.add(scores.indexOf(best));
+    if (selected.size===limit) break;
+  }
+  // Keep adjacent windows together so quotes can span a boundary.
+  for (const i of [...selected]) {
+    for (const n of [i+1,i-1]) {
+      if (selected.size<limit && windows[n]) selected.add(n);
+    }
+  }
+  for (let i=0; selected.size<limit && i<windows.length; i++) selected.add(i);
+  return [...selected].sort((a,b)=>a-b).map((i,k,order)=>
+    (k && order[k-1]!==i-1 ? '\n[…]\n' : '') + body.slice(i*500,i*500+500)
+  ).join('');
+}
+
+function prompt({ keyword, language, points, pages, retryIds }) {
+  const list = (Array.isArray(points) ? points : []).flatMap((p, i) => retryIds && !retryIds.includes(i+1) ? [] : (i + 1) + '. ' + clean(p.point) + ' ' + JSON.stringify((p.sources || []).filter(x=>x.excerpt).map(x=>[x.label,x.excerpt]))).join('\n');
+  const texts = (Array.isArray(pages) ? pages : []).map(p => 'PAGE ' + p.url + '\n' + passages(p.text, (points || []).filter((_,i)=>!retryIds || retryIds.includes(i+1)))).join('\n\n');
   return 'Write a list section for a web page about "' + clean(keyword) + '": headings and sentences in language "' + clean(language || 'en') + '".\n'
     + 'The pages may be in another language. The "evidence" is always copied from the page in the page\'s own language, exactly as it is there, never translated; only "heading" and "text" are written in language "' + clean(language || 'en') + '".\n'
     + 'Use only facts that are on the pages below. Write in your own words: never copy ten words in a row from a page.\n'
@@ -56,6 +85,7 @@ function prompt({ keyword, language, points, pages }) {
     + 'Return JSON only: {"h2":"the question a searcher asks","intro":"1-2 sentences that answer it, only with facts from the items",'
     + '"items":[{"point_id":1,"heading":"3-8 words, starts with a verb","sentences":[{"text":"one sentence","source_url":"the PAGE url it comes from",'
     + '"evidence":"the exact passage from that page that supports it, copied character for character (15-300 characters)"}]}]}\n'
+    + (retryIds ? 'Rewrite only these omitted IDs. Narrow each claim to directly supported facts. Use two distinct supported sentences or omit the point. Never infer a ranking reward from advice. ' : '')
     + scopeRule + '\n'
     + 'Exactly one complete sentence per text field. No links or source labels in prose. Use source_url for the separate final line.\n'
     + '2-3 sentences per item. No numbers, prices, opening hours or business names that are not on the page you cite.\n'
@@ -206,6 +236,7 @@ function verify(proposed, { pages, points, keyword, publication = false } = {}) 
     if (Number.isSafeInteger(p.dropped) && p.dropped > 0) out.checked.dropped += p.dropped;
     const used = new Set(out.items.map(x=>x.point_id));
     out.checked.missing = points.map((_,i)=>i+1).filter(id=>!used.has(id));
+    if (p.gaps) out.checked.gaps = p.gaps;
     if (out.checked.missing.length) out.checked.reason = p.reason || 'validation';
   }
   if (!out.items.length) return out;
@@ -230,4 +261,25 @@ function markdown(section, lang) {
   return lines.join('\n') + '\n';
 }
 
-module.exports = { grounded, review, scopeRule, MAX_PAGES, pagesToRead, prompt, verify, markdown, copies, supported };
+// One optional batch. Keep all previous approvals even on a failed retry.
+async function retryMissing(reviewed, options, judge, generate) {
+  const ids = Object.keys(reviewed.gaps).map(Number);
+  if (!ids.length || reviewed.reason === 'review_unavailable') return;
+  try {
+    const retry = await generate(ids);
+    if (!Array.isArray(retry?.items)) return;
+    const candidates = retry.items.filter(row => ids.includes(row?.point_id));
+    const second = await review({items:candidates}, options, judge);
+    reviewed.dropped += second.dropped;
+    for (const id of ids) {
+      if (!second.gaps[id]) delete reviewed.gaps[id];
+      else if (second.gaps[id] !== 'omitted') reviewed.gaps[id] = second.gaps[id];
+    }
+    reviewed.items.push(...second.items);
+    reviewed.items.sort((a,b) => a.point_id - b.point_id);
+  } catch {
+    console.warn('[prewrite-brief] list retry unavailable');
+  }
+}
+
+module.exports = { retryMissing, grounded, review, scopeRule, MAX_PAGES, pagesToRead, prompt, verify, markdown, copies, supported };
