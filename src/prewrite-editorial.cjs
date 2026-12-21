@@ -48,7 +48,8 @@ async function finish(b,language,pages,call,used=[]) {
       counts.set(url,n+1);
       evidence.push({source:evidence.length+1,url,official:isOfficial(url),quote});
     }
-    if(!evidence.length||!fields.length)return;
+    if(!evidence.length)return 'no_evidence';
+    if(!fields.length)return 'no_fields';
     const writer=require('./prewrite-writer-view.cjs').build(b,{language});
     const context={language,query:b.keyword,fields,evidence,schema:writer.schema,
       outline:writer.sections.map(s=>s.h2),steps:writer.decision.steps,
@@ -58,24 +59,29 @@ async function finish(b,language,pages,call,used=[]) {
     // Do not transmit contact addresses found in the source material.
     const serialize=()=>JSON.stringify(context).replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi,'[redacted]');
     const input=serialize();
-    if(input.length>95000)return;
+    if(input.length>95000)return 'input_limit';
     const draft=await call('quality_editor',rules+' Rewrite only fields needing improvement in the requested language. Keep each correction concise and supported by one passage. Return JSON {"edits":[{"id":0,"text":"replacement","source":1}]}. Use an empty array if no safe edit is needed. Input: '+input);
-    if(!Array.isArray(draft?.edits)||draft.edits.length>fields.length)return;
+    if(draft==null)return 'editor_unavailable';
+    if(!Array.isArray(draft.edits)||draft.edits.length>fields.length)return 'invalid_proposal';
     const seen=new Set();
     for(const edit of draft.edits){
       const {id,text,source}=edit||{};
-      if(!Number.isInteger(id)||!fields[id]||seen.has(id)||!Number.isInteger(source))return;
+      if(!Number.isInteger(id)||!fields[id]||seen.has(id))return 'invalid_field';
       const proof=evidence[source-1];
-      if(!proof||typeof text!=='string'||!text.trim()||text.length>600||/[<>\[\]{}*#\r\n@]/.test(text)||
-        !validCopy(text)||rankingClaim(text)||anonymize(text)!==text||copies(text,proof.quote)||
-        !grounded(text,proof.quote)||!grounded(text,fields[id].text)||
-        !supported(text,proof.quote,new Set(words(b.keyword))))return;
+      if(!Number.isInteger(source)||!proof)return 'invalid_source';
+      if(typeof text!=='string'||!text.trim()||text.length>600||/[<>\[\]{}*#\r\n@]/.test(text)||
+        !validCopy(text)||rankingClaim(text)||anonymize(text)!==text)return 'unsafe_copy';
+      if(copies(text,proof.quote))return 'copied';
+      if(!grounded(text,proof.quote)||!grounded(text,fields[id].text))return 'quantity_scope';
+      if(!supported(text,proof.quote,new Set(words(b.keyword))))return 'term';
       seen.add(id);
       fields[id].text=text;
       fields[id].source=source;
     }
     const verdict=await call('quality_editor_check',rules+' Independently verify the entire final copy, including opening, headings, list, FAQ, summary and schema advice. Each field with a source must follow directly from that exact passage. Reject uncertainty, unsupported claims or contradictions. Return only JSON {"approved":true} or {"approved":false}. Input: '+serialize());
-    if(verdict?.approved!==true)return;
+    if(verdict==null)return 'check_unavailable';
+    if(typeof verdict.approved!=='boolean')return 'invalid_verdict';
+    if(!verdict.approved)return 'rejected';
     for(const id of seen){
       const {obj,key}=targets[id];
       obj[key]=fields[id].text;
@@ -84,8 +90,46 @@ async function finish(b,language,pages,call,used=[]) {
         delete b.answer_basis;
       }
     }
-    if(array(b.paa_questions).length!==cleanPaa(b.paa_questions).length)return;
+    if(array(b.paa_questions).length!==cleanPaa(b.paa_questions).length)return 'faq';
     b.editorial_status=seen.size?'revised':'checked';
-  } catch { /* Keep the original and expose the review warning, never model output. */ }
+  } catch { return 'internal'; }
 }
-module.exports={finish};
+
+const schemas={
+  editor:{type:'OBJECT',required:['edits'],properties:{edits:{type:'ARRAY',items:{
+    type:'OBJECT',required:['id','source','text'],properties:{
+      id:{type:'INTEGER'},source:{type:'INTEGER'},text:{type:'STRING'}
+    }
+  }}}},
+  check:{type:'OBJECT',required:['approved'],properties:{approved:{type:'BOOLEAN'}}}
+};
+
+// Only fixed labels reach an authenticated owner. Never include prompts, provider errors or usage.
+const messages={
+  no_evidence:'Geen bruikbare bronpassages.',no_fields:'Geen bewerkbare tekst.',
+  input_limit:'De invoer was te groot.',configuration:'Redactie niet geconfigureerd.',
+  editor_budget:'Redactie overgeslagen wegens de interne limiet.',
+  check_budget:'Tweede controle overgeslagen wegens de interne limiet.',
+  editor_unavailable:'Geen antwoord bij de redactie.',check_unavailable:'Geen antwoord bij de tweede controle.',
+  editor_incomplete:'Redactieantwoord afgebroken.',check_incomplete:'Antwoord bij de tweede controle afgebroken.',
+  invalid_proposal:'Ongeldig redactievoorstel.',invalid_field:'Onbekend of dubbel tekstveld.',
+  invalid_source:'Ongeldige verwijzing naar een bronpassage.',unsafe_copy:'Tekst voldoet niet aan de inhoudsregels.',
+  copied:'Te veel tekst letterlijk overgenomen.',quantity_scope:'Getal, eenheid of verplichting onvoldoende onderbouwd.',
+  term:'Naam of term onvoldoende onderbouwd.',invalid_verdict:'Ongeldig antwoord bij de tweede controle.',
+  rejected:'De tweede controle keurde de voorgestelde tekst af.',faq:'De vragen en antwoorden voldoen niet aan de controle.',
+  readiness:'De aangepaste brief doorstond de laatste kwaliteitscontrole niet.',internal:'Technische fout tijdens de eindcontrole.'
+};
+function diagnosis(b){
+  if(b?.editorial_status!=='review_needed')return null;
+  const usage=b.generation_usage||{};
+  if(Object.hasOwn(messages,usage.editorial_reason))return messages[usage.editorial_reason];
+  // Earlier reports only recorded calls and explicit skips. A completed call says nothing about approval.
+  for(const phase of ['check','editor']){
+    const label=phase==='check'?'quality_editor_check':'quality_editor';
+    if(array(usage.cost_guard?.skipped_calls).some(c=>c?.label===label))return messages[phase+'_budget'];
+    const call=array(usage.calls).find(c=>c?.label===label);
+    if(call?.finish_reason && call.finish_reason!=='STOP')return messages[phase+'_incomplete'];
+  }
+  return 'Oorzaak onbekend. Dit rapport bevat geen specifieke afwijsreden.';
+}
+module.exports={finish,diagnosis,schemas};

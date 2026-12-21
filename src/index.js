@@ -64059,25 +64059,33 @@ ${sourceText}`;
     delete brief.editorial_status;
     if(publicBrief && !publicBrief.growthContext && brief.ai_quality_check?.ready_for_generation){
       brief.editorial_status='review_needed';
+      let reason='internal', failure;
       try{
         const candidate=structuredClone(brief);
         const editor=require('./prewrite-editorial.cjs');
-        await editor.finish(candidate,language,[...editorialPages,..._pwbOwnPages],async(label,prompt)=>{
-          if(!geminiKey || _pwbSkipForBudget(label))return null;
+        reason=await editor.finish(candidate,language,[...editorialPages,..._pwbOwnPages],async(label,prompt)=>{
+          const phase=label==='quality_editor'?'editor':'check';
+          if(!geminiKey){failure='configuration';return null;}
+          if(_pwbSkipForBudget(label)){failure=phase+'_budget';return null;}
+          failure=phase+'_unavailable';
           const start=Date.now(), maxOutputTokens=label==='quality_editor'?3072:256;
           const response=await callGeminiWithFallback(geminiKey,{
             contents:[{parts:[{text:prompt}]}],
-            generationConfig:{temperature:0,maxOutputTokens,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}
+            generationConfig:{temperature:0,maxOutputTokens,responseMimeType:'application/json',responseSchema:editor.schemas[phase],thinkingConfig:{thinkingBudget:0}}
           },GEMINI_MODEL,'gemini-2.5-flash-lite',1,false);
           if(!response?.ok)return null;
           _pwbRecordUsage(label,response.modelUsed||GEMINI_MODEL,response.data,{
             prompt_chars:prompt.length,max_output_tokens:maxOutputTokens,elapsed_ms:Date.now()-start
           });
           const choice=response.data?.candidates?.[0];
-          if(choice?.finishReason && choice.finishReason!=='STOP')return null;
-          return extractJsonFromText((choice?.content?.parts||[]).map(x=>x.text||'').join(''));
+          if(choice?.finishReason && choice.finishReason!=='STOP'){failure=phase+'_incomplete';return null;}
+          failure=phase==='editor'?'invalid_proposal':'invalid_verdict';
+          const parsed=extractJsonFromText((choice?.content?.parts||[]).map(x=>x.text||'').join(''));
+          if(parsed!=null)failure=null;
+          return parsed;
         },editorialCitations);
         if(candidate.editorial_status==='revised'){
+          reason='readiness';
           candidate.ai_quality_check=_pwbReadiness(candidate,keyword);
           if(candidate.ai_quality_check.ready_for_generation){
             Object.assign(brief,candidate);
@@ -64085,7 +64093,9 @@ ${sourceText}`;
           }
         }else brief.editorial_status=candidate.editorial_status;
       }catch{console.warn('[prewrite-brief] final editorial check unavailable');}
-      Object.assign(brief.generation_usage,_pwbUsageSnapshot());
+      Object.assign(brief.generation_usage,_pwbUsageSnapshot(),{
+        editorial_reason:brief.editorial_status==='review_needed' ? failure||reason||'internal' : null
+      });
     }
     delete brief.click_review;
     if(clickReview) brief.click_review=clickReview.report(_schemaTarget?.url,brief);

@@ -68,6 +68,34 @@ test('production FREE path rechecks readiness, respects budget and leaves Growth
     await new (async()=>{}).constructor(...Object.keys(deps),code)(...Object.values(deps));
     assert.equal(b.editorial_status,mode==='growth'?undefined:mode==='ok'?'revised':'review_needed');
     assert.equal(b.opening_passage.direct_answer,mode==='ok'?change.text:'Altijd plaats.');
+    if(mode!=='growth')assert.equal(b.generation_usage.editorial_reason,
+      {ok:null,budget:'editor_budget',reject:'readiness',offline:'editor_unavailable'}[mode]);
     assert.deepEqual(calls,['ok','reject'].includes(mode)?['quality_editor','quality_editor_check']:[]);
   }
+});
+
+test('owner diagnosis uses recorded facts only and never echoes provider data',()=>{
+  const {diagnosis}=require('../src/prewrite-editorial.cjs');
+  const old=(calls=[],skipped_calls=[])=>({editorial_status:'review_needed',generation_usage:{calls,cost_guard:{skipped_calls}}});
+  assert.match(diagnosis(old([],[{label:'quality_editor_check',reason:'max_calls'}])),/controle.*limiet/i);
+  assert.match(diagnosis(old([{label:'quality_editor',finish_reason:'MAX_TOKENS'}])),/afgebroken/i);
+  assert.match(diagnosis(old([{label:'quality_editor',finish_reason:'STOP'}])),/onbekend/i);
+  assert.match(diagnosis(old()),/onbekend/i);
+  assert.equal(diagnosis({}),null);
+  assert.doesNotMatch(diagnosis({...old(),generation_usage:{editorial_reason:'PRIVATE'}}),/PRIVATE/);
+});
+
+test('editorial stops distinguish invalid proposals, review refusal and missing evidence',async()=>{
+  for(const [proposal,verdict,reason] of [
+    [{},null,'invalid_proposal'],
+    [{edits:[{...change,source:73}]},null,'invalid_source'],
+    [{edits:[change]},{approved:false},'rejected'],
+    [{edits:[change]},{approved:'true'},'invalid_verdict'],
+    [{edits:[change]},null,'check_unavailable']
+  ]){
+    const b=brief();
+    assert.equal(await finish(b,'nl',pages,async label=>label==='quality_editor'?proposal:verdict),reason);
+    assert.equal(b.ai_answer.direct_answer,'Altijd plaats.');
+  }
+  assert.equal(await finish(brief(),'nl',[],assert.fail),'no_evidence');
 });
