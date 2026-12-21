@@ -347,9 +347,9 @@ function countryOptions(lang) {
 }
 const requiredNote = { en: 'Required field', nl: 'Verplicht veld', es: 'Campo obligatorio' };
 const revisionNotice = {
-  en: 'Submitting again can use your free brief for this week.',
-  nl: 'Als u opnieuw indient, kan dit uw gratis brief voor deze week kosten.',
-  es: 'Si vuelve a enviar, puede consumir su brief gratuito de esta semana.'
+  en: 'Submitting again may count towards your weekly limit.',
+  nl: 'Als u opnieuw indient, kan deze aanvraag meetellen voor uw weeklimiet.',
+  es: 'Si vuelve a enviar, esta solicitud puede contar para su límite semanal.'
 };
 const limitTexts = {
   en: ['E-mail address', 'Your e-mail is only used for this limit and is not stored as text.'],
@@ -536,7 +536,7 @@ function page(lang, result, prefill = {}, weekly = 0) {
       <h2>${w.step4}</h2><p class="note">${w.step4Why}</p><p class="note">${changedAddress}</p>
       <button id="publish" type="button">${t[15]}</button> <button id="verify" type="button">${t[16]}</button><p class="workflow-status" id="publish-status" role="status" hidden></p><p class="workflow-status" id="verify-status" role="status" hidden></p></section>
     <form id="intent-adjust" hidden><h2>${w.correct}</h2><p class="note">${w.correctWhy}</p><p id="intent-current" class="current-intent" role="status"></p><label>${seed.edit}<span class="req" aria-hidden="true">*</span><input name="refined-seed" maxlength="300" required></label><p id="seed-original" class="note" hidden></p><div id="seed-suggestions" hidden></div><p class="note">${seed.refresh}</p><fieldset id="same-seed-adjustments">${intent}${priceInput}${expertHtml}${aiFields(lang)}</fieldset>
-    <div id="revision-limit" hidden><p id="revision-notice">${revisionNotice[lang]} ${limitTexts[lang][1]}</p>
+    <div id="revision-limit" hidden><p id="revision-notice">${weekly ? [revisionNotice[lang], weeklyNotice(lang, weekly), limitTexts[lang][1]].join(' ') : ''}</p>
     <label>${limitTexts[lang][0]} *<input id="revision-email" aria-describedby="revision-notice" type="email" autocomplete="email" maxlength="200" disabled required></label></div>
     <button type="submit">${labels[0]}</button> <button type="button" id="repair-pricing" hidden>${price[2]}</button></form>
     <section id="history" hidden><h2>${t[10]}</h2><div id="entries"></div><details><summary>${t[0]}</summary><pre id="research"></pre></details></section>` :
