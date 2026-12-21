@@ -1513,11 +1513,13 @@
     adjust.onsubmit = async event => {
       event.preventDefault();
       if (googleSourceMissing(adjust)) return;
+      // Unnamed so the draft saved by remember() never stores the address.
+      const revisionEmail = element('revision-email');
       const previousKey = key;
       key = newKey();
       busy(adjust.querySelector('button[type=submit]'), true);
       try {
-        await call('', { website: result.website, keyword: seedField.value.trim(), region: result.region, language: result.language, searchLanguage: result.language,
+        await call('', { ...(revisionEmail && !revisionEmail.disabled ? {email: revisionEmail.value.trim()} : {}), website: result.website, keyword: seedField.value.trim(), region: result.region, language: result.language, searchLanguage: result.language,
           intentOverride: adjust.elements.intent.value, pricingSource: adjust.elements['pricing-source'].value, manualAiEvidence: evidence(new FormData(adjust)), expertInput: expert(new FormData(adjust)),
           // A correction keeps the page address of the brief it corrects.
           slug: result.target && result.target.mode === 'RESEARCH' ? result.target.url
@@ -1528,6 +1530,11 @@
         openRevision(key);
       } catch (error) {
         key = previousKey;
+        if (error.code === 'EMAIL' && revisionEmail) {
+          element('revision-limit').hidden = false;
+          revisionEmail.disabled = false;
+          revisionEmail.focus();
+        }
         if (error.limit) status.textContent = error.message; else reportError();
         busy(adjust.querySelector('button[type=submit]'), false);
       }
