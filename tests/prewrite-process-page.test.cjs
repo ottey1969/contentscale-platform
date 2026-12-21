@@ -63,3 +63,12 @@ test('routes and sitemap', () => {
   assert.match(s, /app\.get\(\/\^\\\/pre-write-intelligence\\\/\(nl\|en-gb\|en-us\|es\)\\\/\?\$\//);
   assert.match(s, /'\/pre-write-intelligence\/en-us'/);
 });
+
+test('process page follows FREE_PREWRITE_PER_WEEK without changing default copy',()=>{
+ for(const lang of LANGS){
+  const two=page.copyFor(lang,2);
+  for(const text of [two.sub,two.endText]) assert.match(text,/2 (gratis briefs|free briefs|briefs gratuitos)/);
+  const zero=page.copyFor(lang,0);
+  assert.doesNotMatch(zero.sub+zero.endText,/per week|por persona y semana/);
+ }
+});
