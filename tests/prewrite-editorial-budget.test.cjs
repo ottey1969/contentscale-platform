@@ -74,3 +74,7 @@ test('source pages still reach the editor when the list pair cannot be funded',a
   assert.deepEqual(pages,[{url,text}]);
   assert.deepEqual(brief.list_section.items,[]);
 });
+test('a targeted recheck can use the last slot but cannot exceed the limit',()=>{
+  assert.equal(setup(9).check('quality_editor_recheck'),'');
+  assert.equal(setup(10).check('quality_editor_recheck'),'max_calls');
+});

@@ -26,7 +26,7 @@ function collect(b) {
   return {fields,targets};
 }
 
-async function finish(b,language,pages,call,used=[]) {
+async function finish(b,language,pages,call,used=[],trace=[]) {
   b.editorial_status='review_needed';
   try {
     const {competitorUrl,anonymize}=writerFilter(b);
@@ -64,24 +64,61 @@ async function finish(b,language,pages,call,used=[]) {
     if(draft==null)return 'editor_unavailable';
     if(!Array.isArray(draft.edits)||draft.edits.length>fields.length)return 'invalid_proposal';
     const seen=new Set();
-    for(const edit of draft.edits){
-      const {id,text,source}=edit||{};
-      if(!Number.isInteger(id)||!fields[id]||seen.has(id))return 'invalid_field';
-      const proof=evidence[source-1];
-      if(!Number.isInteger(source)||!proof)return 'invalid_source';
-      if(typeof text!=='string'||!text.trim()||text.length>600||/[<>\[\]{}*#\r\n@]/.test(text)||
-        !validCopy(text)||rankingClaim(text)||anonymize(text)!==text)return 'unsafe_copy';
-      if(copies(text,proof.quote))return 'copied';
-      if(!grounded(text,proof.quote)||!grounded(text,fields[id].text))return 'quantity_scope';
-      if(!supported(text,proof.quote,new Set(words(b.keyword))))return 'term';
-      seen.add(id);
-      fields[id].text=text;
-      fields[id].source=source;
+    function applyEdits(edits){
+      const batch=new Set();
+      for(const edit of edits){
+        const {id,text,source}=edit||{};
+        if(!Number.isInteger(id)||!fields[id]||batch.has(id))return 'invalid_field';
+        const proof=evidence[source-1];
+        if(!Number.isInteger(source)||!proof)return 'invalid_source';
+        if(typeof text!=='string'||!text.trim()||text.length>600||/[<>\[\]{}*#\r\n@]/.test(text)||
+          !validCopy(text)||rankingClaim(text)||anonymize(text)!==text)return 'unsafe_copy';
+        if(copies(text,proof.quote))return 'copied';
+        if(!grounded(text,proof.quote)||!grounded(text,fields[id].text))return 'quantity_scope';
+        if(!supported(text,proof.quote,new Set(words(b.keyword))))return 'term';
+        batch.add(id);
+        seen.add(id);
+        fields[id].text=text;
+        fields[id].source=source;
+      }
     }
-    const verdict=await call('quality_editor_check',rules+' Independently verify the entire final copy, including opening, headings, list, FAQ, summary and schema advice. Each field with a source must follow directly from that exact passage. Reject uncertainty, unsupported claims or contradictions. Return only JSON {"approved":true} or {"approved":false}. Input: '+serialize());
-    if(verdict==null)return 'check_unavailable';
-    if(typeof verdict.approved!=='boolean')return 'invalid_verdict';
-    if(!verdict.approved)return 'rejected';
+    const invalid=applyEdits(draft.edits);
+    if(invalid)return invalid;
+
+    // The reviewer can only suggest replacements for named failures. Keep the
+    // first-pass approvals private until all corrections have passed review.
+    let retryIds=null;
+    for(let attempt=1;attempt<=2;attempt++){
+      const scope=retryIds
+        ? 'Recheck only the replacement fields '+JSON.stringify(retryIds)+'. All other fields are locked context. Do not propose more edits.'
+        : 'Independently verify the entire final copy, including opening, headings, list, FAQ, summary and schema advice.';
+      const prompt=rules+' '+scope+' Require every sourced field to follow directly from its numbered passage. Reject unsupported certainty, contradictions or missing evidence. Return approved=true with empty issues only if all checks pass. Otherwise report each failing field once by its exact id and reason code. For each rejection on the first pass, suggest a minimal corrected text in the requested language and its numbered source. Omit text and source when no supported correction exists. Use id -1 for an issue outside editable fields. Input: '+serialize();
+      const verdict=await call(retryIds?'quality_editor_recheck':'quality_editor_check',prompt);
+      if(verdict==null)return 'check_unavailable';
+      const issues=verdict.issues===undefined?[]:verdict.issues;
+      if(typeof verdict.approved!=='boolean'||!Array.isArray(issues)||issues.length>fields.length+1)return 'invalid_verdict';
+      if(verdict.approved){
+        if(issues.length)return 'invalid_verdict';
+        break;
+      }
+      if(!issues.length)return 'rejected';
+      const failed=new Set();
+      for(const issue of issues){
+        const {id,reason}=issue||{};
+        if(!Number.isInteger(id)||(!fields[id]&&id!==-1)||failed.has(id)||
+          (retryIds&&!retryIds.includes(id))||typeof reason!=='string'||!Object.hasOwn(reasons,reason))return 'invalid_verdict';
+        failed.add(id);
+      }
+      for(const {id,reason} of issues){
+        const kind=fields[id]?.kind||'locked';
+        const number=fields.slice(0,id+1).filter(f=>f.kind===kind).length;
+        trace.push({kind,number,reason,attempt});
+      }
+      if(retryIds||issues.some(x=>x.id===-1||!x.text||x.text===fields[x.id].text))return 'rejected';
+      const problem=applyEdits(issues);
+      if(problem)return problem;
+      retryIds=[...failed];
+    }
     for(const id of seen){
       const {obj,key}=targets[id];
       obj[key]=fields[id].text;
@@ -95,17 +132,33 @@ async function finish(b,language,pages,call,used=[]) {
   } catch { return 'internal'; }
 }
 
+const reasons={
+  certainty:'te stellig',unsupported:'onvoldoende bewijs',conflict:'tegenstrijdige informatie',
+  outdated:'verouderde informatie',scope:'betekenis of reikwijdte wijkt af',
+  source:'bron ondersteunt de tekst niet',action:'advies onvoldoende concreet'
+};
+const kinds={opening:'Inleiding',summary:'Samenvatting',FAQ:'FAQ',instruction:'Sectieadvies',
+  answer:'Antwoord',coverage:'Deelonderwerp',locked:'Vast onderdeel'};
 const schemas={
   editor:{type:'OBJECT',required:['edits'],properties:{edits:{type:'ARRAY',items:{
     type:'OBJECT',required:['id','source','text'],properties:{
       id:{type:'INTEGER'},source:{type:'INTEGER'},text:{type:'STRING'}
     }
   }}}},
-  check:{type:'OBJECT',required:['approved'],properties:{approved:{type:'BOOLEAN'}}}
+  check:{type:'OBJECT',required:['approved','issues'],properties:{
+    approved:{type:'BOOLEAN'},issues:{type:'ARRAY',items:{
+      type:'OBJECT',required:['id','reason'],properties:{
+        id:{type:'INTEGER'},reason:{type:'STRING',enum:Object.keys(reasons)},
+        text:{type:'STRING'},source:{type:'INTEGER'}
+      }
+    }}
+  }}
 };
 
 // Only fixed labels reach an authenticated owner. Never include prompts, provider errors or usage.
 const messages={
+  recheck_budget:'Hercontrole overgeslagen wegens de interne limiet.',
+  recheck_unavailable:'Hercontrole niet beschikbaar.',recheck_incomplete:'Hercontrole afgebroken.',
   no_evidence:'Geen bruikbare bronpassages.',no_fields:'Geen bewerkbare tekst.',
   input_limit:'De invoer was te groot.',configuration:'Redactie niet geconfigureerd.',
   editor_budget:'Redactie overgeslagen wegens de interne limiet.',
@@ -122,7 +175,13 @@ const messages={
 function diagnosis(b){
   if(b?.editorial_status!=='review_needed')return null;
   const usage=b.generation_usage||{};
-  if(Object.hasOwn(messages,usage.editorial_reason))return messages[usage.editorial_reason];
+  if(Object.hasOwn(messages,usage.editorial_reason)){
+    const details=array(usage.editorial_issues).filter(x=>x && Object.hasOwn(kinds,x.kind) &&
+      Object.hasOwn(reasons,x.reason) && Number.isSafeInteger(x.number) && x.number>=0 &&
+      [1,2].includes(x.attempt)).map(x=>kinds[x.kind]+(x.number?' '+x.number:'')+
+        (x.attempt===2?' (hercontrole)':'')+' – '+reasons[x.reason]);
+    return [messages[usage.editorial_reason],...details].join(' · ');
+  }
   // Earlier reports only recorded calls and explicit skips. A completed call says nothing about approval.
   for(const phase of ['check','editor']){
     const label=phase==='check'?'quality_editor_check':'quality_editor';
