@@ -99,3 +99,71 @@ test('editorial stops distinguish invalid proposals, review refusal and missing 
   }
   assert.equal(await finish(brief(),'nl',[],assert.fail),'no_evidence');
 });
+
+const problem={id:1,reason:'certainty',text:'Houd rekening met beperkte beschikbaarheid.',source:2};
+test('targeted revision keeps accepted edits and independently checks only the replacement',async()=>{
+  const b=brief(),trace=[],labels=[];
+  const responses=[{edits:[change]},{approved:false,issues:[problem]},{approved:true,issues:[]}];
+  await finish(b,'nl',pages,async(label,prompt)=>{
+    labels.push(label);
+    if(labels.length===3){
+      assert.equal(b.ai_answer.direct_answer,'Altijd plaats.');
+      assert.ok(prompt.includes(problem.text));
+      assert.ok(prompt.includes(change.text));
+      assert.match(prompt,/Recheck only.*\[1\]/);
+    }
+    return responses.shift();
+  },[],trace);
+  assert.deepEqual(labels,['quality_editor','quality_editor_check','quality_editor_recheck']);
+  assert.equal(b.ai_answer.direct_answer,change.text);
+  assert.equal(b.ai_answer.key_takeaways[0],problem.text);
+  assert.equal(b.faq_questions[0].a,'Altijd.');
+  assert.deepEqual(trace,[{kind:'summary',number:1,reason:'certainty',attempt:1}]);
+});
+test('ambiguous, unsafe or repeatedly rejected repairs never reach copy',async()=>{
+  for(const issues of [[problem,problem],[{...problem,id:100}],[{...problem,source:20}],
+    [{...problem,reason:'PRIVATE'}],[{...problem,text:'Betaal 500 euro.'}],[problem]]){
+    const b=brief(),trace=[];
+    let calls=0;
+    await finish(b,'nl',pages,async()=>{
+      calls++;
+      return calls===1?{edits:[change]}:{approved:false,issues};
+    },[],trace);
+    assert.equal(calls,issues.length===1&&issues[0]===problem?3:2);
+    assert.equal(b.editorial_status,'review_needed');
+    assert.equal(b.ai_answer.direct_answer,'Altijd plaats.');
+    assert.equal(b.ai_answer.key_takeaways[0],'Geen reservering nodig.');
+    assert.doesNotMatch(JSON.stringify(trace),/PRIVATE|500|beschikbaarheid/);
+  }
+});
+test('contradictory approval cannot authorize a patch',async()=>{
+  const b=brief();
+  assert.equal(await finish(b,'nl',pages,async label=>label==='quality_editor'?{edits:[change]}:{approved:true,issues:[problem]}),'invalid_verdict');
+  assert.equal(b.editorial_status,'review_needed');
+});
+
+test('FREE generator saves approved repairs or reports an unfunded recheck only to the owner',async()=>{
+  const src=require('node:fs').readFileSync(require.resolve('../src/index.js'),'utf8');
+  const start=src.indexOf('// FREE Pre-Write only. The saved version');
+  const code=src.slice(start,src.indexOf('delete brief.click_review;',start));
+  for(const budget of [false,true]){
+    const b={...brief(),generation_usage:{},ai_quality_check:{ready_for_generation:true}};
+    const responses=[{edits:[change]},{approved:false,issues:[problem]},{approved:true,issues:[]}];
+    const deps={brief:b,require:require('node:module').createRequire(require.resolve('../src/index.js')),
+      publicBrief:{},editorialCitations:[],editorialPages:pages,_pwbOwnPages:[],language:'nl',keyword:b.keyword,
+      geminiKey:'test',GEMINI_MODEL:'test',_pwbSkipForBudget:label=>budget&&label==='quality_editor_recheck',
+      _pwbUsageSnapshot:()=>({}),_pwbRecordUsage:()=>{},extractJsonFromText:JSON.parse,
+      _pwbReadiness:()=>({ready_for_generation:true}),
+      callGeminiWithFallback:async(key,body)=>{
+        if(responses.length<3)assert.ok(body.generationConfig.responseSchema.properties.issues);
+        return {ok:true,data:{candidates:[{content:{parts:[{text:JSON.stringify(responses.shift())}]}}]}};
+      }};
+    await new (async()=>{}).constructor(...Object.keys(deps),code)(...Object.values(deps));
+    assert.equal(b.editorial_status,budget?'review_needed':'revised');
+    assert.equal(b.ai_answer.key_takeaways[0],budget?'Geen reservering nodig.':problem.text);
+    const note=require('../src/prewrite-editorial.cjs').diagnosis(b);
+    if(budget)assert.match(note,/Hercontrole.*limiet.*Samenvatting 1.*te stellig/);
+    else assert.equal(note,null);
+    assert.doesNotMatch(JSON.stringify(b.generation_usage),/beschikbaarheid/);
+  }
+});
