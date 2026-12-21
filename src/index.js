@@ -62436,10 +62436,39 @@ Return ONLY valid JSON, no markdown, no preamble.
     };
     const _pwbOptionalGeminiCall=function(label){return /(?:_json_repair$|^quality_|^list_(section|review|retry)$|^evidence_quality_expert_pass2$)/.test(String(label||''));};
     const _pwbBudgetReason=function(label){
-      if(!_pwbOptionalGeminiCall(label))return '';
+      const free=!!publicBrief && !publicBrief.growthContext;
+      const extra=/^(?:opening_evidence|plain_opening|brief_review|paa_answers_fill|paa_answers_retry|prewrite_evidence|ai_merge_text|evidence_quality_recovery)$/;
+      if(!_pwbOptionalGeminiCall(label) && !(free && extra.test(label)))return '';
       if(_pwbUsage.calls.length>=_pwbBudget.max_calls)return 'max_calls';
       if(_pwbUsage.input_tokens>=_pwbBudget.max_input_tokens)return 'max_input_tokens';
       if(_pwbUsage.billable_output_tokens>=_pwbBudget.max_billable_output_tokens)return 'max_billable_output_tokens';
+      if(!free || label==='quality_editor_check')return '';
+
+      // Reserve both editorial calls. Earlier optional work also leaves space for
+      // evidence extraction and a checked list. Never start a list without its judge.
+      const remaining=_pwbBudget.max_calls-_pwbUsage.calls.length;
+      const outputLeft=_pwbBudget.max_billable_output_tokens-_pwbUsage.billable_output_tokens;
+      const editorialOutput=3072+256;
+      if(label==='quality_editor')return remaining<2 || outputLeft<editorialOutput ? 'editorial_reserve' : '';
+
+      // Count this call plus the steps still ahead. The first evidence pass is
+      // mandatory and runs after opening polish but before brief review.
+      const beforeEvidence=/^(?:opening_evidence|plain_opening|quality_)|_json_repair$/.test(label);
+      const needed={
+        prewrite_evidence:3, // permit evidence collection even if the list won't fit
+        ai_merge_text:5,
+        list_section:4,
+        list_retry:4,
+        list_review:3
+      }[label] ?? (beforeEvidence ? 7 : 6);
+      if(remaining<needed)return 'editorial_reserve';
+
+      // Soft input estimate for two prompts of up to 95k characters each.
+      // The provider only reports actual usage after a call. Recheck it every time.
+      const inputReserve=Math.min(48000,Math.floor(_pwbBudget.max_input_tokens*0.4));
+      const nextOutput={prewrite_evidence:6000,list_section:8192,list_retry:8192,list_review:1024}[label] || 1;
+      if(_pwbBudget.max_input_tokens-_pwbUsage.input_tokens<=inputReserve ||
+          outputLeft<editorialOutput+nextOutput)return 'editorial_reserve';
       return '';
     };
     const _pwbSkipForBudget=function(label){
@@ -63983,11 +64012,13 @@ ${sourceText}`;
         const _lsMod=require('./prewrite-list-section.cjs');
         const _lsPoints=(require('./prewrite-writer-view.cjs').build(brief,{language}).ai||{}).points||[];
         const _lsUrls=_lsMod.pagesToRead(_lsPoints);
-        _lsStage=!_lsPoints.length?'no_points':!_lsUrls.length?'no_sources':!geminiKey?'unavailable':_pwbSkipForBudget('list_section')?'budget':'read';
-        if(_lsStage==='read'){
+        const skipList=_lsUrls.length && geminiKey && _pwbSkipForBudget('list_section');
+        _lsStage=!_lsPoints.length?'no_points':!_lsUrls.length?'no_sources':!geminiKey?'unavailable':skipList?'budget':'read';
+        // The editor still needs the captured pages when only the list pair was deferred.
+        if(_lsStage==='read'||skipList==='editorial_reserve'){
           const _lsPages=(await Promise.all(_lsUrls.map(async u=>{try{const sc=await readResearchPage(u,8000);return {url:u,text:String(sc&&sc.text||'')}}catch(_e){return {url:u,text:''}}}))).filter(p=>p.text.trim().length>=200);
-          if(_lsPages.length){
-            editorialPages=_lsPages;
+          editorialPages=_lsPages;
+          if(_lsPages.length && !skipList){
             _lsStage='generation';
             const generate=async (label,retryIds,locked)=>{
               const prompt=_langPrefix(language)+_lsMod.prompt({keyword,language,points:_lsPoints,pages:_lsPages,retryIds,locked});
