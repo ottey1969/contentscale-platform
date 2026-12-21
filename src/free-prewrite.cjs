@@ -538,7 +538,8 @@ function page(lang, result, prefill = {}, weekly = 0) {
     <form id="intent-adjust" hidden><h2>${w.correct}</h2><p class="note">${w.correctWhy}</p><p id="intent-current" class="current-intent" role="status"></p><label>${seed.edit}<span class="req" aria-hidden="true">*</span><input name="refined-seed" maxlength="300" required></label><p id="seed-original" class="note" hidden></p><div id="seed-suggestions" hidden></div><p class="note">${seed.refresh}</p><fieldset id="same-seed-adjustments">${intent}${priceInput}${expertHtml}${aiFields(lang)}</fieldset>
     <div id="revision-limit" hidden><p id="revision-notice">${weekly ? [revisionNotice[lang], weeklyNotice(lang, weekly), limitTexts[lang][1]].join(' ') : ''}</p>
     <label>${limitTexts[lang][0]} *<input id="revision-email" aria-describedby="revision-notice" type="email" autocomplete="email" maxlength="200" disabled required></label></div>
-    <button type="submit">${labels[0]}</button> <button type="button" id="repair-pricing" hidden>${price[2]}</button></form>
+    <button type="submit">${labels[0]}</button>
+    <button id="rewrite-saved" hidden>${({nl:'Herschrijf afgekeurde onderdelen met opgeslagen onderzoek',es:'Corregir solo lo rechazado con la investigación guardada',en:'Rewrite rejected parts using saved research'})[lang]}</button> <button type="button" id="repair-pricing" hidden>${price[2]}</button></form>
     <section id="history" hidden><h2>${t[10]}</h2><div id="entries"></div><details><summary>${t[0]}</summary><pre id="research"></pre></details></section>` :
     `<p id="availability" class="note" role="status"></p><form id="intake"><p class="clear-row"><button type="button" class="clear-form" data-confirm="${esc(clearTexts[lang][1])}">${clearTexts[lang][0]}</button></p><p class="note req-note">* ${requiredNote[lang]}</p><label>${t[1]}<input name="website" type="url" placeholder="https://" maxlength="500" value="${esc(prefill.website)}"></label><p class="note" id="website-note">${websiteHints[lang]}</p>
     <label>${t[2]}<span class="req" aria-hidden="true">*</span><input name="keyword" maxlength="300" required value="${esc(prefill.keyword)}"></label>
@@ -812,18 +813,25 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
     let row;
     let weekly = null;
     let seedRevision = null;
-    let changedSeed = false;
+    let changedSeed = false, replay = null, previousUrls = null;
     try {
       // The same private link sent twice is the same brief.
       if ((await pool.query('SELECT id FROM prewrite_briefs WHERE public_access_hash=$1', [hash(key)])).rows[0]) return res.status(202).json({ success: true });
       const previous = ownerRevision ? (await pool.query(
-        `SELECT id, public_site, keyword, language, region, status, brief_json->'seed_research' AS seed_research
+        `SELECT id, public_site, keyword, language, region, status, brief_json->'seed_research' AS seed_research, brief_json
            FROM prewrite_briefs WHERE id=$1 AND client_id IS NULL AND public_access_hash IS NOT NULL`, [ownerRevision])).rows[0]
         : revisionOf ? (await pool.query(
-        `SELECT id, public_site, keyword, language, region, status, brief_json->'seed_research' AS seed_research
+        `SELECT id, public_site, keyword, language, region, status, brief_json->'seed_research' AS seed_research, brief_json
            FROM prewrite_briefs WHERE public_access_hash=$1 AND client_id IS NULL`, [hash(revisionOf)])).rows[0] : null;
       const validRevision = previous && previous.public_site === site && previous.language === briefLanguage &&
         previous.region === briefRegion && ['open', 'approved', 'failed'].includes(previous.status);
+      if (req.body?.reuseResearch === true) {
+        if (!validRevision || previous.keyword !== keyword.trim() || previous.status !== 'open' ||
+          !require('./prewrite-replay.cjs').available(previous.brief_json)) return refuse('LINK');
+        replay = previous;
+      } else if (validRevision && previous.keyword === keyword.trim()) {
+        previousUrls = previous.brief_json?.generation_usage?.snapshot?.urls;
+      }
       if (ownerRevision && !validRevision) return refuse('LINK');
       if (!validRevision && !emailOk) return refuse('LINK');
       if (validRevision) {
@@ -878,6 +886,11 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
     const checkedAi = aiChecked(changedSeed ? {} : manualAiEvidence, aiEnv);
     const stage = name => { if (Object.hasOwn(STEP_OF, name)) lastStage = name; return saveProgress(pool, row.id, name, { ai: checkedAi }); };
     try {
+      if (replay) {
+        await stage('quality_gate');
+        await generate({id:row.id, replay, keyword:keyword.trim(), language:briefLanguage, region:briefRegion, stage});
+        return;
+      }
       await stage('website');
       const discovered = researchOnly ? { site: null, urls: [], sitemap_urls: 0 } : await discover(site);
       if (!researchOnly && discovered.site !== site) {
@@ -887,7 +900,7 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
         { keyword: keyword.trim(), region: briefRegion, language: briefLanguage, searchLanguage, env: aiEnv, fetchAiAnswer });
       await generate({ id: row.id, site: discovered.site, researchOnly, urls: discovered.urls, sitemapUrls: discovered.sitemap_urls || 0, keyword: keyword.trim(), language: briefLanguage, region: briefRegion,
         intentOverride: changedSeed ? '' : intentOverride, pricingSource: changedSeed ? null : priceSource,
-        manualAiEvidence: evidence, stage, slug, seedRevision, expertInput });
+        manualAiEvidence: evidence, stage, slug, seedRevision, expertInput, previousUrls });
     } catch (error) {
       failure = failureOf(error, lastStage);
     } finally {
@@ -1051,6 +1064,7 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
       if (!row) return res.status(404).json({ success: false });
       const progress = row.status === 'generating' ? await readProgress(pool, row) : undefined;
       const result = view(row, strip);
+      if (!shared && row.status==='open' && require('./prewrite-replay.cjs').available(row.brief_json)) result.can_rewrite = true;
       // The writer brief (owner 2026-12-18): what helps to write, with checkable sources; the research stays folded.
       if (result.brief && (result.editor_brief || result.target) && !result.growth_url && result.status !== 'generating') {
         const wv = require('./prewrite-writer-view.cjs');

@@ -29,7 +29,7 @@ function checkRefs(refs, pages, scrapes, observations) {
       continue;
     }
     const i = (Array.isArray(pages) ? pages : []).findIndex(p => Number(p?.rank) === Number(ref.rank));
-    if (i < 0 || !contains(scrapes?.[i]?.text?.slice(0, 6000), excerpt)) continue;
+    if (i < 0 || !contains(scrapes?.[i]?.text?.slice(0, Number(pages[i]?.rank ?? i+1)<=3 ? 24000 : 6000), excerpt)) continue;
     try {
       const url = new URL(pages[i].url);
       if (/^https?:$/.test(url.protocol) && url.hostname !== 'images.openai.com' && !url.username && !url.password)

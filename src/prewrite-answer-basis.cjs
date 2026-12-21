@@ -26,7 +26,7 @@ function resolve(input,answer,pages,scrapes,observations=[]) {
       continue;
     }
     const i=pages.findIndex(p=>Number(p.rank)===Number(ref.rank));
-    if (i<0 || !contains(scrapes[i]?.text?.slice(0,6000), excerpt)) continue;
+    if (i<0 || !contains(scrapes[i]?.text?.slice(0,Number(pages[i].rank)<=3?24000:6000), excerpt)) continue;
     try {
       const url=new URL(pages[i].url);
       if (/^https?:$/.test(url.protocol) && url.hostname!=='images.openai.com' && !url.username && !url.password)
@@ -45,7 +45,7 @@ async function recover({keyword,answer,pages,scrapes,observations,diagnostic={}}
   const reject=reason=>{diagnostic.reason=reason;return null;};
   const refs=new Map();
   pages.forEach(({rank},i)=>{
-    const body=String(scrapes[i]?.text||'').slice(0,6000).replace(/\s+/g,' ').trim();
+    const body=String(scrapes[i]?.text||'').slice(0,Number(pages[i].rank)<=3?24000:6000).replace(/\s+/g,' ').trim();
     const query=tokens(keyword);
     const sentences=body.split(/(?<=[.!?])\s+/u).filter(s=>s.length>=20 && s.length<=220 && !/https?:|cookies?|newsletter|subscribe|copyright/i.test(s));
     const score=s=>[...tokens(s)].filter(t=>query.has(t)).length;

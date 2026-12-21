@@ -1496,7 +1496,24 @@
       if ((si.evidence || []).length) parts.push(it.why + ': ' + si.evidence.join('; '));
       current.textContent = parts.join(' · ');
     }
+    const delta = result.brief.research_changes;
+    if(delta && !element('research-delta')){
+      const labels = ({nl:['Nieuwe concurrenten','Verdwenen concurrenten'],es:['Competidores nuevos','Competidores anteriores']})[document.documentElement.lang.slice(0,2)] || ['New competitors','Removed competitors'];
+      const box = document.createElement('details');
+      box.id='research-delta';
+      addText(box,'summary',labels[0]+' ('+delta.added.length+') · '+labels[1]+' ('+delta.removed.length+')');
+      for(const url of delta.added)addText(box,'p','+ '+url);
+      for(const url of delta.removed)addText(box,'p','− '+url);
+      adjust.before(box);
+    }
     const repair = element('repair-pricing');
+    const rewrite = element('rewrite-saved');
+    const refresh = adjust.querySelector('button[type=submit]');
+    if (rewrite) {
+      rewrite.hidden = !result.can_rewrite;
+      if(result.can_rewrite)refresh.textContent = ({nl:'Onderzoek vernieuwen',es:'Actualizar investigación',en:'Refresh research'})[document.documentElement.lang.slice(0,2)] || 'Refresh research';
+      adjust.oninput = event => { if(event.target.id!=='revision-email')rewrite.hidden = true; };
+    }
     seedField.oninput = () => {
       const changed = seedField.value.trim() !== result.keyword;
       element('same-seed-adjustments').disabled = changed;
@@ -1518,14 +1535,15 @@
     };
     adjust.onsubmit = async event => {
       event.preventDefault();
-      if (googleSourceMissing(adjust)) return;
+      const reuseResearch = !!rewrite && !rewrite.hidden && event.submitter === rewrite;
+      if (!reuseResearch) { if (googleSourceMissing(adjust)) return; }
       // Unnamed so the draft saved by remember() never stores the address.
       const revisionEmail = element('revision-email');
       const previousKey = key;
       key = newKey();
-      busy(adjust.querySelector('button[type=submit]'), true);
+      busy(refresh,true); busy(rewrite,true);
       try {
-        await call('', { ...(revisionEmail && !revisionEmail.disabled ? {email: revisionEmail.value.trim()} : {}), website: result.website, keyword: seedField.value.trim(), region: result.region, language: result.language, searchLanguage: result.language,
+        await call('', { reuseResearch, ...(revisionEmail && !revisionEmail.disabled ? {email: revisionEmail.value.trim()} : {}), website: result.website, keyword: seedField.value.trim(), region: result.region, language: result.language, searchLanguage: result.language,
           intentOverride: adjust.elements.intent.value, pricingSource: adjust.elements['pricing-source'].value, manualAiEvidence: evidence(new FormData(adjust)), expertInput: expert(new FormData(adjust)),
           // A correction keeps the page address of the brief it corrects.
           slug: result.target && result.target.mode === 'RESEARCH' ? result.target.url
@@ -1542,7 +1560,7 @@
           revisionEmail.focus();
         }
         if (error.limit) status.textContent = error.message; else reportError();
-        busy(adjust.querySelector('button[type=submit]'), false);
+        busy(refresh,false); busy(rewrite,false);
       }
     };
     // An existing page: the research and its history go to Free Growth, not shown here (owner 2026-12-20).

@@ -12,7 +12,7 @@ const { stripTracking: STRIP, NOT_A_SOURCE: NOT_SOURCE } = require('./prewrite-b
 const T = {
   en: {
     optional: 'Optional questions outside the main topic', optionalNote: 'No supported recommendation was found. These questions can be left out.',
-    inPlanCount: '§ of # topics from the top 10 are in our plan.', allRows: 'All positions',
+    inPlanCount: '§ of # top 10 topics have text matches in the plan. Check the depth of coverage.', allRows: 'All positions',
     coverage: 'Top 10 and our plan', covers: 'What they cover', inPlan: 'In our plan', missing: 'Not in our plan yet', theyMiss: 'What they miss → we add', rank: 'Position',
     schema: 'Schema markup', schemaHas: 'Already on the page', schemaAdd: 'Add', schemaRule: 'Only what is visible on the page. No second Article next to the theme or Rank Math. No Review, Product or Offer without real reviews or an own offer.',
     decision: 'What to do', create: 'Create a new page', expand: 'Expand the existing page', research: 'Research only (no website)',
@@ -31,7 +31,7 @@ const T = {
   },
   nl: {
     optional: 'Optionele vragen buiten het hoofdonderwerp', optionalNote: 'Er is geen onderbouwde aanbeveling gevonden. Je kunt deze vragen weglaten.',
-    inPlanCount: '§ van # onderwerpen uit de top 10 staan in ons plan.', allRows: 'Alle posities',
+    inPlanCount: 'Bij § van # onderwerpen uit de top 10 vonden we tekstoverlap met het plan. Controleer de inhoudelijke diepgang.', allRows: 'Alle posities',
     coverage: 'Top 10 en ons plan', covers: 'Wat zij behandelen', inPlan: 'In ons plan', missing: 'Ontbreekt nog in ons plan', theyMiss: 'Wat hen ontbreekt → wij voegen toe', rank: 'Positie',
     schema: 'Schema markup', schemaHas: 'Staat al op de pagina', schemaAdd: 'Toevoegen', schemaRule: 'Alleen wat zichtbaar op de pagina staat. Geen tweede Article naast het thema of Rank Math. Geen Review, Product of Offer zonder echte reviews of eigen aanbod.',
     decision: 'Wat te doen', create: 'Nieuwe pagina maken', expand: 'Bestaande pagina uitbreiden', research: 'Alleen onderzoek (geen website)',
@@ -50,7 +50,7 @@ const T = {
   },
   es: {
     optional: 'Preguntas opcionales fuera del tema principal', optionalNote: 'No se encontró una recomendación fundamentada. Puedes omitir estas preguntas.',
-    inPlanCount: '§ de # temas del top 10 están en nuestro plan.', allRows: 'Todas las posiciones',
+    inPlanCount: '§ de # temas del top 10 coinciden en texto con el plan. Comprueba la profundidad.', allRows: 'Todas las posiciones',
     coverage: 'Top 10 y nuestro plan', covers: 'Qué tratan', inPlan: 'En nuestro plan', missing: 'Aún no está en nuestro plan', theyMiss: 'Qué les falta → añadimos', rank: 'Posición',
     schema: 'Marcado Schema', schemaHas: 'Ya en la página', schemaAdd: 'Añadir', schemaRule: 'Solo lo visible en la página. Ningún segundo Article junto al tema o Rank Math. Ningún Review, Product u Offer sin reseñas reales u oferta propia.',
     decision: 'Qué hacer', create: 'Crear una página nueva', expand: 'Ampliar la página existente', research: 'Solo investigación (sin web)',
@@ -184,12 +184,17 @@ function placeIn(text, sections) {
 const planWords = s => { const f = clean(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
   return [...new Set([...(f.match(/[a-z0-9]{5,}/g) || []).map(w => w.slice(0, 6)), ...(f.match(/\b(?:[a-z]-){2,}[a-z]\b/g) || []).map(x => x.replace(/-/g, ''))])]; };
 const planShare = (plan, text) => { const x = new Set(planWords(plan)), y = planWords(text); return y.length ? y.filter(w => x.has(w)).length / y.length : 0; };
-function coverIn(text, sections) {
-  const one = placeIn(text, sections);
-  if (one) return one;
-  const all = sections.map(s => [s.h2, s.write, ...s.cover].join(' ')).join(' ');
+function coverIn(text, sections, detailsOnly) {
+  // Preserve the original placement suggestions in previously saved briefs.
+  if (!detailsOnly) {
+    const original = placeIn(text, sections);
+    if (original) return original;
+  }
+  // A heading suggests placement only. Require a match in the proposed details.
+  const detail = s => [detailsOnly ? '' : s.h2, s.write, ...s.cover].join(' ');
+  const all = sections.map(detail).join(' ');
   if (planShare(all, text) < 0.5) return '';
-  return sections.map(s => ({ h2: s.h2, v: planShare([s.h2, s.write, ...s.cover].join(' '), text) })).filter(x => x.v > 0)
+  return sections.map(s => ({ h2: s.h2, v: planShare(detail(s), text) })).filter(x => x.v > 0)
     .sort((a, b) => b.v - a.v).slice(0, 2).map(x => x.h2).join(' + ');
 }
 
@@ -299,7 +304,7 @@ function build(brief, options = {}) {
   const planned = page ? [...sections, ...page.changes.map(c => ({ h2: c.where || c.change, write: c.change, cover: [c.why] }))] : sections;
   const coverage = arr(b.competitor_table).filter(c => clean(c?.what_they_have)).sort((x, y) => (Number(x.rank) || 99) - (Number(y.rank) || 99)).slice(0, 10).map(c => {
     const url = clean(c.exact_url || c.url);
-    return { rank: Number(c.rank) || 0, has: plain(c.what_they_have), inPlan: coverIn(c.what_they_have, planned), gap: plain(c.the_gap), add: plain(c.what_to_add),
+    return { rank: Number(c.rank) || 0, has: plain(c.what_they_have), inPlan: coverIn(c.what_they_have, planned, b.coverage_version === 2), gap: plain(c.the_gap), add: plain(c.what_to_add),
       url: /^https?:\/\//i.test(url) ? url : '', research: true };
   });
 

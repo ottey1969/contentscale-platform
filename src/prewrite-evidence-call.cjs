@@ -6,15 +6,14 @@
 const sectionGuide = require('./prewrite-section-basis.cjs');
 const mergeGuide = require('./prewrite-ai-merge.cjs');
 
-const PAGE_CHARS = 2600, AI_CHARS = 2800, MAX_PAGES = 8;
+const PAGE_CHARS = 24000, AI_CHARS = 16000, MAX_PAGES = 10;
 const clean = s => typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : '';
 
 function buildPrompt({ keyword, language, outline, directAnswer, top10, scrapes, observations }) {
   const h2s = (Array.isArray(outline) ? outline : []).map(x => ({ h2: clean(x?.h2), cover: Array.isArray(x?.cover) ? x.cover.slice(0, 6) : undefined })).filter(x => x.h2);
   const pages = [];
   (Array.isArray(top10) ? top10 : []).forEach((row, i) => {
-    // The checker reads the first 6000 characters; quote from the first part only.
-    const text = clean(String(scrapes?.[i]?.text || '').slice(0, 6000)).slice(0, PAGE_CHARS);
+    const text = clean(String(scrapes?.[i]?.text || "").slice(0, Number(row?.rank ?? i+1)<=3 ? PAGE_CHARS : 6000));
     if (text.length > 400 && pages.length < MAX_PAGES) pages.push('[rank ' + (row?.rank ?? i + 1) + '] Body excerpt: ' + text);
   });
   const answers = (Array.isArray(observations) ? observations : [])

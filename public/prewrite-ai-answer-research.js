@@ -203,7 +203,7 @@
       validation_status: check.status, error_reason: check.reason, error_message: check.message,
       warnings: row ? (check.warnings || []) : [], topic_match: row ? (check.warnings || []).indexOf('topic_unconfirmed') < 0 : null,
       rejected_preview: found && found.answer && !row ? found.answer.slice(0, 160) : null,
-      answer_excerpt: row ? row.answer.slice(0, EXCERPT) : null, answer_truncated: !!(row && row.answer.length > EXCERPT),
+      answer_excerpt: row ? row.answer.slice(0, ctx.limit || EXCERPT) : null, answer_truncated: !!(row && row.answer.length > (ctx.limit || EXCERPT)),
       source_urls: row ? row.citations : [], source_verification: 'not_verified',
       editorial_use: row ? 'Review how this answer frames the query, identify missing qualifications, verify every material claim against independent original sources, and write a distinct useful explanation.'
         : check.status === 'invalid' ? 'Invalid: not an answer to the target query. Never use it as evidence; ask the AI system the query itself.'
@@ -225,7 +225,7 @@
     var byEngine = {};
     inputs.forEach(function (raw) { var n = normalizeAnswer(raw); if (n && (n.answer || n.google_source === 'no_ai_overview')) byEngine[n.engine] = n; });
     var aq = questionOf(input.ai_question);
-    var ctx = { q: q, language: language, market: market };
+    var ctx = { q: q, language: language, market: market, limit: input.full_answers === true ? MAX_ANSWER : EXCERPT };
     var observations = ENGINES.map(function (e) {
       var found = byEngine[e.id];
       var check = !found ? { status: 'not_checked', reason: null, message: null, warnings: [] }
