@@ -246,19 +246,19 @@ const unavailableTexts = { en: 'The brief service is temporarily unavailable. Yo
 const workflowTexts = {
   en: { expandReading: 'Research and recommendations for this page', step1: 'Step 1 · Copy or download the brief', step1Why: 'Give this to your writer or paste it into an external AI (ChatGPT, Claude, Gemini). It contains the decision, the page plan and the instructions for writing the page.',
     copy: 'Copy brief', download: 'Download (.txt)', copied: 'Copied. Paste it into your AI or send it to your writer.',
-    correct: 'Optional · Correct the search intent', correctWhy: 'Only if the brief misjudged what the searcher wants. A correction makes a new version of this brief and does not use your weekly free brief.',
+    correct: 'Optional · Correct the search intent', correctWhy: 'Only if the brief misjudged what the searcher wants. Eligible corrections are free. If you need to use your weekly brief, we ask for your email before you continue.',
     step2: 'Step 2 · Approve text for live verification', step2Why: 'Paste one continuous passage of the final page text, 200 to 12,000 characters, then approve it. The direct answer under the H1 is a good example. If the page is already live, copy it there word for word as plain text. Step 4 checks this exact passage.',
     step3: 'Step 3 · Save the Implementation Report (optional)', step3Why: 'The external AI returns a short JSON report after it has made the page (the brief asks for it): what changed, and whether it is published. Paste it here as your record of the change.',
     step4: 'Step 4 · After publishing: confirm and verify', step4Why: 'Once the page is live, confirm the publication (records the date), then verify: ContentScale reads the live page and checks that your approved text is on it. The result appears under Proof & History.' },
   nl: { expandReading: 'Onderzoek en aanbevelingen voor deze pagina', step1: 'Stap 1 · Kopieer of download de brief', step1Why: 'Geef deze aan uw schrijver of plak hem in een externe AI (ChatGPT, Claude, Gemini). Hij bevat het besluit, het paginaplan en de instructies om de pagina te schrijven.',
     copy: 'Kopieer brief', download: 'Download (.txt)', copied: 'Gekopieerd. Plak hem in uw AI of stuur hem naar uw schrijver.',
-    correct: 'Optioneel · Corrigeer de zoekintentie', correctWhy: 'Alleen als de brief verkeerd inschat wat de zoeker wil. Een correctie maakt een nieuwe versie van deze brief en kost uw wekelijkse gratis brief niet.',
+    correct: 'Optioneel · Corrigeer de zoekintentie', correctWhy: 'Alleen als de brief verkeerd inschat wat de zoeker wil. Een geldige correctie is gratis. Als uw weeklimiet van toepassing is, vragen we eerst om uw e-mailadres.',
     step2: 'Stap 2 · Keur tekst voor de livecontrole goed', step2Why: 'Plak één aaneengesloten passage uit de definitieve paginatekst en keur die goed. Gebruik 200 tot 12.000 tekens, bijvoorbeeld het directe antwoord onder de H1. Staat de pagina al live, kopieer de passage daar woord voor woord als gewone tekst. Stap 4 controleert precies deze passage.',
     step3: 'Stap 3 · Sla het implementatierapport op (optioneel)', step3Why: 'De externe AI geeft na het maken van de pagina een kort JSON-rapport terug (de brief vraagt daarom): wat er veranderd is en of het gepubliceerd is. Plak het hier als vastlegging van de wijziging.',
     step4: 'Stap 4 · Na publicatie: bevestig en verifieer', step4Why: 'Staat de pagina live, bevestig dan de publicatie (legt de datum vast) en verifieer: ContentScale leest de livepagina en controleert dat uw goedgekeurde tekst erop staat. De uitkomst staat onder Bewijs en historie.' },
   es: { expandReading: 'Investigación y recomendaciones para esta página', step1: 'Paso 1 · Copie o descargue el brief', step1Why: 'Déselo a su redactor o péguelo en una IA externa (ChatGPT, Claude, Gemini). Contiene la decisión, el plan de la página y las instrucciones para escribirla.',
     copy: 'Copiar brief', download: 'Descargar (.txt)', copied: 'Copiado. Péguelo en su IA o envíeselo a su redactor.',
-    correct: 'Opcional · Corrija la intención de búsqueda', correctWhy: 'Solo si el brief juzgó mal lo que busca el usuario. Una corrección crea una nueva versión de este brief y no gasta su brief gratuito semanal.',
+    correct: 'Opcional · Corrija la intención de búsqueda', correctWhy: 'Solo si el brief juzgó mal lo que busca el usuario. Las correcciones admitidas son gratuitas. Si se aplica el límite semanal, le pediremos su email antes de continuar.',
     step2: 'Paso 2 · Apruebe el texto para la verificación', step2Why: 'Pegue un fragmento continuo del texto final de la página, de 200 a 12.000 caracteres, y apruébelo. Puede usar la respuesta directa bajo el H1. Si la página ya está publicada, copie el fragmento tal como aparece, en texto plano. El paso 4 comprueba ese fragmento exacto.',
     step3: 'Paso 3 · Guarde el informe de implementación (opcional)', step3Why: 'La IA externa devuelve un breve informe JSON tras crear la página (el brief lo pida): qué cambió y si está publicada. Péguelo aquí como registro del cambio.',
     step4: 'Paso 4 · Tras publicar: confirme y verifique', step4Why: 'Cuando la página esté publicada, confirme la publicación (registra la fecha) y verifique: ContentScale lee la página publicada y comprueba que su texto aprobado está en ella. El resultado aparece en Evidencias e historial.' }
@@ -337,6 +337,11 @@ function countryOptions(lang) {
   return countryOptionsCache.get(lang);
 }
 const requiredNote = { en: 'Required field', nl: 'Verplicht veld', es: 'Campo obligatorio' };
+const revisionNotice = {
+  en: 'Submitting again can use your free brief for this week.',
+  nl: 'Als u opnieuw indient, kan dit uw gratis brief voor deze week kosten.',
+  es: 'Si vuelve a enviar, puede consumir su brief gratuito de esta semana.'
+};
 const limitTexts = {
   en: ['E-mail address', 'One free brief per person per week. Your e-mail is only used for this limit and is not stored as text.'],
   nl: ['E-mailadres', 'Eén gratis brief per persoon per week. Uw e-mailadres wordt alleen voor deze limiet gebruikt en niet als tekst opgeslagen.'],
@@ -521,7 +526,10 @@ function page(lang, result, prefill = {}) {
       <label>${t[13]}<textarea id="report" rows="7" maxlength="16000"></textarea></label><button id="save" type="button">${t[14]}</button><p class="workflow-status" id="save-status" role="status" hidden></p>
       <h2>${w.step4}</h2><p class="note">${w.step4Why}</p><p class="note">${changedAddress}</p>
       <button id="publish" type="button">${t[15]}</button> <button id="verify" type="button">${t[16]}</button><p class="workflow-status" id="publish-status" role="status" hidden></p><p class="workflow-status" id="verify-status" role="status" hidden></p></section>
-    <form id="intent-adjust" hidden><h2>${w.correct}</h2><p class="note">${w.correctWhy}</p><p id="intent-current" class="current-intent" role="status"></p><label>${seed.edit}<span class="req" aria-hidden="true">*</span><input name="refined-seed" maxlength="300" required></label><p id="seed-original" class="note" hidden></p><div id="seed-suggestions" hidden></div><p class="note">${seed.refresh}</p><fieldset id="same-seed-adjustments">${intent}${priceInput}${expertHtml}${aiFields(lang)}</fieldset><button type="submit">${labels[0]}</button> <button type="button" id="repair-pricing" hidden>${price[2]}</button></form>
+    <form id="intent-adjust" hidden><h2>${w.correct}</h2><p class="note">${w.correctWhy}</p><p id="intent-current" class="current-intent" role="status"></p><label>${seed.edit}<span class="req" aria-hidden="true">*</span><input name="refined-seed" maxlength="300" required></label><p id="seed-original" class="note" hidden></p><div id="seed-suggestions" hidden></div><p class="note">${seed.refresh}</p><fieldset id="same-seed-adjustments">${intent}${priceInput}${expertHtml}${aiFields(lang)}</fieldset>
+    <div id="revision-limit" hidden><p id="revision-notice">${revisionNotice[lang]} ${limitTexts[lang][1]}</p>
+    <label>${limitTexts[lang][0]} *<input id="revision-email" aria-describedby="revision-notice" type="email" autocomplete="email" maxlength="200" disabled required></label></div>
+    <button type="submit">${labels[0]}</button> <button type="button" id="repair-pricing" hidden>${price[2]}</button></form>
     <section id="history" hidden><h2>${t[10]}</h2><div id="entries"></div><details><summary>${t[0]}</summary><pre id="research"></pre></details></section>` :
     `<p id="availability" class="note" role="status"></p><form id="intake"><p class="clear-row"><button type="button" class="clear-form" data-confirm="${esc(clearTexts[lang][1])}">${clearTexts[lang][0]}</button></p><p class="note req-note">* ${requiredNote[lang]}</p><label>${t[1]}<input name="website" type="url" placeholder="https://" maxlength="500" value="${esc(prefill.website)}"></label><p class="note" id="website-note">${websiteHints[lang]}</p>
     <label>${t[2]}<span class="req" aria-hidden="true">*</span><input name="keyword" maxlength="300" required value="${esc(prefill.keyword)}"></label>
@@ -787,6 +795,7 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
     if (email && !emailOk) return refuse('EMAIL');
     const ownerRevision = ownerSessionValid(req) && /^\d{1,12}$/.test(String(req.body?.ownerRevisionId || ''))
       ? Number(req.body.ownerRevisionId) : null;
+    if (req.body?.ownerRevisionId && !ownerRevision) return refuse('LINK');
     if (!emailOk && !revisionOf && !ownerRevision) return refuse('EMAIL');
     if (!generate || dailyLimit < 1) return res.status(503).json({ success: false, code: 'UNAVAILABLE', error: unavailableTexts[lang] });
     const owner = ownerSessionValid(req);
@@ -807,7 +816,7 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
       const validRevision = previous && previous.public_site === site && previous.language === briefLanguage &&
         previous.region === briefRegion && ['open', 'approved', 'failed'].includes(previous.status);
       if (ownerRevision && !validRevision) return refuse('LINK');
-      if (!validRevision && !emailOk) return refuse('EMAIL');
+      if (!validRevision && !emailOk) return refuse('LINK');
       if (validRevision) {
         changedSeed = previous.keyword !== keyword.trim();
         seedRevision = {

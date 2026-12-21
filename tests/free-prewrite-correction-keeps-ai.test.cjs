@@ -22,7 +22,7 @@ test('a correction of only the search intent keeps the AI answers of the brief',
   const app = express(); app.use(express.json()); app.use(express.static(path.join(__dirname, '..', 'public')));
   registerFreePrewrite(app, { query: () => { throw Error('no database'); } });
   const srv = app.listen(0), base = 'http://127.0.0.1:' + srv.address().port;
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.TEST_CHROMIUM ? {executablePath:process.env.TEST_CHROMIUM} : {});
   try {
     const page = await browser.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message));
     await page.route('**/api/free-pre-write/result', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, status: 'open', language: 'es', region: 'es',
@@ -46,4 +46,36 @@ test('a correction of only the search intent keeps the AI answers of the brief',
     assert.equal(sent.manualAiEvidence.google_source, 'gemini');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); srv.close(); }
+});
+
+test('a counted revision asks for email before retry and keeps all five answers', {skip:!chromium}, async()=>{
+  const app=express();
+  app.use(express.static(path.join(__dirname,'..','public')));
+  registerFreePrewrite(app,{query:()=>{throw Error('unexpected database access');}});
+  const browser=await chromium.launch(process.env.TEST_CHROMIUM ? {executablePath:process.env.TEST_CHROMIUM} : {});
+  const server=app.listen(0);
+  try {
+    const page=await browser.newPage(), requests=[];
+    const brief={...BRIEF,ai_system_evidence:{...BRIEF.ai_system_evidence,copilot:{checked:true,text:'ANSWER: Copilot suggests a checklist.'}}};
+    await page.route('**/api/free-pre-write/result',r=>r.fulfill({json:{success:true,status:'open',language:'es',region:'es',website:null,keyword:brief.keyword,research_only:true,target:{mode:'RESEARCH',url:'/seo-checker/'},brief}}));
+    await page.route('**/api/free-pre-write/implementation-report',r=>r.fulfill({json:{success:true,history:[]}}));
+    await page.route('**/api/free-pre-write',r=>{
+      requests.push(r.request().postDataJSON());
+      return r.fulfill({status:400,json:{code:'EMAIL',error:'Escriba un email válido.'}});
+    });
+    await page.goto('http://127.0.0.1:'+server.address().port+'/free-pre-write/r?lang=nl#'+KEY);
+    const form=page.locator('#intent-adjust'),email=form.locator('input[type=email]'),submit=form.locator('button[type=submit]');
+    await form.waitFor({timeout:5000});
+    assert.equal(await email.isVisible(),false);
+    await submit.click();
+    await email.waitFor({timeout:2500});
+    assert.ok(!requests[0].email);
+    await email.fill('retry@example.test');
+    await submit.click();
+    await page.waitForFunction(()=>!document.querySelector('#intent-adjust button[type=submit]').disabled);
+    assert.equal(requests[1].email,'retry@example.test');
+    assert.equal(requests[1].revisionOf,KEY);
+    for(const [engine,item] of Object.entries(brief.ai_system_evidence))assert.equal(requests[1].manualAiEvidence[engine],item.text);
+    assert.ok(!await page.evaluate(()=>JSON.stringify(localStorage).includes('retry@example.test')));
+  } finally {await browser.close();server.close();}
 });
