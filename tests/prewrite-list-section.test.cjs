@@ -183,30 +183,287 @@ test('FREE generator to writer view: check the second call, cost guard and failu
   const draft={items:[{point_id:1,heading:'Controleer de duidelijke titel',sentences:[
     'Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'
   ].map(text=>({text,evidence,source_url:url}))}]};
-  for(const scenario of ['approved','budget','offline','rejected','unreadable']){
-    const calls=[], logs=[];
+  for(const scenario of ['approved','retry','invalid','budget','offline','rejected','unreadable','transient']){
+    const calls=[], logs=[], schemas=[];
     const brief={keyword:'Titel', language:'nl',ai_answer_merge:{checked:1,
       engines:[{engine:'google',checked:true,urls:[url]}],
       points:[{point:'Titel',engines:['google'],sources:[{engine:'google',excerpt:evidence}]}]}};
-    const deps={brief,language:'nl',keyword:brief.keyword,geminiKey:'test',GEMINI_MODEL:'test',
+    const deps={editorialPages:[],editorialCitations:[],brief,language:'nl',keyword:brief.keyword,geminiKey:'test',GEMINI_MODEL:'test',
       require:require('node:module').createRequire(require.resolve('../src/index.js')),
       console:{warn:(...args)=>logs.push(args)},_langPrefix:()=>'',extractJsonFromText:JSON.parse,
       _pwbRecordUsage:label=>calls.push(label),_pwbSkipForBudget:label=>scenario==='budget'&&label==='list_review',
       readResearchPage:async()=>({text:scenario==='unreadable'?'':evidence.repeat(5)}),
-      callGeminiWithFallback:async()=>{
+      callGeminiWithFallback:async(key,body)=>{
+        schemas.push(body.generationConfig.responseSchema);
+        if(scenario==='invalid') return {ok:true,data:{candidates:[{content:{parts:[{text:'null'}]}}]}};
+        if(scenario==='transient' && schemas.length===2)return {ok:false};
         if(calls.length && scenario==='offline') throw Error('offline');
-        const answer=calls.length ? {approved:scenario==='approved'?[1]:[]} : draft;
+        if(scenario==='retry' && calls.length===2) assert.equal(calls[1],'list_review');
+        const answer=scenario==='retry' ? [draft,{approved:[]},draft,{approved:[1]}][calls.length] : calls.length ? {approved:['approved','transient'].includes(scenario)?[1]:[]} : draft;
         return {ok:true,data:{candidates:[{content:{parts:[{text:JSON.stringify(answer)}]}}]}};
       }};
     await new (async()=>{}).constructor(...Object.keys(deps),block)(...Object.values(deps));
     const ai=require('../src/prewrite-writer-view.cjs').build(brief,{language:'nl'}).ai;
-    if(scenario==='approved'){
+    if(scenario==='retry'){
+      assert.equal(calls.length,4);
+      assert.deepEqual(schemas.map(s=>s.properties.items?.items.properties.point_id.type || s.properties.approved.items.type),Array(4).fill('INTEGER'));
+      assert.ok(ai.ready.markdown.includes('Bron: [example.org]'));
+    }else if(['approved','transient'].includes(scenario)){
       assert.deepEqual(calls,['list_section','list_review']);
       assert.ok(ai.ready.markdown.includes('Bron: [example.org]'));
       assert.equal(ai.recipe,null);
     }else{
       assert.ok(!ai.ready && ai.recipe && logs.length,scenario);
+      if(scenario==='invalid') assert.match(ai.style.join(' '),/ongeldig antwoordformaat/);
+      if(scenario==='rejected') assert.match(ai.style.join(' '),/bronpassages bevestigen/);
+      if(scenario==='unreadable') assert.match(ai.style.join(' '),/Geen bruikbare brontekst/);
       if(scenario==='budget') assert.deepEqual(calls,['list_section']);
+      if(scenario==='budget') assert.equal(brief.list_section.checked.gaps[1],'review_deferred');
+      if(scenario==='offline') assert.equal(brief.list_section.checked.gaps[1],'review_service');
+      if(scenario==='offline') assert.equal(schemas.length,3,'at most two attempts to obtain a verdict');
     }
+  }
+});
+
+test('Official documentation survives the link cap and late passages reach the writer',()=>{
+  const url='https://developers.google.com/search/docs/fundamentals/ai-optimization-guide';
+  const urls=[...Array.from({length:9},(_,i)=>'https://example.org/'+i),url];
+  const points=require('../src/prewrite-writer-view.cjs').build({keyword:'Google',ai_answer_merge:{checked:1,
+    engines:[{engine:'google',checked:true,urls}],points:[{point:'Crawlbaarheid',sources:[{engine:'google',excerpt:'Crawlbaarheid'}],engines:['google']}]}} ,{language:'nl'}).ai.points;
+  assert.equal(L.pagesToRead(points)[0],url);
+  assert.match(L.prompt({points,pages:[{url,text:'Intro '.repeat(2300)+'Crawlbaarheid wordt hier besproken.'}]}),/wordt hier besproken/);
+});
+
+test('Real optional cost guard includes both list passes',()=>{
+  const src=require('node:fs').readFileSync(require.resolve('../src/index.js'),'utf8');
+  const optional=Function(src.slice(src.indexOf('const _pwbOptionalGeminiCall='),src.indexOf('const _pwbBudgetReason='))+'return _pwbOptionalGeminiCall')();
+  for(const name of ['list_section','list_review','list_retry']) assert.ok(optional(name),name);
+});
+
+test('Retry cannot replace approved items or publish a fabricated passage', async()=>{
+  const url='https://example.org/seo';
+  const options={publication:true,points:[{point:'Titel'},{point:'Tekst'}],pages:[{url,text:'Controleer de titel.'}]};
+  const original={point_id:1,heading:'Controleer de titel'};
+  const reviewed={items:[original],gaps:{2:'validation'},dropped:2,reason:'review'};
+  let judged=false;
+  await L.retryMissing(reviewed,options,async()=>{ judged=true;return {approved:[1,2]}; },async ids=>{
+    assert.deepEqual(ids,[2]);
+    return {items:[1,2].map(point_id=>({point_id,heading:'Controleer de duidelijke titel',sentences:[
+      'Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'
+    ].map(text=>({text,source_url:url,evidence:'Deze passage staat nergens in de bron.'}))}))};
+  });
+  assert.equal(judged,false);
+  assert.deepEqual(reviewed.items,[original]);
+  assert.deepEqual(reviewed.gaps,{2:'validation'});
+  assert.equal(reviewed.dropped,4);
+});
+
+test('Eight decimal draft IDs reach validation, with strict numeric approval IDs',async()=>{
+  const url='https://example.org', evidence='De pagina heeft een duidelijke titel en goed leesbare tekst.';
+  const options={publication:true,points:Array.from({length:8},()=>({point:'Titel'})),pages:[{url,text:evidence}]};
+  const items=options.points.map((_,i)=>({point_id:String(i+1),heading:'Controleer de duidelijke titel',
+    sentences:['Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'].map(text=>({text,evidence,source_url:url}))}));
+  const judge=async()=>({approved:[1,2,3,4,5,6,7,8]});
+  const first=await L.review({items},options,judge);
+  assert.deepEqual(first.items.map(x=>x.point_id),[1,2,3,4,5,6,7,8]);
+  const retry=await L.review({items:[]},options,judge);
+  await L.retryMissing(retry,options,judge,async()=>({items}));
+  assert.deepEqual(retry.items,first.items);
+  assert.equal((await L.review({items},options,async()=>({approved:['1']}))).gaps[1],'invalid_output');
+});
+
+test('Malformed output differs from a valid omission',async()=>{
+  const options={publication:true,points:[{point:'Titel'}]};
+  for(const draft of [null,{}, {items:{}},...[true,'1.0','1e0','01','1x',0,2,1].map(point_id=>({items:[{point_id}]}))]){
+    assert.equal((await L.review(draft,options,assert.fail)).gaps[1],'invalid_output');
+  }
+  assert.equal((await L.review({items:[]},options,assert.fail)).gaps[1],'omitted');
+});
+
+test('Compound terms require the full term on the page',()=>{
+  for(const term of ['E-E-A-T','H2/H3']){
+    assert.ok(!L.supported(term+' staat hier.',term+'-X staat hier.',new Set()));
+    assert.ok(L.supported('Gebruik '+term+'.','Controleer '+term+'.',new Set()));
+    assert.ok(!L.supported('Gebruik '+term+'.','Controleer E-A-T en H2/H4 of H3.',new Set()));
+  }
+});
+
+test('Only the surviving pair and its sources reach review and publication',async()=>{
+  const url='https://example.org', evidence='De pagina heeft een duidelijke titel en goed leesbare tekst.';
+  const options={publication:true,points:[{point:'Titel'}],pages:[{url,text:evidence}]};
+  const good=['Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'].map(text=>({text,evidence,source_url:url}));
+  const bad={text:'Voeg een misleidende bron toe.',source_url:'https://invalid.example',evidence:'Een verzonnen bronpassage.'};
+  const draft=sentences=>({items:[{point_id:1,heading:'Controleer de duidelijke titel',sentences}]});
+  for(const rows of [[...good,bad],[good[0],bad,good[1]]]){
+    const result=await L.review(draft(rows),options,async prompt=>{
+      assert.doesNotMatch(prompt,/misleidende|invalid.example/);
+      return {approved:[1]};
+    });
+    const section=L.verify(result,options);
+    assert.equal(section.checked.dropped,1);
+    assert.equal(section.checked.kept,2);
+    assert.deepEqual(section.items[0].sources.map(x=>x.url),[url]);
+    assert.equal((await L.review(draft(rows),options,async()=>({approved:[]}))).items.length,0);
+  }
+  assert.equal((await L.review(draft([bad,...good]),options,assert.fail)).items.length,0);
+});
+
+test('The general link status distinguishes separate list evidence',()=>{
+  const links=require('../src/prewrite-quality.cjs').linkResearch();
+  assert.equal(links.external.state,'none_verified');
+  assert.match(links.external.reason,/list section/);
+  const {localizeReport}=require('../src/prewrite-research-only.cjs');
+  for(const [language,pattern] of [['nl',/lijstpunten worden apart gecontroleerd/],['es',/lista se comprueban por separado/]]){
+    const report=localizeReport({language,link_research:structuredClone(links)});
+    assert.match(report.link_research.external.reason,pattern);
+  }
+});
+
+test('A requirement for llms.txt and a ranking effect are distinct claims',async()=>{
+  const url='https://example.org', evidence='Er is geen speciaal AI-bestand nodig voor de vermelding.';
+  const options={publication:true,points:[{point:'AI-bestanden'}],pages:[{url,text:evidence}]};
+  const run=second=>L.review({items:[{point_id:1,heading:'Controleer het speciale AI-bestand',
+    sentences:['Voor vermelding is een speciaal AI-bestand zoals llms.txt niet nodig.',second].map(text=>({text,source_url:url,evidence}))}]},options,async()=>({approved:[1]}));
+  for(const claim of ['De aanwezigheid ervan heeft geen negatieve noch positieve invloed op je positie.',
+    'Dit heeft geen effect op de ranking.', 'This has no impact on rankings.', 'No afecta al posicionamiento.']){
+    assert.equal((await run(claim)).items.length,0);
+  }
+  assert.equal((await run('Het bestand is dus geen vereiste voor deze vermelding.')).items.length,1);
+});
+
+test('A partial list cannot reintroduce a missing point through the introduction',async()=>{
+  const url='https://example.org', evidence='De pagina heeft een duidelijke titel en goed leesbare tekst.';
+  const options={publication:true,points:[{point:'Titel'},{point:'Basisprincipes'}],pages:[{url,text:evidence}]};
+  const draft={intro:'De basisprincipes blijven gelden.',items:[{point_id:1,heading:'Controleer de duidelijke titel',sentences:[
+    'Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'
+  ].map(text=>({text,source_url:url,evidence}))}]};
+  const judge=async()=>({approved:[1],intro_ok:true});
+  assert.equal((await L.review(draft,options,judge)).intro,'');
+  assert.equal((await L.review(draft,{...options,points:options.points.slice(0,1)},judge)).intro,draft.intro);
+});
+
+test('Report each failing sentence even after a failed lead, without exposing draft data',async()=>{
+  const url='https://example.org', evidence='De pagina heeft een duidelijke titel en goed leesbare tekst.';
+  const options={publication:true,points:[{point:'Titel'}],pages:[{url,text:evidence}]};
+  const row={point_id:1,heading:'Controleer de duidelijke titel',sentences:[
+    {text:'Geef de pagina een duidelijke titel voor de bezoeker.',source_url:url,evidence:'Deze passage ontbreekt in de tekst.'},
+    {text:'Zorg dat de tekst goed leesbaar is.',source_url:'https://private.example',evidence},
+    {text:'Dit kost 99 euro.',source_url:url,evidence}
+  ]};
+  const draft={items:[row]};
+  const result=await L.review(draft,options,assert.fail);
+  await L.retryMissing(result,options,assert.fail,async()=>draft);
+  const section=L.verify(result,options);
+  assert.equal(section.items.length,0);
+  assert.deepEqual(section.checked.failures,[1,2].flatMap(attempt=>['quote','page','quantity'].map((rule,i)=>({point:1,attempt,sentence:i+1,rule}))));
+  const ai=require('../src/prewrite-writer-view.cjs').build({keyword:'Titel',language:'nl',list_section:section,ai_answer_merge:{
+    checked:1,engines:[{engine:'google',checked:true,urls:[url]}],points:[{point:'Titel',engines:['google'],sources:[{engine:'google',excerpt:evidence}]}]}},{language:'nl'}).ai;
+  assert.match(ai.style.join(' '),/Poging 2.*zin 2.*bronpagina/i);
+  assert.doesNotMatch(JSON.stringify(section),/private.example|99 euro/);
+});
+
+test('A successful retry preserves the original sentence number without leaking it into copy',async()=>{
+  const url='https://example.org', evidence='De pagina heeft een duidelijke titel en goed leesbare tekst.';
+  const options={publication:true,points:[{point:'Titel'}],pages:[{url,text:evidence}]};
+  const good={items:[{point_id:1,heading:'Controleer de duidelijke titel',sentences:[
+    'Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'
+  ].map(text=>({text,source_url:url,evidence}))}]};
+  const bad=structuredClone(good);
+  bad.items[0].sentences[1].text='Zorg voor tekst. Schrijf duidelijk.';
+  const result=await L.review(bad,options,assert.fail);
+  await L.retryMissing(result,options,async()=>({approved:[1]}),async()=>good);
+  const section=L.verify(result,options);
+  assert.deepEqual(section.checked.missing,[]);
+  assert.deepEqual(section.checked.failures,[{point:1,attempt:1,sentence:2,rule:'sentence_count'}]);
+  assert.doesNotMatch(L.markdown(section,'nl'),/sentence_count|Schrijf duidelijk/);
+});
+
+test('Select a sentence-backed heading and resolve exact passages before review',async()=>{
+  const url='https://example.org/seo';
+  const source='Een duidelijke titel helpt bezoekers het onderwerp te herkennen. De tekst moet goed leesbaar zijn voor bezoekers.';
+  const options={publication:true,points:[{point:'Titel'}],pages:[{url,text:source}]};
+  const prompt=L.prompt(options);
+  assert.match(prompt,/@P1\.1 Een duidelijke titel/);
+  const row={point_id:1,heading:'Garandeer meer zoekverkeer',alternative:'Geef een duidelijke titel',sentences:[
+    'Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'
+  ].map((text,i)=>({text,source_url:url,evidence:'@P1.'+(i+1)}))};
+  const judge=async input=>{
+    assert.ok(input.includes('Een duidelijke titel helpt bezoekers'));
+    assert.doesNotMatch(input,/zoekverkeer|@P1/);
+    return {approved:[1]};
+  };
+  const result=await L.review({items:[row]},options,judge);
+  assert.equal(L.verify(result,options).items[0].heading,row.alternative);
+  assert.equal((await L.review({items:[row]},options,async()=>({approved:[]}))).items.length,0);
+  const retry=await L.review({items:[]},options,assert.fail);
+  await L.retryMissing(retry,options,judge,async()=>({items:[row]}));
+  assert.equal(retry.items[0].heading,row.alternative);
+  row.alternative='Garandeer betere posities';
+  assert.equal((await L.review({items:[row]},options,assert.fail)).items.length,0);
+  row.alternative='Geef een duidelijke titel';
+  row.sentences[0].evidence='@P2.1';
+  options.pages.push({url:'https://example.org/other',text:source});
+  assert.equal((await L.review({items:[row]},options,assert.fail)).items.length,0);
+});
+
+test('Numbered passages cannot bypass amount checks or lend titles unrelated page details',async()=>{
+  const url='https://example.org/price';
+  const options={publication:true,points:[{point:'Levering'}],pages:[{url,text:'De levering kost 15 euro. U ontvangt een bevestiging per mail. De verzekering is apart verkrijgbaar.'}]};
+  const row={point_id:1,heading:'Controleer de verzekering',alternative:'Controleer de verzekering',sentences:[
+    {text:'Controleer de kosten van de levering van 50 euro.',evidence:'@P1.1',source_url:url},
+    {text:'U krijgt de bevestiging via de mail.',evidence:'@P1.2',source_url:url}
+  ]};
+  const run=()=>L.review({items:[row]},options,assert.fail);
+  assert.equal((await run()).failures[0].rule,'quantity');
+  row.sentences[0].text='Controleer de kosten van de levering van 15 euro.';
+  assert.equal((await run()).failures[0].rule,'heading_support');
+});
+
+test('Resolve copied reference lines only for the exact page and quote', async()=>{
+  const url='https://example.org/seo';
+  const a='Een duidelijke titel helpt bezoekers het onderwerp te herkennen.';
+  const b='De tekst moet goed leesbaar zijn voor bezoekers.';
+  const options={publication:true,points:[{point:'Titel'}],pages:[{url,text:a+' '+b}]};
+  const row={point_id:1,heading:'Geef een duidelijke titel',sentences:[
+    {text:a,source_url:url,evidence:'@P1.1 '+a},
+    {text:b,source_url:url,evidence:'@P1.2'}
+  ]};
+  const run=judge=>L.review({items:[row]},options,judge);
+  assert.equal((await run(async()=>({approved:[1]}))).items[0]?.sentences[0].evidence,a);
+  row.sentences[0].evidence='@P1.1 '+b;
+  assert.equal((await run(assert.fail)).failures[0].rule,'reference');
+});
+
+test('Long source sentences with independent clauses get contiguous numbered quotes',()=>{
+  const a='Gebruik een duidelijke titel voor elke pagina met informatie over '+ 'moderne SEO en vindbaarheid '.repeat(4).trim()+';';
+  const b='zorg voor goed leesbare informatie over '+ 'toegankelijkheid en indexering '.repeat(5).trim()+'.';
+  const prompt=L.prompt({points:[{point:'Titel'}],pages:[{url:'https://example.org',text:a+' '+b}]});
+  assert.ok(prompt.includes('@P1.1 '+a+'\n@P1.2 '+b));
+});
+
+test('A numbered passage supplies its own URL on both attempts without guessing missing sources',async()=>{
+  const url='https://example.org/title?lang=nl';
+  const a='Een duidelijke titel helpt bezoekers het onderwerp te herkennen.';
+  const b='De tekst moet goed leesbaar zijn voor bezoekers.';
+  const options={publication:true,points:[{point:'Titel'}],pages:[
+    {url:'https://example.org/other',text:a+' '+b},{url,text:a+' '+b}
+  ]};
+  const row={point_id:1,heading:'Geef een duidelijke titel',sentences:[
+    {text:a,source_url:'',evidence:'@P2.1'}, {text:b,source_url:'',evidence:'@P2.2'}
+  ]};
+  const judge=async input=>{
+    assert.ok(input.includes(url));
+    assert.ok(!input.includes('@P2'));
+    return {approved:[1]};
+  };
+  const draft={items:[row]};
+  const result=await L.review(draft,options,judge);
+  assert.deepEqual(result.items[0]?.sentences.map(s=>s.source_url),[url,url]);
+  const retry=await L.review({items:[]},options,assert.fail);
+  await L.retryMissing(retry,options,judge,async()=>draft);
+  assert.equal(retry.items[0].sentences[0].source_url,url);
+  for(const patch of [{source_url:options.pages[0].url},{evidence:'@P9.1'},{evidence:a},{evidence:'@P2.1 '+b}]){
+    const bad={...row,sentences:[{...row.sentences[0],...patch},row.sentences[1]]};
+    assert.equal((await L.review({items:[bad]},options,assert.fail)).items.length,0);
   }
 });

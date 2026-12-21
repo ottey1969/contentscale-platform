@@ -62434,12 +62434,45 @@ Return ONLY valid JSON, no markdown, no preamble.
         }
       }catch(_usageErr){}
     };
-    const _pwbOptionalGeminiCall=function(label){return /(?:_json_repair$|^quality_|^evidence_quality_expert_pass2$)/.test(String(label||''));};
+    const _pwbOptionalGeminiCall=function(label){return /(?:_json_repair$|^quality_|^list_(section|review|retry)$|^evidence_quality_expert_pass2$)/.test(String(label||''));};
     const _pwbBudgetReason=function(label){
-      if(!_pwbOptionalGeminiCall(label))return '';
+      const free=!!publicBrief && !publicBrief.growthContext;
+      const extra=/^(?:opening_evidence|plain_opening|brief_review|paa_answers_fill|paa_answers_retry|prewrite_evidence|ai_merge_text|evidence_quality_recovery)$/;
+      if(!_pwbOptionalGeminiCall(label) && !(free && extra.test(label)))return '';
       if(_pwbUsage.calls.length>=_pwbBudget.max_calls)return 'max_calls';
       if(_pwbUsage.input_tokens>=_pwbBudget.max_input_tokens)return 'max_input_tokens';
       if(_pwbUsage.billable_output_tokens>=_pwbBudget.max_billable_output_tokens)return 'max_billable_output_tokens';
+      if(!free || label==='quality_editor_check' || label==='quality_editor_recheck')return '';
+
+      // Prioritize the initial editorial pair, with a spare recheck slot before list generation.
+      // Earlier optional work also leaves space for
+      // evidence extraction and a checked list. Never start a list without its judge.
+      const remaining=_pwbBudget.max_calls-_pwbUsage.calls.length;
+      const outputLeft=_pwbBudget.max_billable_output_tokens-_pwbUsage.billable_output_tokens;
+      const editorialOutput=3072+256;
+      if(label==='quality_editor')return remaining<2 || outputLeft<editorialOutput ? 'editorial_reserve' : '';
+
+      // Count this call plus the steps still ahead. The first evidence pass is
+      // mandatory and runs after opening polish but before brief review.
+      const beforeEvidence=/^(?:opening_evidence|plain_opening|quality_)|_json_repair$/.test(label);
+      const needed={
+        prewrite_evidence:3, // permit evidence collection even if the list won't fit
+        ai_merge_text:6,
+        list_section:4,
+        list_retry:4,
+        list_review:3
+      }[label] ?? (beforeEvidence ? 8 : 7);
+      if(remaining<needed)return 'editorial_reserve';
+
+      // Soft input estimate for two prompts of up to 95k characters each.
+      // The provider only reports actual usage after a call. Recheck it every time.
+      const inputReserve=Math.min(48000,Math.floor(_pwbBudget.max_input_tokens*0.4));
+      // Allow the already-started list to spend one quarter of the soft reserve.
+      // Hard limits, remaining call slots and both editorial outputs still apply.
+      const reserve=label==='list_review'?Math.ceil(inputReserve*0.75):inputReserve;
+      const nextOutput={prewrite_evidence:6000,list_section:8192+1024,list_retry:8192+1024,list_review:1024}[label] || 1;
+      if(_pwbBudget.max_input_tokens-_pwbUsage.input_tokens<=reserve ||
+          outputLeft<editorialOutput+nextOutput)return 'editorial_reserve';
       return '';
     };
     const _pwbSkipForBudget=function(label){
@@ -62517,7 +62550,7 @@ ${raw.slice(0,16000)}`;
       const _decisionPrompt = `PART 1 OF 3 — DECISION & STRATEGY. Return ONLY compact valid JSON, no markdown.\nPRE-PUBLICATION WRITING RESEARCH:\n${_pwbAiWritingPrompt.slice(0,7000)}\nUse this to plan original and verified answers, never to score existing citations.
 KEYWORD: ${keyword}
 WORKING TITLE: ${workingTitle||'none'}
-SEARCH INTENT: primary=${_chosenIntent}; secondary=${_intentDir.secondary||'none'}; query_format=${_autoIntent.query_format||'standard'}; strategy=${_intentDir.strategy_label}\nINTENT BRIDGE: ${_intentDir.bridge||'none'}\nTOP RANKING EVIDENCE:\n${compSummary.slice(0,6500)}
+SEARCH INTENT: primary=${_chosenIntent}; secondary=${_intentDir.secondary||'none'}; query_format=${_autoIntent.query_format||'standard'}; strategy=${_intentDir.strategy_label}\nINTENT BRIDGE: ${_intentDir.bridge||'none'}\nTOP RANKING EVIDENCE:\n${clickReview?clickReview.excerpts(6500):compSummary.slice(0,6500)}
 REAL PAA:\n${peopleAlsoAsk.slice(0,8).map(x=>'- '+x.question).join('\n')||'none returned'}
 CLIENT FACT SAFETY:\n${claimsBlock.slice(0,4500)}
 TRACKER RECOMMENDATION:\n${recommendationBlock.slice(0,3500)||'none'}
@@ -62526,7 +62559,7 @@ Rules: treatment must be OPTIMIZE_EXISTING_PAGE, EXPAND_EXISTING_PAGE or CREATE_
       const _evidencePrompt = `PART 2 OF 3 — EVIDENCE. Return ONLY compact valid JSON, no markdown or prose.
 KEYWORD: ${keyword}
 LIVE TOP RESULTS:
-${compSummary.slice(0,7200)}
+${clickReview?clickReview.excerpts(7200):compSummary.slice(0,7200)}
 AI ANSWER RESEARCH — NOT CITATION TRACKING:
 ${_pwbAiWritingPrompt.slice(0,7600)}
 FACT SAFETY:
@@ -62542,7 +62575,7 @@ Rules: keep answers concise. Never invent facts/citations. NOT CHECKED stays not
       const _implementationPrompt = `PART 3 OF 3 — IMPLEMENTATION. Return ONLY compact valid JSON, no markdown.\nAI ANSWER RESEARCH FOR WRITING:\n${_pwbAiWritingPrompt.slice(0,9000)}\nCreate a useful original direct answer, specific headings and fact-checkable FAQ answers. Do not copy AI outputs or promise citations.
 KEYWORD: ${keyword}
 WORKING TITLE: ${workingTitle||'none'}
-SEARCH INTENT: primary=${_chosenIntent}; secondary=${_intentDir.secondary||'none'}; query_format=${_autoIntent.query_format||'standard'}; strategy=${_intentDir.strategy_label}\nINTENT BRIDGE: ${_intentDir.bridge||'none'}\nTOP RANKING EVIDENCE:\n${compSummary.slice(0,6000)}
+SEARCH INTENT: primary=${_chosenIntent}; secondary=${_intentDir.secondary||'none'}; query_format=${_autoIntent.query_format||'standard'}; strategy=${_intentDir.strategy_label}\nINTENT BRIDGE: ${_intentDir.bridge||'none'}\nTOP RANKING EVIDENCE:\n${clickReview?clickReview.excerpts(6000):compSummary.slice(0,6000)}
 REAL PAA:\n${peopleAlsoAsk.slice(0,8).map(x=>'- '+x.question).join('\n')||'none returned'}
 CLIENT FACT SAFETY:\n${claimsBlock.slice(0,3500)}
 TRACKER RECOMMENDATION:\n${recommendationBlock.slice(0,3000)||'none'}
@@ -62561,7 +62594,7 @@ Rules: direct answers 40-60 words. Answer EVERY REAL PAA supplied above as {q,a}
         });
         delete _part2.obj.competitor_insights;
       }
-      const _part3=(_part1.ok&&_part2.ok) ? await _compactCall('part3_implementation',_implementationPrompt+answerRules+clickPlan+(clickReview?'\nPrioritize the original gain over #1: '+JSON.stringify(_part2.obj.beat_number1_instructions||[]).slice(0,900):''),5200,['meta_package','opening_passage','page_blueprint','action_plan']) : {ok:false,error:'not run because an earlier part failed',status:0,attempts:0,model:''};
+      const _part3=(_part1.ok&&_part2.ok) ? await _compactCall('part3_implementation',_implementationPrompt+answerRules+clickPlan+(clickReview?clickReview.handoff(_part2.obj.competitor_table):'')+(clickReview?'\nPrioritize the original gain over #1: '+JSON.stringify(_part2.obj.beat_number1_instructions||[]).slice(0,900):''),5200,['meta_package','opening_passage','page_blueprint','action_plan']) : {ok:false,error:'not run because an earlier part failed',status:0,attempts:0,model:''};
       _pwbGeminiAttempts=(_part1.attempts||0)+(_part2.attempts||0)+(_part3.attempts||0);
       _pwbGeminiTimedOut=!!(_part1.timed_out||_part2.timed_out||_part3.timed_out);
       _pwbGeminiNetworkFailure=!_part1.ok||!_part2.ok||!_part3.ok;
@@ -62579,7 +62612,8 @@ Rules: direct answers 40-60 words. Answer EVERY REAL PAA supplied above as {q,a}
           if(!_usable(b.recommended_title_h1))m.push('recommended_title_h1');
           if(!_usable(b.top10_gap))m.push('top10_gap');
           const _scrapedCompCount=(compScrapes||[]).filter(function(sc){return sc&&typeof sc.text==='string'&&sc.text.trim().length>=250;}).length;
-          if(_scrapedCompCount>=2){
+          if(clickReview && clickReview.needsResearch(b.competitor_table,_usable))m.push('competitor_table');
+          if(!clickReview && _scrapedCompCount>=2){
             const _need=Math.min(3,_scrapedCompCount), _good=Array.isArray(b.competitor_table)?b.competitor_table.filter(function(c){return c&&_usable(c.what_they_have)&&_usable(c.the_gap)&&_usable(c.what_to_add);}).length:0;
             if(_good<_need)m.push('competitor_table');
           }
@@ -62613,7 +62647,7 @@ Rules: direct answers 40-60 words. Answer EVERY REAL PAA supplied above as {q,a}
           const _completePrompt=`QUALITY COMPLETION — ${_group.name.toUpperCase()}. This is NEW content. Repair ONLY these top-level keys: ${_missing.join(', ')}. Return JSON ONLY with exactly those keys. Every returned field must be complete enough to publish from; do not return placeholders, insufficient_data, empty arrays or generic filler when the verified research below can support a useful answer. Never invent URLs, statistics, client claims, credentials or PAA questions.
 
 FIELD RULES:
-- competitor_table: return rows only for the supplied TOP RESULTS, preserving each rank. For every competitor whose Body excerpt is available, give one specific what_they_have, one specific the_gap, and one specific what_to_add grounded in that page. If Body excerpt says (not captured), use insufficient_data for those three fields rather than guessing. Never invent or change URLs.
+- competitor_table: return rows only for the supplied TOP RESULTS, preserving each rank. For every competitor whose Body excerpt is available, give specific what_they_have and only supported the_gap and what_to_add grounded in that page. Leave unsupported gaps and additions empty. If Body excerpt says (not captured), use insufficient_data for those three fields rather than guessing. Never invent or change URLs.
 - recommended_structure: format + at least 5 specific must_have_h2s + suitable schema.
 - meta_package: complete seo_title, meta_description, h1, url_slug.
 - opening_passage: direct 40-60 word answer + why_it_wins.
@@ -62639,11 +62673,11 @@ VERIFIED EXTERNAL SOURCE WHITELIST:
 ${_externalSourceBlock.slice(0,7000)}
 
 TOP RESULTS:
-${compSummary.slice(0,6000)}
+${clickReview?clickReview.excerpts(6000):compSummary.slice(0,6000)}
 
 FACT SAFETY:
 ${claimsBlock.slice(0,2800)}`;
-          const _completion=await _compactCall('quality_'+_group.name,_completePrompt,_group.name==='core'?5600:(_group.name==='trust'?5000:(_group.name==='competitors'?4200:3000)),_missing);
+          const _completion=await _compactCall('quality_'+_group.name,_completePrompt+(clickReview && _group.name==='core'?clickReview.handoff(_merged.competitor_table):''),_group.name==='core'?5600:(_group.name==='trust'?5000:(_group.name==='competitors'?4200:3000)),_missing);
           _pwbGeminiAttempts+=(_completion.attempts||0);
           if(!_completion.ok){
             // A repair call is best-effort. Do not throw away an otherwise usable Brief
@@ -62686,11 +62720,11 @@ VERIFIED EXTERNAL SOURCE WHITELIST:
 ${_externalSourceBlock.slice(0,7000)}
 
 TOP RESULTS:
-${compSummary.slice(0,5000)}
+${clickReview?clickReview.excerpts(5000):compSummary.slice(0,5000)}
 
 FACT SAFETY:
 ${claimsBlock.slice(0,2400)}`;
-            const _fieldCompletion=await _compactCall('quality_field_'+_key,_fieldPrompt,_key==='page_blueprint'?3400:(_key==='evidence'||_key==='ai_answer'?2600:(_key==='opening_passage'||_key==='quick_facts'||_key==='use_cases'?2400:2200)),[_key]);
+            const _fieldCompletion=await _compactCall('quality_field_'+_key,_fieldPrompt+(clickReview && ['opening_passage','page_blueprint','ai_answer'].includes(_key)?clickReview.handoff(_merged.competitor_table):''),_key==='page_blueprint'?3400:(_key==='evidence'||_key==='ai_answer'?2600:(_key==='opening_passage'||_key==='quick_facts'||_key==='use_cases'?2400:2200)),[_key]);
             _pwbGeminiAttempts+=(_fieldCompletion.attempts||0);
             if(_fieldCompletion.ok && _fieldCompletion.obj && Object.prototype.hasOwnProperty.call(_fieldCompletion.obj,_key)){
               _merged[_key]=_fieldCompletion.obj[_key];
@@ -63938,6 +63972,7 @@ ${sourceText}`;
         brief.opening_review_reason=openingDiagnostic.reason || 'changed';
       }
     }
+    let editorialPages=[], editorialCitations=[];
     if(sectionGuide){
       const _sbOutline=Array.isArray(brief.definitive_outline)&&brief.definitive_outline.length?brief.definitive_outline:(brief.page_blueprint||[]);
       // Owner 2026-12-18: the evidence comes from one small call of its own (src/prewrite-evidence-call.cjs); as extra keys of
@@ -63982,28 +64017,55 @@ ${sourceText}`;
         const _lsMod=require('./prewrite-list-section.cjs');
         const _lsPoints=(require('./prewrite-writer-view.cjs').build(brief,{language}).ai||{}).points||[];
         const _lsUrls=_lsMod.pagesToRead(_lsPoints);
-        _lsStage=!_lsPoints.length?'no_points':!_lsUrls.length?'no_sources':!geminiKey?'unavailable':_pwbSkipForBudget('list_section')?'budget':'read';
-        if(_lsStage==='read'){
+        const skipList=_lsUrls.length && geminiKey && _pwbSkipForBudget('list_section');
+        _lsStage=!_lsPoints.length?'no_points':!_lsUrls.length?'no_sources':!geminiKey?'unavailable':skipList?'budget':'read';
+        // The editor still needs the captured pages when only the list pair was deferred.
+        if(_lsStage==='read'||skipList==='editorial_reserve'){
           const _lsPages=(await Promise.all(_lsUrls.map(async u=>{try{const sc=await readResearchPage(u,8000);return {url:u,text:String(sc&&sc.text||'')}}catch(_e){return {url:u,text:''}}}))).filter(p=>p.text.trim().length>=200);
-          if(_lsPages.length){
+          editorialPages=_lsPages;
+          if(_lsPages.length && !skipList){
             _lsStage='generation';
-            const _lsPrompt=_langPrefix(language)+_lsMod.prompt({keyword,language,points:_lsPoints,pages:_lsPages});
-            const _ls0=Date.now(),_lsRes=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:_lsPrompt}]}],generationConfig:{temperature:0.2,maxOutputTokens:8192,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
-            if(_lsRes&&_lsRes.ok){
-              _pwbRecordUsage('list_section',_lsRes.modelUsed||GEMINI_MODEL,_lsRes.data,{prompt_chars:_lsPrompt.length,max_output_tokens:8192,elapsed_ms:Date.now()-_ls0});
-              const _lsObj=extractJsonFromText(((_lsRes.data.candidates||[])[0]&&((_lsRes.data.candidates[0].content||{}).parts||[]).map(x=>x&&x.text||'').join(''))||'');
+            const generate=async (label,retryIds,locked)=>{
+              const prompt=_langPrefix(language)+_lsMod.prompt({keyword,language,points:_lsPoints,pages:_lsPages,retryIds,locked});
+              const start=Date.now();
+              const _lsRes=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.2,maxOutputTokens:8192,responseMimeType:'application/json',responseSchema:_lsMod.draftSchema,thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
+              if(!_lsRes?.ok)return null;
+              _pwbRecordUsage(label,_lsRes.modelUsed||GEMINI_MODEL,_lsRes.data,{prompt_chars:prompt.length,max_output_tokens:8192,elapsed_ms:Date.now()-start});
+              return extractJsonFromText((_lsRes.data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('')) ?? {};
+            };
+            const _lsObj=await generate('list_section');
+            if(_lsObj!=null){
               _lsStage='review';
-              const options={publication:true,pages:_lsPages,points:_lsPoints,keyword};
-              const reviewed=await _lsMod.review(_lsObj,options,async prompt=>{
-                if(_pwbSkipForBudget('list_review')){_lsStage='review_budget';return null;}
+              const options={publication:true,semanticHeadings:true,pages:_lsPages,points:_lsPoints,keyword};
+              let reviewFailure;
+              const reviewed=await _lsMod.review(_lsObj,options,judge);
+              await _lsMod.retryMissing(reviewed,options,judge,(ids,locked)=>
+                _pwbSkipForBudget('list_retry') ? null : generate('list_retry',ids,locked));
+              brief.list_section=_lsMod.verify(reviewed,options);
+              editorialCitations=reviewed.items.flatMap(item=>item.sentences);
+              async function judge(prompt){
+                // Retry only an unavailable verdict. Never override a negative decision.
+                const first=await judgeOnce(prompt).catch(()=>null);
+                if(first!=null || _lsStage==='review_budget')return first;
+                return judgeOnce(prompt).catch(()=>null);
+              }
+              async function judgeOnce(prompt){
+                if(_pwbSkipForBudget('list_review')){_lsStage='review_budget';reviewFailure='review_deferred';return null;}
+                reviewFailure='review_service';
                 const start=Date.now();
-                const response=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0,maxOutputTokens:1024,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
+                const response=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0,maxOutputTokens:1024,responseMimeType:'application/json',responseSchema:_lsMod.reviewSchema,thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',1,false);
                 if(!response?.ok)return null;
                 _pwbRecordUsage('list_review',response.modelUsed||GEMINI_MODEL,response.data,{prompt_chars:prompt.length,max_output_tokens:1024,elapsed_ms:Date.now()-start});
-                return extractJsonFromText((response.data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join(''));
-              });
-              brief.list_section=_lsMod.verify(reviewed,options);
+                reviewFailure='invalid_output';
+                return extractJsonFromText((response.data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('')) ?? null;
+              }
+              if(reviewFailure && reviewed.reason==='review_unavailable'){
+                for(const [id,gap] of Object.entries(reviewed.gaps)){
+                  if(gap==='review_unavailable')brief.list_section.checked.gaps[id]=reviewFailure;
+                }
+              }
               brief.list_section.checked.pages_requested=_lsUrls.length;
+              if(reviewed.failures.length) console.warn('[prewrite-brief] list validation',JSON.stringify(reviewed.failures));
               if(brief.list_section.checked.missing.length)
                 console.warn('[prewrite-brief] list gaps',_lsStage,reviewed.gaps);
             }
@@ -64011,11 +64073,11 @@ ${sourceText}`;
         }
         if(!brief.list_section&&_lsPoints.length){
           console.warn('[prewrite-brief] list unavailable',_lsStage);
-          brief.list_section={items:[],checked:{pages_requested:_lsUrls.length,missing:_lsPoints.map((_,i)=>i+1)}};
+          brief.list_section={items:[],checked:{issue:['read','no_sources'].includes(_lsStage)?_lsStage:'unavailable',pages_requested:_lsUrls.length,missing:_lsPoints.map((_,i)=>i+1)}};
         }
       }catch(_lse){
         console.warn('[prewrite-brief] list section failed at',_lsStage);
-        brief.list_section={items:[],checked:{missing:[]}};
+        brief.list_section={items:[],checked:{missing:[],issue:'unavailable'}};
       }
       // Owner 2026-12-18: how many passages the model quoted and how many were found, so an empty evidence column can be
       // told apart from a model that quoted nothing.
@@ -64042,6 +64104,56 @@ ${sourceText}`;
       }
       const _arPage=_arUrl?_pwbOwnPages.find(p=>String(p.url).replace(/\/$/,'')===_arUrl.replace(/\/$/,'')):null;
       brief.ai_readiness={url:_arUrl||null,crawlers:_arUrl?readinessGuide.crawlerAccess(_arRobots,_arUrl):null,trust:readinessGuide.trust(_arPage),existing_page:!!_arPage};
+    }
+    // FREE Pre-Write only. The saved version must still pass readiness after editing.
+    delete brief.editorial_status;
+    if(publicBrief && !publicBrief.growthContext && brief.ai_quality_check?.ready_for_generation){
+      brief.editorial_status='review_needed';
+      const editorialIssues=[];
+      let reason='internal', failure;
+      try{
+        const candidate=structuredClone(brief);
+        if(typeof clickReview!=='undefined' && clickReview)candidate.click_review=clickReview.report(_schemaTarget?.url,candidate);
+        const editor=require('./prewrite-editorial.cjs');
+        reason=await editor.finish(candidate,language,[...editorialPages,..._pwbOwnPages],async(label,prompt)=>{
+          const phase=label==='quality_editor'?'editor':label==='quality_editor_recheck'?'recheck':'check';
+          if(!geminiKey){failure='configuration';return null;}
+          if(_pwbSkipForBudget(label)){failure=phase+'_budget';return null;}
+          failure=phase+'_unavailable';
+          const start=Date.now();
+          const usage=_pwbUsageSnapshot();
+          const room=(usage.cost_guard?.max_billable_output_tokens??Infinity)-(usage.billable_output_tokens||0);
+          const limit=phase==='editor'?3072:phase==='check'?2048:512;
+          const maxOutputTokens=Math.min(limit,room);
+          if(maxOutputTokens<1){failure=phase+'_budget';return null;}
+          const response=await callGeminiWithFallback(geminiKey,{
+            contents:[{parts:[{text:prompt}]}],
+            generationConfig:{temperature:0,maxOutputTokens,responseMimeType:'application/json',responseSchema:editor.schemas[phase==='editor'?'editor':'check'],thinkingConfig:{thinkingBudget:0}}
+          },GEMINI_MODEL,'gemini-2.5-flash-lite',1,false);
+          if(!response?.ok)return null;
+          _pwbRecordUsage(label,response.modelUsed||GEMINI_MODEL,response.data,{
+            prompt_chars:prompt.length,max_output_tokens:maxOutputTokens,elapsed_ms:Date.now()-start
+          });
+          const choice=response.data?.candidates?.[0];
+          if(choice?.finishReason && choice.finishReason!=='STOP'){failure=phase+'_incomplete';return null;}
+          failure=phase==='editor'?'invalid_proposal':'invalid_verdict';
+          const parsed=extractJsonFromText((choice?.content?.parts||[]).map(x=>x.text||'').join(''));
+          if(parsed!=null)failure=null;
+          return parsed;
+        },editorialCitations,editorialIssues);
+        if(candidate.editorial_status==='revised'){
+          reason='readiness';
+          candidate.ai_quality_check=_pwbReadiness(candidate,keyword);
+          if(candidate.ai_quality_check.ready_for_generation){
+            Object.assign(brief,candidate);
+            if(!candidate.answer_basis)delete brief.answer_basis;
+          }
+        }else brief.editorial_status=candidate.editorial_status;
+      }catch{console.warn('[prewrite-brief] final editorial check unavailable');}
+      Object.assign(brief.generation_usage,_pwbUsageSnapshot(),{
+        editorial_issues:editorialIssues,
+        editorial_reason:brief.editorial_status==='review_needed' ? failure||reason||'internal' : null
+      });
     }
     delete brief.click_review;
     if(clickReview) brief.click_review=clickReview.report(_schemaTarget?.url,brief);

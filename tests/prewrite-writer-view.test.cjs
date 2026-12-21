@@ -442,7 +442,7 @@ test('a checked list section is shown ready to paste, with what was checked; the
     checked: { pages: 2, kept: 4, dropped: 3 } };
   const v = view.build(b, { language: 'en' });
   assert.equal(v.ai.ready.title, 'Ready to paste: list section');
-  assert.equal(v.ai.ready.note, 'Every sentence was checked against the page it links to (2 pages read): 4 kept, 3 left out because the page did not state them.');
+  assert.equal(v.ai.ready.note, 'Every sentence was checked against the page it links to (2 pages read): 4 kept, 3 left out.');
   assert.match(v.ai.ready.markdown, /^## What to do in Mindelo\?\n\n1\. \*\*Relax at Laginha Beach\*\*\n   White sand beside dark rocks\.\n   Source: \[voja\.example\]\(https:\/\/voja\.example\/mindelo\/\)/);
   assert.equal(v.ai.recipe, null, 'owner 2026-12-19, after the first live run: "als firecrawl het doet moet dit niet zo blijven"');
   assert.match(view.text(v), /# Ready to paste: list section[\s\S]*1\. \*\*Relax at Laginha Beach\*\*/);

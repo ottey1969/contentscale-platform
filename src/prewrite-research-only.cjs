@@ -131,6 +131,9 @@ const EXACT = {
     'Cada dirección externa la ha comprobado el servidor frente a las direcciones encontradas en esta investigación.'],
   'Relevant own pages were read and checked.': ['Relevante eigen pagina’s zijn gelezen en gecontroleerd.', 'Se leyeron y comprobaron páginas propias relevantes.'],
   'Each external link was verified on its source page.': ['Elke externe link is op de bronpagina gecontroleerd.', 'Cada enlace externo se comprobó en su página de origen.'],
+  'No primary source was verified for the general link recommendations. Sources in the list section are checked separately.': [
+    'Voor de algemene linkadviezen is geen primaire bron bevestigd. De bronnen bij de lijstpunten worden apart gecontroleerd.',
+    'No se confirmó ninguna fuente primaria para las recomendaciones generales de enlaces. Las fuentes de la lista se comprueban por separado.'],
   'No primary source was verified: an external link is kept only when its claim is on that page (government, standards body, official documentation, never a competitor). Add one only after checking it.': [
     'Er is geen primaire bron gecontroleerd: een externe link blijft alleen staan als de bewering op die pagina staat (overheid, norminstituut, officiële documentatie, nooit een concurrent). Voeg er pas een toe nadat u die hebt gecontroleerd.',
     'No se verificó ninguna fuente primaria: un enlace externo solo se mantiene si la afirmación figura en esa página (gobierno, organismo de normalización, documentación oficial, nunca un competidor). Añada uno solo después de comprobarlo.'],

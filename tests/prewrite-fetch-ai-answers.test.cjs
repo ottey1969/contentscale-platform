@@ -197,3 +197,51 @@ test('browser: a failed or unconnected system asks to paste by hand, and the pas
   assert.equal(await page.inputValue('[name=ai-chatgpt]'),'Handmatig geplakt antwoord https://m.example/a');
  }finally{await browser.close();srv.close();if(prev===undefined)delete process.env.GROWTH_FREE_ADMIN_KEY;else process.env.GROWTH_FREE_ADMIN_KEY=prev}
 });
+
+test('saved evidence is owner-only, scoped to market and question, newest checked answer per system',async()=>{
+ const prev=process.env.GROWTH_FREE_ADMIN_KEY;process.env.GROWTH_FREE_ADMIN_KEY=KEY;
+ try{
+  const a=express();a.use(express.json());
+  let calls=0;
+  registerFreePrewrite(a,{query:async(sql,args)=>{
+   calls++;assert.deepEqual(args,[Q,'es','es']);
+   assert.match(sql,/client_id IS NULL/);assert.match(sql,/ORDER BY created_at DESC/);
+   return {rows:[{evidence:{claude:{checked:true,text:'new'},chatgpt:{checked:false,text:'invalid'}}},
+    {evidence:{claude:{checked:true,text:'old'},chatgpt:{checked:true,text:'verified'},secret:'private'}}]};
+  }});
+  const post=()=>request(a).post('/api/free-pre-write/ai-answer/saved');
+  const payload={question:Q,country:'ES',language:'nl',searchLanguage:'es'};
+  await post().send(payload).expect(403);assert.equal(calls,0);
+  const r=await post().set('Cookie',ownerCookie()).send(payload).expect(200);
+  assert.deepEqual(r.body.answers,{claude:'new',chatgpt:'verified'});
+ }finally{if(prev===undefined)delete process.env.GROWTH_FREE_ADMIN_KEY;else process.env.GROWTH_FREE_ADMIN_KEY=prev}
+});
+
+test('owner restores five systems, fetches missing only and keeps previous answers on failed refresh',{skip:!chromium},async()=>{
+ const a=app(async()=>{}),srv=a.listen(0),base='http://127.0.0.1:'+srv.address().port;
+ const browser=await chromium.launch();
+ try{
+  const page=await browser.newPage();page.setDefaultTimeout(6000);
+  const ids=['google_aio','chatgpt','claude','copilot','perplexity'],calls=[];
+  await page.route('**/ai-answer/engines',r=>r.fulfill({json:{owner:true,engines:Object.fromEntries(ids.map(id=>[id,true]))}}));
+  await page.route('**/ai-answer/saved',r=>r.fulfill({json:{success:true,answers:Object.fromEntries(ids.map(id=>[id,'saved '+id])),google_source:'gemini'}}));
+  await page.route('**/ai-answer',r=>{
+   const id=r.request().postDataJSON().engine;calls.push(id);
+   return r.fulfill({json:{success:id!=='claude',text:id==='chatgpt'?'new answer':''}});
+  });
+  await page.goto(base+'/free-pre-write?lang=nl');
+  await page.fill('[name=keyword]','testvraag');
+  await page.click('.ai-restore');
+  for(const id of ids)await page.waitForFunction(i=>document.querySelector('[name=ai-'+i+']').value==='saved '+i,id);
+  await page.fill('[name=ai-chatgpt]','');
+  await page.click('.ai-missing');
+  await page.waitForFunction(()=>document.querySelector('[name=ai-chatgpt]').value==='new answer');
+  assert.deepEqual(calls,['chatgpt']);
+  await page.click('.ai-fetch-all');
+  await page.waitForFunction(()=>!document.querySelector('.ai-fetch-all').disabled);
+  assert.equal(calls.length,6);
+  assert.equal(await page.inputValue('[name=ai-claude]'),'saved claude');
+  assert.equal(await page.inputValue('[name=ai-google_aio]'),'saved google_aio');
+  assert.equal(await page.inputValue('[name=google-source]'),'gemini');
+ }finally{await browser.close();srv.close()}
+});
