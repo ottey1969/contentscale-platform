@@ -61961,6 +61961,7 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
     const _manualAiAuto=_manualAiRaw.automatic&&typeof _manualAiRaw.automatic==='object'?Object.fromEntries(Object.entries(_manualAiRaw.automatic).filter(([k,v])=>['google_aio','perplexity'].includes(k)&&typeof v==='string').map(([k,v])=>[k,v.replace(/[\u0000-\u001f<>]/g,' ').slice(0,120)])):{};
     // Read by researchForRequest; not enumerable, so the answer texts stay the only own keys of _manualAi.
     Object.defineProperty(_manualAi,'automatic',{value:_manualAiAuto,enumerable:false});
+    Object.defineProperty(_manualAi,'fullAnswers',{value:!!publicBrief && !publicBrief.growthContext,enumerable:false});
     // The customer question the owner asked the AI systems (owner 2026-11-12: a real search question, not the bare keyword).
     const _pwbAiQuestion=_prewriteBriefResearch.questionFromRequest(_manualAiRaw);
     const _manualAiRejected=_prewriteBriefResearch.screenManualAnswers(_manualAi,keyword,_manualAiGoogleSource,_pwbAiQuestion&&_pwbAiQuestion.text);
@@ -62277,7 +62278,7 @@ Also per AI system: citation_needs = at most 3 concrete things THIS page must co
 `;
     // AI answer research for writing: the same prompt the Research Prompt tab shows (src/prewrite-brief-research.cjs).
     // Observed AI answers inform the writing; they never prove that this website is cited.
-    const {research:_pwbAiResearch,prompt:_pwbAiWritingPrompt}=_prewriteBriefResearch.researchForRequest({fullAnswers:!!publicBrief,keyword,language,region,manualAi:_manualAi,perplexityEvidenceText:_perplexityEvidenceText,rejected:_manualAiRejected,googleSource:_manualAiGoogleSource,aiQuestion:_pwbAiQuestion});
+    const {research:_pwbAiResearch,prompt:_pwbAiWritingPrompt}=_prewriteBriefResearch.researchForRequest({keyword,language,region,manualAi:_manualAi,perplexityEvidenceText:_perplexityEvidenceText,rejected:_manualAiRejected,googleSource:_manualAiGoogleSource,aiQuestion:_pwbAiQuestion});
     // Same two research lenses as Free / Tracker Growth, bounded and best-effort.
     const _pwbVisibilityResearch=await require('./prewrite-visibility-research.cjs').readPrewriteVisibility({googleText:compSummary,aiResearch:_pwbAiResearch}).catch(_e=>null);
     const _pwbVisibilityPrompt=require('./prewrite-visibility-research.cjs').prewriteVisibilityPrompt(_pwbVisibilityResearch);
@@ -62547,7 +62548,7 @@ ${raw.slice(0,16000)}`;
       };
       _pwbCompactCall=_compactCall;
 
-      const _decisionPrompt = `PART 1 OF 3 — DECISION & STRATEGY. Return ONLY compact valid JSON, no markdown.\nPRE-PUBLICATION WRITING RESEARCH:\n${_prewriteBriefResearch.compact(_pwbAiResearch,_pwbAiWritingPrompt,7000)}\nUse this to plan original and verified answers, never to score existing citations.
+      const _decisionPrompt = `PART 1 OF 3 — DECISION & STRATEGY. Return ONLY compact valid JSON, no markdown.\nPRE-PUBLICATION WRITING RESEARCH:\n${_pwbAiWritingPrompt.slice(0,7000)}\nUse this to plan original and verified answers, never to score existing citations.
 KEYWORD: ${keyword}
 WORKING TITLE: ${workingTitle||'none'}
 SEARCH INTENT: primary=${_chosenIntent}; secondary=${_intentDir.secondary||'none'}; query_format=${_autoIntent.query_format||'standard'}; strategy=${_intentDir.strategy_label}\nINTENT BRIDGE: ${_intentDir.bridge||'none'}\nTOP RANKING EVIDENCE:\n${clickReview?clickReview.excerpts(6500):compSummary.slice(0,6500)}
@@ -62561,7 +62562,7 @@ KEYWORD: ${keyword}
 LIVE TOP RESULTS:
 ${clickReview?clickReview.excerpts(7200):compSummary.slice(0,7200)}
 AI ANSWER RESEARCH — NOT CITATION TRACKING:
-${_prewriteBriefResearch.compact(_pwbAiResearch,_pwbAiWritingPrompt,7600)}
+${_pwbAiWritingPrompt.slice(0,7600)}
 FACT SAFETY:
 ${claimsBlock.slice(0,2800)}
 Return EXACTLY these top-level keys:
@@ -62572,7 +62573,7 @@ Return EXACTLY these top-level keys:
 - beat_number1_instructions: array
 - fact_safety: object with verified_business_facts_used, verify_first, blocked_claims, rule
 Rules: keep answers concise. Never invent facts/citations. NOT CHECKED stays not checked. Manual evidence wins. Do not output competitor URLs — ContentScale will attach exact server-owned URLs after validation.`;
-      const _implementationPrompt = `PART 3 OF 3 — IMPLEMENTATION. Return ONLY compact valid JSON, no markdown.\nAI ANSWER RESEARCH FOR WRITING:\n${_prewriteBriefResearch.compact(_pwbAiResearch,_pwbAiWritingPrompt,9000)}\nCreate a useful original direct answer, specific headings and fact-checkable FAQ answers. Do not copy AI outputs or promise citations.
+      const _implementationPrompt = `PART 3 OF 3 — IMPLEMENTATION. Return ONLY compact valid JSON, no markdown.\nAI ANSWER RESEARCH FOR WRITING:\n${_pwbAiWritingPrompt.slice(0,9000)}\nCreate a useful original direct answer, specific headings and fact-checkable FAQ answers. Do not copy AI outputs or promise citations.
 KEYWORD: ${keyword}
 WORKING TITLE: ${workingTitle||'none'}
 SEARCH INTENT: primary=${_chosenIntent}; secondary=${_intentDir.secondary||'none'}; query_format=${_autoIntent.query_format||'standard'}; strategy=${_intentDir.strategy_label}\nINTENT BRIDGE: ${_intentDir.bridge||'none'}\nTOP RANKING EVIDENCE:\n${clickReview?clickReview.excerpts(6000):compSummary.slice(0,6000)}

@@ -5,7 +5,7 @@ test('five long answers and late top-three evidence reach the comparison',()=>{
  const query='seo content optimalisatie';
  const engines=['google_aio','chatgpt','perplexity','claude','copilot'];
  const answers=engines.map(engine=>({engine,answer:'SEO content optimalisatie helpt lezers door inhoud helder uit te leggen. '.repeat(160)+'slot-'+engine}));
- const {research:{observations}}=require('../src/prewrite-brief-research.cjs').researchForRequest({keyword:query,fullAnswers:true,googleSource:'gemini',manualAi:Object.fromEntries(answers.map(a=>[a.engine,a.answer])),perplexityEvidenceText:answers[2].answer,language:'Dutch',region:'nl'});
+ const {research:{observations}}=require('../src/prewrite-brief-research.cjs').researchForRequest({keyword:query,googleSource:'gemini',manualAi:{fullAnswers:true,...Object.fromEntries(answers.map(a=>[a.engine,a.answer]))},perplexityEvidenceText:answers[2].answer,language:'Dutch',region:'nl'});
  const prompt=evidence.buildPrompt({keyword:query,observations,top10:[{rank:3}],scrapes:[{text:'tekst '.repeat(2600)+'slot-rank'}]});
  for(const e of engines)assert.ok(prompt.includes('slot-'+e),e);
  assert.ok(prompt.includes('slot-rank'));
