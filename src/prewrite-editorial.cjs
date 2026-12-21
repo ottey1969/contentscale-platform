@@ -70,7 +70,15 @@ async function finish(b,language,pages,call,used=[],trace=[]) {
     };
     const input=serialize();
     if(input.length>95000)return 'input_limit';
-    const draft=await call('quality_editor',rules+' Rewrite only fields needing improvement in the requested language. Keep each correction concise and supported by one passage. Return JSON {"edits":[{"id":0,"text":"replacement","source":1}]}. Use an empty array if no safe edit is needed. Input: '+input);
+    // Scope the output contract to this brief without mutating shared schemas.
+    const bounded=structuredClone(schemas);
+    const bounds={minimum:1,maximum:evidence.length};
+    Object.assign(bounded.editor.properties.edits.items.properties.source,bounds);
+    const issueSchema=bounded.check.properties.issues.items;
+    issueSchema.required.push('source');
+    Object.assign(issueSchema.properties.source,bounds,{nullable:true});
+    const sourceRule=' Use only evidence.source IDs 1 through '+evidence.length+' for source. Never use field IDs or rival ranks as references.';
+    const draft=await call('quality_editor',rules+sourceRule+' Rewrite only fields needing improvement in the requested language. Keep each correction concise and supported by one passage. Return JSON {"edits":[{"id":0,"text":"replacement","source":1}]}. Use an empty array if no safe edit is needed. Input: '+input,bounded.editor);
     if(draft==null)return 'editor_unavailable';
     if(!Array.isArray(draft.edits)||draft.edits.length>fields.length)return 'invalid_proposal';
     const seen=new Set();
@@ -116,8 +124,8 @@ async function finish(b,language,pages,call,used=[],trace=[]) {
       const scope=retryIds
         ? 'Recheck only the replacement fields '+JSON.stringify(retryIds)+'. All other fields are locked context. Do not propose more edits.'
         : 'Independently verify the entire final copy, paying special attention to unchanged reviewOriginal fields whose suggested edits failed validation, including opening, headings, list, FAQ, summary and schema advice.';
-      const prompt=rules+' '+scope+' Require every sourced field to follow directly from its numbered passage. Reject unsupported certainty, contradictions or missing evidence. Return approved=true with empty issues only if all checks pass. Otherwise report each failing field once by its exact id and reason code. For each rejection on the first pass, suggest a minimal corrected text in the requested language and its numbered source. Omit text and source when no supported correction exists. Use id -1 for an issue outside editable fields. Input: '+serialize();
-      const verdict=await call(retryIds?'quality_editor_recheck':'quality_editor_check',prompt);
+      const prompt=rules+sourceRule+' '+scope+' Require every sourced field to follow directly from its numbered passage. Reject unsupported certainty, contradictions or missing evidence. Return approved=true with empty issues only if all checks pass. Otherwise report each failing field once by its exact id and reason code. For each rejection on the first pass, suggest a minimal corrected text in the requested language and its numbered source. If no supported correction exists, omit text and set source to null. Every proposed edit requires a non-null source. Use id -1 for an issue outside editable fields. Input: '+serialize();
+      const verdict=await call(retryIds?'quality_editor_recheck':'quality_editor_check',prompt,bounded.check);
       if(verdict==null)return 'check_unavailable';
       const issues=verdict.issues===undefined?[]:verdict.issues;
       if(typeof verdict.approved!=='boolean'||!Array.isArray(issues)||issues.length>fields.length+1)return 'invalid_verdict';
