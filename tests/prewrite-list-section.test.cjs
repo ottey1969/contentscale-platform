@@ -507,3 +507,37 @@ test('contradictory approval and issue cannot publish a rejected item',async()=>
    async()=>({approved:[1],issues:[{point_id:1,sentence:1,rule:'contradiction'}]}));
  assert.equal(review.items.length,0);
 });
+
+test('effect repairs use original leads and independently review an action heading',async()=>{
+ const url='https://example.org',evidence='De pagina heeft een duidelijke titel en goed leesbare tekst.';
+ const point='Een duidelijke titel verdubbelt het bezoek.';
+ const options={publication:true,semanticHeadings:true,keyword:'titel',pages:[{url,text:evidence}],
+   points:[{point,sources:[{label:'A',excerpt:'Begin met de titel.'}]}],
+   feedback:[{point_id:1,rule:'unsupported_effect',sentence:1,claim:'Meer lezers bezoeken de pagina.'}]};
+ const prompt=L.prompt({...options,retryIds:[1]});
+ assert.ok(!prompt.includes(point));
+ assert.ok(prompt.includes('Begin met de titel.'));
+ const row={point_id:1,heading:'Bereik meer bezoekers',alternative:'Controleer de duidelijke titel',sentences:['Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'].map(text=>({text,evidence,source_url:url}))};
+ const judge=async input=>{
+   assert.ok(input.includes(row.alternative));
+   assert.ok(input.includes(point));
+   return {approved:[],alternative_approved:[1]};
+ };
+ const result=await L.review({items:[row]},options,judge,[1]);
+ assert.equal(L.verify(result,options).items[0].heading,row.alternative);
+ for(const verdict of [{approved:[]},{approved:[1],alternative_approved:[1]},
+   {approved:[],alternative_approved:[1],issues:[{point_id:1,sentence:2,rule:'unsupported_effect'}]}]){
+   assert.equal((await L.review({items:[row]},options,async()=>verdict,[1])).items.length,0);
+ }
+});
+
+test('a rejected effect cannot move between a sentence and a heading in any language',async()=>{
+ const evidence='Check the soil moisture before watering plants. Water the soil at the base of each plant.';
+ const url='https://example.org/garden';
+ const options={publication:true,semanticHeadings:true,points:[{point:'Watering plants'}],pages:[{url,text:evidence}],
+   feedback:[{point_id:1,rule:'unsupported_effect',claim:'Guarantee stronger plants.'}]};
+ const row={point_id:1,heading:'Guarantee stronger plants',sentences:['Check soil moisture before watering your plants.', 'Water each plant at its base.'].map(text=>({text,evidence,source_url:url}))};
+ const result=await L.review({items:[row]},options,async()=>({approved:[1]}),[1]);
+ assert.equal(result.items.length,0);
+ assert.equal(result.failures[0].rule,'unsupported_effect');
+});
