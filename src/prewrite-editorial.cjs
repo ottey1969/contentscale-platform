@@ -27,11 +27,13 @@ function collect(b) {
   return {fields,targets};
 }
 
-async function finish(b,language,pages,call,used=[],trace=[]) {
+async function finish(b,language,pages,call,used=[],trace=[],prior=[]) {
   b.editorial_status='review_needed';
   try {
     const {competitorUrl,anonymize}=writerFilter(b);
     const {fields,targets}=collect(b);
+    const editable=prior.length ? fields.filter(f=>prior.some(issue=>issue.kind===f.kind &&
+      issue.number===fields.slice(0,f.id+1).filter(x=>x.kind===f.kind).length)).map(f=>f.id) : null;
     const evidence=[];
     const selected=array(pages).filter(p=>p?.text && /^https:\/\//i.test(p.url) && !competitorUrl(p.url))
       .sort((a,b)=>Number(isOfficial(b.url))-Number(isOfficial(a.url))).slice(0,12);
@@ -77,7 +79,7 @@ async function finish(b,language,pages,call,used=[],trace=[]) {
     const issueSchema=bounded.check.properties.issues.items;
     issueSchema.required.push('source');
     Object.assign(issueSchema.properties.source,bounds,{nullable:true});
-    const sourceRule=' Use only evidence.source IDs 1 through '+evidence.length+' for source. Never use field IDs or rival ranks as references.';
+    const sourceRule=(editable?' Only edit these previously rejected field IDs: '+JSON.stringify(editable)+'. All others are locked.':'')+' Use only evidence.source IDs 1 through '+evidence.length+' for source. Never use field IDs or rival ranks as references.';
     const draft=await call('quality_editor',rules+sourceRule+' Rewrite only fields needing improvement in the requested language. Keep each correction concise and supported by one passage. Return JSON {"edits":[{"id":0,"text":"replacement","source":1}]}. Use an empty array if no safe edit is needed. Input: '+input,bounded.editor);
     if(draft==null)return 'editor_unavailable';
     if(!Array.isArray(draft.edits)||draft.edits.length>fields.length)return 'invalid_proposal';
@@ -106,6 +108,7 @@ async function finish(b,language,pages,call,used=[],trace=[]) {
     const proposed=new Set();
     let blocked;
     for(const edit of draft.edits){
+      if(editable && !editable.includes(edit?.id))continue;
       if(proposed.has(edit?.id))return 'invalid_field';
       proposed.add(edit?.id);
       const issue=applyEdits([edit]);
@@ -147,6 +150,7 @@ async function finish(b,language,pages,call,used=[],trace=[]) {
         trace.push({kind,number,reason,attempt});
       }
       if(retryIds||issues.some(x=>x.id===-1||!x.text||x.text===fields[x.id].text))return 'rejected';
+      if(editable && issues.some(x=>!editable.includes(x.id)))return 'rejected';
       const problem=applyEdits(issues);
       if(problem)return problem;
       retryIds=[...failed];
