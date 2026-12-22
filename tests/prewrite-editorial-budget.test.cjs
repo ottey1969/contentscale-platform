@@ -96,3 +96,37 @@ test('list verdict can finish when drafting crossed the soft input reserve',()=>
   usage.calls.pop();
   assert.ok(check('list_section'),'reserve output for the verdict as well');
 });
+
+test('failed extraction can recover and still compare answers after optional polish is deferred',()=>{
+ const {usage,check}=setup(5);
+ usage.input_tokens=74000;
+ assert.ok(check('brief_review'));
+ assert.equal(check('evidence_quality_recovery'),'');
+ usage.calls.push({});usage.input_tokens+=11000;
+ assert.equal(check('prewrite_evidence'),'');
+ usage.input_tokens=120000;
+ assert.equal(check('prewrite_evidence'),'max_input_tokens');
+ assert.equal(check('evidence_quality_recovery'),'max_input_tokens');
+ assert.ok(setup(7).check('evidence_quality_recovery'));
+ assert.ok(setup(6).check('prewrite_evidence_retry'));
+});
+test('a recovered FREE brief can still draft and verify its list within the ten-call limit',()=>{
+ const {usage,check}=setup(5);
+ usage.input_tokens=74000;
+ for(const [label,tokens] of [['evidence_quality_recovery',11000],['prewrite_evidence',10000]]){
+   assert.equal(check(label),'',label);
+   usage.calls.push({label});
+   usage.input_tokens+=tokens;
+
+ }
+ assert.ok(check('list_section'),'four slots must remain to start a checked list and editorial pair');
+ const shorter=setup(6);
+ shorter.usage.input_tokens=91000;
+ assert.equal(shorter.check('list_section'),'');
+ shorter.usage.calls.push({});
+ shorter.usage.input_tokens+=7000;
+ assert.equal(shorter.check('list_review'),'');
+ shorter.usage.input_tokens=120000;
+ assert.equal(shorter.check('list_review'),'max_input_tokens');
+ assert.equal(shorter.check('evidence_quality_pass1'),'max_input_tokens');
+});
