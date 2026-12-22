@@ -62438,11 +62438,12 @@ Return ONLY valid JSON, no markdown, no preamble.
     const _pwbOptionalGeminiCall=function(label){return /(?:_json_repair$|^quality_|^list_(section|review|retry)$|^evidence_quality_expert_pass2$)/.test(String(label||''));};
     const _pwbBudgetReason=function(label){
       const free=!!publicBrief && !publicBrief.growthContext;
-      const extra=/^(?:opening_evidence|plain_opening|brief_review|paa_answers_fill|paa_answers_retry|prewrite_evidence|ai_merge_text|evidence_quality_recovery)$/;
+      const extra=/^(?:opening_evidence|plain_opening|brief_review|paa_answers_fill|paa_answers_retry|prewrite_evidence(?:_retry)?|ai_merge_text|evidence_quality_(?:pass1|recovery))$/;
       if(!_pwbOptionalGeminiCall(label) && !(free && extra.test(label)))return '';
       if(_pwbUsage.calls.length>=_pwbBudget.max_calls)return 'max_calls';
       if(_pwbUsage.input_tokens>=_pwbBudget.max_input_tokens)return 'max_input_tokens';
       if(_pwbUsage.billable_output_tokens>=_pwbBudget.max_billable_output_tokens)return 'max_billable_output_tokens';
+      if(free && label==='evidence_quality_pass1')return _pwbBudget.max_billable_output_tokens-_pwbUsage.billable_output_tokens<4600?'max_billable_output_tokens':'';
       if(!free || label==='quality_editor_check' || label==='quality_editor_recheck')return '';
 
       // Prioritize the initial editorial pair, with a spare recheck slot before list generation.
@@ -62457,6 +62458,8 @@ Return ONLY valid JSON, no markdown, no preamble.
       // mandatory and runs after opening polish but before brief review.
       const beforeEvidence=/^(?:opening_evidence|plain_opening|quality_)|_json_repair$/.test(label);
       const needed={
+        evidence_quality_recovery:4, // retry, answer comparison and editorial pair
+        prewrite_evidence_retry:5, // preserve a checked list and the editorial pair
         prewrite_evidence:3, // permit evidence collection even if the list won't fit
         ai_merge_text:6,
         list_section:4,
@@ -62468,10 +62471,12 @@ Return ONLY valid JSON, no markdown, no preamble.
       // Soft input estimate for two prompts of up to 95k characters each.
       // The provider only reports actual usage after a call. Recheck it every time.
       const inputReserve=Math.min(48000,Math.floor(_pwbBudget.max_input_tokens*0.4));
-      // Allow the already-started list to spend one quarter of the soft reserve.
-      // Hard limits, remaining call slots and both editorial outputs still apply.
-      const reserve=label==='list_review'?Math.ceil(inputReserve*0.75):inputReserve;
-      const nextOutput={prewrite_evidence:6000,list_section:8192+1024,list_retry:8192+1024,list_review:1024}[label] || 1;
+      // A failed extraction blocks the entire brief. Reserve fewer input tokens
+      // for optional editorial polish when recovering or comparing all answers.
+      const reserve=Math.ceil(inputReserve*({
+        evidence_quality_recovery:0.5,prewrite_evidence:0.25,prewrite_evidence_retry:0.5,list_section:0.5,list_review:0.25
+      }[label] ?? 1));
+      const nextOutput={evidence_quality_recovery:4600+6000,prewrite_evidence_retry:6000+8192+1024,prewrite_evidence:6000,list_section:8192+1024,list_retry:8192+1024,list_review:1024}[label] || 1;
       if(_pwbBudget.max_input_tokens-_pwbUsage.input_tokens<=reserve ||
           outputLeft<editorialOutput+nextOutput)return 'editorial_reserve';
       return '';
@@ -63307,12 +63312,16 @@ ${sourceText}`;
       try{
         const _evidenceLabel='evidence_quality_'+label,_evidenceSkip=_pwbSkipForBudget(_evidenceLabel);
         if(_evidenceSkip)return {ok:false,obj:{statistics:[],expert_quotes:[],expert_insights:[]},error:'optional evidence call skipped by Prewrite cost guard ('+_evidenceSkip+')'};
-        const _evidencePrompt=_langPrefix(language)+prompt,_evidenceStarted=Date.now();
+        const extractor=publicBrief && !publicBrief.growthContext ? require('./prewrite-source-extraction.cjs') : null;
+        const structured=extractor?.request(corpus,label,keyword,_pwbPer);
+        const _evidencePrompt=_langPrefix(language)+(structured?.prompt||prompt),_evidenceStarted=Date.now();
         const body={contents:[{parts:[{text:_evidencePrompt}]}],generationConfig:{temperature:0.03,maxOutputTokens:4600,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}};
+        if(structured)body.generationConfig.responseSchema=structured.schema;
         _pwbUsage.attempted_calls+=1;
         const rr=await callGeminiWithFallback(geminiKey,body,_pwbBriefPrimary,_pwbBriefFallback,1,false);
         if(!rr||!rr.ok)return {ok:false,obj:{statistics:[],expert_quotes:[],expert_insights:[]},error:String(rr&&rr.errorMessage||'evidence model call failed')};
         _pwbRecordUsage(_evidenceLabel,rr.modelUsed||_pwbBriefPrimary,rr.data,{prompt_chars:_evidencePrompt.length,max_output_tokens:4600,elapsed_ms:Date.now()-_evidenceStarted});
+        if(extractor)return extractor.decode(rr.data?.candidates?.[0],corpus);
         const c=rr.data&&rr.data.candidates&&rr.data.candidates[0]||{},raw=(c.content&&c.content.parts||[]).map(function(x){return x&&x.text||'';}).join('');const obj=_pwbParseJson(raw);
         return obj&&Array.isArray(obj.statistics)&&Array.isArray(obj.expert_quotes)&&Array.isArray(obj.expert_insights)?{ok:true,obj:obj,error:''}:{ok:false,obj:{statistics:[],expert_quotes:[],expert_insights:[]},error:'invalid evidence JSON'};
       }catch(e){return {ok:false,obj:{statistics:[],expert_quotes:[],expert_insights:[]},error:String(e&&e.message||e)};}
@@ -63980,18 +63989,41 @@ ${sourceText}`;
       // Owner 2026-12-18: the evidence comes from one small call of its own (src/prewrite-evidence-call.cjs); as extra keys of
       // the full brief the model returned none. Its passages are checked below against the same captured text.
       let _ev={},_evCall='skipped';
-      if(geminiKey&&!_pwbSkipForBudget('prewrite_evidence')){
-        const _evMod=require('./prewrite-evidence-call.cjs');
-        const _evPrompt=_evMod.buildPrompt({keyword,language,outline:_sbOutline,directAnswer:brief.opening_passage&&brief.opening_passage.direct_answer,top10,scrapes:compScrapes,observations:_pwbAiResearch?.observations});
-        const _evBody={contents:[{parts:[{text:_langPrefix(language)+_evPrompt}]}],generationConfig:{temperature:0.1,maxOutputTokens:6000,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}};
-        try{
-          const _t0=Date.now(),_er=await callGeminiWithFallback(geminiKey,_evBody,GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
-          if(_er&&_er.ok){
-            _pwbRecordUsage('prewrite_evidence',_er.modelUsed||GEMINI_MODEL,_er.data,{prompt_chars:_evPrompt.length,max_output_tokens:6000,elapsed_ms:Date.now()-_t0});
-            const _raw=((_er.data.candidates||[])[0]&&((_er.data.candidates[0].content||{}).parts||[]).map(x=>x&&x.text||'').join(''))||'';
-            _ev=_evMod.parse(extractJsonFromText(_raw));_evCall='answered';
-          }else{_evCall='failed';console.warn('[prewrite-brief] evidence call failed:',String(_er&&(_er.errorMessage||_er.status)||'').slice(0,200));}
-        }catch(_ee){_evCall='failed';console.warn('[prewrite-brief] evidence call failed:',String(_ee&&_ee.message||_ee).slice(0,200));}
+      const freeComparison=!!publicBrief && !publicBrief.growthContext;
+      const skipComparison=geminiKey?_pwbSkipForBudget('prewrite_evidence'):'unavailable';
+      if(!skipComparison){
+        const evMod=require('./prewrite-evidence-call.cjs');
+        for(let attempt=0;attempt<=(freeComparison?1:0);attempt++){
+          if(attempt && _pwbSkipForBudget('prewrite_evidence_retry'))break;
+          // Leave room for later stages. Limit competitor text first, never the five answers.
+          const headroom=_pwbBudget.max_input_tokens-_pwbUsage.input_tokens;
+          const maxChars=freeComparison?Math.min(attempt?60000:Infinity,Math.max(headroom*0.4,headroom-36000)*3):Infinity;
+          const prompt=evMod.buildPrompt({keyword,language,outline:_sbOutline,directAnswer:brief.opening_passage?.direct_answer,
+            top10,scrapes:compScrapes,observations:_pwbAiResearch?.observations,maxChars,retry:!!attempt});
+          const input=_langPrefix(language)+prompt;
+          if(freeComparison && input.length>headroom*3){
+            _evCall='insufficient_capacity';
+            break;
+          }
+          const body={contents:[{parts:[{text:input}]}],generationConfig:{temperature:0.1,maxOutputTokens:6000,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}};
+          try{
+            const start=Date.now();
+            const response=await callGeminiWithFallback(geminiKey,body,GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
+            if(!response?.ok){_evCall='failed';break;}
+            const metrics={prompt_chars:input.length,max_output_tokens:6000,elapsed_ms:Date.now()-start};
+            if(attempt)_pwbRecordUsage('prewrite_evidence_retry',response.modelUsed||GEMINI_MODEL,response.data,metrics);
+            else _pwbRecordUsage('prewrite_evidence',response.modelUsed||GEMINI_MODEL,response.data,metrics);
+            const candidate=response.data?.candidates?.[0];
+            const raw=(candidate?.content?.parts||[]).filter(x=>!x?.thought).map(x=>x?.text||'').join('');
+            if(freeComparison){
+              const parsed=evMod.complete(raw,candidate?.finishReason);
+              if(!parsed){_evCall='invalid_output';continue;}
+              _ev=parsed;
+            }else _ev=evMod.parse(extractJsonFromText(raw));
+            _evCall='answered';
+            break;
+          }catch{_evCall='failed';break;}
+        }
       }
       const _evSections=_ev.section_basis||proposedSections,_evOpportunities=_ev.opportunities||proposedOpportunities,_evMerge=_ev.ai_answer_merge||proposedMerge;
       brief.section_basis=sectionGuide.resolveSections(_evSections,_sbOutline,top10,compScrapes,_pwbAiResearch?.observations);
@@ -64086,7 +64118,7 @@ ${sourceText}`;
       // told apart from a model that quoted nothing.
       const _erQuoted=list=>(Array.isArray(list)?list:[]).reduce((n,x)=>n+(Array.isArray(x?.sources)?x.sources.length:0),0);
       brief.evidence_review={
-        call:_evCall,
+        call:_evCall,...(freeComparison && skipComparison ? {unavailable:skipComparison==='unavailable'?'provider':'capacity'} : {}),
         sections:{proposed:Array.isArray(_evSections)?_evSections.length:0,quoted:_erQuoted(_evSections),found:_erQuoted(brief.section_basis)},
         opportunities:{proposed:Array.isArray(_evOpportunities)?_evOpportunities.length:0,quoted:_erQuoted(_evOpportunities),found:_erQuoted(brief.opportunities)},
         ai_points:{proposed:Array.isArray(_evMerge?.points)?_evMerge.points.length:0,quoted:_erQuoted(_evMerge?.points),found:_erQuoted(brief.ai_answer_merge?.points)}
@@ -64158,6 +64190,8 @@ ${sourceText}`;
         editorial_reason:brief.editorial_status==='review_needed' ? failure||reason||'internal' : null
       });
     }
+    // Failed readiness skips the editor. Preserve the actual skip reason privately too.
+    if(publicBrief && !publicBrief.growthContext)Object.assign(brief.generation_usage,_pwbUsageSnapshot());
     delete brief.click_review;
     if(clickReview) brief.click_review=clickReview.report(_schemaTarget?.url,brief);
     if(!brief.ai_quality_check.ready_for_generation){
