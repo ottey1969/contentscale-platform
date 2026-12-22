@@ -69,7 +69,7 @@ function createReview(performance=null){
       const sc=reads[selected.findIndex(x=>x.url===p.url && Number(x.rank)===Number(p.rank))];
       const html=sc?.status===200 && !sc.truncated?extract(sc.fullHtml):null;
       const domain=host(p.url);
-      if(html)bodies.set(Number(p.rank),plain(sc.text,1500));
+      if(html)bodies.set(Number(p.rank),plain(sc.text,Number(p.rank)<=3?24000:6000));
       return {rank:Number(p.rank),domain,own:sameSite(p.url,origin),
         title:plain(p.title),snippet:plain(p.snippet,650),html,readable:!!html && plain(sc.text).length>=250};
     });
@@ -89,7 +89,7 @@ function createReview(performance=null){
       JSON.stringify({own:source||null,results:rows.map(r=>({rank:r.rank,own:r.own,shownTitle:r.title,snippet:r.snippet,
         htmlTitle:r.html?.title,metaDescription:r.html?.description,h1:r.rank<=3?r.html?.h1:undefined,headings:r.rank<=3?r.html?.headings:undefined}))})+
       '\nStart with our verified page or proposed outline for new content. Never attribute a proposed section to a live page. '+
-      'For #1, #2 and #3 separately compare observed H1, HTML title, description and opening. For readable rivals group equivalent reader questions by meaning across ranks. In top10_gap name common topics and useful single-rank details by rank, plus unresolved questions. In what_they_have capture relevant subtopics even when already well explained. Compare against verified own text only, mark unknown when unavailable. Preserve strong own answers and unique evidence. '+
+      'For #1, #2 and #3 separately compare observed H1, HTML title, description, opening and direct answer. Distinguish the displayed snippet from the actual description. Improve each independently in original wording. Map each shared reader question to a specific answer and a useful example or decision criterion. A matching heading alone is insufficient. For readable rivals group equivalent reader questions by meaning across ranks. In top10_gap name common topics and useful single-rank details by rank, plus unresolved questions. In what_they_have capture relevant subtopics even when already well explained. Compare against verified own text only, mark unknown when unavailable. Preserve strong own answers and unique evidence. '+
       'Cover the union of relevant, supported topics in original words and order in must_have_h2s and page_blueprint.cover. Deepen thin explanations with a worked example, decision criterion or exception when supported. Put missing evidence to collect in action_plan. Never add length for its own sake. Align H1, metadata, direct answer and AI answer with the actual benefit delivered. '+
       'Compare against actual organic #1 first if relevant, then each supplied rank. Keep rank numbers. A snippet is not the page description. '+
       'For competitor_table or competitor_insights use BODY evidence only. In what_they_have paraphrase a concrete detail from that rank and identify the relevant section. In the_gap state which reader decision remains unresolved in the excerpt and compare it with our own plan. Never claim absence across a whole page from an excerpt or snippet. In what_to_add use one compact string with short localized labels for What, Why, Where and When. Name one concrete addition, the decision it helps, the exact proposed heading and the situation in which it matters. Specify what to verify before publication. No generic requests for longer or more exhaustive lists. If there is no supported content gap leave the addition empty. '+

@@ -19,7 +19,7 @@ function nativeInsufficient(direct,{minChars=400}={}){
  if(!direct)return true;
  const {isBotCheck}=require('./gsc-report/site-audit.cjs');
  if(isBotCheck(direct.html))return false;
- return Number(direct.status)>=500||visibleChars(direct.html)<minChars;
+ return Number(direct.status)>=500||visibleChars(String(direct.html||'').replace(/<(nav|header|footer|aside)\b[^>]*>[\s\S]*?<\/\1>/gi,' '))<minChars;
 }
 function enabled(env=process.env){
  return env.FREE_GROWTH_FIRECRAWL_ENABLED==='true'&&!!String(env.FIRECRAWL_API_KEY||'').trim();
@@ -136,20 +136,30 @@ function createFallbackReader({env=process.env,original=fetchPublicGrowthHtml,fe
  const key=String(env.FIRECRAWL_API_KEY||'').trim();
  const on=!!key&&env.PREWRITE_FIRECRAWL_FALLBACK!=='false';
  const stats={enabled:on,attempted:0,used:0,reasons:[]};
+ // URL-level diagnostics are private, never serialized into the public link report.
+ Object.defineProperty(stats,'pages',{value:[]});
  const reader=async(raw,options=RESEARCH_FETCH)=>{
+  const entry={url:raw,method:'native'};
+  stats.pages.push(entry);
   let direct=null,failure=null;
   try{direct=await original(raw,options)}
   catch(e){if(NOT_FOR_FIRECRAWL.test(String(e?.code||'')))throw e;failure=e}
+  entry.status=direct?.status||0;
+  if([401,403,406,429].includes(entry.status)||require('./gsc-report/site-audit.cjs').isBotCheck(direct?.html||'')){
+   entry.method='refused';return direct;
+  }
   if(direct&&!nativeInsufficient(direct,{minChars}))return direct;
+  entry.reason=failure?String(failure.code||failure.name||"ERROR").slice(0,40):direct.status>=500?"HTTP_"+direct.status:"THIN_TEXT";
   if(!on||stats.attempted>=maxPages){if(direct)return direct;throw failure}
   stats.attempted++;
-  stats.reasons.push(failure?String(failure.code||failure.name||'ERROR').slice(0,40):direct.status>=500?'HTTP_'+direct.status:'THIN_TEXT');
+  stats.reasons.push(entry.reason);
   const inner=createFreeGrowthFirecrawlReader({env:{...env,FREE_GROWTH_FIRECRAWL_ENABLED:'true',FIRECRAWL_API_KEY:key},
    original:async()=>{if(direct)return direct;throw failure},fetchImpl,lookup,module:typeof module==='function'?module():module,maxPages:1,
    insufficient:()=>true,
    ...(manager?{manager}:{})});
+  entry.method='fallback_failed';
   const page=await inner.reader(raw,options);
-  if(inner.stats.used)stats.used++;
+  if(inner.stats.used){stats.used++;entry.method='firecrawl';}
   return page;
  };
  reader.stats=stats;
