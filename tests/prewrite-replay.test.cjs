@@ -146,3 +146,22 @@ test('legacy replay narrows a rejected effect once and rechecks the correction w
  assert.deepEqual(result.list_section.checked.missing,[]);
  assert.ok(!JSON.stringify(result).includes('meer bezoekers'));
 });
+
+test('saved effect rejection survives a different issue on the next draft',async()=>{
+ const url='https://example.org/info',evidence='De pagina heeft een duidelijke titel en goed leesbare tekst.';
+ const row={point_id:1,heading:'Controleer de duidelijke titel',alternative:'Geef een duidelijke titel',sentences:['Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'].map(text=>({text,evidence,source_url:url}))};
+ const point='Een duidelijke titel verdubbelt het bezoek.';
+ const snapshot={points:[{point,sources:[{excerpt:'Begin met de titel.'}]}],pages:[{url,text:evidence}],citations:[],
+   listFeedback:[{point_id:1,sentence:0,rule:'unsupported_effect',claim:'Verdubbel het bezoek'}]};
+ const b={editorial_status:'checked',list_section:{items:[],checked:{missing:[1],kept:0}},generation_usage:{snapshot}};
+ const prompts=[];let reviews=0;
+ const result=await require('../src/prewrite-replay.cjs').rewrite(b,{language:'nl',keyword:'titel',ask:async(label,input)=>{
+   if(label==='list_retry'){prompts.push(input);return {items:[row]};}
+   return ++reviews===1?{approved:[],issues:[{point_id:1,sentence:2,rule:'vague_action'}]}:{approved:[],alternative_approved:[1]};
+ }});
+ assert.equal(prompts.length,2);
+ for(const prompt of prompts){assert.ok(!prompt.includes(point));assert.match(prompt,/unsupported_effect/);}
+ assert.deepEqual(result.list_section.checked.missing,[]);
+ assert.equal(result.list_section.items[0].heading,row.alternative);
+ assert.deepEqual(result.generation_usage.snapshot.listFeedback,[]);
+});
