@@ -161,3 +161,10 @@ test('only authenticated owner sees a fixed editorial diagnosis on a private rep
   assert.match(owner.editorial_note,/interne limiet/);
   assert.doesNotMatch(JSON.stringify(owner),/PRIVATE|generation_usage/);
 });
+
+test('owner sees incomplete lists on research and website briefs',async()=>{
+ const a=express();
+ registerFreePrewrite(a,{query:async()=>({rows:ROWS.slice(1).map(row=>({...row,list_check:{missing:[1,3]}}))})});
+ const {body}=await request(a).get('/api/free-pre-write/owner/briefs').set('Cookie',cookie()).expect(200);
+ assert.deepEqual(body.briefs.map(row=>row.state),['not-passed','not-passed']);
+});

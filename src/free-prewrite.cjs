@@ -181,6 +181,7 @@ const notPassedTexts = {
 };
 // The readiness checks of the generator, in plain words.
 const qualityNames = {
+  list_section: ['complete list of verified points', 'volledige lijst met gecontroleerde punten', 'lista completa de puntos verificados'],
   official_sources: ['at least 2 official sources (government, standards body, official documentation)', 'minstens 2 officiële bronnen (overheid, norminstantie, officiële documentatie)', 'al menos 2 fuentes oficiales (administración, organismo de normalización, documentación oficial)'],
   evidence: ['verified evidence', 'gecontroleerd bewijs', 'pruebas verificadas'], evidence_quality: ['quality of the evidence', 'kwaliteit van het bewijs', 'calidad de las pruebas'],
   evidence_research: ['the evidence research', 'het bewijsonderzoek', 'la investigación de pruebas'],
@@ -457,6 +458,8 @@ function researchQuestions(row) {
 function ownerStatus(row) {
   if(researchQuestions(row)?.ready_for_generation)return ['done','Done'];
   if (row.status === 'generating') return ['running', 'Running'];
+  if (row.status === 'open' && (row.list_check?.missing?.length || row.list_check?.issue==='unavailable'))
+    return ['not-passed', 'Made – not passed'];
   if (row.status === 'open') return row.public_site ? ['ready', 'Ready to approve'] : ['done', 'Done'];
   if (row.status === 'approved') return ['approved', 'Approved'];
   if (row.status === 'published') return ['published', 'Published'];
@@ -583,7 +586,8 @@ function view(row, strip) {
   let target, instructions, growth_url;
   const revised=researchQuestions(row);
   if(revised)brief.ai_quality_check=revised;
-  let quality = row.status === 'failed' ? notPassed(brief) : null;
+  if(row.status==='open')require('./prewrite-replay.cjs').finalize(brief);
+  let quality = row.status === 'failed' || brief.ai_quality_check?.list_section===false ? notPassed(brief) : null;
   if (!row.public_site) {
     // Research only: readable whenever a brief was made (open, or made but not passed); otherwise the failure is shown.
     const made = ['open', 'approved', 'published'].includes(row.status) || quality || revised?.ready_for_generation;
@@ -762,6 +766,8 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
     // Research only has no website: nothing to approve, publish or verify there.
     if (!row.public_site) return { error: 'Research only', code: 409 };
     // A brief that was made but did not pass may be read (its editor brief), never approved, saved or published.
+    if(req.method!=='GET' && row.status==='open' && require('./prewrite-replay.cjs').incomplete(row.brief_json))
+      return { error: 'Incomplete list', code: 409 };
     const readable = req.method === 'GET' && row.status === 'failed' && notPassed(row.brief_json);
     if (!['open', 'approved', 'published'].includes(row.status) && !readable) return { error: 'Brief unavailable', code: 409 };
     const historyRead = req.method === 'GET' && req.path === API + '/implementation-report' && ownerSessionValid(req);
@@ -992,6 +998,7 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
   });
   async function ownerBriefs() {
     const { rows } = await pool.query(`SELECT id,created_at,keyword,language,region,public_site,status,published_url,
+      CASE WHEN status='open' THEN brief_json#>'{list_section,checked}' END AS list_check,
       CASE WHEN status='failed' THEN brief_json->'ai_quality_check' END AS ai_quality_check,
       CASE WHEN status='failed' THEN brief_json->'customer_question' END AS customer_question,
       CASE WHEN status='failed' THEN brief_json#>>'{prewrite_ai_answer_research,ai_question,text}' END AS ai_question_text,
@@ -1194,7 +1201,7 @@ async function metadataForWordPressPreview(pool, key, url) {
   if (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key)) return null;
   const {rows:[row]} = await pool.query(`SELECT id,status,public_site,brief_json
     FROM prewrite_briefs WHERE client_id IS NULL AND public_access_hash=$1`,[hash(key)]);
-  if (!row || !['open','approved'].includes(row.status) || !row.brief_json || notPassed(row.brief_json)) return null;
+  if (!row || !['open','approved'].includes(row.status) || !row.brief_json || require('./prewrite-replay.cjs').incomplete(row.brief_json) || notPassed(row.brief_json)) return null;
   let target;
   try { target = resolveTarget(row.brief_json,row.public_site); } catch { return null; }
   if (target.mode === 'CREATE' || target.url !== url) return null;

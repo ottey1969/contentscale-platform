@@ -64233,6 +64233,7 @@ ${sourceText}`;
           own:_pwbOwnPages.map(({url,text})=>({url,text})),
           reads:_pwbFallbackReader.stats.pages
         };
+        require("./prewrite-replay.cjs").finalize(brief);
       }
       const saved = await pool.query(`UPDATE prewrite_briefs SET brief_json=$2, working_title=$3,
         competitors_scraped=$4,status='open' WHERE id=$1 AND client_id IS NULL
