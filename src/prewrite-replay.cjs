@@ -35,15 +35,23 @@ async function rewrite(previous,{ask,language,keyword,readiness,usage={}}){
  b.generation_usage={...usage,snapshot:s,editorial_issues:trace};
  if(missing.length && s.pages.length){
    const options={publication:true,semanticHeadings:true,pages:s.pages,points:s.points,keyword};
-   const draft=await ask('list_retry',list.prompt({...options,keyword,language,retryIds:missing}),list.draftSchema);
+   const draft=await ask('list_retry',list.prompt({...options,keyword,language,retryIds:missing,feedback:s.listFeedback}),list.draftSchema);
    if(!draft){
      old.checked.gaps=Object.fromEntries(missing.map(id=>[id,'review_unavailable']));
      old.checked.reason='review_unavailable';
      delete old.checked.failures;
    }else{
-     const review=await list.review(draft,options,p=>ask('list_review',p,list.reviewSchema),missing);
+     const judge=p=>ask('list_review',p,list.reviewSchema);
+     const review=await list.review(draft,options,judge,missing);
+     // Reserve the remaining calls for editorial review when it is pending.
+     if(review.feedback?.length && b.editorial_status!=='review_needed'){
+       for(const id of Object.keys(review.gaps))if(!missing.includes(Number(id)))delete review.gaps[id];
+       await list.retryMissing(review,options,judge,(retryIds,locked,feedback)=>
+         ask('list_retry',list.prompt({...options,language,retryIds,locked,feedback}),list.draftSchema));
+     }
      review.items=review.items.filter(row=>missing.includes(row.point_id));
      const added=list.verify(review,options);
+     s.listFeedback=review.feedback||[];
      old.checked.gaps=Object.fromEntries(missing.map(id=>[id,
        review.gaps[id] || 'validation']));
      old.checked.reason=review.reason;

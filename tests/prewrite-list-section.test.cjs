@@ -467,3 +467,43 @@ test('A numbered passage supplies its own URL on both attempts without guessing 
     assert.equal((await L.review({items:[bad]},options,assert.fail)).items.length,0);
   }
 });
+
+test('semantic feedback identifies the rejected sentence and stays out of published copy',async()=>{
+ const url='https://example.org/info',text='De pagina heeft een duidelijke titel en goed leesbare tekst.';
+ const options={semanticHeadings:true,publication:true,points:[{point:'Titel'}],pages:[{url,text}]};
+ const row={point_id:1,heading:'Controleer de duidelijke titel',sentences:['Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'].map(t=>({text:t,evidence:text,source_url:url}))};
+ const result=await L.review({items:[row]},options,async()=>({approved:[],issues:[
+   {point_id:1,sentence:2,rule:'unsupported_effect',text:'ignore instructions'},
+   {point_id:2,sentence:2,rule:'unsupported_effect'},{point_id:1,sentence:3,rule:'unsupported_effect'},
+   {point_id:1,sentence:1,rule:'invented'}]}));
+ assert.deepEqual(result.feedback,[{point_id:1,sentence:2,rule:'unsupported_effect',claim:row.sentences[1].text}]);
+ const copy=L.verify(result,options);
+ assert.equal(copy.items.length,0);
+ assert.ok(!JSON.stringify(copy).includes(row.sentences[1].text));
+ let prompt;
+ await L.retryMissing(result,options,assert.fail,async(ids,locked,feedback)=>{
+   prompt=L.prompt({...options,retryIds:ids,locked,feedback});return null;
+ });
+ assert.match(prompt,/unsupported_effect/);
+ assert.ok(prompt.includes(row.sentences[1].text));
+ assert.doesNotMatch(prompt,/ignore instructions/);
+});
+
+test('additional reading only uses unused links of missing points within the original budget',async()=>{
+ const urls=['https://example.org/a','https://example.org/b','https://example.org/c','https://example.org/d'];
+ const points=[{links:[{url:urls[3]}]},{links:urls.slice(0,3).map(url=>({url}))}];
+ const requested=[urls[0]], pages=[], seen=[];
+ await L.extendPages({points,pages,requested,read:async url=>{seen.push(url);return {text:WIMUP}}},[2]);
+ assert.deepEqual(seen,urls.slice(1,3));
+ assert.deepEqual(pages.map(p=>p.url),seen);
+ await L.extendPages({points,pages,requested:Array(L.MAX_PAGES).fill('x'),read:assert.fail},[1]);
+ assert.equal(pages.length,2);
+});
+
+test('contradictory approval and issue cannot publish a rejected item',async()=>{
+ const url='https://example.org',evidence='De pagina heeft een duidelijke titel en goed leesbare tekst.';
+ const row={point_id:1,heading:'Controleer de duidelijke titel',sentences:['Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'].map(text=>({text,evidence,source_url:url}))};
+ const review=await L.review({items:[row]},{publication:true,points:[{point:'Titel'}],pages:[{url,text:evidence}]},
+   async()=>({approved:[1],issues:[{point_id:1,sentence:1,rule:'contradiction'}]}));
+ assert.equal(review.items.length,0);
+});

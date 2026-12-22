@@ -63983,7 +63983,7 @@ ${sourceText}`;
       }
     }
     if(publicBrief && !publicBrief.growthContext)brief.coverage_version=2;
-    let editorialPages=[], editorialCitations=[], snapshotPoints=[];
+    let editorialPages=[], editorialCitations=[], snapshotPoints=[], listFeedback=[];
     if(sectionGuide){
       const _sbOutline=Array.isArray(brief.definitive_outline)&&brief.definitive_outline.length?brief.definitive_outline:(brief.page_blueprint||[]);
       // Owner 2026-12-18: the evidence comes from one small call of its own (src/prewrite-evidence-call.cjs); as extra keys of
@@ -64060,8 +64060,8 @@ ${sourceText}`;
           editorialPages=_lsPages;
           if(_lsPages.length && !skipList){
             _lsStage='generation';
-            const generate=async (label,retryIds,locked)=>{
-              const prompt=_langPrefix(language)+_lsMod.prompt({keyword,language,points:_lsPoints,pages:_lsPages,retryIds,locked});
+            const generate=async (label,retryIds,locked,feedback)=>{
+              const prompt=_langPrefix(language)+_lsMod.prompt({keyword,language,points:_lsPoints,pages:_lsPages,retryIds,locked,feedback});
               const start=Date.now();
               const _lsRes=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.2,maxOutputTokens:8192,responseMimeType:'application/json',responseSchema:_lsMod.draftSchema,thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
               if(!_lsRes?.ok)return null;
@@ -64074,9 +64074,13 @@ ${sourceText}`;
               const options={publication:true,semanticHeadings:true,pages:_lsPages,points:_lsPoints,keyword};
               let reviewFailure;
               const reviewed=await _lsMod.review(_lsObj,options,judge);
-              await _lsMod.retryMissing(reviewed,options,judge,(ids,locked)=>
-                _pwbSkipForBudget('list_retry') ? null : generate('list_retry',ids,locked));
+              await _lsMod.retryMissing(reviewed,options,judge,async(ids,locked,feedback)=>{
+                if(_pwbSkipForBudget('list_retry'))return null;
+                await _lsMod.extendPages({...options,requested:_lsUrls,read:readResearchPage},ids);
+                return generate('list_retry',ids,locked,feedback);
+              });
               brief.list_section=_lsMod.verify(reviewed,options);
+              listFeedback=reviewed.feedback||[];
               editorialCitations=reviewed.items.flatMap(item=>item.sentences);
               async function judge(prompt){
                 // Retry only an unavailable verdict. Never override a negative decision.
@@ -64229,7 +64233,7 @@ ${sourceText}`;
         brief.generation_usage.snapshot={
           version:1,captured_at:new Date().toISOString(),urls,workingTitle:workingTitle||"",
           competitors:top10.map(({url,rank,title,snippet},i)=>({url,rank,title,snippet,text:compScrapes[i]?.text||''})),
-          points:snapshotPoints,pages:editorialPages,citations:editorialCitations,
+          points:snapshotPoints,listFeedback,pages:editorialPages,citations:editorialCitations,
           own:_pwbOwnPages.map(({url,text})=>({url,text})),
           reads:_pwbFallbackReader.stats.pages
         };
