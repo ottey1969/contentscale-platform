@@ -51,9 +51,10 @@ test('replay only asks for missing IDs, reviews additions, rejects changes to lo
  const points=['Inhoud','Titel'].map(point=>({point}));
  const item={heading:'Controleer de duidelijke titel',sentences:['Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'].map(text=>({text,evidence,source_url:url}))};
  const approved={point_id:1,text:'vaste tekst'};
- const b={generation_usage:{snapshot:{points,pages:[{url,text:evidence}],own:[],citations:[]}},
+ const b={ai_quality_check:{ready_for_generation:false,missing:['list_section']},generation_usage:{snapshot:{points,pages:[{url,text:evidence}],own:[],citations:[]}},
   list_section:{items:[approved],checked:{missing:[2],kept:2}},editorial_status:'checked'};
- const result=await require('../src/prewrite-replay.cjs').rewrite(b,{keyword:'titel',language:'nl',ask:async label=>label==='list_retry'?{items:[{...item,point_id:1},{...item,point_id:2}]}:{approved:[2]}});
+ const result=await require('../src/prewrite-replay.cjs').rewrite(b,{keyword:'titel',language:'nl',readiness:()=>({ready_for_generation:true,missing:[]}),ask:async label=>label==='list_retry'?{items:[{...item,point_id:1},{...item,point_id:2}]}:{approved:[2]}});
+ assert.equal(result.ai_quality_check.ready_for_generation,true);
  assert.deepEqual(result.list_section.items[0],approved);
  assert.deepEqual(result.list_section.checked.missing,[]);
  assert.equal(result.list_section.items.length,2);
@@ -99,4 +100,25 @@ test('private revision uses the database snapshot only for an identical query an
   await pool.query('DROP SCHEMA '+schema+' CASCADE');
   await pool.end();
  }
+});
+
+test('partial lists block readiness, retain retry and refresh rejection details',async()=>{
+ const replay=require('../src/prewrite-replay.cjs');
+ const b={ai_quality_check:{ready_for_generation:true,missing:[],readiness_score:100},
+  generation_usage:{snapshot:{version:1,points:[{point:'prijs'},{point:'levering'}],pages:[{url:'https://example.org',text:'Levering aan huis.'}],citations:[]}},
+  list_section:{items:[{point_id:1}],checked:{missing:[2],gaps:{2:'unconfirmed'}}}};
+ const result=await replay.rewrite(b,{keyword:'bezorging',language:'nl',ask:async()=>({items:[]})});
+ assert.equal(result.ai_quality_check.ready_for_generation,false);
+ assert.deepEqual(result.ai_quality_check.missing,['list_section']);
+ assert.equal(result.list_section.checked.gaps[2],'omitted');
+ assert.ok(replay.available(result));
+ assert.equal(b.ai_quality_check.ready_for_generation,true);
+ result.ai_quality_check.missing.push('paa_answers');
+ assert.equal(replay.available(result),false);
+});
+test('legacy research reports with missing points show a quality warning',()=>{
+ const b={content_decision:{},keyword:'tuin',ai_quality_check:{ready_for_generation:true},list_section:{checked:{missing:[1,3]}}};
+ const result=require('../src/free-prewrite.cjs').__test.view({status:'open',language:'nl',keyword:'tuin',public_site:null,brief_json:b},x=>x);
+ assert.deepEqual(result.not_passed?.missing,['list_section']);
+ assert.equal(result.brief.ai_quality_check.ready_for_generation,false);
 });
