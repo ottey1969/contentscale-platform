@@ -34,8 +34,8 @@ async function rewrite(previous,{ask,language,keyword,readiness,usage={}}){
  const trace=[];
  b.generation_usage={...usage,snapshot:s,editorial_issues:trace};
  if(missing.length && s.pages.length){
-   const options={publication:true,semanticHeadings:true,pages:s.pages,points:s.points,keyword};
-   const draft=await ask('list_retry',list.prompt({...options,keyword,language,retryIds:missing,feedback:s.listFeedback}),list.draftSchema);
+   const options={publication:true,semanticHeadings:true,pages:s.pages,points:s.points,keyword,feedback:s.listFeedback||[]};
+   const draft=await ask('list_retry',list.prompt({...options,keyword,language,retryIds:missing}),list.draftSchema);
    if(!draft){
      old.checked.gaps=Object.fromEntries(missing.map(id=>[id,'review_unavailable']));
      old.checked.reason='review_unavailable';
@@ -51,7 +51,7 @@ async function rewrite(previous,{ask,language,keyword,readiness,usage={}}){
      }
      review.items=review.items.filter(row=>missing.includes(row.point_id));
      const added=list.verify(review,options);
-     s.listFeedback=review.feedback||[];
+     s.listFeedback=list.mergeFeedback(added.checked.missing,review.feedback,options.feedback);
      old.checked.gaps=Object.fromEntries(missing.map(id=>[id,
        review.gaps[id] || 'validation']));
      old.checked.reason=review.reason;
