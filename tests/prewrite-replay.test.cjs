@@ -122,3 +122,27 @@ test('legacy research reports with missing points show a quality warning',()=>{
  assert.deepEqual(result.not_passed?.missing,['list_section']);
  assert.equal(result.brief.ai_quality_check.ready_for_generation,false);
 });
+
+test('legacy replay narrows a rejected effect once and rechecks the correction without touching approved points',async()=>{
+ const url='https://example.org',evidence='De pagina heeft een duidelijke titel en goed leesbare tekst.';
+ const row={point_id:2,heading:'Controleer de duidelijke titel',sentences:['Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'].map(text=>({text,evidence,source_url:url}))};
+ const fixed={point_id:1,text:'vast'};
+ const b={editorial_status:'checked',list_section:{items:[fixed],checked:{missing:[2],kept:2}},
+ generation_usage:{snapshot:{points:[{point:'Inhoud'},{point:'Titel'}],pages:[{url,text:evidence}],citations:[]}}};
+ let reviews=0;const prompts=[];
+ const result=await require('../src/prewrite-replay.cjs').rewrite(b,{keyword:'titel',language:'nl',ask:async(label,prompt)=>{
+  if(label==='list_retry'){
+   prompts.push(prompt);
+   const draft=structuredClone(row);
+   if(prompts.length===1)draft.sentences[1].text='Een duidelijke titel verhoogt de kans op meer bezoekers.';
+   return {items:[draft]};
+  }
+  return ++reviews===1?{approved:[],issues:[{point_id:2,sentence:2,rule:'unsupported_effect'}]}:{approved:[2]};
+ }});
+ assert.equal(reviews,2);
+ assert.match(prompts[1],/unsupported_effect/);
+ assert.doesNotMatch(prompts[1],/1\. Inhoud/);
+ assert.deepEqual(result.list_section.items[0],fixed);
+ assert.deepEqual(result.list_section.checked.missing,[]);
+ assert.ok(!JSON.stringify(result).includes('meer bezoekers'));
+});
