@@ -635,6 +635,12 @@ function aiSystems(m, a, plain, links = {}) {
       heading_short:['kop korter dan drie woorden','heading under three words','título de menos de tres palabras'],
       heading_quantity:['getal in kop ontbreekt in tekst','heading number missing from text','cifra del título ausente del texto'],
       heading_term:['term in kop niet herkend','unmatched heading term','término del título no reconocido'],
+      unsupported_effect:['effect niet aangetoond','unsupported effect','efecto sin demostrar'],
+      scope_change:['voorwaarden of reikwijdte gewijzigd','conditions or scope changed','condiciones o alcance modificados'],
+      contradiction:['strijdig met de bron','contradicts the source','contradice la fuente'],
+      insufficient_evidence:['onvoldoende bewijs','insufficient evidence','pruebas insuficientes'],
+      off_topic:['sluit niet aan op het onderwerp','off topic','fuera del tema'],
+      vague_action:['onduidelijke actie','unclear action','acción poco clara'],
       heading_support:['kop onvoldoende onderbouwd','unsupported heading','título sin respaldo']
     };
     style.push(label + ' (' + pending.length + '/' + points.length + '): ' + pending.map(p=>{
