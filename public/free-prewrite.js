@@ -1173,6 +1173,10 @@
     const messages = new Set(), missing = result.not_passed.missing || [];
     for (const code of missing) {
       const label = np.names?.[code] || np.other;
+      if (code === 'list_section' && b.list_section?.checked?.missing?.length) {
+        messages.add(tr('Unverified points', 'Nog niet bevestigde punten', 'Puntos sin verificar') + ' — ' + b.list_section.checked.missing.join(', '));
+        continue;
+      }
       if (code === 'evidence_quality' && missing.includes('evidence_research')) continue;
       if (code === 'evidence_research' || code === 'evidence_quality') {
         const details = [];
