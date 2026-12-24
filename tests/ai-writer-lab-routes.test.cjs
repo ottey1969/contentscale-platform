@@ -75,6 +75,14 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     assert.equal(await p.locator('#qHelp').isVisible(), false);
     await p.selectOption('#lang', 'nl');
     await p.fill('#q', 'hoe optimaliseer ik voor AI Overviews');
+    // The prompt to paste into each AI system (owner 2026-12-25: "ik mis de knop voor prompt kopiëren"), updated with the
+    // question, language and country.
+    await p.locator('#researchPrompt', { hasText: 'hoe optimaliseer ik voor AI Overviews' }).waitFor({ timeout: 10000 });
+    assert.match(await p.locator('#researchPrompt').innerText(), /^Answer this exact customer question as an independent user would receive it:[\s\S]*Dutch \(nl\)/);
+    assert.equal(await p.locator('#copyResearch').isVisible(), true);
+    await p.selectOption('#country', 'BE');
+    await p.locator('#researchPrompt', { hasText: 'Belgium' }).waitFor({ timeout: 10000 });
+    await p.selectOption('#country', '');
     await p.locator('button.fetch[data-id="google_aio"]').waitFor();
     assert.equal(await p.locator('button.fetch').count(), 1, 'a fetch button only where an API key exists');
     assert.match(await p.locator('#systems').innerText(), /Geen API-sleutel: plak het antwoord/);
@@ -109,6 +117,39 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     await p.click('#check');
     await p.locator('#checkResult', { hasText: 'weggelaten' }).waitFor();
     assert.match(await p.locator('#checkResult').innerText(), /0 van 1 punten goedgekeurd/);
+    // Remembered after a reload (owner 2026-12-25: "en gegevens onthouden, wellicht een reset form knop").
+    await p.selectOption('#country', 'BE');
+    await p.waitForTimeout(400);
+    await p.reload();
+    await p.locator('#a_chatgpt').waitFor();
+    assert.equal(await p.locator('#q').inputValue(), 'hoe optimaliseer ik voor AI Overviews');
+    assert.equal(await p.locator('#lang').inputValue(), 'nl');
+    assert.equal(await p.locator('#country').inputValue(), 'BE');
+    assert.match(await p.locator('#a_chatgpt').inputValue(), /Je pagina moet geïndexeerd zijn/);
+    assert.match(await p.locator('#external').inputValue(), /every page gets a bonus/);
+    assert.equal(await p.locator('#analysis').isVisible(), true, 'the analysis comes back');
+    assert.match(await p.locator('#points tbody').innerText(), /Zorg dat de pagina geïndexeerd is/);
+    assert.match(await p.locator('#prompt').innerText(), /^TASK\nWrite one list section/);
+    await p.locator('#researchPrompt', { hasText: 'Belgium' }).waitFor({ timeout: 10000 });
+    // A collapsed bar at the bottom explains what it does, why, and why it can work (owner 2026-12-25).
+    assert.equal(await p.locator('#labHelp').evaluate(d => d.open), false, 'collapsed');
+    await p.click('#labHelp summary');
+    const help = await p.locator('#labHelp').innerText();
+    for (const t of ['Wat het doet.', 'Waarom.', 'Waarom het kan werken.', 'Wat het niet belooft.']) assert.ok(help.includes(t), t);
+    // Reset: a second click confirms, so one stray click loses nothing.
+    await p.click('#resetLab');
+    assert.equal(await p.locator('#q').inputValue(), 'hoe optimaliseer ik voor AI Overviews', 'one click only asks');
+    assert.match(await p.locator('#resetLab').innerText(), /nogmaals/);
+    await p.click('#resetLab');
+    assert.equal(await p.locator('#q').inputValue(), '');
+    assert.equal(await p.locator('#country').inputValue(), '');
+    assert.equal(await p.locator('#a_chatgpt').inputValue(), '');
+    assert.equal(await p.locator('#external').inputValue(), '');
+    assert.equal(await p.locator('#analysis').isVisible(), false);
+    await p.reload();
+    await p.locator('#a_chatgpt').waitFor();
+    assert.equal(await p.locator('#q').inputValue(), '', 'nothing comes back after a reset');
+    assert.equal(await p.locator('#a_chatgpt').inputValue(), '');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); srv.close(); }
 });
