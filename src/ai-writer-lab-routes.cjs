@@ -18,7 +18,7 @@ function registerAiWriterLab(app, deps = {}) {
   const pointsIn = list => arr(list).slice(0, 10).map((p, i) => ({ id: i + 1, point: str(p && p.point, 160), count: Math.max(0, Math.min(5, Number(p && p.count) || 0)),
     systems: arr(p && p.systems).slice(0, 5).map(s => str(s, 40)), said: arr(p && p.said).slice(0, 5).map(s => ({ system: str(s && s.system, 40), excerpt: str(s && s.excerpt, 220) })),
     links: arr(p && p.links).slice(0, 4).map(u => str(u, 500)).filter(u => /^https?:\/\//.test(u)) })).filter(p => p.point);
-  const readAll = async urls => (await Promise.all(urls.map(async url => { try { return { url, text: String(await deps.readPage(url) || '') } } catch (e) { return { url, text: '' } } }))).filter(p => p.text.trim().length >= 200);
+  const readAll = async urls => (await Promise.all(urls.map(async url => { try { return { url, text: String(await deps.readPage(url, lab.PAGE_CHARS) || '') } } catch (e) { return { url, text: '' } } }))).filter(p => p.text.trim().length >= 200);
   const fail = (res, e) => { console.error('[ai-writer-lab]', e && e.message); res.status(503).json({ success: false, error: 'Could not complete: ' + str(e && e.message, 160) }); };
 
   app.get('/owner/ai-writer', (req, res) => { headers(res); res.type('html').send(page(ownerSessionValid(req, adminKey))); });
