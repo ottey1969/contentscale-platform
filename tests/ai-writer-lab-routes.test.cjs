@@ -75,6 +75,14 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     assert.equal(await p.locator('#qHelp').isVisible(), false);
     await p.selectOption('#lang', 'nl');
     await p.fill('#q', 'hoe optimaliseer ik voor AI Overviews');
+    // The prompt to paste into each AI system (owner 2026-12-25: "ik mis de knop voor prompt kopiëren"), updated with the
+    // question, language and country.
+    await p.locator('#researchPrompt', { hasText: 'hoe optimaliseer ik voor AI Overviews' }).waitFor({ timeout: 10000 });
+    assert.match(await p.locator('#researchPrompt').innerText(), /^Answer this exact customer question as an independent user would receive it:[\s\S]*Dutch \(nl\)/);
+    assert.equal(await p.locator('#copyResearch').isVisible(), true);
+    await p.selectOption('#country', 'BE');
+    await p.locator('#researchPrompt', { hasText: 'Belgium' }).waitFor({ timeout: 10000 });
+    await p.selectOption('#country', '');
     await p.locator('button.fetch[data-id="google_aio"]').waitFor();
     assert.equal(await p.locator('button.fetch').count(), 1, 'a fetch button only where an API key exists');
     assert.match(await p.locator('#systems').innerText(), /Geen API-sleutel: plak het antwoord/);

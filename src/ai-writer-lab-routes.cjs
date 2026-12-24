@@ -27,6 +27,12 @@ function registerAiWriterLab(app, deps = {}) {
     const on = (deps.configuredEngines || (() => ({})))();
     res.json({ success: true, systems: lab.SYSTEMS.map(s => ({ id: s.id, label: s.label, automatic: !!on[s.id] })), writers: { gemini: !!deps.gemini, perplexity: !!(deps.perplexity && on.perplexity) } });
   });
+  // The prompt to paste into each AI system: the same research prompt the platform sends itself (prewrite-ai-fetch).
+  app.post('/api/owner/ai-writer/research-prompt', (req, res) => {
+    if (!owner(req, res)) return;
+    const { question, language, country } = input(req.body);
+    res.json({ success: true, prompt: question ? require('./prewrite-ai-answer-research.cjs').buildCustomerResearchPrompt(question, { language, country }) : '' });
+  });
   // An H1 → three questions a searcher asks (owner 2026-12-25), in the language of the H1.
   app.post('/api/owner/ai-writer/question', async (req, res) => {
     if (!owner(req, res)) return;
@@ -112,6 +118,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1326;border:1px so
 <div><label for="lang">Taal</label><select id="lang"><option value="nl">Nederlands</option><option value="en">English</option><option value="es">Español</option></select></div>
 <div><label for="country">Land</label><select id="country"><option value="">Alle landen</option>${COUNTRIES.map(([c, n]) => `<option value="${c}">${n}</option>`).join('')}</select></div></div></div>
 <h2>1. De antwoorden van de vijf AI-systemen</h2><p class="muted">Plak elk antwoord met de bronnen (ANSWER / RESOURCES), of haal het automatisch op waar een API-sleutel is.</p>
+<div class="card"><strong>Prompt om in elk AI-systeem te plakken</strong> <small>Nieuwe chat, met webzoeken aan. Plak daarna het volledige antwoord met de bronnen hieronder.</small><pre id="researchPrompt"><small>Vul eerst de vraag in.</small></pre><button type="button" class="ghost" id="copyResearch">Kopieer prompt</button></div>
 <p><button type="button" class="ghost" id="fetchAll">Alles ophalen</button> <small id="fetchAllStatus"></small></p><div class="grid" id="systems"></div>
 <p><button type="button" id="analyse">Analyseer antwoorden</button> <small id="analyseStatus" role="status"></small></p>
 <div id="analysis" hidden><h2>2. Wat de AI-systemen tonen</h2><div class="card" id="report"></div><div class="card"><table id="points"><thead><tr><th>#</th><th>Punt</th><th>Samen</th><th>Pagina's om naar te linken</th></tr></thead><tbody></tbody></table></div>
@@ -129,10 +136,15 @@ function post(path,body){return fetch(API+path,{method:'POST',headers:{'Content-
 // An H1 without a question mark: offer to turn it into questions (owner 2026-12-25).
 function qCheck(){var v=$('q').value.trim();$('qHelp').hidden=!v||/\\?\\s*$/.test(v)}
 $('q').addEventListener('input',qCheck);
+// The research prompt follows the question, language and country (owner 2026-12-25: "ik mis de knop voor prompt kopiëren").
+var rpTimer=null;function researchPrompt(){clearTimeout(rpTimer);rpTimer=setTimeout(function(){var b=base();if(!b.question){$('researchPrompt').textContent='Vul eerst de vraag in.';return}
+ post('/research-prompt',b).then(function(v){if(v.success&&v.prompt)$('researchPrompt').textContent=v.prompt})},300)}
+['q','lang','country'].forEach(function(id){$(id).addEventListener(id==='q'?'input':'change',researchPrompt)});
+$('copyResearch').onclick=function(){var t=$('researchPrompt').textContent;if(!base().question)return;navigator.clipboard.writeText(t).then(function(){$('copyResearch').textContent='Gekopieerd';setTimeout(function(){$('copyResearch').textContent='Kopieer prompt'},1500)})};
 $('toQuestion').onclick=function(){var h=$('q').value.trim();$('qStatus').textContent='Bezig…';$('toQuestion').disabled=true;
  post('/question',{heading:h}).then(function(v){$('toQuestion').disabled=false;if(!v.success||!v.questions.length){$('qStatus').textContent=v.error||'Geen vraag gevonden.';return}
   $('qStatus').textContent='Kies een vraag:';$('qChoices').innerHTML=v.questions.map(function(q){return '<button type="button" class="ghost qChoice" data-lang="'+esc(v.language)+'">'+esc(q)+'</button>'}).join('')})};
-document.addEventListener('click',function(e){var b=e.target.closest('button.qChoice');if(!b)return;$('q').value=b.textContent;if(b.dataset.lang)$('lang').value=b.dataset.lang;$('qChoices').innerHTML='';$('qStatus').textContent='';qCheck()});
+document.addEventListener('click',function(e){var b=e.target.closest('button.qChoice');if(!b)return;$('q').value=b.textContent;if(b.dataset.lang)$('lang').value=b.dataset.lang;$('qChoices').innerHTML='';$('qStatus').textContent='';qCheck();researchPrompt()});
 var systems=[];
 fetch(API+'/engines',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){systems=d.systems||[];
  $('systems').innerHTML=systems.map(function(s){return '<div class="card"><label for="a_'+s.id+'">'+esc(s.label)+'</label><textarea id="a_'+s.id+'" data-system="'+s.id+'"></textarea>'+
