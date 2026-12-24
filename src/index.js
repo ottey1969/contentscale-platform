@@ -64315,7 +64315,8 @@ require('./ai-writer-lab-routes.cjs').registerAiWriterLab(app, (() => {
       return String(d?.choices?.[0]?.message?.content || '');
     } : null,
     rankingHosts: async (question, { language, country }) => {
-      const gl = String(country || 'US').toLowerCase(), hl = language || 'en';
+      // All countries: the Google of the language (nl → nl, es → es, en → us) is used to find the sites that rank.
+      const gl = String(country || ({ nl: 'nl', es: 'es' })[language] || 'us').toLowerCase(), hl = language || 'en';
       const r = await require('./growth-public-search-discovery.cjs').discoverGrowthCompetitorsWithFallback({ query: question, ownUrl: '', market: { country: gl, gl, hl, states: [] } });
       return [...new Set((r && Array.isArray(r.leads) ? r.leads : []).map(l => { try { return new URL(l.url).hostname.replace(/^www\./, '') } catch (e) { return '' } }).filter(Boolean))].slice(0, 10);
     }
