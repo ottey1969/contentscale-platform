@@ -28,6 +28,8 @@ const LANGS = { en: 'English', nl: 'Dutch', es: 'Spanish' };
 const SOURCE = { en: 'Source', nl: 'Bron', es: 'Fuente' };
 const MAX_POINTS = 10, LINKS_PER_POINT = 4;
 
+// A whole documentation page, not its first 8,000 characters (owner 2026-12-25: the Spanish Google guide is ~25,000).
+const PAGE_CHARS = 60000;
 const arr = x => Array.isArray(x) ? x : [];
 const clean = (s, n = 4000) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, n);
 const langOf = l => Object.hasOwn(LANGS, String(l || '').slice(0, 2).toLowerCase()) ? String(l).slice(0, 2).toLowerCase() : 'en';
@@ -129,7 +131,7 @@ function writePrompt({ question, language, points, checked, pages = null }) {
     '',
     'POINTS',
     ...list];
-  if (pages) for (const p of arr(pages)) out.push('', 'PAGE ' + p.url, clean(p.text, 8000), 'END PAGE');
+  if (pages) for (const p of arr(pages)) out.push('', 'PAGE ' + p.url, clean(p.text, PAGE_CHARS), 'END PAGE');
   return out.join('\n');
 }
 
@@ -221,4 +223,4 @@ function questionsOf(text) {
   return { language: j && Object.hasOwn(LANGS, j.language) ? j.language : '', questions: qs };
 }
 
-module.exports = { stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
+module.exports = { PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
