@@ -114,3 +114,17 @@ test('Google Search Central documentation is a source, a Google results page is 
   assert.equal(noiseUrl('https://google.com/search/howsearchworks/'), true);
   assert.equal(noiseUrl('https://www.google.com/maps/place/x'), true);
 });
+
+// Owner 2026-12-25: "als ik een h1 invul dan zou het een vraag moeten maken ervan" (example: a Spanish H1).
+test('an H1 becomes questions a searcher asks, in the language of the H1; only real questions are kept', () => {
+  const H1 = 'Consultor GEO y experto en AI Overview para que la IA te cite';
+  assert.equal(L.isQuestion(H1), false);
+  assert.equal(L.isQuestion('¿Qué hace un consultor GEO?'), true);
+  const p = L.questionPrompt(H1);
+  assert.match(p, /written in the language of the heading/); assert.match(p, /Consultor GEO y experto en AI Overview/);
+  assert.match(p, /Do not add facts, prices, years or brands/);
+  const out = L.questionsOf(JSON.stringify({ language: 'es', questions: ['¿Qué hace un consultor GEO?', '¿Cómo consigo que la IA cite mi web?', 'Consultor GEO', '¿Qué es un experto en AI Overview?', '¿Otra más?'] }));
+  assert.deepEqual(out, { language: 'es', questions: ['¿Qué hace un consultor GEO?', '¿Cómo consigo que la IA cite mi web?', '¿Qué es un experto en AI Overview?'] });
+  assert.deepEqual(L.questionsOf('not json'), { language: '', questions: [] });
+  assert.equal(L.questionsOf(JSON.stringify({ language: 'de', questions: ['Was ist GEO?'] })).language, '', 'only the three languages of the lab');
+});
