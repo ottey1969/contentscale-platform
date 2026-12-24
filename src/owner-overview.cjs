@@ -18,6 +18,7 @@ const AREAS=[
   counts:[['Briefs today',`SELECT COUNT(*)::int AS n FROM prewrite_briefs WHERE public_access_hash IS NOT NULL AND created_at>=date_trunc('day',LOCALTIMESTAMP)`],
    ['Briefs this week',`SELECT COUNT(*)::int AS n FROM prewrite_briefs WHERE public_access_hash IS NOT NULL AND created_at>LOCALTIMESTAMP-INTERVAL '7 days'`],
    ['Failed today',`SELECT COUNT(*)::int AS n FROM prewrite_briefs WHERE public_access_hash IS NOT NULL AND status='failed' AND created_at>=date_trunc('day',LOCALTIMESTAMP)`]]},
+ {id:'ai_writer_lab',name:'AI-schrijflab',url:'/owner/ai-writer',what:'Five AI answers (paste or fetch), the points they share, one prompt for Gemini, Perplexity or an external AI, and a check of every sentence.',counts:[]},
  {id:'free_prewrite_briefs',name:'Pre-Write briefs',url:'/owner/pre-write',what:'Every Free Pre-Write brief: seed keyword, website, status and an Open link.',
   counts:[['Briefs total',`SELECT COUNT(*)::int AS n FROM prewrite_briefs WHERE public_access_hash IS NOT NULL AND client_id IS NULL`]]},
  {id:'tracker_prewrite',name:'Tracker Pre-Write',url:'/admin',what:'Briefs made inside client Trackers (open a client in the Admin dashboard).',
