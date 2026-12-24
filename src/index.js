@@ -64290,6 +64290,37 @@ require('./leaderboard-confirm.cjs').registerLeaderboardConfirm(app, pool);
 require('./owner-overview.cjs').registerOwnerOverview(app, pool, {
   firecrawl: () => require('./firecrawl-owner-dashboard.cjs').dashboard({ manager: require('./firecrawl-manager.cjs').firecrawlManager })
 });
+// AI writing lab (owner 2026-12-25): the five AI answers (pasted or fetched), the points, one prompt for Gemini, Perplexity
+// or an external AI, and one check per sentence. Owner only; nothing stored. Uses the same Gemini call, page reader
+// (native first, Firecrawl only as fallback within its limits) and AI fetch as the briefs.
+require('./ai-writer-lab-routes.cjs').registerAiWriterLab(app, (() => {
+  const aiFetch = require('./prewrite-ai-fetch.cjs');
+  const reader = require('./growth-free-firecrawl-reader.cjs').createFallbackReader({ module: () => 'OWNER_AI_WRITER', maxPages: 12 });
+  const geminiKey = process.env.GEMINI_API_KEY;
+  const pplxKey = process.env.PERPLEXITY_API_KEY;
+  return {
+    configuredEngines: () => aiFetch.configuredEngines(process.env),
+    fetchAiAnswer: (engine, question, o) => aiFetch.fetchAiAnswer(engine, question, o),
+    readPage: async url => { const sc = await scrapeBodyText(url, 8000, reader); return String(sc && sc.text || ''); },
+    gemini: geminiKey ? async (prompt, { json = false, maxTokens = 4000 } = {}) => {
+      const r = await callGeminiWithFallback(geminiKey, { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2, maxOutputTokens: maxTokens, ...(json ? { responseMimeType: 'application/json' } : {}), thinkingConfig: { thinkingBudget: 0 } } });
+      if (!r || !r.ok) throw new Error('Gemini unavailable');
+      return (r.data?.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('');
+    } : null,
+    perplexity: pplxKey ? async prompt => {
+      const r = await fetch('https://api.perplexity.ai/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + pplxKey },
+        body: JSON.stringify({ model: /^[a-z0-9._-]{3,40}$/i.test(process.env.PREWRITE_PERPLEXITY_MODEL || '') ? process.env.PREWRITE_PERPLEXITY_MODEL : 'sonar', messages: [{ role: 'user', content: prompt }], max_tokens: 4000 }) });
+      if (!r.ok) throw new Error('Perplexity HTTP ' + r.status);
+      const d = await r.json();
+      return String(d?.choices?.[0]?.message?.content || '');
+    } : null,
+    rankingHosts: async (question, { language, country }) => {
+      const gl = String(country || 'US').toLowerCase(), hl = language || 'en';
+      const r = await require('./growth-public-search-discovery.cjs').discoverGrowthCompetitorsWithFallback({ query: question, ownUrl: '', market: { country: gl, gl, hl, states: [] } });
+      return [...new Set((r && Array.isArray(r.leads) ? r.leads : []).map(l => { try { return new URL(l.url).hostname.replace(/^www\./, '') } catch (e) { return '' } }).filter(Boolean))].slice(0, 10);
+    }
+  };
+})());
 // Test log (owner 2026-12-05): incoming-link and microsemantics tests with AI Overview checks.
 require('./growth-tests/routes.cjs').registerGrowthTests(app, pool);
 // Page tracker (owner 2026-12-07): paste a link, see its Google positions every other day (Serper.dev).
