@@ -322,6 +322,11 @@ test('Free Growth: a visitor goes through every step in a browser, against Postg
     await p.click('#gscSave');
     await p.waitForFunction(() => /Not verified for this page\./.test(document.body.textContent), null, { timeout: 30000 });
     assert.match(await p.textContent('body'), /2 exports uploaded for this check/);
+    // Owner 2026-12-25: "als ik upload zie ik het niet veranderen". The page re-rendered on the Google tab, so the new
+    // Search Console figures were in the page but hidden. After the upload the Search Console tab is the one shown.
+    assert.equal(await p.locator('.rtab-pane[data-tab="gsc"]').isVisible(), true, 'the Search Console tab is shown');
+    assert.equal(await p.locator('.rtabs button[data-tab="gsc"]').getAttribute('aria-selected'), 'true');
+    assert.match(await p.locator('.rtab-pane[data-tab="gsc"]').innerText(), /Not verified for this page\./);
     // 7. After publication: the date, a confirmation e-mail, two exports (4 weeks before and after) side by side, one
     // reminder e-mail with the result link, and the stop link.
     const { windowsOf } = require('../src/growth-free/reminders.cjs');

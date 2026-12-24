@@ -588,7 +588,7 @@ function wireGsc(){var b=document.getElementById('gscSave');if(!b)return;
   b.disabled=true;b.classList.add('is-working');b.setAttribute('aria-busy','true');st.textContent='Reading…';
   try{var c=await new Promise(function(ok,bad){var r=new FileReader();r.onload=function(){ok(String(r.result).split(',')[1]||'')};r.onerror=function(){bad(Error('The file could not be read.'))};r.readAsDataURL(f)});
    var r=await fetch(API+'/gsc'+Q,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({gsc_file:{name:f.name,content_base64:c}})});var x=await r.json();if(!x.success)throw Error(x.error||'Not uploaded');
-   var d=await (await fetch(API+Q,{cache:'no-store'})).json();render(d);showStep('stepResearch','gsc')}catch(err){st.textContent=err.message;b.disabled=false;b.classList.remove('is-working');b.removeAttribute('aria-busy');b.classList.add('action-failed')}}}
+   var d=await (await fetch(API+Q,{cache:'no-store'})).json();render(d);showStep('gsc','gsc')/* the Search Console tab, not only its step (owner 2026-12-25: "ik zie het niet veranderen") */}catch(err){st.textContent=err.message;b.disabled=false;b.classList.remove('is-working');b.removeAttribute('aria-busy');b.classList.add('action-failed')}}}
 var GAPS=null;
 var GAP_GROUPS=[];
 function exampleText(x){return function(e){return (e.position?'#'+esc(e.position)+' ':'')+esc(e.site)+(e.heading&&e.heading!==x.title?': “'+esc(e.heading)+'”':'')}}
