@@ -1,0 +1,152 @@
+'use strict';
+// The AI writing lab page and its API (owner only; see ai-writer-lab.cjs). Nothing is stored. Every provider call goes
+// through the deps the server passes in (the same Gemini call, page reader and AI fetch as the rest of the platform), so
+// the tests run without network and the costs stay inside the existing guards.
+const lab = require('./ai-writer-lab.cjs');
+const { ownerSessionValid, adminKeyOf } = require('./owner-session.cjs');
+
+const headers = res => res.set('Cache-Control', 'private, no-store').set('X-Robots-Tag', 'noindex').set('Referrer-Policy', 'no-referrer').set('Content-Security-Policy', "frame-ancestors 'none'");
+const arr = x => Array.isArray(x) ? x : [];
+const str = (x, n) => String(x == null ? '' : x).slice(0, n);
+const MAX_PASTE = 30000;
+
+function registerAiWriterLab(app, deps = {}) {
+  const adminKey = deps.adminKey !== undefined ? deps.adminKey : adminKeyOf(process.env);
+  const owner = (req, res) => { headers(res); if (ownerSessionValid(req, adminKey)) return true; res.status(404).json({ success: false, error: 'Not found' }); return false; };
+  const input = b => ({ question: str(b && b.question, 300).trim(), language: lab.langOf(b && b.language), country: str(b && b.country, 2).toUpperCase() });
+  // Points come back from the page: only the fields the prompt and the check use, cut to size.
+  const pointsIn = list => arr(list).slice(0, 10).map((p, i) => ({ id: i + 1, point: str(p && p.point, 160), count: Math.max(0, Math.min(5, Number(p && p.count) || 0)),
+    systems: arr(p && p.systems).slice(0, 5).map(s => str(s, 40)), said: arr(p && p.said).slice(0, 5).map(s => ({ system: str(s && s.system, 40), excerpt: str(s && s.excerpt, 220) })),
+    links: arr(p && p.links).slice(0, 4).map(u => str(u, 500)).filter(u => /^https?:\/\//.test(u)) })).filter(p => p.point);
+  const readAll = async urls => (await Promise.all(urls.map(async url => { try { return { url, text: String(await deps.readPage(url) || '') } } catch (e) { return { url, text: '' } } }))).filter(p => p.text.trim().length >= 200);
+  const fail = (res, e) => { console.error('[ai-writer-lab]', e && e.message); res.status(503).json({ success: false, error: 'Could not complete: ' + str(e && e.message, 160) }); };
+
+  app.get('/owner/ai-writer', (req, res) => { headers(res); res.type('html').send(page(ownerSessionValid(req, adminKey))); });
+  app.get('/api/owner/ai-writer/engines', (req, res) => {
+    if (!owner(req, res)) return;
+    const on = (deps.configuredEngines || (() => ({})))();
+    res.json({ success: true, systems: lab.SYSTEMS.map(s => ({ id: s.id, label: s.label, automatic: !!on[s.id] })), writers: { gemini: !!deps.gemini, perplexity: !!(deps.perplexity && on.perplexity) } });
+  });
+  // One AI system's answer, fetched through its provider API (prewrite-ai-fetch.cjs).
+  app.post('/api/owner/ai-writer/fetch', async (req, res) => {
+    if (!owner(req, res)) return;
+    const { question, language, country } = input(req.body), engine = str(req.body && req.body.engine, 20);
+    if (!question || !lab.SYSTEMS.some(s => s.id === engine)) return res.status(400).json({ success: false, error: 'Question and system are required.' });
+    try { const out = await deps.fetchAiAnswer(engine, question, { language, country });
+      res.json(out && out.status === 'SUCCESS' ? { success: true, text: out.text, provider: out.provider || '' } : { success: false, error: (out && (out.message || out.status)) || 'No answer' });
+    } catch (e) { fail(res, e); }
+  });
+  // The answers → the points, and the prompt for an external AI.
+  app.post('/api/owner/ai-writer/analyse', async (req, res) => {
+    if (!owner(req, res)) return;
+    const { question, language, country } = input(req.body);
+    if (!question) return res.status(400).json({ success: false, error: 'Question is required.' });
+    const texts = Object.fromEntries(lab.SYSTEMS.map(s => [s.id, str(req.body && req.body.answers && req.body.answers[s.id], MAX_PASTE)]));
+    const { observations, report } = lab.observationsOf(texts, question);
+    if (!observations.length) return res.json({ success: true, report, points: [], prompt: '', checked: 0 });
+    try {
+      const proposed = JSON.parse(String(await deps.gemini(lab.pointsPrompt(question, language, observations), { json: true, maxTokens: 4000 }) || '{}').replace(/^```(?:json)?|```$/g, ''));
+      const ranking = await Promise.resolve(deps.rankingHosts ? deps.rankingHosts(question, { language, country }) : []).catch(() => []);
+      const points = lab.pointsOf(proposed, observations, ranking);
+      res.json({ success: true, report, checked: observations.length, ranking, points, prompt: lab.writePrompt({ question, language, points, checked: observations.length }) });
+    } catch (e) { fail(res, e); }
+  });
+  // Write automatically: Gemini with the pages we read, or Perplexity with its own search. The same prompt, reader, check.
+  app.post('/api/owner/ai-writer/write', async (req, res) => {
+    if (!owner(req, res)) return;
+    const { question, language } = input(req.body), points = pointsIn(req.body && req.body.points), checked = Math.max(1, Math.min(5, Number(req.body && req.body.checked) || points.length));
+    const writer = req.body && req.body.writer === 'perplexity' ? 'perplexity' : 'gemini';
+    if (!question || !points.length) return res.status(400).json({ success: false, error: 'Analyse the answers first.' });
+    try {
+      let raw, pages;
+      if (writer === 'gemini') {
+        pages = await readAll(lab.pagesFor(points));
+        if (!pages.length) return res.json({ success: false, error: 'None of the cited pages could be read.' });
+        raw = await deps.gemini(lab.writePrompt({ question, language, points, checked, pages }), { maxTokens: 8192 });
+      } else {
+        if (!deps.perplexity) return res.status(400).json({ success: false, error: 'No Perplexity API key.' });
+        raw = await deps.perplexity(lab.writePrompt({ question, language, points, checked }));
+      }
+      const draft = lab.parseWritten(raw);
+      if (writer === 'perplexity') pages = await readAll(lab.namedPages(draft));
+      res.json({ success: true, writer, raw: str(raw, 20000), pages_read: pages.map(p => p.url), ...lab.check(draft, { pages, points, question, language }) });
+    } catch (e) { fail(res, e); }
+  });
+  // An answer of an external AI to the same prompt: the same reader and the same check.
+  app.post('/api/owner/ai-writer/check', async (req, res) => {
+    if (!owner(req, res)) return;
+    const { question, language } = input(req.body), points = pointsIn(req.body && req.body.points), text = str(req.body && req.body.text, MAX_PASTE);
+    if (!question || !text.trim()) return res.status(400).json({ success: false, error: 'Paste the answer of the external AI.' });
+    try {
+      const draft = lab.parseWritten(text);
+      const pages = await readAll(lab.namedPages(draft));
+      res.json({ success: true, writer: 'external', pages_read: pages.map(p => p.url), ...lab.check(draft, { pages, points, question, language }) });
+    } catch (e) { fail(res, e); }
+  });
+}
+
+function page(signedIn) {
+  if (!signedIn) return '<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>AI-schrijflab</title></head><body style="font-family:system-ui;padding:40px"><h1>AI-schrijflab</h1><p>Log eerst in op <a href="/owner">/owner</a>.</p></body></html>';
+  return `<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>AI-schrijflab</title>
+<style>body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0}main{max-width:1100px;margin:0 auto;padding:24px}h1{margin:0 0 4px}h2{margin:28px 0 8px;font-size:20px}
+.card{background:#111c33;border:1px solid #23304d;border-radius:12px;padding:16px;margin:12px 0}.muted{color:#94a3b8}label{display:block;font-weight:600;margin:8px 0 4px}
+input,select,textarea{width:100%;box-sizing:border-box;background:#0b1326;color:#e2e8f0;border:1px solid #334155;border-radius:8px;padding:8px;font:inherit}textarea{min-height:130px}
+button{background:#ef4444;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:700;cursor:pointer;margin:6px 6px 0 0}button.ghost{background:#1e293b;border:1px solid #475569}button:disabled{opacity:.5;cursor:default}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px solid #23304d;padding:7px;text-align:left;vertical-align:top}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1326;border:1px solid #334155;border-radius:8px;padding:12px;font-size:13px;max-height:520px;overflow:auto}
+.ok{color:#4ade80;font-weight:700}.bad{color:#f87171;font-weight:700}.row{display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px}small{color:#94a3b8}a{color:#93c5fd}</style></head>
+<body><main><h1>AI-schrijflab</h1><p class="muted">Alleen voor de eigenaar. Niets wordt opgeslagen en niets gaat naar een klantbrief. Eén prompt voor automatisch en extern, één controle per zin.</p>
+<div class="card"><div class="row"><div><label for="q">Vraag</label><input id="q" placeholder="hoe optimaliseer ik voor AI Overviews"></div>
+<div><label for="lang">Taal</label><select id="lang"><option value="nl">Nederlands</option><option value="en">English</option><option value="es">Español</option></select></div>
+<div><label for="country">Land</label><input id="country" value="NL" maxlength="2"></div></div></div>
+<h2>1. De antwoorden van de vijf AI-systemen</h2><p class="muted">Plak elk antwoord met de bronnen (ANSWER / RESOURCES), of haal het automatisch op waar een API-sleutel is.</p>
+<p><button type="button" class="ghost" id="fetchAll">Alles ophalen</button> <small id="fetchAllStatus"></small></p><div class="grid" id="systems"></div>
+<p><button type="button" id="analyse">Analyseer antwoorden</button> <small id="analyseStatus" role="status"></small></p>
+<div id="analysis" hidden><h2>2. Wat de AI-systemen tonen</h2><div class="card" id="report"></div><div class="card"><table id="points"><thead><tr><th>#</th><th>Punt</th><th>Samen</th><th>Pagina's om naar te linken</th></tr></thead><tbody></tbody></table></div>
+<h2>3. Schrijven: automatisch</h2><div class="card"><label for="writer">Schrijver</label><select id="writer"><option value="gemini">Gemini · wij lezen de geciteerde pagina's</option><option value="perplexity">Perplexity · zoekt zelf, daarna lezen wij de pagina's die het noemt</option></select>
+<button type="button" id="write">Schrijf automatisch</button> <small id="writeStatus" role="status"></small><div id="writeResult"></div></div>
+<h2>3. Schrijven: extern (dezelfde prompt)</h2><div class="card"><p class="muted">Kopieer de prompt naar ChatGPT, Claude of een andere AI. Plak het antwoord hieronder: dezelfde controle keurt elke zin.</p>
+<pre id="prompt"></pre><button type="button" class="ghost" id="copyPrompt">Kopieer prompt</button>
+<label for="external">Antwoord van de externe AI</label><textarea id="external"></textarea><button type="button" id="check">Controleer</button> <small id="checkStatus" role="status"></small><div id="checkResult"></div></div></div>
+<script>
+var API='/api/owner/ai-writer',state={points:[],checked:0};
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function $(id){return document.getElementById(id)}
+function base(){return {question:$('q').value.trim(),language:$('lang').value,country:$('country').value.trim()}}
+function post(path,body){return fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(body)}).then(function(r){return r.json()})}
+var systems=[];
+fetch(API+'/engines',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){systems=d.systems||[];
+ $('systems').innerHTML=systems.map(function(s){return '<div class="card"><label for="a_'+s.id+'">'+esc(s.label)+'</label><textarea id="a_'+s.id+'" data-system="'+s.id+'"></textarea>'+
+  (s.automatic?'<button type="button" class="ghost fetch" data-id="'+s.id+'">Automatisch ophalen</button>':'<small>Geen API-sleutel: plak het antwoord.</small>')+' <small id="st_'+s.id+'"></small></div>'}).join('');
+ if(!(d.writers||{}).perplexity){var o=$('writer').querySelector('option[value=perplexity]');o.disabled=true;o.textContent+=' (geen API-sleutel)'}
+});
+function fetchOne(id){var b=base();if(!b.question){$('st_'+id).textContent='Vul eerst de vraag in.';return Promise.resolve()}
+ $('st_'+id).textContent='Bezig…';return post('/fetch',Object.assign(b,{engine:id})).then(function(v){if(v.success){$('a_'+id).value=v.text;$('st_'+id).textContent='Opgehaald'+(v.provider?' · '+v.provider:'')}else $('st_'+id).textContent=v.error||'Mislukt'})}
+document.addEventListener('click',function(e){var b=e.target.closest('button.fetch');if(b)fetchOne(b.dataset.id)});
+$('fetchAll').onclick=function(){var ids=systems.filter(function(s){return s.automatic}).map(function(s){return s.id});$('fetchAllStatus').textContent=ids.length?'Bezig…':'Geen systeem met een API-sleutel.';
+ Promise.all(ids.map(fetchOne)).then(function(){if(ids.length)$('fetchAllStatus').textContent='Klaar'})};
+$('analyse').onclick=function(){var b=base(),answers={};systems.forEach(function(s){answers[s.id]=$('a_'+s.id).value});
+ if(!b.question){$('analyseStatus').textContent='Vul eerst de vraag in.';return}$('analyseStatus').textContent='Bezig: punten uit de antwoorden halen…';
+ post('/analyse',Object.assign(b,{answers:answers})).then(function(v){if(!v.success){$('analyseStatus').textContent=v.error||'Mislukt';return}
+  state.points=v.points;state.checked=v.checked;$('analysis').hidden=false;$('analyseStatus').textContent=v.points.length+' punten uit '+v.checked+' antwoorden.';
+  $('report').innerHTML='<strong>Antwoorden:</strong> '+v.report.map(function(r){return esc(r.label)+': '+(r.status==='OK'?'<span class="ok">ok</span> · '+r.words+' woorden · '+r.sources+' bronnen':r.status==='EMPTY'?'leeg':'<span class="bad">geen antwoord</span> '+esc(r.reason||''))}).join(' · ')+
+   (v.ranking&&v.ranking.length?'<br><small>Rankt in Google (nooit een link, tenzij officieel): '+esc(v.ranking.slice(0,10).join(', '))+'</small>':'');
+  $('points').querySelector('tbody').innerHTML=v.points.map(function(p){return '<tr><td>'+p.id+'</td><td>'+esc(p.point)+'<br><small>'+p.said.map(function(s){return esc(s.system)+': “'+esc(s.excerpt)+'”'}).join('<br>')+'</small></td><td><strong>'+p.count+'/'+v.checked+'</strong><br><small>'+esc(p.systems.join(', '))+'</small></td><td>'+(p.links.map(function(u){return '<a href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">'+esc(u.replace(/^https?:\\/\\/(www\\.)?/,'').slice(0,60))+'</a>'}).join('<br>')||'<span class="bad">geen bron</span>')+'</td></tr>'}).join('');
+  $('prompt').textContent=v.prompt})};
+$('copyPrompt').onclick=function(){navigator.clipboard.writeText($('prompt').textContent).then(function(){$('copyPrompt').textContent='Gekopieerd'})};
+function render(box,v){if(!v.success){box.innerHTML='<p class="bad">'+esc(v.error||'Mislukt')+'</p>';return}
+ var kept=v.items.filter(function(i){return i.kept}).length;
+ box.innerHTML='<p><strong>'+kept+' van '+(v.items.length+(v.missing||[]).length)+' punten goedgekeurd</strong> · '+v.pages_read.length+' pagina\\'s gelezen'+((v.missing||[]).length?' · niet bevestigd: '+v.missing.join(', '):'')+'</p>'+
+  '<table><thead><tr><th>#</th><th>Kop</th><th>Bron</th><th>Uitkomst</th></tr></thead><tbody>'+v.items.map(function(i){return '<tr><td>'+i.id+'</td><td>'+esc(i.heading)+'</td><td><small>'+esc(i.source)+'</small></td><td>'+(i.kept?'<span class="ok">goedgekeurd</span>':'<span class="bad">weggelaten</span>'+(i.read?'':' · pagina niet leesbaar'))+'</td></tr>'}).join('')+'</tbody></table>'+
+  ((v.reasons||[]).length?'<p><small>Redenen van weglaten: '+esc(v.reasons.join(', '))+'</small></p>':'')+
+  (v.markdown?'<label>Klaar om te plakken</label><pre class="ready">'+esc(v.markdown)+'</pre><button type="button" class="ghost copyReady">Kopieer sectie</button>':'<p class="bad">Geen enkel punt kwam door de controle.</p>')+
+  (v.raw?'<details><summary>Ruwe uitvoer van de schrijver</summary><pre>'+esc(v.raw)+'</pre></details>':'');
+ var c=box.querySelector('.copyReady');if(c)c.onclick=function(){navigator.clipboard.writeText(v.markdown).then(function(){c.textContent='Gekopieerd'})}}
+$('write').onclick=function(){$('writeStatus').textContent='Bezig: pagina\\'s lezen en schrijven…';$('write').disabled=true;
+ post('/write',Object.assign(base(),{points:state.points,checked:state.checked,writer:$('writer').value})).then(function(v){$('write').disabled=false;$('writeStatus').textContent='';render($('writeResult'),v)})};
+$('check').onclick=function(){$('checkStatus').textContent='Bezig: genoemde pagina\\'s lezen en controleren…';
+ post('/check',Object.assign(base(),{points:state.points,text:$('external').value})).then(function(v){$('checkStatus').textContent='';render($('checkResult'),v)})};
+</script></main></body></html>`;
+}
+
+module.exports = { registerAiWriterLab, page };

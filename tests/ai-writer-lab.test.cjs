@@ -1,0 +1,116 @@
+'use strict';
+// AI writing lab (owner 2026-12-25): one prompt for the automatic way and for an external AI, one reader, one check.
+// All answers, pages and URLs below are TEST fixtures.
+const test = require('node:test'), assert = require('node:assert/strict');
+const L = require('../src/ai-writer-lab.cjs');
+
+const Q = 'hoe optimaliseer ik voor AI Overviews';
+const GOOGLE = 'https://developers.google.com/search/docs/fundamentals/ai-optimization-guide';
+const BLOG = 'https://seo-blog.example/ai-overviews';
+const RANKER = 'https://ranking-agency.example/ai-overview-tips';
+const answer = (text, urls) => 'ANSWER:\n' + text + '\n\nRESOURCES:\n' + urls.join('\n');
+const TEXTS = {
+  google_aio: answer('Zorg dat je pagina geïndexeerd is en in aanmerking komt voor een tekstfragment. Beantwoord de vraag direct bovenaan.', [GOOGLE, BLOG]),
+  chatgpt: answer('Beantwoord de vraag direct bovenaan de pagina. Volgens Google blijven de bestaande SEO-principes de basis.', [GOOGLE + '?utm_source=chatgpt.com']),
+  perplexity: answer('Je pagina moet geïndexeerd zijn. Beantwoord de vraag direct onder een kop die de vraag stelt.', [GOOGLE, RANKER]),
+  claude: '', copilot: 'Answer this exact customer question as an independent user would receive it: let its wording determine the intent'
+};
+
+test('the answers: valid ones are used, an empty one and the pasted prompt are reported, tracking is removed', () => {
+  const { observations, report } = L.observationsOf(TEXTS, Q);
+  assert.deepEqual(observations.map(o => o.engine), ['google', 'chatgpt', 'perplexity']);
+  assert.deepEqual(report.map(r => [r.id, r.status]), [['google_aio', 'OK'], ['chatgpt', 'OK'], ['perplexity', 'OK'], ['claude', 'EMPTY'], ['copilot', 'INVALID']]);
+  assert.deepEqual(observations[1].source_urls, [GOOGLE]);
+});
+
+test('the points: a passage must be in the answer; links are most cited first and never a site that ranks (unless official)', () => {
+  const { observations } = L.observationsOf(TEXTS, Q);
+  const proposed = { points: [
+    { point: 'Beantwoord de vraag direct bovenaan', sources: [{ engine: 'google', excerpt: 'Beantwoord de vraag direct bovenaan.' }, { engine: 'chatgpt', excerpt: 'Beantwoord de vraag direct bovenaan de pagina.' }, { engine: 'perplexity', excerpt: 'Beantwoord de vraag direct onder een kop die de vraag stelt.' }] },
+    { point: 'Zorg dat de pagina geïndexeerd is', sources: [{ engine: 'google', excerpt: 'Zorg dat je pagina geïndexeerd is' }, { engine: 'perplexity', excerpt: 'Je pagina moet geïndexeerd zijn.' }] },
+    { point: 'Verzonnen punt', sources: [{ engine: 'chatgpt', excerpt: 'Dit staat in geen enkel antwoord.' }] }] };
+  const points = L.pointsOf(proposed, observations, ['ranking-agency.example', 'developers.google.com']);
+  assert.deepEqual(points.map(p => [p.id, p.point, p.count]), [[1, 'Beantwoord de vraag direct bovenaan', 3], [2, 'Zorg dat de pagina geïndexeerd is', 2]]);
+  assert.deepEqual(points[0].links, [GOOGLE, BLOG], 'Google (official, cited by 3) first; the ranking agency is never offered');
+  assert.deepEqual(points[0].systems, ['Google AI Overviews / Gemini', 'ChatGPT Search', 'Perplexity']);
+  assert.match(L.pointsPrompt(Q, 'nl', observations), /Write each point in Dutch\./);
+});
+
+const POINTS = [
+  { id: 1, point: 'Beantwoord de vraag direct bovenaan', count: 3, systems: ['ChatGPT Search', 'Perplexity', 'Google AI Overviews / Gemini'], said: [{ system: 'Perplexity', excerpt: 'Beantwoord de vraag direct onder een kop die de vraag stelt.' }], links: [GOOGLE] },
+  { id: 2, point: 'Gebruik llms.txt', count: 1, systems: ['Claude'], said: [], links: [] }];
+
+test('one prompt: automatic and external have the same rules, format and example; only how the pages are given differs', () => {
+  const ext = L.writePrompt({ question: Q, language: 'nl', points: POINTS, checked: 5 });
+  const auto = L.writePrompt({ question: Q, language: 'nl', points: POINTS, checked: 5, pages: [{ url: GOOGLE, text: 'Page text here.' }] });
+  const head = s => s.slice(s.indexOf('RULES'), s.indexOf('POINTS\n'));
+  assert.equal(head(auto), head(ext), 'rules, format and example are identical');
+  assert.match(ext, /open every page in the lists yourself/); assert.doesNotMatch(ext, /^PAGE https/m);
+  assert.match(auto, /^PAGE https:\/\/developers\.google\.com/m); assert.match(auto, /END PAGE$/);
+  assert.match(ext, /Write everything in Dutch\./);
+  assert.match(ext, /Bron: \[<site>\]\(<full URL>\)/);
+  assert.match(ext, /1\. Beantwoord de vraag direct bovenaan — given by 3 of 5 AI systems/);
+  assert.match(ext, /2\. Gebruik llms\.txt — given by 1 of 5[\s\S]*Pages you may use: none \(write NOT CONFIRMED for this point\)/);
+  for (const rule of [/1\. Write one item per point/, /3\. Every fact must be on the page/, /5\. Heading: 3 to 8 words, starts with a verb/, /7\. Passage: copy 8 to 40 words exactly/, /9\. When no listed page states the point/, /10\. Answer with the section in the format below/])
+    assert.match(ext, rule);
+  assert.match(ext, /EXAMPLE OF ONE ITEM/);
+});
+
+const PAGE = 'AI features in Google Search. To be eligible to be shown as a supporting link in AI Overviews, a page must be indexed and eligible to be shown in Google Search with a snippet. There are no additional technical requirements.';
+const WRITTEN = `Hier is de sectie:
+## Hoe optimaliseer ik voor AI Overviews?
+Zorg dat je pagina geïndexeerd is en een tekstfragment kan tonen.
+
+1. **Zorg dat Google je pagina kan indexeren**
+Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen.
+Passage: "a page must be indexed and eligible to be shown in Google Search with a snippet"
+Bron: [developers.google.com](${GOOGLE}?utm_source=chatgpt.com)
+
+2. NOT CONFIRMED
+
+CHECK
+1. Confirmed by developers.google.com
+2. NOT CONFIRMED`;
+
+test('one reader: the section, its items with passage and source, NOT CONFIRMED, chatter around it ignored', () => {
+  const d = L.parseWritten(WRITTEN);
+  assert.equal(d.h2, 'Hoe optimaliseer ik voor AI Overviews?');
+  assert.equal(d.intro, 'Zorg dat je pagina geïndexeerd is en een tekstfragment kan tonen.');
+  assert.deepEqual(d.missing, [2]);
+  assert.equal(d.items.length, 1);
+  assert.equal(d.items[0].heading, 'Zorg dat Google je pagina kan indexeren');
+  assert.equal(d.items[0].sentences.length, 2);
+  assert.equal(d.items[0].sentences[0].source_url, GOOGLE, 'tracking removed');
+  assert.equal(d.items[0].sentences[0].evidence, 'a page must be indexed and eligible to be shown in Google Search with a snippet');
+  assert.deepEqual(L.namedPages(d), [GOOGLE]);
+});
+
+test('one check: kept when the passage is on the page; dropped when it is not; the pasted section has no passages', () => {
+  const d = L.parseWritten(WRITTEN);
+  const ok = L.check(d, { pages: [{ url: GOOGLE, text: PAGE }], points: POINTS, question: Q, language: 'nl' });
+  assert.equal(ok.section.items.length, 1, JSON.stringify(ok.reasons));
+  assert.match(ok.markdown, /^## Hoe optimaliseer ik voor AI Overviews\?/);
+  assert.match(ok.markdown, /Bron: \[developers\.google\.com\]/);
+  assert.doesNotMatch(ok.markdown, /Passage/);
+  assert.deepEqual(ok.missing, [2]);
+  const wrongPage = L.check(d, { pages: [{ url: GOOGLE, text: 'A page about something else entirely, without that passage in it at all.' }], points: POINTS, question: Q, language: 'nl' });
+  assert.equal(wrongPage.section.items.length, 0);
+  assert.equal(wrongPage.items[0].kept, false);
+  const unread = L.check(d, { pages: [], points: POINTS, question: Q, language: 'nl' });
+  assert.equal(unread.items[0].read, false, 'a page that could not be read is said as such');
+});
+
+test('the pages for the automatic way are spread over the points', () => {
+  const pts = [{ point: 'a', links: ['https://a.example/1', 'https://b.example/2'] }, { point: 'b', links: ['https://a.example/1', 'https://c.example/3'] }];
+  assert.deepEqual(L.pagesFor(pts), ['https://a.example/1', 'https://c.example/3', 'https://b.example/2']);
+});
+
+// Found while building the lab: Google Search Central (developers.google.com/search/...) was dropped as a "Google search
+// link" because every *.google.com path starting with /search counted as noise. Only google.com search pages are noise.
+test('Google Search Central documentation is a source, a Google results page is not', () => {
+  const { noiseUrl } = require('../src/growth-free/ai-answers.cjs');
+  assert.equal(noiseUrl('https://developers.google.com/search/docs/fundamentals/ai-optimization-guide'), false);
+  assert.equal(noiseUrl('https://www.google.com/search?q=ai+overviews'), true);
+  assert.equal(noiseUrl('https://google.com/search/howsearchworks/'), true);
+  assert.equal(noiseUrl('https://www.google.com/maps/place/x'), true);
+});
