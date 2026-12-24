@@ -59,13 +59,15 @@ function pointsPrompt(question, language, observations) {
     'Rules: up to ' + MAX_POINTS + ' points, the point given by the most answers first. One source per answer that gives the point. Copy every excerpt exactly. Only points the answers below give; never what you expect a system to say.',
     '', blocks].join('\n');
 }
-function pointsOf(proposed, observations, rankingHosts = []) {
+function pointsOf(proposed, observations, rankingHosts = [], { officialOnly = false } = {}) {
   const m = merge.resolve(proposed, observations, []);
   const urlsOf = id => (observations.find(o => o.engine === id) || {}).source_urls || [];
   const ranking = new Set(arr(rankingHosts).map(h => String(h).replace(/^www\./, '').toLowerCase()));
   // No links to competitors (AGENTS.md): a page of a site that ranks in Google for the question is never a source here,
   // unless it is an official source (Google's own documentation, a government site).
-  const allowed = u => { const h = hostOf(u); return h && (isOfficial(u) || ![...ranking].some(r => h === r || h.endsWith('.' + r))); };
+  // Official only (default in the lab, owner 2026-12-25): an agency that does not rank in the top 10 for this exact
+  // question is still a competitor (consultoresia.com for a Spanish GEO question).
+  const allowed = u => { const h = hostOf(u); return h && (isOfficial(u) || (!officialOnly && ![...ranking].some(r => h === r || h.endsWith('.' + r)))); };
   return m.points.slice(0, MAX_POINTS).map((p, i) => {
     const count = new Map();
     for (const e of p.engines) for (const u of urlsOf(e)) if (allowed(u)) count.set(u, (count.get(u) || 0) + 1);
@@ -189,10 +191,14 @@ function check(draft, { pages, points, question, language }) {
   draft = realign(draft, points);
   const reasons = [];
   const out = LS.verify({ h2: draft.h2, intro: draft.intro, items: draft.items }, { pages, points, keyword: question }, (issue, n) => reasons.push(issue));
-  const kept = new Set(out.items.map(x => x.heading));
+  // Rule 4 of the prompt: only a page listed for that point (an external AI may use another one).
+  const listed = d => { const p = arr(points).find(x => x.id === d.point_id); const u = (d.sentences[0] || {}).source_url || ''; return !p || arr(p.links).includes(u); };
+  if (draft.items.some(d => !listed(d))) reasons.push('not_a_listed_page');
+  const kept = new Set(out.items.filter(x => { const d = draft.items.find(i => i.heading === x.heading); return !d || listed(d); }).map(x => x.heading));
   const items = draft.items.map(d => ({ id: d.point_id, heading: d.heading, kept: kept.has(d.heading),
     source: (d.sentences[0] || {}).source_url || '', read: pages.some(p => p.url === (d.sentences[0] || {}).source_url) }));
-  return { section: out, markdown: LS.markdown(out, langOf(language)), items, missing: draft.missing, reasons: [...new Set(reasons)] };
+  const section = Object.assign({}, out, { items: out.items.filter(x => kept.has(x.heading)) });
+  return { section, markdown: section.items.length ? LS.markdown(section, langOf(language)) : '', items, missing: draft.missing, reasons: [...new Set(reasons)] };
 }
 // The pages a written answer names, for the check of an external or Perplexity answer.
 const namedPages = draft => [...new Set(arr(draft.items).map(i => (i.sentences[0] || {}).source_url).filter(u => /^https?:\/\//.test(u)))].slice(0, LS.MAX_PAGES);
