@@ -30,6 +30,7 @@ function server() {
     configuredEngines: () => ({ google_aio: true, perplexity: false, chatgpt: false, claude: false, copilot: false }),
     fetchAiAnswer: async (engine, q, o) => { fetched.push(o); return { status: 'SUCCESS', provider: 'TEST', text: ANSWER('Zorg dat je pagina geïndexeerd is en in aanmerking komt voor een tekstfragment. Er zijn geen extra technische eisen.', [GOOGLE]) }; },
     gemini: async (prompt, o) => { prompts.push(prompt);
+      if (/Turn this page heading into the questions/.test(prompt)) return JSON.stringify({ language: 'es', questions: ['¿Qué hace un consultor GEO?', '¿Cómo consigo que la IA cite mi web?', '¿Qué es un experto en AI Overview?'] });
       if (o && o.json) return JSON.stringify({ points: [{ point: 'Zorg dat de pagina geïndexeerd is', sources: [{ engine: 'google', excerpt: 'Zorg dat je pagina geïndexeerd is' }, { engine: 'chatgpt', excerpt: 'Je pagina moet geïndexeerd zijn.' }] }] });
       return 'Natuurlijk!\n' + WRITTEN; },
     perplexity: null,
@@ -62,6 +63,17 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     assert.equal(await p.locator('#country option').first().innerText(), 'Alle landen');
     assert.ok(await p.locator('#country option').count() >= 10, 'other countries to choose');
     assert.deepEqual(await p.locator('#lang option').evaluateAll(o => o.map(x => x.value)), ['nl', 'en', 'es']);
+    // An H1 becomes a question (owner 2026-12-25), in its own language.
+    await p.fill('#q', 'Consultor GEO y experto en AI Overview para que la IA te cite');
+    assert.equal(await p.locator('#qHelp').isVisible(), true, 'no question mark: the offer appears');
+    await p.click('#toQuestion');
+    await p.locator('button.qChoice').first().waitFor();
+    assert.equal(await p.locator('button.qChoice').count(), 3);
+    await p.locator('button.qChoice', { hasText: '¿Qué hace un consultor GEO?' }).click();
+    assert.equal(await p.locator('#q').inputValue(), '¿Qué hace un consultor GEO?');
+    assert.equal(await p.locator('#lang').inputValue(), 'es', 'the language of the H1');
+    assert.equal(await p.locator('#qHelp').isVisible(), false);
+    await p.selectOption('#lang', 'nl');
     await p.fill('#q', 'hoe optimaliseer ik voor AI Overviews');
     await p.locator('button.fetch[data-id="google_aio"]').waitFor();
     assert.equal(await p.locator('button.fetch').count(), 1, 'a fetch button only where an API key exists');
