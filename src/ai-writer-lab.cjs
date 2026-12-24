@@ -32,7 +32,8 @@ const arr = x => Array.isArray(x) ? x : [];
 const clean = (s, n = 4000) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, n);
 const langOf = l => Object.hasOwn(LANGS, String(l || '').slice(0, 2).toLowerCase()) ? String(l).slice(0, 2).toLowerCase() : 'en';
 const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, '') } catch (e) { return '' } };
-const stripTracking = u => { try { const x = new URL(u); for (const k of [...x.searchParams.keys()]) if (/^utm_|^srsltid$|^authuser$/i.test(k)) x.searchParams.delete(k); return x.href.replace(/\?$/, '') } catch (e) { return '' } };
+// A trailing backslash ("…?hl=es\\" or its %5C) is markdown escaping, not another page (owner 2026-12-25).
+const stripTracking = u => { try { const x = new URL(String(u || '').trim().replace(/(?:\\|%5C)+$/i, '')); for (const k of [...x.searchParams.keys()]) if (/^utm_|^srsltid$|^authuser$/i.test(k)) x.searchParams.delete(k); return x.href.replace(/(?:\\|%5C)+$/i, '').replace(/\?$/, '') } catch (e) { return '' } };
 
 // 1. The pasted (or fetched) answers as observations for the merge. An answer that is no real answer (the prompt pasted
 // back, a placeholder) is reported and not used.
@@ -58,13 +59,15 @@ function pointsPrompt(question, language, observations) {
     'Rules: up to ' + MAX_POINTS + ' points, the point given by the most answers first. One source per answer that gives the point. Copy every excerpt exactly. Only points the answers below give; never what you expect a system to say.',
     '', blocks].join('\n');
 }
-function pointsOf(proposed, observations, rankingHosts = []) {
+function pointsOf(proposed, observations, rankingHosts = [], { officialOnly = false } = {}) {
   const m = merge.resolve(proposed, observations, []);
   const urlsOf = id => (observations.find(o => o.engine === id) || {}).source_urls || [];
   const ranking = new Set(arr(rankingHosts).map(h => String(h).replace(/^www\./, '').toLowerCase()));
   // No links to competitors (AGENTS.md): a page of a site that ranks in Google for the question is never a source here,
   // unless it is an official source (Google's own documentation, a government site).
-  const allowed = u => { const h = hostOf(u); return h && (isOfficial(u) || ![...ranking].some(r => h === r || h.endsWith('.' + r))); };
+  // Official only (default in the lab, owner 2026-12-25): an agency that does not rank in the top 10 for this exact
+  // question is still a competitor (consultoresia.com for a Spanish GEO question).
+  const allowed = u => { const h = hostOf(u); return h && (isOfficial(u) || (!officialOnly && ![...ranking].some(r => h === r || h.endsWith('.' + r)))); };
   return m.points.slice(0, MAX_POINTS).map((p, i) => {
     const count = new Map();
     for (const e of p.engines) for (const u of urlsOf(e)) if (allowed(u)) count.set(u, (count.get(u) || 0) + 1);
@@ -155,14 +158,47 @@ function parseWritten(text) {
   return { h2, intro, items, missing };
 }
 
+// 4a. An external AI may number its items 1, 2, 3… while they are about points 4, 6, 7 (owner 2026-12-25). Each item goes
+// to the point it writes about: among the points whose pages hold its source, the one with the most words in common.
+// A number that fits as well as any other stays. Points without an item are reported as missing.
+const words = t => new Set(String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{4,}/g) || []);
+function realign(draft, points) {
+  const ps = arr(points); if (!ps.length) return draft;
+  const pw = new Map(ps.map(p => [p.id, words([p.point, ...arr(p.said).map(s => s.excerpt)].join(' '))]));
+  // A word many points share says little; a long point does not win by its length.
+  const df = new Map(); for (const q of pw.values()) for (const x of q) df.set(x, (df.get(x) || 0) + 1);
+  const score = (item, p) => { const w = words([item.heading, ...item.sentences.map(s => s.text)].join(' ')), q = pw.get(p.id); let n = 0; for (const x of w) if (q.has(x)) n += 1 / (df.get(x) || 1); return q.size ? n / Math.sqrt(q.size) : 0; };
+  const used = new Set(), out = [];
+  const plans = draft.items.map((item, i) => {
+    const url = (item.sentences[0] || {}).source_url || '';
+    const cands = ps.filter(p => !url || arr(p.links).includes(url));
+    const scored = (cands.length ? cands : ps).map(p => ({ id: p.id, s: score(item, p) })).sort((a, b) => b.s - a.s);
+    return { i, item, scored };
+  }).sort((a, b) => (b.scored[0] || { s: 0 }).s - (a.scored[0] || { s: 0 }).s);
+  for (const pl of plans) {
+    const own = pl.scored.find(x => x.id === pl.item.point_id);
+    const best = pl.scored.find(x => !used.has(x.id));
+    const id = own && !used.has(own.id) && (!best || own.s >= best.s) ? own.id : best ? best.id : pl.item.point_id;
+    used.add(id); out[pl.i] = Object.assign({}, pl.item, { point_id: id });
+  }
+  const items = out.filter(Boolean);
+  const missing = ps.map(p => p.id).filter(id => !items.some(i => i.point_id === id));
+  return Object.assign({}, draft, { items, missing });
+}
+
 // 4b. One check: code compares every sentence with the page it names (the page must have been read).
 function check(draft, { pages, points, question, language }) {
+  draft = realign(draft, points);
   const reasons = [];
   const out = LS.verify({ h2: draft.h2, intro: draft.intro, items: draft.items }, { pages, points, keyword: question }, (issue, n) => reasons.push(issue));
-  const kept = new Set(out.items.map(x => x.heading));
+  // Rule 4 of the prompt: only a page listed for that point (an external AI may use another one).
+  const listed = d => { const p = arr(points).find(x => x.id === d.point_id); const u = (d.sentences[0] || {}).source_url || ''; return !p || arr(p.links).includes(u); };
+  if (draft.items.some(d => !listed(d))) reasons.push('not_a_listed_page');
+  const kept = new Set(out.items.filter(x => { const d = draft.items.find(i => i.heading === x.heading); return !d || listed(d); }).map(x => x.heading));
   const items = draft.items.map(d => ({ id: d.point_id, heading: d.heading, kept: kept.has(d.heading),
     source: (d.sentences[0] || {}).source_url || '', read: pages.some(p => p.url === (d.sentences[0] || {}).source_url) }));
-  return { section: out, markdown: LS.markdown(out, langOf(language)), items, missing: draft.missing, reasons: [...new Set(reasons)] };
+  const section = Object.assign({}, out, { items: out.items.filter(x => kept.has(x.heading)) });
+  return { section, markdown: section.items.length ? LS.markdown(section, langOf(language)) : '', items, missing: draft.missing, reasons: [...new Set(reasons)] };
 }
 // The pages a written answer names, for the check of an external or Perplexity answer.
 const namedPages = draft => [...new Set(arr(draft.items).map(i => (i.sentences[0] || {}).source_url).filter(u => /^https?:\/\//.test(u)))].slice(0, LS.MAX_PAGES);
@@ -185,4 +221,4 @@ function questionsOf(text) {
   return { language: j && Object.hasOwn(LANGS, j.language) ? j.language : '', questions: qs };
 }
 
-module.exports = { isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
+module.exports = { stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };

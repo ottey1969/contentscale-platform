@@ -61,7 +61,7 @@ function registerAiWriterLab(app, deps = {}) {
     try {
       const proposed = JSON.parse(String(await deps.gemini(lab.pointsPrompt(question, language, observations), { json: true, maxTokens: 4000 }) || '{}').replace(/^```(?:json)?|```$/g, ''));
       const ranking = await Promise.resolve(deps.rankingHosts ? deps.rankingHosts(question, { language, country }) : []).catch(() => []);
-      const points = lab.pointsOf(proposed, observations, ranking);
+      const points = lab.pointsOf(proposed, observations, ranking, { officialOnly: !(req.body && req.body.officialOnly === false) });
       res.json({ success: true, report, checked: observations.length, ranking, points, prompt: lab.writePrompt({ question, language, points, checked: observations.length }) });
     } catch (e) { fail(res, e); }
   });
@@ -117,7 +117,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1326;border:1px so
 <p><button type="button" class="ghost" id="resetLab">Formulier leegmaken</button> <small class="muted">Je invoer, de antwoorden en de resultaten blijven in deze browser staan, ook na herladen.</small></p>
 <div class="card"><div class="row"><div><label for="q">Vraag (of je H1)</label><input id="q" placeholder="hoe optimaliseer ik voor AI Overviews"><p id="qHelp" hidden><small>Dit is geen vraag. AI-systemen beantwoorden vragen; maak er een van.</small> <button type="button" class="ghost" id="toQuestion">Maak er een vraag van</button> <small id="qStatus" role="status"></small></p><div id="qChoices"></div></div>
 <div><label for="lang">Taal</label><select id="lang"><option value="nl">Nederlands</option><option value="en">English</option><option value="es">Español</option></select></div>
-<div><label for="country">Land</label><select id="country"><option value="">Alle landen</option>${COUNTRIES.map(([c, n]) => `<option value="${c}">${n}</option>`).join('')}</select></div></div></div>
+<div><label for="country">Land</label><select id="country"><option value="">Alle landen</option>${COUNTRIES.map(([c, n]) => `<option value="${c}">${n}</option>`).join('')}</select></div></div><p><label style="display:inline"><input type="checkbox" id="officialOnly" checked> Link alleen naar officiële bronnen</label> <small class="muted">(Google, overheden, standaarden). Uit: elke site die niet in Google rankt voor de vraag mag. Bureaus en blogs over hetzelfde onderwerp zijn concurrenten, ook als ze niet in de top 10 staan.</small></p></div>
 <h2>1. De antwoorden van de vijf AI-systemen</h2><p class="muted">Plak elk antwoord met de bronnen (ANSWER / RESOURCES), of haal het automatisch op waar een API-sleutel is.</p>
 <div class="card"><strong>Prompt om in elk AI-systeem te plakken</strong> <small>Nieuwe chat, met webzoeken aan. Plak daarna het volledige antwoord met de bronnen hieronder.</small><pre id="researchPrompt"><small>Vul eerst de vraag in.</small></pre><button type="button" class="ghost" id="copyResearch">Kopieer prompt</button></div>
 <p><button type="button" class="ghost" id="fetchAll">Alles ophalen</button> <small id="fetchAllStatus"></small></p><div class="grid" id="systems"></div>
@@ -154,15 +154,15 @@ $('toQuestion').onclick=function(){var h=$('q').value.trim();$('qStatus').textCo
 document.addEventListener('click',function(e){var b=e.target.closest('button.qChoice');if(!b)return;$('q').value=b.textContent;if(b.dataset.lang)$('lang').value=b.dataset.lang;save();$('qChoices').innerHTML='';$('qStatus').textContent='';qCheck();researchPrompt()});
 var systems=[],KEY='cs-ai-writer-lab-v1',saved={};
 try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){saved={}}
-function save(){var d={fields:{},answers:{},analysis:saved.analysis||null,written:saved.written||null,checked:saved.checked||null};['q','lang','country','writer','external'].forEach(function(id){d.fields[id]=$(id).value});
+function save(){var d={fields:{},answers:{},analysis:saved.analysis||null,written:saved.written||null,checked:saved.checked||null};['q','lang','country','writer','external'].forEach(function(id){d.fields[id]=$(id).value});d.fields.officialOnly=$('officialOnly').checked;
  systems.forEach(function(s){var t=$('a_'+s.id);if(t)d.answers[s.id]=t.value});saved=d;try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}}
 (function(){var f=saved.fields||{};['q','lang','country','writer','external'].forEach(function(id){if(f[id]!=null&&f[id]!==''){var el=$(id);
- if(el.tagName!=='SELECT'||el.querySelector('option[value="'+String(f[id]).replace(/"/g,'')+'"]'))el.value=f[id]}});qCheck();if(f.q)researchPrompt()})();
+ if(el.tagName!=='SELECT'||el.querySelector('option[value="'+String(f[id]).replace(/"/g,'')+'"]'))el.value=f[id]}});if(f.officialOnly===false)$('officialOnly').checked=false;qCheck();if(f.q)researchPrompt()})();
 document.addEventListener('input',function(e){if(e.target.closest('input,textarea'))save()});
 document.addEventListener('change',function(e){if(e.target.closest('select,input,textarea'))save()});
 var resetArmed=null;$('resetLab').onclick=function(){var b=$('resetLab');if(!resetArmed){b.textContent='Zeker? Klik nogmaals';resetArmed=setTimeout(function(){resetArmed=null;b.textContent='Formulier leegmaken'},4000);return}
  clearTimeout(resetArmed);resetArmed=null;b.textContent='Formulier leegmaken';try{localStorage.removeItem(KEY)}catch(e){}saved={};
- ['q','external'].forEach(function(id){$(id).value=''});$('lang').value='nl';$('country').value='';$('writer').selectedIndex=0;
+ ['q','external'].forEach(function(id){$(id).value=''});$('lang').value='nl';$('country').value='';$('officialOnly').checked=true;$('writer').selectedIndex=0;
  systems.forEach(function(s){$('a_'+s.id).value='';$('st_'+s.id).textContent=''});state={points:[],checked:0};
  $('analysis').hidden=true;$('points').querySelector('tbody').innerHTML='';$('report').innerHTML='';$('prompt').textContent='';['writeResult','checkResult'].forEach(function(id){$(id).innerHTML=''});
  ['qChoices','qStatus','analyseStatus','fetchAllStatus'].forEach(function(id){var el=$(id);if(el)el[id==='qChoices'?'innerHTML':'textContent']=''});qCheck();$('researchPrompt').textContent='Vul eerst de vraag in.'};
@@ -179,7 +179,7 @@ $('fetchAll').onclick=function(){var ids=systems.filter(function(s){return s.aut
  Promise.all(ids.map(fetchOne)).then(function(){if(ids.length)$('fetchAllStatus').textContent='Klaar'})};
 $('analyse').onclick=function(){var b=base(),answers={};systems.forEach(function(s){answers[s.id]=$('a_'+s.id).value});
  if(!b.question){$('analyseStatus').textContent='Vul eerst de vraag in.';return}$('analyseStatus').textContent='Bezig: punten uit de antwoorden halen…';
- post('/analyse',Object.assign(b,{answers:answers})).then(function(v){if(!v.success){$('analyseStatus').textContent=v.error||'Mislukt';return}
+ post('/analyse',Object.assign(b,{answers:answers,officialOnly:$('officialOnly').checked})).then(function(v){if(!v.success){$('analyseStatus').textContent=v.error||'Mislukt';return}
   saved.analysis=v;save();showAnalysis(v)})};
 function showAnalysis(v){
   state.points=v.points;state.checked=v.checked;$('analysis').hidden=false;$('analyseStatus').textContent=v.points.length+' punten uit '+v.checked+' antwoorden.';
