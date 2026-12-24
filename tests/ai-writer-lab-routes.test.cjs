@@ -23,12 +23,12 @@ CHECK
 1. Confirmed by developers.google.com`;
 
 function server() {
-  const prompts = [], app = express();
+  const prompts = [], fetched = [], app = express();
   app.use(express.json({ limit: '1mb' }));
   require('../src/ai-writer-lab-routes.cjs').registerAiWriterLab(app, {
     adminKey: KEY,
     configuredEngines: () => ({ google_aio: true, perplexity: false, chatgpt: false, claude: false, copilot: false }),
-    fetchAiAnswer: async engine => ({ status: 'SUCCESS', provider: 'TEST', text: ANSWER('Zorg dat je pagina geïndexeerd is en in aanmerking komt voor een tekstfragment. Er zijn geen extra technische eisen.', [GOOGLE]) }),
+    fetchAiAnswer: async (engine, q, o) => { fetched.push(o); return { status: 'SUCCESS', provider: 'TEST', text: ANSWER('Zorg dat je pagina geïndexeerd is en in aanmerking komt voor een tekstfragment. Er zijn geen extra technische eisen.', [GOOGLE]) }; },
     gemini: async (prompt, o) => { prompts.push(prompt);
       if (o && o.json) return JSON.stringify({ points: [{ point: 'Zorg dat de pagina geïndexeerd is', sources: [{ engine: 'google', excerpt: 'Zorg dat je pagina geïndexeerd is' }, { engine: 'chatgpt', excerpt: 'Je pagina moet geïndexeerd zijn.' }] }] });
       return 'Natuurlijk!\n' + WRITTEN; },
@@ -36,7 +36,7 @@ function server() {
     readPage: async url => url === GOOGLE ? PAGE : '',
     rankingHosts: async () => ['ranking-agency.example']
   });
-  return { app, prompts };
+  return { app, prompts, fetched };
 }
 
 test('not signed in: the page asks to sign in, the API answers 404', async () => {
@@ -49,7 +49,7 @@ test('not signed in: the page asks to sign in, the API answers 404', async () =>
 });
 
 test('owner: fetch, analyse, write automatically, the same prompt externally, paste and check', { skip: !chromium && 'Playwright not installed', timeout: 90000 }, async () => {
-  const { app, prompts } = server(); const srv = app.listen(0); const base = 'http://127.0.0.1:' + srv.address().port;
+  const { app, prompts, fetched } = server(); const srv = app.listen(0); const base = 'http://127.0.0.1:' + srv.address().port;
   const browser = await chromium.launch();
   try {
     const ctx = await browser.newContext();
@@ -57,6 +57,11 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     await ctx.addCookies([{ name: SESSION, value: exp + '.' + sign(KEY, exp), url: base }]);
     const p = await ctx.newPage(); const errors = []; p.on('pageerror', e => errors.push(e.message));
     await p.goto(base + '/owner/ai-writer');
+    // All countries by default, three languages (owner 2026-12-25: "land … moet alle zijn, taal 3, waarom NL alleen").
+    assert.equal(await p.locator('#country').inputValue(), '');
+    assert.equal(await p.locator('#country option').first().innerText(), 'Alle landen');
+    assert.ok(await p.locator('#country option').count() >= 10, 'other countries to choose');
+    assert.deepEqual(await p.locator('#lang option').evaluateAll(o => o.map(x => x.value)), ['nl', 'en', 'es']);
     await p.fill('#q', 'hoe optimaliseer ik voor AI Overviews');
     await p.locator('button.fetch[data-id="google_aio"]').waitFor();
     assert.equal(await p.locator('button.fetch').count(), 1, 'a fetch button only where an API key exists');
@@ -64,6 +69,7 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     assert.equal(await p.locator('#writer option[value=perplexity]').evaluate(o => o.disabled), true, 'Perplexity as writer needs its key');
     await p.click('button.fetch[data-id="google_aio"]');
     await p.locator('#st_google_aio', { hasText: 'Opgehaald' }).waitFor();
+    assert.equal(fetched[0].country, '', 'asked without a country');
     await p.fill('#a_chatgpt', ANSWER('Je pagina moet geïndexeerd zijn. Volgens Google blijven de bestaande SEO-principes de basis.', [GOOGLE, BLOG]));
     await p.click('#analyse');
     await p.locator('#points tbody tr').first().waitFor();

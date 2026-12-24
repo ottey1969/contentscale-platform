@@ -85,6 +85,10 @@ function registerAiWriterLab(app, deps = {}) {
   });
 }
 
+// Owner 2026-12-25: "land in AI-systeem moet alle zijn, taal 3, waarom NL alleen". All countries by default; a country
+// only when the answer should be the one a searcher there gets.
+const COUNTRIES = [['NL', 'Nederland'], ['BE', 'België'], ['US', 'Verenigde Staten'], ['GB', 'Verenigd Koninkrijk'], ['CA', 'Canada'], ['AU', 'Australië'], ['IE', 'Ierland'],
+  ['ES', 'Spanje'], ['MX', 'Mexico'], ['AR', 'Argentinië'], ['CO', 'Colombia'], ['CL', 'Chili'], ['PE', 'Peru'], ['DE', 'Duitsland'], ['FR', 'Frankrijk']];
 function page(signedIn) {
   if (!signedIn) return '<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>AI-schrijflab</title></head><body style="font-family:system-ui;padding:40px"><h1>AI-schrijflab</h1><p>Log eerst in op <a href="/owner">/owner</a>.</p></body></html>';
   return `<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>AI-schrijflab</title>
@@ -98,7 +102,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1326;border:1px so
 <body><main><h1>AI-schrijflab</h1><p class="muted">Alleen voor de eigenaar. Niets wordt opgeslagen en niets gaat naar een klantbrief. Eén prompt voor automatisch en extern, één controle per zin.</p>
 <div class="card"><div class="row"><div><label for="q">Vraag</label><input id="q" placeholder="hoe optimaliseer ik voor AI Overviews"></div>
 <div><label for="lang">Taal</label><select id="lang"><option value="nl">Nederlands</option><option value="en">English</option><option value="es">Español</option></select></div>
-<div><label for="country">Land</label><input id="country" value="NL" maxlength="2"></div></div></div>
+<div><label for="country">Land</label><select id="country"><option value="">Alle landen</option>${COUNTRIES.map(([c, n]) => `<option value="${c}">${n}</option>`).join('')}</select></div></div></div>
 <h2>1. De antwoorden van de vijf AI-systemen</h2><p class="muted">Plak elk antwoord met de bronnen (ANSWER / RESOURCES), of haal het automatisch op waar een API-sleutel is.</p>
 <p><button type="button" class="ghost" id="fetchAll">Alles ophalen</button> <small id="fetchAllStatus"></small></p><div class="grid" id="systems"></div>
 <p><button type="button" id="analyse">Analyseer antwoorden</button> <small id="analyseStatus" role="status"></small></p>
@@ -149,4 +153,4 @@ $('check').onclick=function(){$('checkStatus').textContent='Bezig: genoemde pagi
 </script></main></body></html>`;
 }
 
-module.exports = { registerAiWriterLab, page };
+module.exports = { registerAiWriterLab, page, COUNTRIES };

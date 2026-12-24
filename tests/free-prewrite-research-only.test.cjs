@@ -100,7 +100,11 @@ test('a question without a website is researched as research only', { skip: !dis
       assert.equal(await page.locator('#decision h2').innerText(), 'RESEARCH · /ai-character-chat/');
       assert.match(await page.locator('#decision').innerText(), /Research only: no website was given/);
       assert.match(await page.locator('#brief-readable').innerText(), /What is AI character chat\?/);
-      assert.match(await page.locator('#editor').inputValue(), /^RESEARCH ONLY/);
+      // Since the writer view (AGENTS.md "What to do comes first") the copy text opens with the decision, which says research
+      // only on its first line; the RESEARCH ONLY instructions for the writer follow further down.
+      const editor = await page.locator('#editor').inputValue();
+      assert.match(editor, /^# What to do\nResearch only \(no website\): \/ai-character-chat\//);
+      assert.match(editor, /\nRESEARCH ONLY — write a new page at the proposed path/);
       assert.ok(await page.locator('#copy-brief').isVisible());
       assert.equal(await page.locator('#implementation').isVisible(), false, 'no approval or publication steps');
       assert.deepEqual(errors, []);

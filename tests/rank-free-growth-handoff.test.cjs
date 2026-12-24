@@ -31,10 +31,14 @@ test('rank tracker → free Growth check: topic, e-mail, best customer question,
   const store = memoryStore(), questionSearches = [];
   const email = 'test-' + crypto.randomBytes(3).toString('hex') + '@acme-geo.example';
   const { project } = await store.upsertSignup({ email, lang: 'es', ipHash: 'ip', consent: false, verifyHash: 'v', host: 'acme-geo.example', gl: 'es', hl: 'es', keywords: ['consultor geo'] });
-  await store.verify('v', links.newNonce(), new Date('2026-11-01T10:00:00Z'));
+  // Dates relative to today (2026-12-25: the fixed 2026-11-11 had passed the six weeks of rank-free/gsc.followUp, so the
+  // tracker rightly said "no growth after six weeks" instead of "Google often needs 2–6 weeks"). Same spacing as before.
+  const day = n => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + n, 10));
+  const PUB = day(-14).toISOString().slice(0, 10);
+  await store.verify('v', links.newNonce(), day(-24));
   const kid = store.db.keywords[0].id;
-  await store.saveResult(kid, { status: 'FOUND', position: 9, url: PAGE, checked_at: '2026-11-04T10:00:00.000Z' }, new Date('2026-11-11T10:00:00Z'));
-  await store.saveResult(kid, { status: 'FOUND', position: 7, url: PAGE, checked_at: '2026-11-11T10:00:00.000Z' }, new Date('2026-11-18T10:00:00Z'));
+  await store.saveResult(kid, { status: 'FOUND', position: 9, url: PAGE, checked_at: day(-21).toISOString() }, day(-14));
+  await store.saveResult(kid, { status: 'FOUND', position: 7, url: PAGE, checked_at: day(-14).toISOString() }, day(-7));
 
   const app = express(); app.use(express.json({ limit: '1mb' }));
   const engineDeps = { retryDelayMs: 0, judgeTasks: require('./helpers/meaning-check-stand-in.cjs').judgeTasks,
@@ -94,12 +98,12 @@ test('rank tracker → free Growth check: topic, e-mail, best customer question,
     assert.equal(cq.text, '¿Qué hace un consultor GEO?'); assert.equal(cq.topic, 'consultor geo');
 
     // 4. Publication date → the tracker marks the keyword, with the position of the last check on or before that day (7).
-    const pub = await (await fetch(base + '/api/free-growth/checks/' + id + '/publication?k=' + k, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ published_on: '2026-11-11', remind: false }) })).json();
+    const pub = await (await fetch(base + '/api/free-growth/checks/' + id + '/publication?k=' + k, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ published_on: PUB, remind: false }) })).json();
     assert.equal(pub.success, true);
     assert.equal(store.db.keywords[0].changed_position, 7);
-    assert.equal(new Date(store.db.keywords[0].changed_at).toISOString().slice(0, 10), '2026-11-11');
+    assert.equal(new Date(store.db.keywords[0].changed_at).toISOString().slice(0, 10), PUB);
     const dash2 = await (await fetch(base + '/rank-tracker/d/' + links.linkToken(store.db.accounts[0].dashboard_nonce))).text();
-    assert.match(dash2, /Modificaste esta página el 2026-11-11 \(posición 7 ese día\)/);
+    assert.ok(dash2.includes('Modificaste esta página el ' + PUB + ' (posición 7 ese día)'), 'the waiting text with the date and its position');
     // Removing the date in the Growth check removes it in the tracker too.
     await fetch(base + '/api/free-growth/checks/' + id + '/publication?k=' + k, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clear: true }) });
     assert.equal(store.db.keywords[0].changed_at, null);
