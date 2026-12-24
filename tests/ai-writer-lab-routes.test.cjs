@@ -63,6 +63,7 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     assert.equal(await p.locator('#country option').first().innerText(), 'Alle landen');
     assert.ok(await p.locator('#country option').count() >= 10, 'other countries to choose');
     assert.deepEqual(await p.locator('#lang option').evaluateAll(o => o.map(x => x.value)), ['nl', 'en', 'es']);
+    assert.equal(await p.locator('#officialOnly').isChecked(), true, 'links only to official sources by default (owner 2026-12-25)');
     // An H1 becomes a question (owner 2026-12-25), in its own language.
     await p.fill('#q', 'Consultor GEO y experto en AI Overview para que la IA te cite');
     assert.equal(await p.locator('#qHelp').isVisible(), true, 'no question mark: the offer appears');

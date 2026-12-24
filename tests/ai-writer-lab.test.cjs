@@ -128,3 +128,43 @@ test('an H1 becomes questions a searcher asks, in the language of the H1; only r
   assert.deepEqual(L.questionsOf('not json'), { language: '', questions: [] });
   assert.equal(L.questionsOf(JSON.stringify({ language: 'de', questions: ['Was ist GEO?'] })).language, '', 'only the three languages of the lab');
 });
+
+// Owner 2026-12-25: an external AI wrote 4 items numbered 1-4 for points 4, 6, 7 and 8 of 9, and a source list held
+// "…ai-optimization-guide?hl=es%5C" next to "…?hl=es".
+test('external answer: renumbered items go to the point they write about; a trailing backslash is no other page', () => {
+  const lab = require('../src/ai-writer-lab.cjs');
+  const G = 'https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=es';
+  assert.equal(lab.stripTracking(G + '\\'), G);
+  assert.equal(lab.stripTracking(G + '%5C'), G);
+  const A = 'https://pamaemprende.com/blog/consultor-geo/', C = 'https://consultoresia.com/consultoria-geo/';
+  const points = [
+    { id: 1, point: 'Optimiza y crea contenidos claros, estructurados y respaldados por experiencia propia o datos precisos.', said: [{ excerpt: 'mejora las páginas para ofrecer respuestas claras y precisas' }], links: [A, C] },
+    { id: 2, point: 'Mide y analiza la visibilidad, citas e impresiones en Search Console.', said: [{ excerpt: 'seguimiento de menciones, citas y tráfico' }], links: [A, C] },
+    { id: 3, point: 'Trabaja la reputación, autoridad y coherencia de la marca en fuentes externas, portales y medios.', said: [{ excerpt: 'presencia de la marca en portales de terceros, medios y directorios' }, { excerpt: 'qué se dice de tu empresa en medios, directorios y foros' }], links: [A, C] },
+    { id: 4, point: 'Implementa marcado de datos estructurados (Schema.org) para la interpretación de la entidad.', said: [{ excerpt: 'Datos estructurados: implementa Schema.org' }], links: [A, C] },
+  ];
+  const text = ['## ¿Qué hace un consultor GEO?', 'Intro.', '',
+    '1. **Unifica la presencia de marca externa**', 'El consultor revisa los lugares donde se habla del negocio fuera de su web, como directorios y medios. La coherencia entre esas fuentes refuerza la marca.', 'Fuente: [pamaemprende.com](' + A + ')',
+    '2. **Incorpora datos estructurados en la estrategia**', 'Entre los trabajos de una consultoría GEO figura el uso de datos estructurados. Ayudan a que los motores entiendan la marca.', 'Fuente: [consultoresia.com](' + C + ')'].join('\n');
+  const d = lab.realign(lab.parseWritten(text), points);
+  assert.deepEqual(d.items.map(i => i.point_id), [3, 4]);
+  assert.deepEqual(d.missing, [1, 2], 'points without an item are reported, not silently skipped');
+  // Numbers that fit stay as they are.
+  const ok = lab.realign(lab.parseWritten(text.replace('1. **Unifica', '3. **Unifica').replace('2. **Incorpora', '4. **Incorpora')), points);
+  assert.deepEqual(ok.items.map(i => i.point_id), [3, 4]);
+});
+
+// Owner 2026-12-25: "consultoresia.com is een competitor in spanje" — a GEO agency that did not rank in the top 10 for the
+// exact question. By default the lab links only to official sources; the owner can turn that off.
+test('only official sources as links by default; the check drops an item whose source is not a listed page', () => {
+  const { observations } = L.observationsOf(TEXTS, Q);
+  const proposed = { points: [{ point: 'Beantwoord de vraag direct bovenaan', sources: [{ engine: 'google', excerpt: 'Beantwoord de vraag direct bovenaan.' }, { engine: 'chatgpt', excerpt: 'Beantwoord de vraag direct bovenaan de pagina.' }] }] };
+  const all = L.pointsOf(proposed, observations, []);
+  assert.ok(all[0].links.includes(BLOG), 'without the option a non-ranking blog may be a link');
+  const official = L.pointsOf(proposed, observations, [], { officialOnly: true });
+  assert.deepEqual(official[0].links, [GOOGLE]);
+  const draft = L.parseWritten(['## V?', 'Intro.', '1. **Beantwoord de vraag direct**', 'Zin een. Zin twee.', 'Passage: "x"', 'Bron: [blog](' + BLOG + ')'].join('\n'));
+  const out = L.check(draft, { pages: [{ url: BLOG, text: 'Zin een. Zin twee.' }], points: official, question: 'V?', language: 'nl' });
+  assert.equal(out.items[0].kept, false);
+  assert.ok(out.reasons.includes('not_a_listed_page'));
+});
