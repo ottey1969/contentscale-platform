@@ -27,6 +27,14 @@ function registerAiWriterLab(app, deps = {}) {
     const on = (deps.configuredEngines || (() => ({})))();
     res.json({ success: true, systems: lab.SYSTEMS.map(s => ({ id: s.id, label: s.label, automatic: !!on[s.id] })), writers: { gemini: !!deps.gemini, perplexity: !!(deps.perplexity && on.perplexity) } });
   });
+  // An H1 → three questions a searcher asks (owner 2026-12-25), in the language of the H1.
+  app.post('/api/owner/ai-writer/question', async (req, res) => {
+    if (!owner(req, res)) return;
+    const heading = str(req.body && req.body.heading, 300).trim();
+    if (!heading) return res.status(400).json({ success: false, error: 'Fill in the H1 first.' });
+    if (!deps.gemini) return res.status(400).json({ success: false, error: 'No Gemini API key.' });
+    try { res.json({ success: true, ...lab.questionsOf(await deps.gemini(lab.questionPrompt(heading), { json: true, maxTokens: 600 })) }); } catch (e) { fail(res, e); }
+  });
   // One AI system's answer, fetched through its provider API (prewrite-ai-fetch.cjs).
   app.post('/api/owner/ai-writer/fetch', async (req, res) => {
     if (!owner(req, res)) return;
@@ -100,7 +108,7 @@ button{background:#ef4444;color:#fff;border:0;border-radius:8px;padding:9px 14px
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1326;border:1px solid #334155;border-radius:8px;padding:12px;font-size:13px;max-height:520px;overflow:auto}
 .ok{color:#4ade80;font-weight:700}.bad{color:#f87171;font-weight:700}.row{display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px}small{color:#94a3b8}a{color:#93c5fd}</style></head>
 <body><main><h1>AI-schrijflab</h1><p class="muted">Alleen voor de eigenaar. Niets wordt opgeslagen en niets gaat naar een klantbrief. Eén prompt voor automatisch en extern, één controle per zin.</p>
-<div class="card"><div class="row"><div><label for="q">Vraag</label><input id="q" placeholder="hoe optimaliseer ik voor AI Overviews"></div>
+<div class="card"><div class="row"><div><label for="q">Vraag (of je H1)</label><input id="q" placeholder="hoe optimaliseer ik voor AI Overviews"><p id="qHelp" hidden><small>Dit is geen vraag. AI-systemen beantwoorden vragen; maak er een van.</small> <button type="button" class="ghost" id="toQuestion">Maak er een vraag van</button> <small id="qStatus" role="status"></small></p><div id="qChoices"></div></div>
 <div><label for="lang">Taal</label><select id="lang"><option value="nl">Nederlands</option><option value="en">English</option><option value="es">Español</option></select></div>
 <div><label for="country">Land</label><select id="country"><option value="">Alle landen</option>${COUNTRIES.map(([c, n]) => `<option value="${c}">${n}</option>`).join('')}</select></div></div></div>
 <h2>1. De antwoorden van de vijf AI-systemen</h2><p class="muted">Plak elk antwoord met de bronnen (ANSWER / RESOURCES), of haal het automatisch op waar een API-sleutel is.</p>
@@ -118,6 +126,13 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 function $(id){return document.getElementById(id)}
 function base(){return {question:$('q').value.trim(),language:$('lang').value,country:$('country').value.trim()}}
 function post(path,body){return fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(body)}).then(function(r){return r.json()})}
+// An H1 without a question mark: offer to turn it into questions (owner 2026-12-25).
+function qCheck(){var v=$('q').value.trim();$('qHelp').hidden=!v||/\\?\\s*$/.test(v)}
+$('q').addEventListener('input',qCheck);
+$('toQuestion').onclick=function(){var h=$('q').value.trim();$('qStatus').textContent='Bezig…';$('toQuestion').disabled=true;
+ post('/question',{heading:h}).then(function(v){$('toQuestion').disabled=false;if(!v.success||!v.questions.length){$('qStatus').textContent=v.error||'Geen vraag gevonden.';return}
+  $('qStatus').textContent='Kies een vraag:';$('qChoices').innerHTML=v.questions.map(function(q){return '<button type="button" class="ghost qChoice" data-lang="'+esc(v.language)+'">'+esc(q)+'</button>'}).join('')})};
+document.addEventListener('click',function(e){var b=e.target.closest('button.qChoice');if(!b)return;$('q').value=b.textContent;if(b.dataset.lang)$('lang').value=b.dataset.lang;$('qChoices').innerHTML='';$('qStatus').textContent='';qCheck()});
 var systems=[];
 fetch(API+'/engines',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){systems=d.systems||[];
  $('systems').innerHTML=systems.map(function(s){return '<div class="card"><label for="a_'+s.id+'">'+esc(s.label)+'</label><textarea id="a_'+s.id+'" data-system="'+s.id+'"></textarea>'+
