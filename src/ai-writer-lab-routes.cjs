@@ -119,7 +119,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1326;border:1px so
 <div><label for="country">Land</label><select id="country"><option value="">Alle landen</option>${COUNTRIES.map(([c, n]) => `<option value="${c}">${n}</option>`).join('')}</select></div></div></div>
 <h2>1. De antwoorden van de vijf AI-systemen</h2><p class="muted">Plak elk antwoord met de bronnen (ANSWER / RESOURCES), of haal het automatisch op waar een API-sleutel is.</p>
 <div class="card"><strong>Prompt om in elk AI-systeem te plakken</strong> <small>Nieuwe chat, met webzoeken aan. Plak daarna het volledige antwoord met de bronnen hieronder.</small><pre id="researchPrompt"><small>Vul eerst de vraag in.</small></pre><button type="button" class="ghost" id="copyResearch">Kopieer prompt</button></div>
-<p><button type="button" class="ghost" id="fetchAll">Alles ophalen</button> <small id="fetchAllStatus"></small></p><div class="grid" id="systems"></div>
+<p><button type="button" class="ghost" id="fetchAll">Alles ophalen</button> <small id="fetchAllStatus"></small> <button type="button" class="ghost" id="resetLab" style="float:right">Leegmaken</button></p><div class="grid" id="systems"></div>
 <p><button type="button" id="analyse">Analyseer antwoorden</button> <small id="analyseStatus" role="status"></small></p>
 <div id="analysis" hidden><h2>2. Wat de AI-systemen tonen</h2><div class="card" id="report"></div><div class="card"><table id="points"><thead><tr><th>#</th><th>Punt</th><th>Samen</th><th>Pagina's om naar te linken</th></tr></thead><tbody></tbody></table></div>
 <h2>3. Schrijven: automatisch</h2><div class="card"><label for="writer">Schrijver</label><select id="writer"><option value="gemini">Gemini · wij lezen de geciteerde pagina's</option><option value="perplexity">Perplexity · zoekt zelf, daarna lezen wij de pagina's die het noemt</option></select>
@@ -127,6 +127,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1326;border:1px so
 <h2>3. Schrijven: extern (dezelfde prompt)</h2><div class="card"><p class="muted">Kopieer de prompt naar ChatGPT, Claude of een andere AI. Plak het antwoord hieronder: dezelfde controle keurt elke zin.</p>
 <pre id="prompt"></pre><button type="button" class="ghost" id="copyPrompt">Kopieer prompt</button>
 <label for="external">Antwoord van de externe AI</label><textarea id="external"></textarea><button type="button" id="check">Controleer</button> <small id="checkStatus" role="status"></small><div id="checkResult"></div></div></div>
+<details class="card" id="labHelp"><summary><strong>Wat dit lab doet, waarom, en waarom het kan werken</strong></summary>
+<p><strong>Wat het doet.</strong> Je stelt één echte zoekvraag aan meerdere AI-systemen (Google AI Overview, ChatGPT, Perplexity, Gemini, Claude). Het lab haalt uit hun antwoorden de punten die ze noemen, telt hoeveel systemen elk punt noemen en welke pagina's ze als bron gebruiken. Daarna schrijft een AI één sectie die die punten beter en vollediger dekt, en alleen met feiten uit de pagina's die echt gelezen zijn. Een controle keurt elke zin: wat niet in een gelezen bron staat, gaat eruit. Of je nu automatisch schrijft of de prompt in een externe AI plakt, het is dezelfde prompt en dezelfde controle.</p>
+<p><strong>Waarom.</strong> AI-systemen citeren pagina's die hun antwoord het duidelijkst en het best onderbouwd geven. Wat meerdere systemen samen noemen, is wat zij als het kernantwoord zien; wat maar één systeem noemt, is een kans om vollediger te zijn dan de rest. Daarom zie je per punt "x van y" en de bronnen: je weet wat erin moet en wat je extra kunt geven.</p>
+<p><strong>Waarom het kan werken.</strong> Je schrijft voor de vraag die mensen echt stellen (daarom "Maak er een vraag van" bij een H1), in hun taal en eventueel hun land. Je dekt alle punten die de systemen samen belangrijk vinden, in één heldere sectie met een kop als vraag, korte direct bruikbare zinnen en een officiële bron waar die er is. Dat is precies het soort passage dat een AI-systeem letterlijk kan overnemen en citeren. Omdat elke zin te controleren is, staat er niets op je pagina wat een systeem als onjuist kan afwijzen.</p>
+<p><strong>Wat het niet belooft.</strong> Een citatie is nooit gegarandeerd: systemen veranderen hun antwoorden en bronnen. Meet daarom na publicatie opnieuw met dezelfde vraag en vergelijk.</p>
+<p class="muted"><small>Je invoer wordt in deze browser onthouden. "Leegmaken" (twee keer klikken) wist alles.</small></p></details>
 <script>
 var API='/api/owner/ai-writer',state={points:[],checked:0};
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -145,10 +151,24 @@ $('toQuestion').onclick=function(){var h=$('q').value.trim();$('qStatus').textCo
  post('/question',{heading:h}).then(function(v){$('toQuestion').disabled=false;if(!v.success||!v.questions.length){$('qStatus').textContent=v.error||'Geen vraag gevonden.';return}
   $('qStatus').textContent='Kies een vraag:';$('qChoices').innerHTML=v.questions.map(function(q){return '<button type="button" class="ghost qChoice" data-lang="'+esc(v.language)+'">'+esc(q)+'</button>'}).join('')})};
 document.addEventListener('click',function(e){var b=e.target.closest('button.qChoice');if(!b)return;$('q').value=b.textContent;if(b.dataset.lang)$('lang').value=b.dataset.lang;$('qChoices').innerHTML='';$('qStatus').textContent='';qCheck();researchPrompt()});
-var systems=[];
+var systems=[],KEY='cs-ai-writer-lab-v1',saved={};
+try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){saved={}}
+function save(){var d={fields:{},answers:{},analysis:saved.analysis||null};['q','lang','country','writer','external'].forEach(function(id){d.fields[id]=$(id).value});
+ systems.forEach(function(s){var t=$('a_'+s.id);if(t)d.answers[s.id]=t.value});saved=d;try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}}
+(function(){var f=saved.fields||{};['q','lang','country','writer','external'].forEach(function(id){if(f[id]!=null&&f[id]!==''){var el=$(id);
+ if(el.tagName!=='SELECT'||el.querySelector('option[value="'+String(f[id]).replace(/"/g,'')+'"]'))el.value=f[id]}});qCheck();if(f.q)researchPrompt()})();
+document.addEventListener('input',function(e){if(e.target.closest('input,textarea'))save()});
+document.addEventListener('change',function(e){if(e.target.closest('select,input,textarea'))save()});
+var resetArmed=null;$('resetLab').onclick=function(){var b=$('resetLab');if(!resetArmed){b.textContent='Zeker? Klik nogmaals';resetArmed=setTimeout(function(){resetArmed=null;b.textContent='Leegmaken'},4000);return}
+ clearTimeout(resetArmed);resetArmed=null;b.textContent='Leegmaken';try{localStorage.removeItem(KEY)}catch(e){}saved={};
+ ['q','external'].forEach(function(id){$(id).value=''});$('lang').value='nl';$('country').value='';$('writer').selectedIndex=0;
+ systems.forEach(function(s){$('a_'+s.id).value='';$('st_'+s.id).textContent=''});state={points:[],checked:0};
+ $('analysis').hidden=true;$('points').querySelector('tbody').innerHTML='';$('report').innerHTML='';$('prompt').textContent='';['writeResult','checkResult'].forEach(function(id){$(id).innerHTML=''});
+ ['qChoices','qStatus','analyseStatus','fetchAllStatus'].forEach(function(id){var el=$(id);if(el)el[id==='qChoices'?'innerHTML':'textContent']=''});qCheck();$('researchPrompt').textContent='Vul eerst de vraag in.'};
 fetch(API+'/engines',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){systems=d.systems||[];
  $('systems').innerHTML=systems.map(function(s){return '<div class="card"><label for="a_'+s.id+'">'+esc(s.label)+'</label><textarea id="a_'+s.id+'" data-system="'+s.id+'"></textarea>'+
   (s.automatic?'<button type="button" class="ghost fetch" data-id="'+s.id+'">Automatisch ophalen</button>':'<small>Geen API-sleutel: plak het antwoord.</small>')+' <small id="st_'+s.id+'"></small></div>'}).join('');
+ var a=saved.answers||{};systems.forEach(function(s){if(a[s.id])$('a_'+s.id).value=a[s.id]});if(saved.analysis)showAnalysis(saved.analysis);
  if(!(d.writers||{}).perplexity){var o=$('writer').querySelector('option[value=perplexity]');o.disabled=true;o.textContent+=' (geen API-sleutel)'}
 });
 function fetchOne(id){var b=base();if(!b.question){$('st_'+id).textContent='Vul eerst de vraag in.';return Promise.resolve()}
@@ -159,11 +179,13 @@ $('fetchAll').onclick=function(){var ids=systems.filter(function(s){return s.aut
 $('analyse').onclick=function(){var b=base(),answers={};systems.forEach(function(s){answers[s.id]=$('a_'+s.id).value});
  if(!b.question){$('analyseStatus').textContent='Vul eerst de vraag in.';return}$('analyseStatus').textContent='Bezig: punten uit de antwoorden halen…';
  post('/analyse',Object.assign(b,{answers:answers})).then(function(v){if(!v.success){$('analyseStatus').textContent=v.error||'Mislukt';return}
+  saved.analysis=v;save();showAnalysis(v)})};
+function showAnalysis(v){
   state.points=v.points;state.checked=v.checked;$('analysis').hidden=false;$('analyseStatus').textContent=v.points.length+' punten uit '+v.checked+' antwoorden.';
   $('report').innerHTML='<strong>Antwoorden:</strong> '+v.report.map(function(r){return esc(r.label)+': '+(r.status==='OK'?'<span class="ok">ok</span> · '+r.words+' woorden · '+r.sources+' bronnen':r.status==='EMPTY'?'leeg':'<span class="bad">geen antwoord</span> '+esc(r.reason||''))}).join(' · ')+
    (v.ranking&&v.ranking.length?'<br><small>Rankt in Google (nooit een link, tenzij officieel): '+esc(v.ranking.slice(0,10).join(', '))+'</small>':'');
   $('points').querySelector('tbody').innerHTML=v.points.map(function(p){return '<tr><td>'+p.id+'</td><td>'+esc(p.point)+'<br><small>'+p.said.map(function(s){return esc(s.system)+': “'+esc(s.excerpt)+'”'}).join('<br>')+'</small></td><td><strong>'+p.count+'/'+v.checked+'</strong><br><small>'+esc(p.systems.join(', '))+'</small></td><td>'+(p.links.map(function(u){return '<a href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">'+esc(u.replace(/^https?:\\/\\/(www\\.)?/,'').slice(0,60))+'</a>'}).join('<br>')||'<span class="bad">geen bron</span>')+'</td></tr>'}).join('');
-  $('prompt').textContent=v.prompt})};
+  $('prompt').textContent=v.prompt}
 $('copyPrompt').onclick=function(){navigator.clipboard.writeText($('prompt').textContent).then(function(){$('copyPrompt').textContent='Gekopieerd'})};
 function render(box,v){if(!v.success){box.innerHTML='<p class="bad">'+esc(v.error||'Mislukt')+'</p>';return}
  var kept=v.items.filter(function(i){return i.kept}).length;
