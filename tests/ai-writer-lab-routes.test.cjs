@@ -1,0 +1,96 @@
+'use strict';
+// AI writing lab, end to end in a browser (owner 2026-12-25): owner only; fetch where an API exists; analyse; write
+// automatically with Gemini; the same prompt for an external AI; paste its answer; the same check. Providers are fakes.
+const test = require('node:test'), assert = require('node:assert/strict');
+const express = require('express');
+const { sign, SESSION } = require('../src/owner-session.cjs');
+let chromium; try { ({ chromium } = require('playwright')); } catch (e) {}
+
+const KEY = 'test-admin-key-0123456789';
+const GOOGLE = 'https://developers.google.com/search/docs/fundamentals/ai-optimization-guide';
+const BLOG = 'https://seo-blog.example/ai-overviews';
+const PAGE = 'AI features in Google Search. To be eligible to be shown as a supporting link in AI Overviews, a page must be indexed and eligible to be shown in Google Search with a snippet. There are no additional technical requirements. Structured data is not required for AI features. Pages that answer the question directly are easier to show.';
+const ANSWER = (t, u) => 'ANSWER:\n' + t + '\n\nRESOURCES:\n' + u.join('\n');
+const WRITTEN = `## Hoe optimaliseer ik voor AI Overviews?
+Zorg dat je pagina geïndexeerd is en een tekstfragment kan tonen.
+
+1. **Zorg dat Google je pagina kan indexeren**
+Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen nodig.
+Passage: "a page must be indexed and eligible to be shown in Google Search with a snippet"
+Bron: [developers.google.com](${GOOGLE})
+
+CHECK
+1. Confirmed by developers.google.com`;
+
+function server() {
+  const prompts = [], app = express();
+  app.use(express.json({ limit: '1mb' }));
+  require('../src/ai-writer-lab-routes.cjs').registerAiWriterLab(app, {
+    adminKey: KEY,
+    configuredEngines: () => ({ google_aio: true, perplexity: false, chatgpt: false, claude: false, copilot: false }),
+    fetchAiAnswer: async engine => ({ status: 'SUCCESS', provider: 'TEST', text: ANSWER('Zorg dat je pagina geïndexeerd is en in aanmerking komt voor een tekstfragment. Er zijn geen extra technische eisen.', [GOOGLE]) }),
+    gemini: async (prompt, o) => { prompts.push(prompt);
+      if (o && o.json) return JSON.stringify({ points: [{ point: 'Zorg dat de pagina geïndexeerd is', sources: [{ engine: 'google', excerpt: 'Zorg dat je pagina geïndexeerd is' }, { engine: 'chatgpt', excerpt: 'Je pagina moet geïndexeerd zijn.' }] }] });
+      return 'Natuurlijk!\n' + WRITTEN; },
+    perplexity: null,
+    readPage: async url => url === GOOGLE ? PAGE : '',
+    rankingHosts: async () => ['ranking-agency.example']
+  });
+  return { app, prompts };
+}
+
+test('not signed in: the page asks to sign in, the API answers 404', async () => {
+  const { app } = server(); const srv = app.listen(0); const base = 'http://127.0.0.1:' + srv.address().port;
+  try {
+    assert.match(await (await fetch(base + '/owner/ai-writer')).text(), /Log eerst in op/);
+    assert.equal((await fetch(base + '/api/owner/ai-writer/engines')).status, 404);
+    assert.equal((await fetch(base + '/api/owner/ai-writer/analyse', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"question":"x"}' })).status, 404);
+  } finally { srv.close(); }
+});
+
+test('owner: fetch, analyse, write automatically, the same prompt externally, paste and check', { skip: !chromium && 'Playwright not installed', timeout: 90000 }, async () => {
+  const { app, prompts } = server(); const srv = app.listen(0); const base = 'http://127.0.0.1:' + srv.address().port;
+  const browser = await chromium.launch();
+  try {
+    const ctx = await browser.newContext();
+    const exp = Date.now() + 3600000;
+    await ctx.addCookies([{ name: SESSION, value: exp + '.' + sign(KEY, exp), url: base }]);
+    const p = await ctx.newPage(); const errors = []; p.on('pageerror', e => errors.push(e.message));
+    await p.goto(base + '/owner/ai-writer');
+    await p.fill('#q', 'hoe optimaliseer ik voor AI Overviews');
+    await p.locator('button.fetch[data-id="google_aio"]').waitFor();
+    assert.equal(await p.locator('button.fetch').count(), 1, 'a fetch button only where an API key exists');
+    assert.match(await p.locator('#systems').innerText(), /Geen API-sleutel: plak het antwoord/);
+    assert.equal(await p.locator('#writer option[value=perplexity]').evaluate(o => o.disabled), true, 'Perplexity as writer needs its key');
+    await p.click('button.fetch[data-id="google_aio"]');
+    await p.locator('#st_google_aio', { hasText: 'Opgehaald' }).waitFor();
+    await p.fill('#a_chatgpt', ANSWER('Je pagina moet geïndexeerd zijn. Volgens Google blijven de bestaande SEO-principes de basis.', [GOOGLE, BLOG]));
+    await p.click('#analyse');
+    await p.locator('#points tbody tr').first().waitFor();
+    const row = await p.locator('#points tbody tr').first().innerText();
+    assert.match(row, /Zorg dat de pagina geïndexeerd is/); assert.match(row, /2\/2/); assert.match(row, /developers\.google\.com/);
+    const prompt = await p.locator('#prompt').innerText();
+    assert.match(prompt, /^TASK\nWrite one list section for a web page\. Write everything in Dutch\./);
+    assert.match(prompt, /open every page in the lists yourself/);
+    await p.click('#write');
+    await p.locator('#writeResult pre.ready').waitFor({ timeout: 30000 });
+    const auto = await p.locator('#writeResult').innerText();
+    assert.match(auto, /1 van 1 punten goedgekeurd/); assert.match(auto, /1 pagina's gelezen/);
+    assert.match(await p.locator('#writeResult pre.ready').innerText(), /^## Hoe optimaliseer ik voor AI Overviews\?[\s\S]*Bron: \[developers\.google\.com\]/);
+    assert.doesNotMatch(await p.locator('#writeResult pre.ready').innerText(), /Passage/);
+    // The automatic prompt is the external prompt plus the pages.
+    const autoPrompt = prompts[prompts.length - 1];
+    assert.ok(autoPrompt.includes('PAGE ' + GOOGLE));
+    const rules = s => s.slice(s.indexOf('RULES'), s.indexOf('POINTS\n'));
+    assert.equal(rules(autoPrompt), rules(prompt), 'the same rules, format and example');
+    await p.fill('#external', 'Hier is het resultaat:\n' + WRITTEN);
+    await p.click('#check');
+    await p.locator('#checkResult pre.ready').waitFor();
+    assert.match(await p.locator('#checkResult').innerText(), /1 van 1 punten goedgekeurd/);
+    await p.fill('#external', WRITTEN.replace('a page must be indexed and eligible to be shown in Google Search with a snippet', 'every page gets a bonus for using FAQ schema markup on it'));
+    await p.click('#check');
+    await p.locator('#checkResult', { hasText: 'weggelaten' }).waitFor();
+    assert.match(await p.locator('#checkResult').innerText(), /0 van 1 punten goedgekeurd/);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); srv.close(); }
+});

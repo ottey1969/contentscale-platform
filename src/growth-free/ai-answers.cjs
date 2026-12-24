@@ -92,7 +92,8 @@ function normUrl(u){
 // service and image hosts that chat apps copy along (google.com/s2/favicons, images.openai.com), and image files.
 function noiseUrl(u){
  const h=hostOf(u);let p='';try{p=new URL(u).pathname.toLowerCase()}catch{}
- return h==='maps.app.goo.gl'||((h==='google.com'||h.endsWith('.google.com'))&&(p.startsWith('/maps')||p==='/goto'||p==='/search'||p.startsWith('/search/')||p.startsWith('/searchviewer')||p.startsWith('/s2/')))||
+ // Only Google's own result pages: developers.google.com/search/... (Search Central) is documentation, a real source.
+ return h==='maps.app.goo.gl'||((h==='google.com'||h==='www.google.com')&&(p.startsWith('/maps')||p==='/goto'||p==='/search'||p.startsWith('/search/')||p.startsWith('/searchviewer')||p.startsWith('/s2/')))||
   h.endsWith('gstatic.com')||h.endsWith('googleusercontent.com')||h==='support.google.com'||h==='accounts.google.com'||h==='gemini.google.com'||
   h==='images.openai.com'||h.endsWith('.oaiusercontent.com')||h==='cdn.openai.com'||/\.(?:png|jpe?g|gif|webp|svg|ico|avif)$/.test(p);
 }
