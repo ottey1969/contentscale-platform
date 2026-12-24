@@ -73,6 +73,9 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     assert.equal(await p.locator('#q').inputValue(), '¿Qué hace un consultor GEO?');
     assert.equal(await p.locator('#lang').inputValue(), 'es', 'the language of the H1');
     assert.equal(await p.locator('#qHelp').isVisible(), false);
+    await p.reload();
+    assert.equal(await p.locator('#q').inputValue(), '¿Qué hace un consultor GEO?', 'a chosen question is remembered');
+    assert.equal(await p.locator('#lang').inputValue(), 'es');
     await p.selectOption('#lang', 'nl');
     await p.fill('#q', 'hoe optimaliseer ik voor AI Overviews');
     // The prompt to paste into each AI system (owner 2026-12-25: "ik mis de knop voor prompt kopiëren"), updated with the
@@ -117,10 +120,16 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     await p.click('#check');
     await p.locator('#checkResult', { hasText: 'weggelaten' }).waitFor();
     assert.match(await p.locator('#checkResult').innerText(), /0 van 1 punten goedgekeurd/);
-    // Remembered after a reload (owner 2026-12-25: "en gegevens onthouden, wellicht een reset form knop").
+    // Remembered after a reload (owner 2026-12-25: "en gegevens onthouden, wellicht een reset form knop"), also what a
+    // button filled in (owner 2026-12-25: "onthouden? niet gedaan"): the fetched answer and the written results.
     await p.selectOption('#country', 'BE');
     await p.waitForTimeout(400);
     await p.reload();
+    await p.locator('#a_google_aio').waitFor();
+    assert.ok((await p.locator('#a_google_aio').inputValue()).length > 20, 'the automatically fetched answer');
+    await p.locator('#writeResult pre.ready').waitFor({ timeout: 5000 });
+    assert.match(await p.locator('#writeResult').innerText(), /1 van 1 punten goedgekeurd/, 'the written section');
+    assert.match(await p.locator('#checkResult').innerText(), /0 van 1 punten goedgekeurd/, 'the last check');
     await p.locator('#a_chatgpt').waitFor();
     assert.equal(await p.locator('#q').inputValue(), 'hoe optimaliseer ik voor AI Overviews');
     assert.equal(await p.locator('#lang').inputValue(), 'nl');
@@ -140,12 +149,14 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     await p.click('#resetLab');
     assert.equal(await p.locator('#q').inputValue(), 'hoe optimaliseer ik voor AI Overviews', 'one click only asks');
     assert.match(await p.locator('#resetLab').innerText(), /nogmaals/);
+    assert.ok((await p.locator('#resetLab').boundingBox()).y < (await p.locator('#q').boundingBox()).y, 'the reset button at the top');
     await p.click('#resetLab');
     assert.equal(await p.locator('#q').inputValue(), '');
     assert.equal(await p.locator('#country').inputValue(), '');
     assert.equal(await p.locator('#a_chatgpt').inputValue(), '');
     assert.equal(await p.locator('#external').inputValue(), '');
     assert.equal(await p.locator('#analysis').isVisible(), false);
+    assert.equal(await p.locator('#writeResult').innerText(), '');
     await p.reload();
     await p.locator('#a_chatgpt').waitFor();
     assert.equal(await p.locator('#q').inputValue(), '', 'nothing comes back after a reset');
