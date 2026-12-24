@@ -169,4 +169,20 @@ const namedPages = draft => [...new Set(arr(draft.items).map(i => (i.sentences[0
 // The pages to read for the automatic way: spread over the points (prewrite-list-section.pagesToRead).
 const pagesFor = points => LS.pagesToRead(arr(points).map(p => ({ point: p.point, links: p.links.map(url => ({ url })) })));
 
-module.exports = { SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
+// An H1 is no question (owner 2026-12-25: "als ik een h1 invul dan zou het een vraag moeten maken ervan"). Three questions
+// a searcher types into Google that the heading answers, in the language of the heading; the owner picks one.
+const isQuestion = t => /\?\s*$/.test(clean(t)) && clean(t).length >= 8;
+function questionPrompt(heading) {
+  return ['Turn this page heading into the questions a real searcher types into Google, that this page answers.',
+    'Heading: ' + JSON.stringify(clean(heading, 300)),
+    'Return JSON only: {"language":"en|nl|es","questions":["…?","…?","…?"]}',
+    'Rules: exactly three questions, written in the language of the heading; each ends with a question mark (Spanish starts with ¿); 4 to 14 words;',
+    'the most searched and most specific first; keep the topic of the heading. Do not add facts, prices, years or brands that are not in the heading.'].join('\n');
+}
+function questionsOf(text) {
+  let j = null; try { j = JSON.parse(String(text || '').replace(/^```(?:json)?|```$/g, '').trim()) } catch (e) {}
+  const qs = [...new Set(arr(j && j.questions).map(q => clean(q, 160)).filter(q => isQuestion(q) && q.split(/\s+/).length >= 3))].slice(0, 3);
+  return { language: j && Object.hasOwn(LANGS, j.language) ? j.language : '', questions: qs };
+}
+
+module.exports = { isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
