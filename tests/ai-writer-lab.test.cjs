@@ -340,3 +340,24 @@ test('per point the best approved item goes on the page, not the first one', () 
   assert.match(r.markdown, /Zorg dat Google je pagina kan indexeren/);
   assert.equal(r.section.h2, 'V?', 'the heading of the section stays');
 });
+
+// Owner 2026-12-25: "van 1 missing naar" 3 open. The pool had 18 answers and only the last 12 were checked, so the
+// first external answer with three approved points fell out. The check says which answers supplied an approved item,
+// so the pool keeps only those. An item a judge found to be about another point is off_point.
+test('the check names the answers that supplied an approved item; a judged item about another point is off_point', () => {
+  const P = [{ id: 1, point: 'Zorg dat de pagina geïndexeerd is', count: 3, systems: [], said: [], links: [GOOGLE] }];
+  const item = passage => ['1. **Zorg dat Google je pagina kan indexeren**',
+    'Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen.',
+    'Passage: "' + passage + '"', 'Bron: [g](' + GOOGLE + ')'].join('\n');
+  const GOOD = 'a page must be indexed and eligible to be shown in Google Search with a snippet', BAD = 'every page gets a bonus for using FAQ schema markup on it';
+  const drafts = [L.parseWritten(item(BAD)), L.parseWritten(item(GOOD)), L.parseWritten(item(BAD))];
+  const ctx = { pages: [{ url: GOOGLE, text: PAGE }], points: P, question: Q, language: 'nl', checked: 3 };
+  const r = L.check(drafts, ctx);
+  assert.deepEqual(r.used, [1]);
+  const judge = L.judgePrompt({ points: P, result: r, language: 'nl' });
+  assert.match(judge, /^1\. POINT: Zorg dat de pagina geïndexeerd is\n   ITEM: Zorg dat Google je pagina kan indexeren — /m);
+  assert.deepEqual(L.judgeOf('{"answers":[{"id":1,"about_point":false}]}'), [1]);
+  assert.deepEqual(L.judgeOf('nonsense'), []);
+  const off = L.check(drafts, Object.assign({}, ctx, { judged: L.judgedKeys(r, [1]) }));
+  assert.deepEqual(off.items.map(i => [i.id, i.kept, i.reasons]), [[1, false, ['off_point']]]);
+});
