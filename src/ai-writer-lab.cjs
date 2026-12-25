@@ -206,6 +206,22 @@ function realign(draft, points) {
   return Object.assign({}, draft, { items, missing, by: draft.by });
 }
 
+// A judge (owner 2026-12-25: an item about a unique point of view was approved for the brand point; word overlap is too
+// weak). One question per approved item: is it about its point?
+function judgePrompt({ points, result, language }) {
+  const kept = arr(result && result.items).filter(i => i.kept), sec = arr(result && result.section && result.section.items);
+  if (!kept.length) return '';
+  const lines = kept.map(i => { const p = arr(points).find(x => x.id === i.id) || {}, s = sec.find(x => x.heading === i.heading) || { sentences: [] };
+    return i.id + '. POINT: ' + clean(p.point, 200) + '\n   ITEM: ' + clean(i.heading, 120) + ' — ' + clean(arr(s.sentences).map(x => x.text).join(' '), 600); });
+  return ['For each numbered pair: is the ITEM about its POINT, or about something else? Judge the topic only, not the quality.',
+    'An item is about its point when it explains or gives the action of that point. It is not when it is mainly about another topic.',
+    'Return JSON only: {"answers":[{"id":1,"about_point":true}]} with one answer per number.', '', ...lines].join('\n');
+}
+function judgeOf(text) {
+  try { const m = String(text || '').match(/\{[\s\S]*\}/); const j = JSON.parse(m ? m[0] : 'x');
+    return arr(j.answers).filter(a => a && a.about_point === false && Number.isInteger(Number(a.id))).map(a => Number(a.id)); } catch (e) { return []; }
+}
+const judgedKeys = (result, offIds, prev = {}) => Object.assign({}, prev, Object.fromEntries(arr(result && result.items).filter(i => i.kept && offIds.includes(i.id)).map(i => [i.id + '|' + i.heading, false])));
 // How well an approved item reads (owner 2026-12-25: "de beste moet op de pagina"): 2 or 3 sentences, no sentence over
 // 25 words, no filler, a heading that says what to do (not an infinitive in Spanish or Dutch).
 const FILLER = /\b(asimismo|además|resulta indispensable|verdaderamente|cabe destacar|es importante|bovendien|daarnaast|werkelijk|van groot belang|furthermore|moreover|it is important|truly)\b/gi;
@@ -274,8 +290,9 @@ function sourceOfQuote(d, p, pages, points) {
   return other ? Object.assign({}, d, { sentences: d.sentences.map(x => Object.assign({}, x, { source_url: other.url })) }) : d;
 }
 // One item on its own: kept, and if not, why.
-function itemCheck(d, { pages, points, question }) {
+function itemCheck(d, { pages, points, question, judged }) {
   const p = arr(points).find(x => x.id === d.point_id), u = (d.sentences[0] || {}).source_url || '';
+  if (judged && judged[d.point_id + '|' + d.heading] === false) return { d, kept: false, reasons: ['off_point'] };
   d = Object.assign({}, d, { sentences: d.sentences.map(x => Object.assign({}, x, { evidence: tidy(x.evidence) })) });
   if (p) d = sourceOfQuote(d, p, pages, points);
   const src = (d.sentences[0] || {}).source_url || u;
@@ -289,19 +306,19 @@ function itemCheck(d, { pages, points, question }) {
 }
 // 4b. One check: code compares every sentence with the page it names (the page must have been read). Several answers
 // (the first and its repairs): per point the first approved item counts, so an approved item is never replaced.
-function check(drafts, { pages, points, question, language, checked = 0 }) {
+function check(drafts, { pages, points, question, language, checked = 0, judged = null }) {
   const list = (Array.isArray(drafts) ? drafts : [drafts]).filter(Boolean).map(d => realign(d, points));
   pages = arr(pages).map(p => Object.assign({}, p, { text: tidy(p.text) }));
-  const ctx = { pages, points, question };
+  const ctx = { pages, points, question, judged };
   const ids = [...new Set([...arr(points).map(p => p.id), ...list.flatMap(d => d.items.map(i => i.point_id))])];
-  const chosen = [], items = [];
+  const chosen = [], items = [], used = new Set();
   for (const id of ids) {
-    const cands = list.flatMap(d => d.items.filter(i => i.point_id === id).map(i => ({ i, by: d.by || '' }))).map(c => Object.assign({ by: c.by }, itemCheck(c.i, ctx)));
+    const cands = list.flatMap((d, ix) => d.items.filter(i => i.point_id === id).map(i => ({ i, by: d.by || '', ix }))).map(c => Object.assign({ by: c.by, ix: c.ix }, itemCheck(c.i, ctx)));
     if (!cands.length) continue;
     // Of the approved versions the best one; of equals the first (an approved item is never replaced by a worse one).
     const ok = cands.filter(c => c.kept);
     const pick = ok.length ? ok.reduce((a, b) => quality(b.d, language) > quality(a.d, language) ? b : a) : cands[cands.length - 1];
-    if (pick.kept) chosen.push(pick.d);
+    if (pick.kept) { chosen.push(pick.d); used.add(pick.ix); }
     const u = (pick.d.sentences[0] || {}).source_url || '';
     items.push({ id, by: pick.by, versions: ok.length, heading: pick.d.heading, kept: pick.kept, source: u, read: arr(pages).some(p => p.url === u), reasons: pick.reasons });
   }
@@ -317,7 +334,7 @@ function check(drafts, { pages, points, question, language, checked = 0 }) {
   const kept = items.filter(i => i.kept).map(i => i.id);
   const core_missing = core.filter(id => !kept.includes(id));
   const ready = section.items.length >= 3 && !core_missing.length;
-  return { section, markdown: section.items.length ? LS.markdown(section, langOf(language)) : '', items, missing, reasons, core, core_missing, ready };
+  return { section, markdown: section.items.length ? LS.markdown(section, langOf(language)) : '', items, missing, reasons, core, core_missing, ready, used: [...used].sort((a, b) => a - b) };
 }
 // The prompt for only the rejected items, each with its reason. Empty when nothing is left to fix.
 function repairPrompt({ question, language, points, checked, result, pages = null }) {
@@ -352,4 +369,4 @@ function questionsOf(text) {
   return { language: j && Object.hasOwn(LANGS, j.language) ? j.language : '', questions: qs };
 }
 
-module.exports = { quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
+module.exports = { judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };

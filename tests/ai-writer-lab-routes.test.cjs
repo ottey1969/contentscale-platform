@@ -131,7 +131,7 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     assert.doesNotMatch(await p.locator('#readyText').textContent(), /Passage/);
     assert.equal(await p.locator('#writeResult details.more').evaluate(d => d.open), false, 'details (Door, Bron) stay folded');
     // The automatic prompt is the external prompt plus the pages.
-    const autoPrompt = prompts[prompts.length - 1];
+    const autoPrompt = [...prompts].reverse().find(x => /^TASK\n/.test(x)); // the last writing prompt (a judge prompt may follow)
     assert.ok(autoPrompt.includes('PAGE ' + GOOGLE));
     const rules = s => s.slice(s.indexOf('RULES'), s.indexOf('POINTS\n'));
     assert.equal(rules(autoPrompt), rules(prompt), 'the same rules, format and example');
@@ -191,6 +191,10 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     await p.locator('#checkResult table.result').waitFor({ state: 'attached', timeout: 5000 });
     assert.match(await p.locator('#checkResult').innerText(), /1 van 1 punten goedgekeurd/, 'the last result (after the repair)');
     assert.ok((await p.evaluate(() => saved.pool.map(x => x.by))).includes('Extern herstel 1'), 'the pool is remembered');
+    // Every approved item went past the judge, and the pool keeps only what supplied an approved item and the newest
+    // answer (owner 2026-12-25: "van 1 missing naar" 3 open, after the pool was cut at 12).
+    assert.ok(prompts.some(x => /^For each numbered pair: is the ITEM about its POINT/.test(x)));
+    assert.ok((await p.evaluate(() => saved.pool.length)) <= 2, 'a small pool');
     assert.ok(await step() >= 5, 'the step is remembered after a reload');
     await p.locator('#a_chatgpt').waitFor();
     assert.equal(await p.locator('#q').inputValue(), 'hoe optimaliseer ik voor AI Overviews');
