@@ -121,7 +121,17 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     await p.click('#check');
     await p.locator('#checkResult pre.ready').waitFor();
     assert.match(await p.locator('#checkResult').innerText(), /1 van 1 punten goedgekeurd/);
+    // One pool (owner 2026-12-25: "afgekeurde punten van allemaal … onthouden werkt niet"): a worse external answer does
+    // not undo the item Gemini got approved.
     await p.fill('#external', WRITTEN.replace('a page must be indexed and eligible to be shown in Google Search with a snippet', 'every page gets a bonus for using FAQ schema markup on it'));
+    await p.click('#check');
+    await p.locator('#checkResult', { hasText: 'Alles samen' }).waitFor();
+    await p.waitForTimeout(300);
+    assert.match(await p.locator('#checkResult').innerText(), /1 van 1 punten goedgekeurd/);
+    assert.match(await p.locator('#checkResult tbody').innerText(), /Gemini/, 'who wrote the approved item');
+    assert.equal(await p.locator('#repairBox').isVisible(), false, 'nothing open');
+    // An empty pool (as on a new page, the analysis kept): the worse answer is rejected and only that point goes back.
+    await p.evaluate(() => { saved.pool = []; });
     await p.click('#check');
     await p.locator('#checkResult', { hasText: 'weggelaten' }).waitFor();
     assert.match(await p.locator('#checkResult').innerText(), /0 van 1 punten goedgekeurd/);
@@ -143,9 +153,9 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     await p.reload();
     await p.locator('#a_google_aio').waitFor();
     assert.ok((await p.locator('#a_google_aio').inputValue()).length > 20, 'the automatically fetched answer');
-    await p.locator('#writeResult pre.ready').waitFor({ timeout: 5000 });
-    assert.match(await p.locator('#writeResult').innerText(), /1 van 1 punten goedgekeurd/, 'the written section');
-    assert.match(await p.locator('#checkResult').innerText(), /1 van 1 punten goedgekeurd/, 'the last check (after the repair)');
+    await p.locator('#checkResult pre.ready').waitFor({ timeout: 5000 });
+    assert.match(await p.locator('#checkResult').innerText(), /1 van 1 punten goedgekeurd/, 'the last result (after the repair)');
+    assert.ok((await p.evaluate(() => saved.pool.map(x => x.by))).includes('Extern herstel 1'), 'the pool is remembered');
     await p.locator('#a_chatgpt').waitFor();
     assert.equal(await p.locator('#q').inputValue(), 'hoe optimaliseer ik voor AI Overviews');
     assert.equal(await p.locator('#lang').inputValue(), 'nl');

@@ -221,3 +221,26 @@ test('repair: only the rejected points go back with their reason; an approved it
   assert.deepEqual(two.core, [1, 2]); assert.equal(two.ready, false, 'only 2 items');
   assert.deepEqual(one.core_missing, [1]);
 });
+
+// Owner 2026-12-25: "afgekeurde punten van allemaal … er waren 4 goed, toen 2, nu 3, onthouden werkt niet". One pool:
+// Gemini, the external AI and the repairs together; per point the first approved item counts and shows who wrote it.
+// The language version of a listed page (?hl=es) is the same page. A point left NOT CONFIRMED can be tried again.
+test('one pool: approved items of every writer stay, the language version of a listed page counts, skipped points go back', () => {
+  const P = [{ id: 1, point: 'Zorg dat de pagina geïndexeerd is', count: 3, systems: ['ChatGPT Search'], said: [], links: [GOOGLE] },
+    { id: 2, point: 'Zorg dat de pagina geïndexeerd is en een fragment toont', count: 3, systems: ['ChatGPT Search'], said: [], links: [GOOGLE] },
+    { id: 3, point: 'Voeg afbeeldingen en video toe', count: 1, systems: ['Claude'], said: [], links: [GOOGLE] }];
+  const item = (n, url, passage) => [n + '. **Zorg dat Google je pagina kan indexeren**',
+    'Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen.',
+    'Passage: "' + passage + '"', 'Bron: [developers.google.com](' + url + ')'].join('\n');
+  const GOOD = 'a page must be indexed and eligible to be shown in Google Search with a snippet', BAD = 'pages get a bonus when they use FAQ schema markup everywhere';
+  const ES = GOOGLE + '?hl=es';
+  const gemini = Object.assign(L.parseWritten(['## V?', 'Intro.', item(1, ES, GOOD), '', '2. NOT CONFIRMED', '', '3. NOT CONFIRMED'].join('\n')), { by: 'Gemini' });
+  const external = Object.assign(L.parseWritten([item(1, GOOGLE, BAD), '', item(2, GOOGLE, BAD)].join('\n')), { by: 'Extern' });
+  const ctx = { pages: [{ url: ES, text: PAGE }, { url: GOOGLE, text: PAGE }], points: P, question: Q, language: 'nl', checked: 5 };
+  const r = L.check([gemini, external], ctx);
+  assert.deepEqual(r.items.map(i => [i.id, i.kept, i.by]), [[1, true, 'Gemini'], [2, false, 'Extern']], '?hl=es is the listed page; Gemini\'s approved 1 stays');
+  const fix = L.repairPrompt({ question: Q, language: 'nl', points: P, checked: 5, result: r });
+  assert.match(fix, /^2\. .*\n[\s\S]*REJECTED BEFORE: /m);
+  assert.match(fix, /^3\. Voeg afbeeldingen en video toe[\s\S]*NOT WRITTEN BEFORE: read the listed pages again/m, 'a skipped point is tried again');
+  assert.doesNotMatch(fix, /^1\. Zorg dat de pagina geïndexeerd is —/m);
+});
