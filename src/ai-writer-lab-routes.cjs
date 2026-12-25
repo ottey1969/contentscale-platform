@@ -198,7 +198,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1326;border:1px so
 <p><strong>Waarom het kan werken.</strong> Je schrijft voor de vraag die mensen echt stellen (daarom "Maak er een vraag van" bij een H1), in hun taal en eventueel hun land. Je dekt alle punten die de systemen samen belangrijk vinden, in één heldere sectie met een kop als vraag, korte direct bruikbare zinnen en een officiële bron waar die er is. Dat is precies het soort passage dat een AI-systeem letterlijk kan overnemen en citeren. Omdat elke zin te controleren is, staat er niets op je pagina wat een systeem als onjuist kan afwijzen.</p>
 <p><strong>Wat het niet belooft.</strong> Een citatie is nooit gegarandeerd: systemen veranderen hun antwoorden en bronnen. Meet daarom na publicatie opnieuw met dezelfde vraag en vergelijk.</p>
 <p class="muted"><small>Je invoer wordt in deze browser onthouden. "Formulier leegmaken" (bovenaan, twee keer klikken) wist alles.</small></p></details>
-<div id="actionBar"><div id="barGuide" role="status"></div><button type="button" class="ghost" id="barGo">Ga naar deze stap</button><button type="button" id="barAnalyse" hidden>Analyseer antwoorden</button><button type="button" id="barWrite">Schrijf automatisch</button><button type="button" id="barCheck">Controleer</button><button type="button" class="ghost" id="barCopyRepair" hidden>Kopieer herstelprompt</button><button type="button" id="barRepair" hidden title="Controleert het antwoord dat je externe AI op de herstelprompt gaf">Controleer herstel</button><button type="button" id="barCopyReady" class="ready" hidden>Kopieer sectie</button><small id="barStatus" class="muted" role="status"></small></div>
+<div id="actionBar"><div id="barGuide" role="status"></div><button type="button" class="ghost" id="barGo">Ga naar deze stap</button><button type="button" id="barFinish" hidden title="Schrijft, herstelt de afgekeurde punten en voegt dubbele samen tot het oordeel Klaar is (hoogstens 3 rondes)">Maak af</button><button type="button" id="barAnalyse" hidden>Analyseer antwoorden</button><button type="button" id="barWrite">Schrijf automatisch</button><button type="button" id="barCheck">Controleer</button><button type="button" class="ghost" id="barCopyRepair" hidden>Kopieer herstelprompt</button><button type="button" id="barRepair" hidden title="Controleert het antwoord dat je externe AI op de herstelprompt gaf">Controleer herstel</button><button type="button" id="barCopyReady" class="ready" hidden>Kopieer sectie</button><small id="barStatus" class="muted" role="status"></small></div>
 <script>
 var API='/api/owner/ai-writer',state={points:[],checked:0};
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -286,7 +286,7 @@ $('copyRepair').onclick=function(){navigator.clipboard.writeText($('repairPrompt
 $('checkRepair').onclick=function(){var t=$('repairText').value.trim();if(!t)return;var n=(saved.pool||[]).filter(function(x){return /^Extern herstel/.test(x.by)}).length+1;$('checkStatus').textContent='Bezig: herstel controleren…';busy('barRepair',true);
  post('/check',poolBody({text:t,by:'Extern herstel '+n})).then(function(v){busy('barRepair',false);$('checkStatus').textContent='';saved.checked=v;saved.written=null;done(v,'checkResult','writeResult')})};
 // A sticky bar at the bottom: write, check and repair without scrolling (owner 2026-12-25).
-$('barWrite').onclick=function(){$('write').click()};
+$('barWrite').onclick=function(){finishMsg='';$('write').click()};
 // Tabs and one next step (owner 2026-12-25: "zaken onder tabs zetten, alleen laten zien wat ik echt moet doen …
 // sticky … het knipperen duidelijker"). The question and the five AI systems are always shown; Analyse, Schrijven,
 // Herstellen and Klaar are tabs; the bar shows only the buttons of the current step and the next one pulses.
@@ -306,22 +306,22 @@ function guide(){var n=guideStep();if(n!==lastStep){viewStep=null;lastStep=n}
  var view=viewStep||Math.max(3,n);if(view>n&&!(view===6&&n===6))view=Math.max(3,n);showPanel(view);
  document.querySelectorAll('#guide li').forEach(function(li,i){var k=i+1;li.classList.toggle('done',k<n);li.classList.toggle('current',k===n);li.classList.toggle('active',k===view&&k>=3);li.classList.toggle('locked',k>n)});
  var extra=n===5&&saved.result&&(saved.result.core_missing||[]).length?' Kernpunten open: '+saved.result.core_missing.join(', ')+'.':'';
- var msg=GUIDE[n-1][1]+extra;if(n===5&&copiedRepair)msg='Plak de herstelprompt in je externe AI, plak het antwoord in "Antwoord op de herstelprompt" en klik "Controleer herstel".';
+ var msg=finishMsg||GUIDE[n-1][1]+extra;if(n===5&&copiedRepair)msg='Plak de herstelprompt in je externe AI, plak het antwoord in "Antwoord op de herstelprompt" en klik "Controleer herstel".';
  var r=saved.result,chip='';
  // The verdict stays in view (owner 2026-12-25: "sticky klaar niet klaar?").
  if(r&&r.success){var k=r.items.filter(function(i){return i.kept}).length,t=r.items.length+(r.missing||[]).length;
   chip='<span id="barVerdict" class="chip '+(r.ready?'ok':'bad')+'">'+(r.ready?'Klaar':'Nog niet klaar')+' · '+k+' van '+t+((r.core_missing||[]).length?' · kernpunt'+(r.core_missing.length>1?'en':'')+' open: '+r.core_missing.join(', '):'')+((r.no_official||[]).length?' · zelf schrijven: '+r.no_official.join(', '):'')+'</span> '}
  $('barGuide').innerHTML=chip+'<strong>Stap '+n+' van 6</strong> · '+esc(msg);$('barGo').dataset.go=GUIDE[n-1][0];
  var reply=!!$('repairText').value.trim(),ext=!!$('external').value.trim(),pool=(saved.pool||[]).length;
- var show={barAnalyse:n===3,barWrite:n===4||n===5,barCheck:n===4&&ext,barCopyRepair:n===5,barRepair:n===5&&(copiedRepair||reply),barCopyReady:n===6};
+ var show={barAnalyse:n===3,barFinish:n===4||n===5,barWrite:n===4||n===5,barCheck:n===4&&ext,barCopyRepair:n===5,barRepair:n===5&&(copiedRepair||reply),barCopyReady:n===6};
  Object.keys(show).forEach(function(id){$(id).hidden=!show[id]});
  if(!busyId){$('barWrite').textContent=pool?'Schrijf open punten (Gemini)':'Schrijf automatisch';$('barCheck').textContent='Controleer';$('barRepair').textContent='Controleer herstel'}
  $('write').textContent=pool?'Schrijf open punten':'Schrijf automatisch';
- var next=busyId?null:n===3?'barAnalyse':n===4?(ext?'barCheck':'barWrite'):n===5?((copiedRepair||reply)?'barRepair':'barWrite'):n===6?'barCopyReady':'barGo';
- ['barGo','barAnalyse','barWrite','barCheck','barCopyRepair','barRepair','barCopyReady'].forEach(function(id){$(id).classList.toggle('next',id===next);$(id).classList.toggle('busy',id===busyId)});
+ var next=busyId?null:n===3?'barAnalyse':n===4?(ext?'barCheck':'barFinish'):n===5?((copiedRepair||reply)?'barRepair':'barFinish'):n===6?'barCopyReady':'barGo';
+ ['barGo','barAnalyse','barFinish','barWrite','barCheck','barCopyRepair','barRepair','barCopyReady'].forEach(function(id){$(id).classList.toggle('next',id===next);$(id).classList.toggle('busy',id===busyId)});
  $('repairText').classList.toggle('next',n===5&&copiedRepair&&!reply)}
 function barState(){guide()}
-function busy(id,on){busyId=on?id:null;if(on)$(id).textContent='Bezig…';['barAnalyse','barWrite','barCheck','barRepair'].forEach(function(x){$(x).disabled=!!busyId});guide()}
+function busy(id,on){busyId=on?id:null;if(on)$(id).textContent='Bezig…';['barAnalyse','barFinish','barWrite','barCheck','barRepair'].forEach(function(x){$(x).disabled=!!busyId});if(!on)$('barFinish').textContent='Maak af';guide()}
 function goTo(id){var el=$(id);if(!el)return;var p=el.closest('.panel');if(p){viewStep=Number(p.dataset.step);guide()}
  el.scrollIntoView({behavior:'smooth',block:'center'});if(/^(INPUT|TEXTAREA)$/.test(el.tagName))el.focus({preventScroll:true})}
 $('barGo').onclick=function(){goTo(this.dataset.go)};
@@ -352,6 +352,18 @@ $('ownItems').addEventListener('input',function(e){var c=e.target.closest('.own'
 $('ownSuggest').onclick=function(){var r=saved.result;if(!r||!(r.no_official||[]).length)return;$('ownStatus').textContent='Bezig: voorstel schrijven…';
  post('/own',Object.assign(base(),{points:state.points,ids:r.no_official})).then(function(v){$('ownStatus').textContent=v.success?'':(v.error||'Mislukt');if(!v.success)return;
   saved.own=saved.own||{};(v.items||[]).forEach(function(x){saved.own[x.id]={heading:x.heading,text:x.text}});save();ownBox(saved.result);composeReady()})};
+// One button (owner 2026-12-25: "het duurt lang het voor elkaar te krijgen"): write, repair rounds, duplicates merged,
+// until Klaar or three rounds; the progress stays in the bar.
+var finishMsg='';
+$('barFinish').onclick=function(){if(busyId||!saved.analysis)return;var round=0;busy('barFinish',true);
+ function step(){round++;finishMsg='Maak af · ronde '+round+' van 3: schrijven en controleren…';guide();
+  post('/write',poolBody({writer:$('writer').value})).then(function(v){saved.written=v;saved.checked=null;done(v,'writeResult','checkResult');
+   var r=saved.result||{},k=(r.items||[]).filter(function(i){return i.kept||i.covered_by}).length,t=(r.items||[]).length+((r.missing||[]).length);
+   if(v.success&&!r.ready&&round<3&&(r.core_missing||[]).length){finishMsg='Maak af · ronde '+round+': '+k+' van '+t+' goedgekeurd, verder…';guide();return step()}
+   busy('barFinish',false);
+   finishMsg=!v.success?'Maak af gestopt: '+(v.error||'mislukt'):r.ready?'Maak af klaar na '+round+' ronde'+(round>1?'s':'')+': Klaar, '+k+' van '+t+'.':'Maak af klaar na '+round+' ronde'+(round>1?'s':'')+': '+k+' van '+t+'. Nog open: '+(r.core_missing||[]).join(', ')+' (probeer de herstelprompt in een externe AI).';
+   guide()})}
+ step()};
 </script></main></body></html>`;
 }
 
