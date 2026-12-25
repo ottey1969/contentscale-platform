@@ -570,3 +570,19 @@ test('the judge flags promises, generalisations and contradictions only; off_poi
   assert.deepEqual(r.items.find(i => i.id === 2).reasons, ['off_point']);
   assert.deepEqual([r.no_official, r.core_missing, r.ready], [[2], [], false], 'not ready: fewer than 3 items, but point 2 no longer blocks');
 });
+
+// Owner 2026-12-25 (final section): items 2 and 5 (both Search Console) and 1 and 8 (both unique content) were both
+// approved: each was judged in its own round and never compared with the other. One prompt lists every approved item and
+// asks which say the same; its answer is parsed into groups.
+test('one prompt compares every approved item; groups of items that say the same', () => {
+  const r = { items: [{ id: 1, kept: true, heading: 'Crea contenido único', texts: ['a.'] }, { id: 2, kept: true, heading: 'Mide en Search Console', texts: ['b.'] },
+    { id: 5, kept: true, heading: 'Analiza el rendimiento en Search Console', texts: ['c.'] }, { id: 8, kept: true, heading: 'Publica contenido no genérico', texts: ['d.'] }, { id: 9, kept: false, heading: 'x' }], section: { items: [] } };
+  const p = L.dedupePrompt({ result: r, language: 'es' });
+  assert.match(p, /^1\. Crea contenido único — a\.$/m); assert.match(p, /^5\. Analiza el rendimiento en Search Console — c\.$/m);
+  assert.doesNotMatch(p, /^9\./m, 'only approved items');
+  assert.deepEqual(L.dedupeOf('{"groups":[[2,5],[1,8],[3]]}', [1, 2, 5, 8]), [[2, 5], [1, 8]], 'groups of two or more, approved items only');
+  assert.deepEqual(L.dedupeOf('x', [1]), []);
+  assert.equal(L.dedupePrompt({ result: { items: [r.items[0]] }, language: 'es' }), '', 'one item: nothing to compare');
+  const k = L.judgedKeys(r, [], L.judgedKeys(r, [], {}, { 5: [3] }), {}, { 5: 2 });
+  assert.deepEqual(k['5|Analiza el rendimiento en Search Console'], { drop: [3], same: 2 }, 'a later verdict keeps the earlier one');
+});
