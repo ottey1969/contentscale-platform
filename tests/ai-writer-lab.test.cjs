@@ -361,3 +361,23 @@ test('the check names the answers that supplied an approved item; a judged item 
   const off = L.check(drafts, Object.assign({}, ctx, { judged: L.judgedKeys(r, [1]) }));
   assert.deepEqual(off.items.map(i => [i.id, i.kept, i.reasons]), [[1, false, ['off_point']]]);
 });
+
+// Owner 2026-12-25: points 2 and 4 never came back; with official sources only a point no Google page states can never
+// be approved. A core point that both an automatic writer (Gemini) and an external AI tried does not block "Klaar": it is
+// listed as no_official, to be written from own experience without a source link.
+test('a core point both writers tried without an official source does not block ready', () => {
+  const P = [1, 2, 3, 4].map(id => ({ id, point: id === 4 ? 'Bouw merkautoriteit op in externe media' : 'Zorg dat de pagina geïndexeerd is ' + id, count: 5, systems: [], said: [], links: [GOOGLE] }));
+  const item = n => [n + '. **Zorg dat Google je pagina kan indexeren**',
+    'Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen.',
+    'Passage: "a page must be indexed and eligible to be shown in Google Search with a snippet"', 'Bron: [g](' + GOOGLE + ')'].join('\n');
+  const gemini = Object.assign(L.parseWritten(['## V?', 'Intro.', item(1), '', item(2), '', item(3), '', '4. NOT CONFIRMED'].join('\n')), { by: 'Gemini' });
+  const ctx = { pages: [{ url: GOOGLE, text: PAGE }], points: P, question: Q, language: 'nl', checked: 5 };
+  const one = L.check([gemini], ctx);
+  assert.equal(one.ready, false, 'only Gemini tried point 4');
+  assert.deepEqual(one.core_missing, [4]);
+  const ext = Object.assign(L.parseWritten('4. NOT CONFIRMED'), { by: 'Extern herstel 1' });
+  const both = L.check([gemini, ext], ctx);
+  assert.deepEqual(both.no_official, [4]);
+  assert.deepEqual(both.core_missing, []);
+  assert.equal(both.ready, true);
+});
