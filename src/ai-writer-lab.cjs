@@ -218,13 +218,18 @@ function judgePrompt({ points, result, language }) {
   if (!kept.length) return '';
   const lines = kept.map(i => { const p = arr(points).find(x => x.id === i.id) || {}, s = sec.find(x => x.heading === i.heading) || { sentences: [] };
     return i.id + '. POINT: ' + clean(p.point, 200) + '\n   ITEM: ' + clean(i.heading, 120) + ' — ' + clean(arr(s.sentences).map(x => x.text).join(' '), 600); });
+  const all = arr(points).map(p => 'P' + p.id + ': ' + clean(p.point, 160));
   return ['For each numbered pair: is the ITEM about its POINT, or about something else? Judge the topic only, not the quality.',
-    'An item is about its point when it explains or gives the action of that point. It is not when it is mainly about another topic.',
-    'Return JSON only: {"answers":[{"id":1,"about_point":true}]} with one answer per number.', '', ...lines].join('\n');
+    'An item is about its point when it explains, gives the action or covers part of that point. Answer about_point false only when the item is mainly about ANOTHER point of the list below, and name that point in better_point.',
+    'Return JSON only: {"answers":[{"id":1,"about_point":true},{"id":2,"about_point":false,"better_point":5}]} with one answer per number.',
+    '', 'ALL POINTS', ...all, '', 'PAIRS', ...lines].join('\n');
 }
-function judgeOf(text) {
+// Off only when the judge names another existing point (owner 2026-12-25: a Search Console item was judged off its
+// Search Console point).
+function judgeOf(text, ids = null) {
   try { const m = String(text || '').match(/\{[\s\S]*\}/); const j = JSON.parse(m ? m[0] : 'x');
-    return arr(j.answers).filter(a => a && a.about_point === false && Number.isInteger(Number(a.id))).map(a => Number(a.id)); } catch (e) { return []; }
+    return arr(j.answers).filter(a => a && a.about_point === false && Number.isInteger(Number(a.id)) && Number.isInteger(Number(a.better_point))
+      && Number(a.better_point) !== Number(a.id) && (!ids || ids.includes(Number(a.better_point)))).map(a => Number(a.id)); } catch (e) { return []; }
 }
 const judgedKeys = (result, offIds, prev = {}) => Object.assign({}, prev, Object.fromEntries(arr(result && result.items).filter(i => i.kept && offIds.includes(i.id)).map(i => [i.id + '|' + i.heading, false])));
 // How well an approved item reads (owner 2026-12-25: "de beste moet op de pagina"): 2 or 3 sentences, no sentence over
@@ -343,7 +348,9 @@ function check(drafts, { pages, points, question, language, checked = 0, judged 
   const kept = items.filter(i => i.kept).map(i => i.id);
   // A core point both kinds of writer tried, still without an approved item: no official page states it. It does not block
   // "Klaar"; write it from own experience without a source link (owner 2026-12-25).
-  const no_official = core.filter(id => !kept.includes(id) && tried.auto.has(id) && tried.ext.has(id));
+  const SOURCE = new Set(['quote', 'quote_length', 'page', 'not_a_listed_page', 'no_source']);
+  const sourceProblem = id => { const it = items.find(i => i.id === id); return !it || arr(it.reasons).every(r => SOURCE.has(r)); };
+  const no_official = core.filter(id => !kept.includes(id) && tried.auto.has(id) && tried.ext.has(id) && sourceProblem(id));
   const core_missing = core.filter(id => !kept.includes(id) && !no_official.includes(id));
   const ready = section.items.length >= 3 && !core_missing.length;
   return { section, markdown: section.items.length ? LS.markdown(section, langOf(language)) : '', items, missing, reasons, core, core_missing, no_official, ready, used: [...used].sort((a, b) => a - b) };

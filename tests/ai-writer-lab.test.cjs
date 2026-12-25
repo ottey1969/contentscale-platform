@@ -357,7 +357,7 @@ test('the check names the answers that supplied an approved item; a judged item 
   assert.deepEqual(r.used, [1]);
   const judge = L.judgePrompt({ points: P, result: r, language: 'nl' });
   assert.match(judge, /^1\. POINT: Zorg dat de pagina geïndexeerd is\n   ITEM: Zorg dat Google je pagina kan indexeren — /m);
-  assert.deepEqual(L.judgeOf('{"answers":[{"id":1,"about_point":false}]}'), [1]);
+  assert.deepEqual(L.judgeOf('{"answers":[{"id":1,"about_point":false,"better_point":2}]}'), [1], 'off only when another point is named');
   assert.deepEqual(L.judgeOf('nonsense'), []);
   const off = L.check(drafts, Object.assign({}, ctx, { judged: L.judgedKeys(r, [1]) }));
   assert.deepEqual(off.items.map(i => [i.id, i.kept, i.reasons]), [[1, false, ['off_point']]]);
@@ -393,4 +393,27 @@ test('a core point both writers tried without an official source does not block 
   assert.deepEqual(both.no_official, [4]);
   assert.deepEqual(both.core_missing, []);
   assert.equal(both.ready, true);
+});
+
+// Owner 2026-12-25: "Geen officiële bron voor punt 2, 3 … klopt dit?" Point 3 (measure with Search Console) was judged
+// off_point although the item is about exactly that, and then called "no official source". A judge must name the other
+// point an item is about; partial coverage counts as about the point. "No official source" only when the source is the
+// problem (NOT CONFIRMED, the quote, no or an unlisted page), not for a heading or topic rejection.
+test('the judge must name another point; no_official only for a source problem', () => {
+  assert.deepEqual(L.judgeOf('{"answers":[{"id":3,"about_point":false}]}'), [], 'no other point named: about its point');
+  assert.deepEqual(L.judgeOf('{"answers":[{"id":3,"about_point":false,"better_point":3}]}'), [], 'its own point');
+  assert.deepEqual(L.judgeOf('{"answers":[{"id":2,"about_point":false,"better_point":1}]}', [1, 2, 3]), [2]);
+  assert.deepEqual(L.judgeOf('{"answers":[{"id":2,"about_point":false,"better_point":9}]}', [1, 2, 3]), [], 'a point that does not exist');
+  assert.match(L.judgePrompt({ points: [{ id: 1, point: 'x' }], result: { items: [{ id: 1, kept: true, heading: 'h' }], section: { items: [] } }, language: 'es' }), /better_point/);
+  const P = [1, 2, 3].map(id => ({ id, point: 'Zorg dat de pagina geïndexeerd is ' + id, count: 5, systems: [], said: [], links: [GOOGLE] }));
+  const item = n => [n + '. **Zorg dat Google je pagina kan indexeren**',
+    'Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen.',
+    'Passage: "a page must be indexed and eligible to be shown in Google Search with a snippet"', 'Bron: [g](' + GOOGLE + ')'].join('\n');
+  const g = Object.assign(L.parseWritten(['## V?', 'Intro.', item(1), '', item(2), '', item(3)].join('\n')), { by: 'Gemini' });
+  const e = Object.assign(L.parseWritten(item(3)), { by: 'Extern' });
+  const ctx = { pages: [{ url: GOOGLE, text: PAGE }], points: P, question: Q, language: 'nl', checked: 5 };
+  const r = L.check([g, e], Object.assign({}, ctx, { judged: { '3|Zorg dat Google je pagina kan indexeren': false } }));
+  assert.deepEqual(r.items.find(i => i.id === 3).reasons, ['off_point']);
+  assert.deepEqual(r.no_official, [], 'a topic rejection is not a missing source');
+  assert.deepEqual(r.core_missing, [3]);
 });
