@@ -261,7 +261,8 @@ function judgeAll(text, ids = null) {
 }
 const judgedKeys = (result, offIds, prev = {}, drop = {}, same = {}) => Object.assign({}, prev,
   Object.fromEntries(arr(result && result.items).filter(i => i.kept && (arr(offIds).includes(i.id) || drop[i.id] || same[i.id]))
-    .map(i => [i.id + '|' + i.heading, arr(offIds).includes(i.id) ? false : { drop: drop[i.id] || [], same: same[i.id] || 0 }])));
+    .map(i => { const k = i.id + '|' + i.heading, was = prev[k] && typeof prev[k] === 'object' ? prev[k] : {};
+      return [k, arr(offIds).includes(i.id) ? false : { drop: drop[i.id] || was.drop || [], same: same[i.id] || was.same || 0 }]; })));
 // Form only, never content (owner 2026-12-25: "Monitorizar", "Cumplir", "Asimismo, …"): a Spanish infinitive heading
 // becomes the tú imperative, filler at the start of a sentence goes.
 const IMP_ES = { medir: 'mide', pedir: 'pide', seguir: 'sigue', conseguir: 'consigue', elegir: 'elige', repetir: 'repite', servir: 'sirve',
@@ -278,6 +279,19 @@ function tidyItem(d, language) {
     const imp = IMP_ES[l] || (/^[a-zñ]{3,}(ar|er|ir)$/.test(l) ? l.slice(0, -2) + (l.endsWith('ar') ? 'a' : 'e') : null); return imp ? cap(imp) : w; });
   const sentences = arr(d.sentences).map(x => Object.assign({}, x, { text: cap(String(x.text || '').replace(FILLER_START, '')) }));
   return Object.assign({}, d, { heading, sentences });
+}
+// Every approved item side by side (owner 2026-12-25: items approved in different rounds were never compared, so two
+// items about Search Console and two about unique content both stayed).
+function dedupePrompt({ result, language }) {
+  const kept = arr(result && result.items).filter(i => i.kept);
+  if (kept.length < 2) return '';
+  return ['Below are the approved items of one section of a web page. Which items say the same thing in other words (the same advice, the same tool, the same action)? Items that are about different actions are not the same, even when they share words.',
+    'Return JSON only: {"groups":[[2,5],[1,8]]} with one group per set of items that say the same; leave out items that are unique. Write in ' + LANGS[langOf(language)] + ' nothing: numbers only.',
+    '', ...kept.map(i => i.id + '. ' + clean(i.heading, 120) + ' — ' + clean(arr(i.texts).join(' '), 500))].join('\n');
+}
+function dedupeOf(text, keptIds) {
+  try { const m = String(text || '').match(/\{[\s\S]*\}/); const j = JSON.parse(m ? m[0] : 'x');
+    return arr(j.groups).map(g => [...new Set(arr(g).map(Number).filter(n => arr(keptIds).includes(n)))]).filter(g => g.length >= 2); } catch (e) { return []; }
 }
 // How well an approved item reads (owner 2026-12-25: "de beste moet op de pagina"): 2 or 3 sentences, no sentence over
 // 25 words, no filler, a heading that says what to do (not an infinitive in Spanish or Dutch).
@@ -499,4 +513,4 @@ function compose({ head, blocks }, own = []) {
     ...arr(own).filter(o => o && o.text).map(o => ({ id: o.id, md: '1. **' + o.heading + '**\n   ' + o.text }))].sort((a, b) => a.id - b.id);
   return [String(head || '').trim(), all.map((b, i) => b.md.replace(/^\d+\./, (i + 1) + '.')).join('\n')].filter(Boolean).join('\n\n');
 }
-module.exports = { tidyItem, judgeAll, ownPrompt, ownOf, compose,  judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
+module.exports = { dedupePrompt, dedupeOf, tidyItem, judgeAll, ownPrompt, ownOf, compose,  judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
