@@ -84,6 +84,8 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     await p.selectOption('#lang', 'nl');
     // Step by step for someone new (owner 2026-12-25: "stap 1 is AI-systemen, stap 2 …"): the guide shows where you are
     // and what to do; the bar says it again with a button that goes there.
+    // Tabs (owner 2026-12-25: "zaken onder tabs zetten"): Analyse, Schrijven, Herstellen and Klaar are tabs.
+    const tab = k => p.click('#guide li:nth-child(' + k + ')');
     const step = () => p.evaluate(() => [...document.querySelectorAll('#guide li')].findIndex(li => li.classList.contains('current')) + 1);
     assert.equal(await p.locator('#guide li').count(), 6);
     assert.equal(await step(), 2, 'a question is in: the AI systems');
@@ -109,40 +111,46 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     await p.fill('#a_chatgpt', ANSWER('Je pagina moet geïndexeerd zijn. Volgens Google blijven de bestaande SEO-principes de basis.', [GOOGLE, BLOG]));
     assert.equal(await step(), 3, 'question and answers in: analyse');
     await p.click('#analyse');
+    assert.equal(await p.locator('#points').isVisible(), false, 'after the analysis the next step (Schrijven) is shown');
+    await tab(3);
     await p.locator('#points tbody tr').first().waitFor();
     const row = await p.locator('#points tbody tr').first().innerText();
     assert.match(row, /Zorg dat de pagina geïndexeerd is/); assert.match(row, /2\/2/); assert.match(row, /developers\.google\.com/);
     const prompt = await p.locator('#prompt').innerText();
     assert.match(prompt, /^TASK\nWrite one list section for a web page\. Write everything in Dutch\./);
     assert.match(prompt, /open every page in the lists yourself/);
+    await tab(4);
     await p.click('#write');
-    await p.locator('#writeResult pre.ready').waitFor({ timeout: 30000 });
+    await p.locator('#writeResult table.result').waitFor({ timeout: 30000 });
     assert.ok(await step() >= 5, 'written: repair or done');
     const auto = await p.locator('#writeResult').innerText();
-    assert.match(auto, /1 van 1 punten goedgekeurd/); assert.match(auto, /1 pagina's gelezen/);
-    assert.match(await p.locator('#writeResult pre.ready').innerText(), /^## Hoe optimaliseer ik voor AI Overviews\?[\s\S]*Bron: \[developers\.google\.com\]/);
-    assert.doesNotMatch(await p.locator('#writeResult pre.ready').innerText(), /Passage/);
+    assert.match(auto, /1 van 1 punten goedgekeurd/); assert.match(await p.locator('#writeResult').textContent(), /1 pagina's gelezen/, 'in the folded details');
+    assert.match(await p.locator('#readyText').textContent(), /^## Hoe optimaliseer ik voor AI Overviews\?[\s\S]*Bron: \[developers\.google\.com\]/);
+    assert.doesNotMatch(await p.locator('#readyText').textContent(), /Passage/);
+    assert.equal(await p.locator('#writeResult details.more').evaluate(d => d.open), false, 'details (Door, Bron) stay folded');
     // The automatic prompt is the external prompt plus the pages.
     const autoPrompt = prompts[prompts.length - 1];
     assert.ok(autoPrompt.includes('PAGE ' + GOOGLE));
     const rules = s => s.slice(s.indexOf('RULES'), s.indexOf('POINTS\n'));
     assert.equal(rules(autoPrompt), rules(prompt), 'the same rules, format and example');
+    await tab(4);
     await p.fill('#external', 'Hier is het resultaat:\n' + WRITTEN);
     await p.click('#check');
-    await p.locator('#checkResult pre.ready').waitFor();
+    await p.locator('#checkResult table.result').waitFor();
     assert.match(await p.locator('#checkResult').innerText(), /1 van 1 punten goedgekeurd/);
     // One pool (owner 2026-12-25: "afgekeurde punten van allemaal … onthouden werkt niet"): a worse external answer does
     // not undo the item Gemini got approved.
+    await tab(4);
     await p.fill('#external', WRITTEN.replace('a page must be indexed and eligible to be shown in Google Search with a snippet', 'every page gets a bonus for using FAQ schema markup on it'));
-    await p.click('#check');
-    await p.locator('#checkResult', { hasText: 'Alles samen' }).waitFor();
+    await Promise.all([p.waitForResponse(r => r.url().endsWith('/api/owner/ai-writer/check')), p.click('#check')]);
     assert.match(await p.locator('#barWrite').innerText(), /Schrijf open punten/, 'with a pool Gemini writes only the open points');
     await p.waitForTimeout(300);
     assert.match(await p.locator('#checkResult').innerText(), /1 van 1 punten goedgekeurd/);
-    assert.match(await p.locator('#checkResult tbody').innerText(), /Gemini/, 'who wrote the approved item');
+    assert.match(await p.locator('#checkResult details.more').textContent(), /Gemini/, 'who wrote the approved item, in the details');
     assert.equal(await p.locator('#repairBox').isVisible(), false, 'nothing open');
     // An empty pool (as on a new page, the analysis kept): the worse answer is rejected and only that point goes back.
     await p.evaluate(() => { saved.pool = []; });
+    await tab(4);
     await p.click('#check');
     await p.locator('#checkResult', { hasText: 'weggelaten' }).waitFor();
     assert.match(await p.locator('#checkResult').innerText(), /0 van 1 punten goedgekeurd/);
@@ -152,21 +160,22 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     assert.match(await p.locator('#repairPrompt').innerText(), /Rewrite only the points below[\s\S]*REJECTED BEFORE: /);
     // The sticky bar at the bottom (owner 2026-12-25: "controleer sticky … en herschrijf ook").
     assert.equal(await p.locator('#actionBar').evaluate(e => getComputedStyle(e).position), 'sticky');
-    assert.equal(await p.locator('#barRepair').isVisible(), true);
-    // Clear steps (owner 2026-12-25: "toen herstel prompt en ik zag Plak eerst het antwoord op de herstelprompt"):
-    // without a reply the bar button cannot be clicked; copying says what to do next and goes to the field.
-    assert.equal(await p.locator('#barRepair').isDisabled(), true);
-    // One next step pulses (owner 2026-12-25: "knoppen animeren … moet niet zo ingewikkeld zijn").
+    // Only the buttons of this step (owner 2026-12-25: "alleen laten zien wat ik echt moet doen"): before copying the
+    // repair prompt, 'Controleer herstel' is not shown and 'Schrijf open punten' pulses.
     const nextStep = () => p.evaluate(() => [...document.querySelectorAll('#actionBar button.next')].map(b => b.id));
+    assert.equal(await p.locator('#barRepair').isVisible(), false);
+    assert.equal(await p.locator('#barAnalyse').isVisible(), false);
     assert.deepEqual(await nextStep(), ['barWrite'], 'open points: write them');
+    // After copying the repair prompt, 'Controleer herstel' and the reply field pulse (owner 2026-12-25: "5 herstellen
+    // blinkt schrijf open punten maar moet niet controleer herstel zijn?").
     await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await p.click('#barCopyRepair');
-    await p.locator('#barStatus', { hasText: 'Plak de prompt in je externe AI' }).waitFor();
-    assert.equal(await p.evaluate(() => document.activeElement.id), 'repairText');
+    await p.locator('#barGuide', { hasText: 'Plak de herstelprompt in je externe AI' }).waitFor();
+    assert.deepEqual(await nextStep(), ['barRepair']);
+    assert.equal(await p.locator('#repairText').evaluate(e => e.classList.contains('next')), true);
+    assert.equal(await p.locator('#barRepair').evaluate(e => getComputedStyle(e).animationName), 'csBlink');
     await p.fill('#repairText', WRITTEN.slice(WRITTEN.indexOf('1. **')));
-    assert.equal(await p.locator('#barRepair').isDisabled(), false);
     assert.deepEqual(await nextStep(), ['barRepair'], 'a reply pasted: check it');
-    assert.equal(await p.locator('#barRepair').evaluate(e => getComputedStyle(e).animationName), 'csPulse');
     await p.click('#barRepair');
     await p.locator('#checkResult', { hasText: '1 van 1 punten goedgekeurd' }).waitFor();
     assert.equal(await p.locator('#repairBox').isVisible(), false, 'nothing left to repair');
@@ -177,7 +186,7 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     await p.reload();
     await p.locator('#a_google_aio').waitFor();
     assert.ok((await p.locator('#a_google_aio').inputValue()).length > 20, 'the automatically fetched answer');
-    await p.locator('#checkResult pre.ready').waitFor({ timeout: 5000 });
+    await p.locator('#checkResult table.result').waitFor({ state: 'attached', timeout: 5000 });
     assert.match(await p.locator('#checkResult').innerText(), /1 van 1 punten goedgekeurd/, 'the last result (after the repair)');
     assert.ok((await p.evaluate(() => saved.pool.map(x => x.by))).includes('Extern herstel 1'), 'the pool is remembered');
     assert.ok(await step() >= 5, 'the step is remembered after a reload');
