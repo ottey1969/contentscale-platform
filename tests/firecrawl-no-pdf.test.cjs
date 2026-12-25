@@ -44,3 +44,21 @@ test('every Firecrawl request asks for no PDF parsing, so an unrecognised PDF co
   await pdf.reader('https://x.example/guide.pdf');
   assert.equal(s.calls.length, 1, 'a .pdf address is skipped before any request');
 });
+
+// Owner 2026-12-25: "wat about Firecrawl" — the lab's normal reader got a Google Search Central blog post only cut at its
+// limit, and Firecrawl was never asked (it only stepped in on a 5xx or a thin page). A caller can ask for Firecrawl when
+// the normal page is cut; by default nothing changes.
+test('a page cut at the limit goes to Firecrawl only when the caller asks for it', async () => {
+  const cut = async u => ({ status: 200, html: page, final_url: u, truncated: true });
+  const s1 = spy();
+  const plain = createFallbackReader({ env, original: cut, fetchImpl: s1.fetchImpl, lookup, manager: manager() });
+  const a = await plain('https://developers.google.com/search/blog/2026/12/the-ai-search-conversation');
+  assert.equal(s1.calls.length, 0, 'default: the cut page is returned, no Firecrawl');
+  assert.equal(a.truncated, true);
+  const s2 = spy();
+  const lab = createFallbackReader({ env, original: cut, fetchImpl: s2.fetchImpl, lookup, manager: manager(), whenTruncated: true });
+  const b = await lab('https://developers.google.com/search/blog/2026/12/the-ai-search-conversation');
+  assert.equal(s2.calls.length, 1, 'one Firecrawl request');
+  assert.ok(!b.truncated, 'the whole readable page');
+  assert.deepEqual(lab.stats.reasons, ['TRUNCATED']);
+});

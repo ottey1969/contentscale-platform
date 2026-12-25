@@ -108,7 +108,8 @@ function createFreeGrowthFirecrawlReader({
     const {compactPublicHtml}=require('./growth-public-html-reader.cjs');
     const clean=options?.compact===true?compactPublicHtml(html):html;
     if(clean.length<300)throw Object.assign(Error('FIRECRAWL_UNREADABLE'),{code:'FIRECRAWL_UNREADABLE'});
-    if(direct?.html&&clean.length<direct.html.length*0.5)throw Object.assign(Error('FIRECRAWL_LESS_COMPLETE'),{code:'FIRECRAWL_LESS_COMPLETE'});
+    // A normal page that was cut at the limit is no measure of completeness (owner 2026-12-25).
+    if(direct?.html&&!direct.truncated&&clean.length<direct.html.length*0.5)throw Object.assign(Error('FIRECRAWL_LESS_COMPLETE'),{code:'FIRECRAWL_LESS_COMPLETE'});
     stats.used++;
     await record('used',keyId);
     stats.pages.push({url:url.href,final_url:final.href,provider:'FIRECRAWL_HOSTED_API',status:'USED',cache_source:managed.source,account:managed.key?.label||null,retrieved_at,readable_chars:clean.length,truncated:clean.length>limit});
@@ -132,7 +133,7 @@ function createFreeGrowthFirecrawlReader({
 // budget down. Used for: a timeout or network error, a 5xx, or a page whose visible text is too thin (a JavaScript shell).
 // Never for a refusal (401/403/406/429), a bot check or a 404: bot blocks are respected, a missing page stays missing.
 function createFallbackReader({env=process.env,original=fetchPublicGrowthHtml,fetchImpl=globalThis.fetch,lookup=dns.lookup,
- manager,maxPages=6,minChars=400,module='PREWRITE'}={}){
+ manager,maxPages=6,minChars=400,module='PREWRITE',whenTruncated=false}={}){
  const key=String(env.FIRECRAWL_API_KEY||'').trim();
  const on=!!key&&env.PREWRITE_FIRECRAWL_FALLBACK!=='false';
  const stats={enabled:on,attempted:0,used:0,reasons:[]};
@@ -148,8 +149,10 @@ function createFallbackReader({env=process.env,original=fetchPublicGrowthHtml,fe
   if([401,403,406,429].includes(entry.status)||require('./gsc-report/site-audit.cjs').isBotCheck(direct?.html||'')){
    entry.method='refused';return direct;
   }
-  if(direct&&!nativeInsufficient(direct,{minChars}))return direct;
-  entry.reason=failure?String(failure.code||failure.name||"ERROR").slice(0,40):direct.status>=500?"HTTP_"+direct.status:"THIN_TEXT";
+  // A caller that needs the whole page (the AI-schrijflab, owner 2026-12-25) also asks Firecrawl when the normal page is cut.
+  const cut=!!(whenTruncated&&direct&&direct.truncated);
+  if(direct&&!cut&&!nativeInsufficient(direct,{minChars}))return direct;
+  entry.reason=failure?String(failure.code||failure.name||"ERROR").slice(0,40):cut?"TRUNCATED":direct.status>=500?"HTTP_"+direct.status:"THIN_TEXT";
   if(!on||stats.attempted>=maxPages){if(direct)return direct;throw failure}
   stats.attempted++;
   stats.reasons.push(entry.reason);

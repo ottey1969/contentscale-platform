@@ -8,6 +8,8 @@
 const VIDEO=/(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com|vimeo\.com|tiktok\.com|dailymotion\.com|twitch\.tv)$/i;
 const OWN=/(^|\.)contentscale\.site$/i;
 const GOOGLE=/(^|\.)google\.[a-z.]+$/i;
+// Google's documentation and help hosts are pages to read, not search pages (owner 2026-12-25).
+const GOOGLE_DOCS=/^(developers|support|business)\.google\.[a-z.]+$/i;
 // Owner 2026-12-18: a document is billed per page by Firecrawl (368 credits for 5 jobs). Never a page to pay for.
 const DOCUMENT=/\.(pdf|docx?|pptx?|xlsx?|odt|ods|odp|rtf|epub)$/i;
 
@@ -31,7 +33,7 @@ function firecrawlUrlDecision(raw,depth=0){
  }
  if(host==='chromewebstore.google.com'||(host==='chrome.google.com'&&url.pathname.startsWith('/webstore'))||
     host==='microsoftedge.microsoft.com'||host==='addons.mozilla.org')return {url:null,skip:'APP_STORE'};
- if(GOOGLE.test(host)||/(^|\.)bing\.com$/i.test(host)||/(^|\.)duckduckgo\.com$/i.test(host))return {url:null,skip:'SEARCH_ENGINE'};
+ if((GOOGLE.test(host)&&!GOOGLE_DOCS.test(host))||/(^|\.)bing\.com$/i.test(host)||/(^|\.)duckduckgo\.com$/i.test(host))return {url:null,skip:'SEARCH_ENGINE'};
  if(VIDEO.test(host))return {url:null,skip:'VIDEO'};
  if(OWN.test(host))return {url:null,skip:'OWN_SITE'};
  if(DOCUMENT.test(url.pathname))return {url:null,skip:'DOCUMENT'};
