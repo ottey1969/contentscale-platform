@@ -1,7 +1,9 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {computeGrowth,bucket,registerGrowthCockpit}=require('../src/tracker-growth-cockpit.cjs');
-const now=new Date('2026-10-11T12:00:00Z');
+// Relative dates: the Cockpit reads Search Console rows up to 75 days old, so fixed dates expire (2026-12-25: the
+// October fixtures had become 75 days old and the action plan disappeared).
+const now=new Date(), hoursAgo=h=>new Date(now.getTime()-h*3600000).toISOString();
 assert.equal(bucket('content at scale','contentscale.site'),'brand_or_ambiguous');
 for(const q of ['contentatscale.ai','contentatscale ai detector','content scaling','scale content','sites at scale'])assert.equal(bucket(q,'contentscale.site'),'brand_or_ambiguous',q);
 assert.equal(bucket('AI citations tracker','contentscale.site'),'non_brand');
@@ -12,12 +14,12 @@ const pages=[
  {id:4,url:'https://app.contentscale.site/private/',keyword:'private',gsc_impressions:1000000,gsc_clicks:5,gsc_position:1}
 ];
 const queries=[
- {page_id:1,query:'content at scale',impressions:4667,clicks:1159,evidence_scope:'page_verified',imported_at:'2026-10-11T10:00:00Z'},
- {page_id:2,query:'google penalty recovery services',position:23.5,impressions:400,clicks:0,evidence_scope:'page_verified',imported_at:'2026-10-10T10:00:00Z'},
- {page_id:2,query:'google penalty recovery services',impressions:999,clicks:99,evidence_scope:'legacy_unverified',imported_at:'2026-10-11T11:00:00Z'},
- {page_id:3,query:'content freshness seo',position:11.7,impressions:200,clicks:0,evidence_scope:'page_verified',imported_at:'2026-10-10T10:00:00Z'},
- {page_id:2,query:'google penalty recovery services',position:23.5,impressions:401,clicks:1,evidence_scope:'page_verified',imported_at:'2026-10-11T11:00:00Z'},
- {page_id:4,query:'private',impressions:99999,clicks:5,evidence_scope:'page_verified',imported_at:'2026-10-11T11:00:00Z'}
+ {page_id:1,query:'content at scale',impressions:4667,clicks:1159,evidence_scope:'page_verified',imported_at:hoursAgo(2)},
+ {page_id:2,query:'google penalty recovery services',position:23.5,impressions:400,clicks:0,evidence_scope:'page_verified',imported_at:hoursAgo(26)},
+ {page_id:2,query:'google penalty recovery services',impressions:999,clicks:99,evidence_scope:'legacy_unverified',imported_at:hoursAgo(1)},
+ {page_id:3,query:'content freshness seo',position:11.7,impressions:200,clicks:0,evidence_scope:'page_verified',imported_at:hoursAgo(26)},
+ {page_id:2,query:'google penalty recovery services',position:23.5,impressions:401,clicks:1,evidence_scope:'page_verified',imported_at:hoursAgo(1)},
+ {page_id:4,query:'private',impressions:99999,clicks:5,evidence_scope:'page_verified',imported_at:hoursAgo(1)}
 ];
 const growth=computeGrowth(pages,queries,'contentscale.site',now);
 assert.equal(growth.pages.length,3);
