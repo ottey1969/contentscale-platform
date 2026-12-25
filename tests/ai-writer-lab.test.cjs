@@ -297,3 +297,27 @@ test('an item without a source line: the page of its quote, or no_source and a r
   assert.deepEqual(r.items.map(i => [i.kept, i.reasons]), [[false, ['no_source']]]);
   assert.match(L.repairPrompt({ question: Q, language: 'es', points: P, checked: 3, result: r }), /REJECTED BEFORE: .* — the item has no Fuente line/);
 });
+
+// Owner 2026-12-25, final section: point 2 (brand authority on external sources) was "approved" with an item about a
+// unique point of view, which belongs to point 1. An item must be about its own point: when it fits another point far
+// better, it is off_point and the repair says to write about this point.
+test('an item about another point is not approved for the open point (off_point)', () => {
+  // As live: under point 2 an AI system said something about content, so the item stays on number 2.
+  const P = [{ id: 1, point: 'Zorg dat Google de pagina kan indexeren', count: 5, systems: [], said: [], links: [GOOGLE] },
+    { id: 2, point: 'Bouw merkautoriteit op met vermeldingen in externe media en portalen', count: 5, systems: [], said: [{ excerpt: 'Een pagina verschijnt alleen als bron wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen' }], links: [GOOGLE] }];
+  const item = n => [n + '. **Zorg dat Google je pagina kan indexeren**',
+    'Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen.'.replace('geïndexeerd', 'geïndexeerd'),
+    'Passage: "a page must be indexed and eligible to be shown in Google Search with a snippet"', 'Bron: [g](' + GOOGLE + ')'].join('\n');
+  const pool = Object.assign(L.parseWritten(['## V?', 'Intro.', item(1)].join('\n')), { by: 'Gemini' });
+  const repair = Object.assign(L.parseWritten(item(2)), { by: 'Gemini herstel 1' });
+  const ctx = { pages: [{ url: GOOGLE, text: PAGE }], points: P, question: Q, language: 'nl', checked: 5 };
+  // The point's own words weigh more than what one system said under it: the item goes to point 1, which is approved.
+  assert.deepEqual(L.realign(repair, P).items.map(i => i.point_id), [1]);
+  const r = L.check([pool, repair], ctx);
+  assert.deepEqual(r.items.filter(i => i.kept).map(i => i.id), [1], 'point 2 is not approved with an item about point 1');
+  // Two items about point 1 in one answer: the second lands on 2 and is off_point.
+  const both = Object.assign(L.parseWritten([item(1), '', item(2)].join('\n')), { by: 'Extern' });
+  const r2 = L.check([both], ctx);
+  assert.deepEqual(r2.items.map(i => [i.id, i.kept, i.reasons]), [[1, true, []], [2, false, ['off_point']]]);
+  assert.match(L.repairPrompt({ question: Q, language: 'nl', points: P, checked: 5, result: r2 }), /is about another point/);
+});
