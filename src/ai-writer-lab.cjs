@@ -240,7 +240,7 @@ function judgePrompt({ points, result, language }) {
   return ['For each numbered pair: is the ITEM about its POINT, or about something else? Judge the topic only, not the quality.',
     'An item is about its point when it explains, gives the action or covers part of that point. Answer about_point false only when the item is mainly about ANOTHER point of the list below, and name that point in better_point.',
     'When an ITEM says the same as another ITEM in this list (only other words), give that other number in same_as.',
-    'Also list in unsupported the numbers of sentences (and "H" for the heading) that claim more than the PASSAGE says, or the opposite of it (a broader claim, another effect, all search engines instead of Google, a result or a promise). A plain explanation of the passage in other words is supported.',
+    'Also list in unsupported the numbers of sentences (and "H" for the heading) that promises a result, generalises beyond Google or contradicts the PASSAGE (for example a ranking effect, all search engines instead of Google, a guarantee, or the opposite of what it says). List a sentence not because a detail is missing from the PASSAGE: the rest of the page is checked separately.',
     'Return JSON only: {"answers":[{"id":1,"about_point":true,"unsupported":[]},{"id":2,"about_point":false,"better_point":5,"unsupported":[3]},{"id":3,"about_point":true,"same_as":1}]} with one answer per number.',
     '', 'ALL POINTS', ...all, '', 'PAIRS', ...lines].join('\n');
 }
@@ -428,7 +428,8 @@ function check(drafts, { pages, points, question, language, checked = 0, judged 
   const kept = items.filter(i => i.kept || i.covered_by).map(i => i.id);
   // A core point both kinds of writer tried, still without an approved item: no official page states it. It does not block
   // "Klaar"; write it from own experience without a source link (owner 2026-12-25).
-  const SOURCE = new Set(['quote', 'quote_length', 'page', 'not_a_listed_page', 'no_source']);
+  // off_point too: when both writers wrote about something else, no listed page covers the point (owner 2026-12-25).
+  const SOURCE = new Set(['quote', 'quote_length', 'page', 'not_a_listed_page', 'no_source', 'off_point']);
   const sourceProblem = id => { const it = items.find(i => i.id === id); return !it || arr(it.reasons).every(r => SOURCE.has(r)); };
   const no_official = core.filter(id => !kept.includes(id) && tried.auto.has(id) && tried.ext.has(id) && sourceProblem(id));
   const core_missing = core.filter(id => !kept.includes(id) && !no_official.includes(id));

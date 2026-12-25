@@ -52,7 +52,7 @@ test('the action plan drops a link step without links and a clause about section
 
 test('the free brief reads a page behind a redirect on the same site, not one that lands on the home page', async () => {
   const SRC = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.js'), 'utf8');
-  const fn = SRC.match(/async function scrapeBodyText\(url, maxChars, publicReader\) \{[\s\S]*?\n\}\n/)[0];
+  const fn = SRC.match(/async function scrapeBodyText\(url, maxChars, publicReader(?:, opts = \{\})?\) \{[\s\S]*?\n\}\n/)[0];
   const ctx = { URL }; vm.runInNewContext(fn + ';this.scrape=scrapeBodyText;', ctx);
   const html = '<html><body><main>' + 'Transparant PVC zeil 0,5 mm. '.repeat(20) + '</main></body></html>';
   const reader = final => async (url, opt) => { assert.ok(opt.redirects >= 3, 'follows a normal shop redirect chain'); return { status: 200, final_url: final, html }; };
@@ -113,4 +113,20 @@ test('competitor names stay in the summaries of the AI answers; the writer text 
   assert.match(w.ai_systems_analysis.claude.answer_summary, /bol\.com/);
   assert.doesNotMatch(w.ai_answer.direct_answer, /bol/i);
   assert.doesNotMatch(w.competition_gaps[0].gap, /bol/i);
+});
+
+// Owner 2026-12-25 (AI-schrijflab): a Google Search Central blog post could not be read. The lab reads documentation
+// pages with the compact reader and accepts a page cut at the limit; the briefs keep refusing a cut page.
+test('the AI-schrijflab reads a long page cut at the limit; the briefs do not', async () => {
+  const SRC = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.js'), 'utf8');
+  const fn = SRC.match(/async function scrapeBodyText\(url, maxChars, publicReader(?:, opts = \{\})?\) \{[\s\S]*?\n\}\n/)[0];
+  const ctx = { URL }; vm.runInNewContext(fn + ';this.scrape=scrapeBodyText;', ctx);
+  const html = '<html><body><main>' + 'You can be part of those web conversations. '.repeat(20) + '</main></body></html>';
+  const seen = [];
+  const reader = async (url, opt) => { seen.push(opt); return { status: 200, final_url: url, html, truncated: true }; };
+  const U = 'https://developers.google.com/search/blog/2026/12/the-ai-search-conversation';
+  assert.equal((await ctx.scrape(U, 8000, reader)).text, '', 'a brief refuses a cut page');
+  assert.match((await ctx.scrape(U, 8000, reader, { compact: true, allowTruncated: true })).text, /web conversations/);
+  assert.equal(seen[1].compact, true);
+  assert.match(SRC, /readPage: async \(url, maxChars\) => \{ const sc = await scrapeBodyText\(url, maxChars \|\| 8000, reader, \{ compact: true, allowTruncated: true \}\)/);
 });
