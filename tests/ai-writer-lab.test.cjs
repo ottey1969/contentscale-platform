@@ -168,3 +168,25 @@ test('only official sources as links by default; the check drops an item whose s
   assert.equal(out.items[0].kept, false);
   assert.ok(out.reasons.includes('not_a_listed_page'));
 });
+
+// Owner 2026-12-25 (screenshot): Gemini's "Evitar prácticas masivas" (point 9) cited a page not listed for point 9, and
+// the realign gave it point 1 (whose pages hold that URL), pushing "Crear contenido" (point 1) to 2; "Optimizar detalles
+// locales" (point 10) was approved as point 7. The content decides the point; a page not listed for it is then dropped.
+test('realign: the content decides the point, not where the cited page happens to be listed', () => {
+  const lab = require('../src/ai-writer-lab.cjs');
+  const G = 'https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=es', F = 'https://developers.google.com/search/docs/appearance/ai-features';
+  const points = [
+    { id: 1, point: 'Crea contenido útil, preciso y original respaldado por experiencia propia.', said: [{ excerpt: 'contenido original, útil y preciso' }], links: [G] },
+    { id: 2, point: 'Analiza las consultas de los usuarios en Search Console.', said: [{ excerpt: 'informes de rendimiento' }], links: [G] },
+    { id: 3, point: 'Evita tácticas de manipulación o generación masiva de contenido genérico.', said: [{ excerpt: 'producir grandes volúmenes de contenido genérico' }], links: [F] },
+    { id: 4, point: 'Optimiza imágenes, vídeos e información de negocios locales y productos.', said: [{ excerpt: 'imágenes, vídeos y contenidos locales' }], links: [F] },
+  ];
+  const text = ['## ¿Qué hace un consultor GEO?', 'Intro.',
+    '1. **Evitar prácticas masivas y no auténticas**', 'No conviene generar volúmenes masivos de contenido genérico para manipular resultados.', 'Fuente: [g](' + G + ')',
+    '2. **Crear contenido valioso y no genérico**', 'El contenido debe ser original, útil y basado en experiencia propia.', 'Fuente: [g](' + G + ')',
+    '3. **Optimizar detalles locales y de comercio**', 'Las respuestas pueden incluir información de negocios locales, productos, imágenes y vídeos.', 'Fuente: [g](' + G + ')'].join('\n');
+  const d = lab.realign(lab.parseWritten(text), points);
+  assert.deepEqual(d.items.map(i => i.point_id), [3, 1, 4]);
+  const out = lab.check(lab.parseWritten(text), { pages: [{ url: G, text: 'x '.repeat(200) }], points, question: 'q', language: 'es' });
+  assert.deepEqual(out.items.filter(i => i.id === 3 || i.id === 4).map(i => i.kept), [false, false], 'its page is not listed for that point');
+});
