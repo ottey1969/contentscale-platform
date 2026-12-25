@@ -586,3 +586,21 @@ test('one prompt compares every approved item; groups of items that say the same
   const k = L.judgedKeys(r, [], L.judgedKeys(r, [], {}, { 5: [3] }), {}, { 5: 2 });
   assert.deepEqual(k['5|Analiza el rendimiento en Search Console'], { drop: [3], same: 2 }, 'a later verdict keeps the earlier one');
 });
+
+// Owner 2026-12-25: "je hebt het probleem ik-schrijven niet zelf gezien". The lab wrote "El consultor debe…" on the
+// owner's own service page. The first person of the consultant is the default; what Google says stays Google's; the
+// own practice is never presented as a Google fact. 'general' keeps the neutral voice.
+test('voice: first person by default, Google attributed, general on request', () => {
+  const P = [{ id: 1, point: 'Mide en Search Console', count: 5, systems: [], said: [], links: [GOOGLE] }];
+  const i = L.writePrompt({ question: '¿Qué hace un consultor GEO?', language: 'es', points: P, checked: 5 });
+  assert.match(i, /first person singular of the consultant who publishes the page/);
+  assert.match(i, /"reviso", "compruebo", "en mis auditorías"/);
+  assert.match(i, /Google indica que/);
+  assert.match(i, /never present your own practice as something Google says/i);
+  const g = L.writePrompt({ question: '¿Qué hace un consultor GEO?', language: 'es', points: P, checked: 5, voice: 'general' });
+  assert.doesNotMatch(g, /first person singular/); assert.match(g, /neutral/);
+  assert.match(L.writePrompt({ question: 'Wat doet een GEO-consultant?', language: 'nl', points: P, checked: 5 }), /"ik controleer", "in mijn audits"/);
+  const r = L.repairPrompt({ question: 'q', language: 'es', points: P, checked: 5, result: { items: [] } });
+  assert.match(r, /first person singular/, 'the repair prompt keeps the voice');
+  assert.match(L.ownPrompt({ question: 'q', language: 'es', points: P, ids: [1] }), /"En mis auditorías…", "Reviso…"/);
+});

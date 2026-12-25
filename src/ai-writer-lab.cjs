@@ -89,7 +89,16 @@ function pointsOf(proposed, observations, rankingHosts = [], { officialOnly = fa
 }
 
 // 3. The prompt: the same rules, format and example for the automatic way and for an external AI.
-function writePrompt({ question, language, points, checked, pages = null, repair = null }) {
+// The voice of the text (owner 2026-12-25: "je hebt het probleem ik-schrijven niet zelf gezien" — the lab wrote "El
+// consultor debe…" on the owner's own service page). First person by default; Google's facts stay Google's.
+const VOICE = {
+  i: {
+    es: 'Write in the first person singular of the consultant who publishes the page ("reviso", "compruebo", "en mis auditorías"). What the page says stays attributed to Google ("Google indica que…"); never present your own practice as something Google says.',
+    nl: 'Write in the first person singular of the consultant who publishes the page ("ik controleer", "in mijn audits"). What the page says stays attributed to Google ("Google geeft aan dat…"); never present your own practice as something Google says.',
+    en: 'Write in the first person singular of the consultant who publishes the page ("I check", "in my audits"). What the page says stays attributed to Google ("Google says that…"); never present your own practice as something Google says.' },
+  general: { es: 'Write in a neutral voice, as advice to the reader.', nl: 'Write in a neutral voice, as advice to the reader.', en: 'Write in a neutral voice, as advice to the reader.' },
+};
+function writePrompt({ question, language, points, checked, pages = null, repair = null, voice = 'i' }) {
   const lang = langOf(language), L = LANGS[lang], src = SOURCE[lang];
   const list = arr(points).map(p => [p.id + '. ' + p.point + ' — given by ' + p.count + ' of ' + checked + ' AI systems (' + p.systems.join(', ') + ')',
     ...arr(p.said).map(s => '   ' + s.system + ' said: "' + s.excerpt + '"'),
@@ -114,7 +123,7 @@ function writePrompt({ question, language, points, checked, pages = null, repair
     '3. Every fact must be on the page you give as ' + src + ': no number, price, name, date, percentage or claim that is not on that page.',
     '4. Use only the pages listed for that point, never a page you found yourself. Per item one page: the one with the strongest evidence; every claim in heading and text is on that same page. Do not add recommendations that are on the page but not in the point.',
     '5. Heading: 3 to 8 words, starts with a verb, says what to do. Build it from words that are on the ' + src.toLowerCase() + ' page; promise nothing the item does not say. Use the imperative: in Spanish the tú form ("Crea", "Mide", not "Crear"), in Dutch the stem ("Maak", not "Maken").',
-    '6. Text: 2 or 3 sentences in your own words. The first sentence states the point itself. Never copy a sentence from a page or from an AI answer. No filler words (asimismo, además, cabe destacar, bovendien, daarnaast, furthermore).',
+    '6. Text: 2 or 3 sentences in your own words. The first sentence states the point itself. Never copy a sentence from a page or from an AI answer. No filler words (asimismo, además, cabe destacar, bovendien, daarnaast, furthermore). ' + VOICE[voice === 'general' ? 'general' : 'i'][lang],
     '7. Passage: copy one continuous passage of 8 to 25 words exactly as it stands on the ' + src.toLowerCase() + ' page, in the language of that page. Do not translate, combine fragments or insert ellipses. It proves the item.',
     '8. ' + src + ': one page from the list of that point, as [site](full URL).',
     '9. NOT CONFIRMED only when you read every listed page and none supports the point. When you could not open a listed page and no page you could read supports it, write SOURCE UNAVAILABLE. Never invent a passage or claim to have read a page you could not open.',
@@ -454,7 +463,7 @@ function check(drafts, { pages, points, question, language, checked = 0, judged 
   return { section, markdown, head: headMd, blocks, items, missing, reasons, core, core_missing, no_official, duplicates, ready, used: [...used].sort((a, b) => a - b) };
 }
 // The prompt for only the rejected items, each with its reason. Empty when nothing is left to fix.
-function repairPrompt({ question, language, points, checked, result, pages = null }) {
+function repairPrompt({ question, language, points, checked, result, pages = null, voice = 'i' }) {
   // Every point not approved yet: rejected (with the reason) or not written at all (NOT CONFIRMED, skipped), when it has a
   // listed page (owner 2026-12-25: "afgekeurde punten van allemaal").
   const items = arr(result && result.items), kept = new Set(items.filter(i => i.kept || i.covered_by).map(i => i.id));
@@ -463,7 +472,7 @@ function repairPrompt({ question, language, points, checked, result, pages = nul
   const repair = Object.fromEntries(subset.map(p => { const i = items.find(x => x.id === p.id);
     return [p.id, i ? 'REJECTED BEFORE: ' + JSON.stringify(i.heading) + ' — ' + (arr(i.reasons).map(r => r === 'no_source' ? 'the item has no ' + SOURCE[langOf(language)] + ' line; end every item with ' + SOURCE[langOf(language)] + ': [site](full URL)' : FIX[r] || r).join('; ') || 'it did not pass the check')
       : 'NOT WRITTEN BEFORE: read the listed pages again; write NOT CONFIRMED only when none of them states the point']; }));
-  return writePrompt({ question, language, points: subset, checked, pages, repair });
+  return writePrompt({ question, language, points: subset, checked, pages, repair, voice });
 }
 // The pages a written answer names, for the check of an external or Perplexity answer.
 const namedPages = draft => [...new Set(arr(draft.items).map(i => (i.sentences[0] || {}).source_url).filter(u => /^https?:\/\//.test(u)))].slice(0, LS.MAX_PAGES);
@@ -492,7 +501,7 @@ function ownPrompt({ question, language, points, ids }) {
   const L = LANGS[langOf(language)], ps = arr(points).filter(p => arr(ids).includes(p.id));
   if (!ps.length) return '';
   return ['Write one list item per point below for a web page that answers: ' + JSON.stringify(clean(question, 300)) + '. Write in ' + L + '.',
-    'No official page states these points, so write them as the own practice of the consultant who publishes the page ("En nuestras auditorías…", "Revisamos…").',
+    'No official page states these points, so write them as the own practice of the consultant who publishes the page, in the first person singular ("En mis auditorías…", "Reviso…").',
     'Rules: heading of 3 to 8 words in the imperative; 2 or 3 short sentences; no source, no links, no numbers, no percentages, no prices, no names of tools, brands or companies, no promises of results; no filler words. Do not claim what Google or any AI system does.',
     'Format, nothing else:', 'N. **<heading>**', '<sentence 1> <sentence 2> <sentence 3>', '',
     ...ps.map(p => p.id + '. ' + clean(p.point, 200) + (arr(p.said).length ? ' (AI systems said: ' + arr(p.said).slice(0, 3).map(s => JSON.stringify(clean(s.excerpt, 160))).join('; ') + ')' : ''))].join('\n');
