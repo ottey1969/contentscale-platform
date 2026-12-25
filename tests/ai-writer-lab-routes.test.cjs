@@ -112,6 +112,11 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     assert.equal(await step(), 3, 'question and answers in: analyse');
     await p.click('#analyse');
     await p.locator('#points').waitFor({ state: 'hidden' }); // after the analysis the next step (Schrijven) is shown
+    // Unchanged answers: analysing again keeps the analysis (owner 2026-12-25: "elke keer iets anders").
+    const analyses = () => prompts.filter(x => /^List the points that these AI answers give/.test(x)).length, before = analyses();
+    await p.click('#analyse');
+    await p.locator('#analyseStatus', { hasText: 'niet veranderd' }).waitFor();
+    assert.equal(analyses(), before, 'no new analysis');
     assert.deepEqual(await p.evaluate(() => [saved.pool.length, saved.result]), [0, null], 'a new analysis starts with an empty pool');
     await tab(3);
     await p.locator('#points tbody tr').first().waitFor();
