@@ -10,6 +10,7 @@ const KEY = 'test-admin-key-0123456789';
 const GOOGLE = 'https://developers.google.com/search/docs/fundamentals/ai-optimization-guide';
 const BLOG = 'https://seo-blog.example/ai-overviews';
 const PAGE = 'AI features in Google Search. To be eligible to be shown as a supporting link in AI Overviews, a page must be indexed and eligible to be shown in Google Search with a snippet. There are no additional technical requirements. Structured data is not required for AI features. Pages that answer the question directly are easier to show.';
+const LONG = 'Search Central documentation menu and other sections of this guide. '.repeat(300);
 const ANSWER = (t, u) => 'ANSWER:\n' + t + '\n\nRESOURCES:\n' + u.join('\n');
 const WRITTEN = `## Hoe optimaliseer ik voor AI Overviews?
 Zorg dat je pagina geïndexeerd is en een tekstfragment kan tonen.
@@ -34,7 +35,10 @@ function server() {
       if (o && o.json) return JSON.stringify({ points: [{ point: 'Zorg dat de pagina geïndexeerd is', sources: [{ engine: 'google', excerpt: 'Zorg dat je pagina geïndexeerd is' }, { engine: 'chatgpt', excerpt: 'Je pagina moet geïndexeerd zijn.' }] }] });
       return 'Natuurlijk!\n' + WRITTEN; },
     perplexity: null,
-    readPage: async url => url === GOOGLE ? PAGE : '',
+    // Owner 2026-12-25: 0 of 10 approved while every quote was on the Spanish Google page, which is ~25,000 characters;
+    // the lab read only the first 8,000. The fake page has the text after 20,000 characters of other text, and the
+    // reader returns only as much as the lab asks for.
+    readPage: async (url, max) => url === GOOGLE ? (LONG + PAGE).slice(0, max || 8000) : '',
     rankingHosts: async () => ['ranking-agency.example']
   });
   return { app, prompts, fetched };
