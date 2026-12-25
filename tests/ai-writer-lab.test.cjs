@@ -311,10 +311,11 @@ test('an item about another point is not approved for the open point (off_point)
   const pool = Object.assign(L.parseWritten(['## V?', 'Intro.', item(1)].join('\n')), { by: 'Gemini' });
   const repair = Object.assign(L.parseWritten(item(2)), { by: 'Gemini herstel 1' });
   const ctx = { pages: [{ url: GOOGLE, text: PAGE }], points: P, question: Q, language: 'nl', checked: 5 };
-  // The point's own words weigh more than what one system said under it: the item goes to point 1, which is approved.
-  assert.deepEqual(L.realign(repair, P).items.map(i => i.point_id), [1]);
+  // The writer's number stays (owner 2026-12-25, later: an item about point 4 was moved to point 1), but the check sees
+  // the item is about point 1 and rejects it for point 2.
+  assert.deepEqual(L.realign(repair, P).items.map(i => i.point_id), [2]);
   const r = L.check([pool, repair], ctx);
-  assert.deepEqual(r.items.filter(i => i.kept).map(i => i.id), [1], 'point 2 is not approved with an item about point 1');
+  assert.deepEqual(r.items.map(i => [i.id, i.kept, i.reasons]), [[1, true, []], [2, false, ['off_point']]], 'point 2 is not approved with an item about point 1');
   // Two items about point 1 in one answer: the second lands on 2 and is off_point.
   const both = Object.assign(L.parseWritten([item(1), '', item(2)].join('\n')), { by: 'Extern' });
   const r2 = L.check([both], ctx);
@@ -360,6 +361,18 @@ test('the check names the answers that supplied an approved item; a judged item 
   assert.deepEqual(L.judgeOf('nonsense'), []);
   const off = L.check(drafts, Object.assign({}, ctx, { judged: L.judgedKeys(r, [1]) }));
   assert.deepEqual(off.items.map(i => [i.id, i.kept, i.reasons]), [[1, false, ['off_point']]]);
+});
+
+// Owner 2026-12-25: "die twee waren er, dus waar zijn ze dan": the external item 4 "Diagnostica tu presencia en
+// respuestas de IA" was moved to point 1 (content) because a few more words matched there, so point 4 looked open. The
+// writer's own number stays unless the item fits another point more than twice as well.
+test('realign keeps the writer\'s number unless the item clearly belongs to another point', () => {
+  const P = [{ id: 1, point: 'Optimiza el contenido web para ofrecer respuestas claras, directas, precisas y útiles a las preguntas de los usuarios.', said: [{ excerpt: 'mejora las páginas para que respondan a las necesidades de los usuarios con contenido útil' }], links: [GOOGLE] },
+    { id: 4, point: 'Audita y diagnostica la visibilidad actual de la marca y sus competidores en respuestas generadas por IA.', said: [{ excerpt: 'comprueba en qué búsquedas aparece una respuesta de IA y si se enlaza tu web' }], links: [GOOGLE] }];
+  const d = L.parseWritten(['4. **Diagnostica tu presencia en respuestas de IA**',
+    'Hay que comprobar con qué frecuencia las respuestas generativas enlazan tu sitio en los temas importantes para el negocio. Si la presencia es baja, se puede revisar el contenido o crear material que cubra las necesidades de los usuarios.',
+    'Fuente: [g](' + GOOGLE + ')'].join('\n'));
+  assert.deepEqual(L.realign(d, P).items.map(i => i.point_id), [4]);
 });
 
 // Owner 2026-12-25: points 2 and 4 never came back; with official sources only a point no Google page states can never
