@@ -206,6 +206,18 @@ function realign(draft, points) {
   return Object.assign({}, draft, { items, missing, by: draft.by });
 }
 
+// How well an approved item reads (owner 2026-12-25: "de beste moet op de pagina"): 2 or 3 sentences, no sentence over
+// 25 words, no filler, a heading that says what to do (not an infinitive in Spanish or Dutch).
+const FILLER = /\b(asimismo|además|resulta indispensable|verdaderamente|cabe destacar|es importante|bovendien|daarnaast|werkelijk|van groot belang|furthermore|moreover|it is important|truly)\b/gi;
+function quality(d, language) {
+  const ss = d.sentences.map(x => x.text), n = ss.length;
+  let q = n >= 2 && n <= 3 ? 2 : 0;
+  for (const t of ss) { const w = t.split(/\s+/).filter(Boolean).length; if (w > 25) q -= 1 + Math.floor((w - 25) / 10); }
+  q -= (ss.join(' ').match(FILLER) || []).length;
+  const first = String(d.heading || '').trim().split(/\s+/)[0] || '', lang = langOf(language);
+  if ((lang === 'es' && /(ar|er|ir)$/i.test(first)) || (lang === 'nl' && /en$/i.test(first) && first.length > 4)) q -= 1;
+  return q;
+}
 // 4b. One check: code compares every sentence with the page it names (the page must have been read).
 // Why an item was rejected, in words for the writer (owner 2026-12-25: "herschrijf alleen de fouten").
 const FIX = {
@@ -286,10 +298,12 @@ function check(drafts, { pages, points, question, language, checked = 0 }) {
   for (const id of ids) {
     const cands = list.flatMap(d => d.items.filter(i => i.point_id === id).map(i => ({ i, by: d.by || '' }))).map(c => Object.assign({ by: c.by }, itemCheck(c.i, ctx)));
     if (!cands.length) continue;
-    const pick = cands.find(c => c.kept) || cands[cands.length - 1];
+    // Of the approved versions the best one; of equals the first (an approved item is never replaced by a worse one).
+    const ok = cands.filter(c => c.kept);
+    const pick = ok.length ? ok.reduce((a, b) => quality(b.d, language) > quality(a.d, language) ? b : a) : cands[cands.length - 1];
     if (pick.kept) chosen.push(pick.d);
     const u = (pick.d.sentences[0] || {}).source_url || '';
-    items.push({ id, by: pick.by, heading: pick.d.heading, kept: pick.kept, source: u, read: arr(pages).some(p => p.url === u), reasons: pick.reasons });
+    items.push({ id, by: pick.by, versions: ok.length, heading: pick.d.heading, kept: pick.kept, source: u, read: arr(pages).some(p => p.url === u), reasons: pick.reasons });
   }
   const head = list.find(d => d.h2) || list[0] || {};
   const section = LS.verify({ h2: head.h2, intro: head.intro, items: chosen }, { pages, points, keyword: question }, () => {});
@@ -338,4 +352,4 @@ function questionsOf(text) {
   return { language: j && Object.hasOwn(LANGS, j.language) ? j.language : '', questions: qs };
 }
 
-module.exports = { repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
+module.exports = { quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
