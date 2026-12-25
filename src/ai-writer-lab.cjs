@@ -181,7 +181,10 @@ function offPoint(d, points) {
 // 4a. An external AI may number its items 1, 2, 3… while they are about points 4, 6, 7 (owner 2026-12-25). Each item goes
 // to the point it writes about: the one with the most words in common.
 // A number that fits as well as any other stays. Points without an item are reported as missing.
-const words = t => new Set(String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{4,}/g) || []);
+// Content words, cut to a stem of 6 letters so 'comprobar'/'comprueba' and 'enlaza'/'enlazan' match; common words out
+// (owner 2026-12-25: 'para' and 'usuarios' pulled an item onto the wrong point).
+const STOP = new Set('para como sobre esta este estos estas pero porque cuando donde desde hasta entre tambien puede pueden debe deben hace hacer tiene tienen todo todos toda todas otros otras otro otra mucho muchos cada sitio sitios pagina paginas usuario usuarios contenido contenidos web with that this from your have will they their about into more than which when what voor deze door zijn wordt worden heeft hebben naar ook maar omdat waar alle over onder meer veel jouw website paginas gebruikers inhoud'.split(' '));
+const words = t => new Set((String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{4,}/g) || []).filter(w => !STOP.has(w)).map(w => w.slice(0, 6)));
 function realign(draft, points) {
   const ps = arr(points); if (!ps.length) return draft;
   // What the point itself says weighs more than what one AI system said under it (owner 2026-12-25: a Copilot sentence
@@ -198,7 +201,9 @@ function realign(draft, points) {
   for (const pl of plans) {
     const own = pl.scored.find(x => x.id === pl.item.point_id);
     const best = pl.scored.find(x => !used.has(x.id));
-    const id = own && !used.has(own.id) && (!best || own.s >= best.s) ? own.id : best ? best.id : pl.item.point_id;
+    // The writer's own number stays unless the item fits another point more than twice as well (owner 2026-12-25: an item
+    // numbered 4 about point 4 was moved to point 1 because a few more words matched there).
+    const id = own && !used.has(own.id) && (!best || own.s * 2 >= best.s) ? own.id : best ? best.id : pl.item.point_id;
     used.add(id); out[pl.i] = Object.assign({}, pl.item, { point_id: id });
   }
   const items = out.filter(Boolean);
