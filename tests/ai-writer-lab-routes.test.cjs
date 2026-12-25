@@ -146,12 +146,17 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     // Clear steps (owner 2026-12-25: "toen herstel prompt en ik zag Plak eerst het antwoord op de herstelprompt"):
     // without a reply the bar button cannot be clicked; copying says what to do next and goes to the field.
     assert.equal(await p.locator('#barRepair').isDisabled(), true);
+    // One next step pulses (owner 2026-12-25: "knoppen animeren … moet niet zo ingewikkeld zijn").
+    const nextStep = () => p.evaluate(() => [...document.querySelectorAll('#actionBar button.next')].map(b => b.id));
+    assert.deepEqual(await nextStep(), ['barWrite'], 'open points: write them');
     await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await p.click('#barCopyRepair');
     await p.locator('#barStatus', { hasText: 'Plak de prompt in je externe AI' }).waitFor();
     assert.equal(await p.evaluate(() => document.activeElement.id), 'repairText');
     await p.fill('#repairText', WRITTEN.slice(WRITTEN.indexOf('1. **')));
     assert.equal(await p.locator('#barRepair').isDisabled(), false);
+    assert.deepEqual(await nextStep(), ['barRepair'], 'a reply pasted: check it');
+    assert.equal(await p.locator('#barRepair').evaluate(e => getComputedStyle(e).animationName), 'csPulse');
     await p.click('#barRepair');
     await p.locator('#checkResult', { hasText: '1 van 1 punten goedgekeurd' }).waitFor();
     assert.equal(await p.locator('#repairBox').isVisible(), false, 'nothing left to repair');
