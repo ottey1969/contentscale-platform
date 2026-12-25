@@ -122,6 +122,14 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     await p.locator('#points tbody tr').first().waitFor();
     const row = await p.locator('#points tbody tr').first().innerText();
     assert.match(row, /Zorg dat de pagina geïndexeerd is/); assert.match(row, /2\/2/); assert.match(row, /developers\.google\.com/);
+    // First person by default; the external prompt follows a change of voice (owner 2026-12-25).
+    assert.equal(await p.locator('#voice').inputValue(), 'i');
+    assert.match(await p.locator('#prompt').innerText(), /first person singular of the consultant/);
+    await tab(4); await p.selectOption('#voice', 'general');
+    await p.locator('#prompt', { hasText: 'neutral voice' }).waitFor();
+    await p.selectOption('#voice', 'i');
+    await p.locator('#prompt', { hasText: 'first person singular' }).waitFor();
+    await tab(3);
     const prompt = await p.locator('#prompt').innerText();
     assert.match(prompt, /^TASK\nWrite one list section for a web page\. Write everything in Dutch\./);
     assert.match(prompt, /open every page in the lists yourself/);
