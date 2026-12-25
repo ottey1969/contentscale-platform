@@ -112,6 +112,7 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     assert.equal(await step(), 3, 'question and answers in: analyse');
     await p.click('#analyse');
     assert.equal(await p.locator('#points').isVisible(), false, 'after the analysis the next step (Schrijven) is shown');
+    assert.deepEqual(await p.evaluate(() => [saved.pool.length, saved.result]), [0, null], 'a new analysis starts with an empty pool');
     await tab(3);
     await p.locator('#points tbody tr').first().waitFor();
     const row = await p.locator('#points tbody tr').first().innerText();
