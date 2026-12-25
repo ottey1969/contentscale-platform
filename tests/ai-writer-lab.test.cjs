@@ -262,3 +262,23 @@ test('a quote found word for word on another listed page that was read gets that
   const none = L.check(item(F, 'every page gets a bonus for using FAQ schema markup on it'), ctx);
   assert.equal(none.items[0].kept, false);
 });
+
+// Owner 2026-12-25, second live run: Gemini quoted whole paragraphs (quote_length) and used an official page of the
+// analysis that was listed for another point (not_a_listed_page). A long quote that stands word for word on the page is
+// cut to the sentences that back the item; any page of the analysis counts as source; a page outside it does not.
+test('a long word-for-word quote is cut to its supporting sentences; any page of the analysis is a source', () => {
+  const OTHER = 'https://developers.google.com/search/docs/appearance/ai-overviews';
+  const P = [{ id: 1, point: 'Zorg dat de pagina geïndexeerd is', count: 2, systems: [], said: [], links: [OTHER] },
+    { id: 2, point: 'Gebruik afbeeldingen', count: 1, systems: [], said: [], links: [GOOGLE] }];
+  const long = 'AI features in Google Search. To be eligible to be shown as a supporting link in AI Overviews, a page must be indexed and eligible to be shown in Google Search with a snippet. There are no additional technical requirements. ' + 'More text on this page about many other things that do not matter here at all. '.repeat(3);
+  const item = (url, passage) => L.parseWritten(['## V?', 'Intro.', '1. **Zorg dat Google je pagina kan indexeren**',
+    'Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen.',
+    'Passage: "' + passage + '"', 'Bron: [d](' + url + ')'].join('\n'));
+  const ctx = { pages: [{ url: GOOGLE, text: long }, { url: OTHER, text: 'Nothing relevant.' }], points: P, question: Q, language: 'nl', checked: 2 };
+  const r = L.check(item(GOOGLE, long.trim()), ctx);
+  assert.deepEqual(r.items.map(i => [i.id, i.kept, i.source]), [[1, true, GOOGLE]]);
+  assert.ok(!/More text on this page/.test(r.markdown), 'the cut quote, not the paragraph');
+  const outside = L.check(item('https://example.org/geo', 'a page must be indexed and eligible to be shown in Google Search with a snippet.'), Object.assign({}, ctx, { pages: ctx.pages.concat([{ url: 'https://example.org/geo', text: long }]) }));
+  assert.equal(outside.items[0].kept, false);
+  assert.deepEqual(outside.items[0].reasons, ['not_a_listed_page']);
+});
