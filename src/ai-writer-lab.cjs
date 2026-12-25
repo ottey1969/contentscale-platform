@@ -312,7 +312,11 @@ function itemCheck(d, { pages, points, question, judged }) {
 // 4b. One check: code compares every sentence with the page it names (the page must have been read). Several answers
 // (the first and its repairs): per point the first approved item counts, so an approved item is never replaced.
 function check(drafts, { pages, points, question, language, checked = 0, judged = null }) {
-  const list = (Array.isArray(drafts) ? drafts : [drafts]).filter(Boolean).map(d => realign(d, points));
+  const raw = (Array.isArray(drafts) ? drafts : [drafts]).filter(Boolean);
+  // Which points each writer tried: an item or an explicit NOT CONFIRMED (automatic = Gemini/Perplexity, external = Extern).
+  const tried = { auto: new Set(), ext: new Set() };
+  const list = raw.map(d => { const r = realign(d, points), k = /^Extern/i.test(d.by || '') ? 'ext' : 'auto';
+    for (const id of [...arr(d.missing), ...r.items.map(i => i.point_id)]) tried[k].add(id); return r; });
   pages = arr(pages).map(p => Object.assign({}, p, { text: tidy(p.text) }));
   const ctx = { pages, points, question, judged };
   const ids = [...new Set([...arr(points).map(p => p.id), ...list.flatMap(d => d.items.map(i => i.point_id))])];
@@ -337,9 +341,12 @@ function check(drafts, { pages, points, question, language, checked = 0, judged 
   const n = Number(checked) || most;
   const core = arr(points).filter(p => (Number(p.count) || 0) >= 2 && (Number(p.count) || 0) * 2 >= n).map(p => p.id);
   const kept = items.filter(i => i.kept).map(i => i.id);
-  const core_missing = core.filter(id => !kept.includes(id));
+  // A core point both kinds of writer tried, still without an approved item: no official page states it. It does not block
+  // "Klaar"; write it from own experience without a source link (owner 2026-12-25).
+  const no_official = core.filter(id => !kept.includes(id) && tried.auto.has(id) && tried.ext.has(id));
+  const core_missing = core.filter(id => !kept.includes(id) && !no_official.includes(id));
   const ready = section.items.length >= 3 && !core_missing.length;
-  return { section, markdown: section.items.length ? LS.markdown(section, langOf(language)) : '', items, missing, reasons, core, core_missing, ready, used: [...used].sort((a, b) => a - b) };
+  return { section, markdown: section.items.length ? LS.markdown(section, langOf(language)) : '', items, missing, reasons, core, core_missing, no_official, ready, used: [...used].sort((a, b) => a - b) };
 }
 // The prompt for only the rejected items, each with its reason. Empty when nothing is left to fix.
 function repairPrompt({ question, language, points, checked, result, pages = null }) {
