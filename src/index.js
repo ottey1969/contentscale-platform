@@ -60551,7 +60551,7 @@ Return ONLY a JSON array, no markdown:
 });
 
 // ── scrapeBodyText ──────────────────────────────────────────────────────────
-async function scrapeBodyText(url, maxChars, publicReader) {
+async function scrapeBodyText(url, maxChars, publicReader, opts = {}) {
   maxChars = maxChars || 6000;
   try {
     let html, status;
@@ -60559,14 +60559,16 @@ async function scrapeBodyText(url, maxChars, publicReader) {
       // A shop page is often one or more redirects away (http → https → www → /nl/ → trailing slash): the free brief read
       // none of them (owner 2026-12-14: REDIRECT_LIMIT ×3). A redirect on the same site is followed; one to another site or
       // from a deeper page to the home page (the page is gone) is not this page.
-      const page = await publicReader(url, { redirects: 4, limit: 600000, timeout: 8000 });
+      const page = await publicReader(url, Object.assign({ redirects: 4, limit: 600000, timeout: 8000 }, opts.compact ? { compact: true } : {}));
       const site = h => String(h || '').toLowerCase().replace(/^www\./, '');
       let samePage = page.final_url === url;
       if (!samePage) try {
         const a = new URL(/^https?:/i.test(url) ? url : 'https://' + url), b = new URL(page.final_url);
         samePage = site(a.hostname) === site(b.hostname) && !(b.pathname.replace(/\/+$/, '') === '' && a.pathname.replace(/\/+$/, '') !== '');
       } catch { samePage = false; }
-      if (page.status !== 200 || page.truncated || !samePage) return { text: '', status: page.status };
+      // The AI-schrijflab reads documentation pages: a long page cut at the limit still holds its text (owner 2026-12-25: a
+      // Google Search Central blog post could not be read).
+      if (page.status !== 200 || (page.truncated && !opts.allowTruncated) || !samePage) return { text: '', status: page.status, reason: page.status !== 200 ? 'status' : page.truncated ? 'truncated' : 'redirect' };
       html = page.html;
       status = page.status;
     } else {
@@ -64301,7 +64303,8 @@ require('./ai-writer-lab-routes.cjs').registerAiWriterLab(app, (() => {
   return {
     configuredEngines: () => aiFetch.configuredEngines(process.env),
     fetchAiAnswer: (engine, question, o) => aiFetch.fetchAiAnswer(engine, question, o),
-    readPage: async (url, maxChars) => { const sc = await scrapeBodyText(url, maxChars || 8000, reader); return String(sc && sc.text || ''); },
+    readPage: async (url, maxChars) => { const sc = await scrapeBodyText(url, maxChars || 8000, reader, { compact: true, allowTruncated: true });
+      if (!(sc && sc.text)) console.warn('[ai-writer-lab] page not read', url, sc && (sc.reason || sc.status || sc.error)); return String(sc && sc.text || ''); },
     gemini: geminiKey ? async (prompt, { json = false, maxTokens = 4000 } = {}) => {
       const r = await callGeminiWithFallback(geminiKey, { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2, maxOutputTokens: maxTokens, ...(json ? { responseMimeType: 'application/json' } : {}), thinkingConfig: { thinkingBudget: 0 } } });
       if (!r || !r.ok) throw new Error('Gemini unavailable');
