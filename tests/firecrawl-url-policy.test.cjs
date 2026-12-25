@@ -56,3 +56,14 @@ test('the shared reader keeps the normal result and spends nothing; a plain Goog
  assert.deepEqual(firecrawl,['https://shop.example/a/']);
  assert.equal(out.source,'FIRECRAWL_HOSTED_API');
 });
+
+// Owner 2026-12-25: "wat about Firecrawl" — Firecrawl skipped every Google address, Google's own documentation too
+// (developers.google.com), so a Search Central blog post that the normal reader only got cut was never read in full.
+// Search pages stay skipped; Google's documentation and help hosts are read.
+test('Google documentation is read by Firecrawl; Google search is not', () => {
+  const d = require('../src/firecrawl-url-policy.cjs').firecrawlUrlDecision;
+  for (const u of ['https://developers.google.com/search/blog/2026/12/the-ai-search-conversation', 'https://developers.google.cn/search/docs/fundamentals/using-gen-ai-content', 'https://support.google.com/business/answer/3038177', 'https://business.google.com/es/think/search-and-video/ai-search-era-brand-authority-strategy/'])
+    assert.equal(d(u).skip, null, u);
+  for (const u of ['https://www.google.com/search?q=seo', 'https://google.es/search?q=x', 'https://news.google.com/', 'https://maps.google.com/?q=x'])
+    assert.equal(d(u).skip, 'SEARCH_ENGINE', u);
+});

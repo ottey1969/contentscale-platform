@@ -64297,7 +64297,7 @@ require('./owner-overview.cjs').registerOwnerOverview(app, pool, {
 // (native first, Firecrawl only as fallback within its limits) and AI fetch as the briefs.
 require('./ai-writer-lab-routes.cjs').registerAiWriterLab(app, (() => {
   const aiFetch = require('./prewrite-ai-fetch.cjs');
-  const reader = require('./growth-free-firecrawl-reader.cjs').createFallbackReader({ module: () => 'OWNER_AI_WRITER', maxPages: 12 });
+  const reader = require('./growth-free-firecrawl-reader.cjs').createFallbackReader({ module: () => 'OWNER_AI_WRITER', maxPages: 12, whenTruncated: true });
   const geminiKey = process.env.GEMINI_API_KEY;
   const pplxKey = process.env.PERPLEXITY_API_KEY;
   return {
