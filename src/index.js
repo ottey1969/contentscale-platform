@@ -64301,7 +64301,7 @@ require('./ai-writer-lab-routes.cjs').registerAiWriterLab(app, (() => {
   return {
     configuredEngines: () => aiFetch.configuredEngines(process.env),
     fetchAiAnswer: (engine, question, o) => aiFetch.fetchAiAnswer(engine, question, o),
-    readPage: async url => { const sc = await scrapeBodyText(url, 8000, reader); return String(sc && sc.text || ''); },
+    readPage: async (url, maxChars) => { const sc = await scrapeBodyText(url, maxChars || 8000, reader); return String(sc && sc.text || ''); },
     gemini: geminiKey ? async (prompt, { json = false, maxTokens = 4000 } = {}) => {
       const r = await callGeminiWithFallback(geminiKey, { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2, maxOutputTokens: maxTokens, ...(json ? { responseMimeType: 'application/json' } : {}), thinkingConfig: { thinkingBudget: 0 } } });
       if (!r || !r.ok) throw new Error('Gemini unavailable');
