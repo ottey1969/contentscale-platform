@@ -85,14 +85,14 @@ function writePrompt({ question, language, points, checked, pages = null, repair
   const list = arr(points).map(p => [p.id + '. ' + p.point + ' — given by ' + p.count + ' of ' + checked + ' AI systems (' + p.systems.join(', ') + ')',
     ...arr(p.said).map(s => '   ' + s.system + ' said: "' + s.excerpt + '"'),
     '   Pages you may use: ' + (p.links.length ? p.links.join(' , ') : 'none (write NOT CONFIRMED for this point)'),
-    ...(repair && repair[p.id] ? ['   REJECTED BEFORE: ' + repair[p.id]] : [])].join('\n'));
+    ...(repair && repair[p.id] ? ['   ' + repair[p.id]] : [])].join('\n'));
   const how = pages
     ? ['- The text of each page, between PAGE and END PAGE below. Use only these texts; do not use anything you know or find elsewhere.']
     : ['- Before you write, open every page in the lists yourself and read it. Use only what is on those pages; do not use anything you know or find elsewhere.'];
   const out = [
     'TASK',
     'Write one list section for a web page. Write everything in ' + L + '. The question of the searcher: ' + JSON.stringify(clean(question, 300)) + '.',
-    ...(repair ? ['Rewrite only the points below; the other points of the section are already approved. Each point says why your earlier item was rejected: fix exactly that. Leave out the ## heading, the intro and the CHECK block; start with the first item.'] : []),
+    ...(repair ? ['Rewrite only the points below; the other points of the section are already approved. Each point says why the earlier item was rejected or that it was not written: fix exactly that. Leave out the ## heading, the intro and the CHECK block; start with the first item.'] : []),
     '',
     'WHAT YOU GET',
     '- ' + arr(points).length + ' points from the answers of ' + checked + ' AI systems. Per point: how many systems give it, what each system said, and the pages you may use as source.',
@@ -188,7 +188,7 @@ function realign(draft, points) {
   }
   const items = out.filter(Boolean);
   const missing = ps.map(p => p.id).filter(id => !items.some(i => i.point_id === id));
-  return Object.assign({}, draft, { items, missing });
+  return Object.assign({}, draft, { items, missing, by: draft.by });
 }
 
 // 4b. One check: code compares every sentence with the page it names (the page must have been read).
@@ -208,10 +208,14 @@ const FIX = {
   short: 'the item is too short; write 2 or 3 full sentences', too_few: 'the item is too short; write 2 or 3 full sentences',
   length: 'a sentence is too long; split it', copy_format: 'a sentence holds a link or markup; plain sentences only', sentence_count: 'write one sentence per sentence',
 };
+// The same page in another language (?hl=es) or with a trailing slash is the same page (owner 2026-12-25: Gemini cited
+// ai-features?hl=es where ai-features was listed).
+const pageKey = u => { try { const x = new URL(u); x.searchParams.delete('hl'); x.hash = ''; return (x.host.replace(/^www\./, '') + x.pathname.replace(/\/+$/, '') + (x.search === '?' ? '' : x.search)).toLowerCase(); } catch (e) { return String(u || ''); } };
+const listedFor = (p, u) => arr(p && p.links).some(l => pageKey(l) === pageKey(u));
 // One item on its own: kept, and if not, why.
 function itemCheck(d, { pages, points, question }) {
   const p = arr(points).find(x => x.id === d.point_id), u = (d.sentences[0] || {}).source_url || '';
-  if (p && !arr(p.links).includes(u)) return { kept: false, reasons: ['not_a_listed_page'] };
+  if (p && !listedFor(p, u)) return { kept: false, reasons: ['not_a_listed_page'] };
   const reasons = [];
   const out = LS.verify({ items: [d] }, { pages, points, keyword: question }, issue => reasons.push(issue));
   return { kept: out.items.length > 0, reasons: [...new Set(reasons)] };
@@ -224,12 +228,12 @@ function check(drafts, { pages, points, question, language, checked = 0 }) {
   const ids = [...new Set([...arr(points).map(p => p.id), ...list.flatMap(d => d.items.map(i => i.point_id))])];
   const chosen = [], items = [];
   for (const id of ids) {
-    const cands = list.flatMap(d => d.items.filter(i => i.point_id === id)).map(d => Object.assign({ d }, itemCheck(d, ctx)));
+    const cands = list.flatMap(d => d.items.filter(i => i.point_id === id).map(i => ({ i, by: d.by || '' }))).map(c => Object.assign({ d: c.i, by: c.by }, itemCheck(c.i, ctx)));
     if (!cands.length) continue;
     const pick = cands.find(c => c.kept) || cands[cands.length - 1];
     if (pick.kept) chosen.push(pick.d);
     const u = (pick.d.sentences[0] || {}).source_url || '';
-    items.push({ id, heading: pick.d.heading, kept: pick.kept, source: u, read: arr(pages).some(p => p.url === u), reasons: pick.reasons });
+    items.push({ id, by: pick.by, heading: pick.d.heading, kept: pick.kept, source: u, read: arr(pages).some(p => p.url === u), reasons: pick.reasons });
   }
   const head = list.find(d => d.h2) || list[0] || {};
   const section = LS.verify({ h2: head.h2, intro: head.intro, items: chosen }, { pages, points, keyword: question }, () => {});
@@ -247,11 +251,14 @@ function check(drafts, { pages, points, question, language, checked = 0 }) {
 }
 // The prompt for only the rejected items, each with its reason. Empty when nothing is left to fix.
 function repairPrompt({ question, language, points, checked, result, pages = null }) {
-  const bad = arr(result && result.items).filter(i => !i.kept);
-  const subset = arr(points).filter(p => bad.some(i => i.id === p.id) && arr(p.links).length);
+  // Every point not approved yet: rejected (with the reason) or not written at all (NOT CONFIRMED, skipped), when it has a
+  // listed page (owner 2026-12-25: "afgekeurde punten van allemaal").
+  const items = arr(result && result.items), kept = new Set(items.filter(i => i.kept).map(i => i.id));
+  const subset = arr(points).filter(p => !kept.has(p.id) && arr(p.links).length);
   if (!subset.length) return '';
-  const repair = Object.fromEntries(subset.map(p => { const i = bad.find(x => x.id === p.id);
-    return [p.id, JSON.stringify(i.heading) + ' — ' + (arr(i.reasons).map(r => FIX[r] || r).join('; ') || 'it did not pass the check')]; }));
+  const repair = Object.fromEntries(subset.map(p => { const i = items.find(x => x.id === p.id);
+    return [p.id, i ? 'REJECTED BEFORE: ' + JSON.stringify(i.heading) + ' — ' + (arr(i.reasons).map(r => FIX[r] || r).join('; ') || 'it did not pass the check')
+      : 'NOT WRITTEN BEFORE: read the listed pages again; write NOT CONFIRMED only when none of them states the point']; }));
   return writePrompt({ question, language, points: subset, checked, pages, repair });
 }
 // The pages a written answer names, for the check of an external or Perplexity answer.
