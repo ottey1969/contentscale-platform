@@ -80,7 +80,7 @@ function registerAiWriterLab(app, deps = {}) {
   const poolIn = list => arr(list).slice(-40).map(x => ({ by: str(x && x.by, 40) || 'Eerder', text: str(x && x.text, MAX_PASTE) })).filter(x => x.text.trim());
   const parse = x => Object.assign(lab.parseWritten(x.text), { by: x.by });
   // The check with a judge: is every approved item about its point? (owner 2026-12-25). Judgments are remembered.
-  const JUDGED = new Map(), jkey = (points, i) => { const p = points.find(x => x.id === i.id) || {}; return p.point + '|' + i.heading + '|' + arr(i.texts).join(' '); };
+  const DEDUPED = new Map(), JUDGED = new Map(), jkey = (points, i) => { const p = points.find(x => x.id === i.id) || {}; return p.point + '|' + i.heading + '|' + arr(i.texts).join(' '); };
   async function judgedCheck(drafts, ctx) {
     let r = lab.check(drafts, ctx), judged = {};
     if (!deps.gemini) return r;
@@ -96,6 +96,19 @@ function registerAiWriterLab(app, deps = {}) {
       for (const i of kept) { const v = JUDGED.get(jkey(ctx.points, i)) || {}; if (v.off) off.push(i.id); else { if (arr(v.drop).length) drop[i.id] = v.drop; if (v.same && kept.some(k => k.id === v.same)) same[i.id] = v.same; } }
       if (!off.length && !Object.keys(drop).length && !Object.keys(same).length) break;
       judged = lab.judgedKeys(r, off, judged, drop, same);
+      r = lab.check(drafts, Object.assign({}, ctx, { judged }));
+    }
+    // Then every approved item side by side, once per set of approved items (remembered): the best of each group stays.
+    for (let round = 0; round < 2; round++) {
+      const kept = r.items.filter(i => i.kept), sig = kept.map(i => i.id + '|' + i.heading).sort().join('\n');
+      if (kept.length < 2) break;
+      if (!DEDUPED.has(sig)) { let g = []; try { g = lab.dedupeOf(await deps.gemini(lab.dedupePrompt({ result: r, language: ctx.language }), { json: true, maxTokens: 400 }), kept.map(i => i.id)); } catch (e) { g = []; } DEDUPED.set(sig, g); }
+      const groups = DEDUPED.get(sig), same = {};
+      const score = i => lab.quality({ heading: i.heading, sentences: arr(i.texts).map(t => ({ text: t })) }, ctx.language);
+      for (const g of groups) { const items = g.map(id => kept.find(i => i.id === id)).filter(Boolean); if (items.length < 2) continue;
+        const best = items.reduce((a, b) => score(b) > score(a) ? b : a); for (const i of items) if (i !== best) same[i.id] = best.id; }
+      if (!Object.keys(same).length) break;
+      judged = lab.judgedKeys(r, [], judged, {}, same);
       r = lab.check(drafts, Object.assign({}, ctx, { judged }));
     }
     return r;
