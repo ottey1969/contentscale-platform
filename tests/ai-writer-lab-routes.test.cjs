@@ -125,6 +125,16 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     const prompt = await p.locator('#prompt').innerText();
     assert.match(prompt, /^TASK\nWrite one list section for a web page\. Write everything in Dutch\./);
     assert.match(prompt, /open every page in the lists yourself/);
+    // One button (owner 2026-12-25: "het duurt lang het voor elkaar te krijgen"): Maak af writes, repairs and stops at
+    // Klaar or after three rounds, with the progress in the bar.
+    assert.equal(await p.locator('#barFinish').isVisible(), true);
+    assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('#actionBar button.next')].map(b => b.id)), ['barFinish'], 'Maak af is the next step');
+    const writes = () => prompts.filter(x => /^TASK\n/.test(x)).length, w0 = writes();
+    await p.click('#barFinish');
+    await p.locator('#barGuide', { hasText: 'Maak af klaar' }).waitFor({ timeout: 30000 });
+    assert.ok(writes() - w0 >= 1 && writes() - w0 <= 3, 'at most three rounds');
+    assert.match(await p.locator('#barGuide').innerText(), /ronde/);
+    await p.evaluate(() => { saved.pool = []; saved.result = null; saved.written = null; });
     await tab(4);
     await p.click('#write');
     await p.locator('#writeResult table.result').waitFor({ timeout: 30000 });
@@ -173,7 +183,7 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     const nextStep = () => p.evaluate(() => [...document.querySelectorAll('#actionBar button.next')].map(b => b.id));
     assert.equal(await p.locator('#barRepair').isVisible(), false);
     assert.equal(await p.locator('#barAnalyse').isVisible(), false);
-    assert.deepEqual(await nextStep(), ['barWrite'], 'open points: write them');
+    assert.deepEqual(await nextStep(), ['barFinish'], 'open points: Maak af');
     // After copying the repair prompt, 'Controleer herstel' and the reply field pulse (owner 2026-12-25: "5 herstellen
     // blinkt schrijf open punten maar moet niet controleer herstel zijn?").
     await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
