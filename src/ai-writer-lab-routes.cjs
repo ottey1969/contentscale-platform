@@ -33,6 +33,16 @@ function registerAiWriterLab(app, deps = {}) {
     const { question, language, country } = input(req.body);
     res.json({ success: true, prompt: question ? require('./prewrite-ai-answer-research.cjs').buildCustomerResearchPrompt(question, { language, country }) : '' });
   });
+  // An own-experience proposal for core points no official page states (owner 2026-12-25).
+  app.post('/api/owner/ai-writer/own', async (req, res) => {
+    if (!owner(req, res)) return;
+    const { question, language } = input(req.body), points = pointsIn(req.body && req.body.points);
+    const ids = arr(req.body && req.body.ids).map(Number).filter(n => points.some(p => p.id === n)).slice(0, 5);
+    if (!question || !ids.length) return res.status(400).json({ success: false, error: 'No point without a source.' });
+    if (!deps.gemini) return res.status(400).json({ success: false, error: 'No Gemini API key.' });
+    try { res.json({ success: true, items: lab.ownOf(await deps.gemini(lab.ownPrompt({ question, language, points, ids }), { maxTokens: 1500 })).filter(x => ids.includes(x.id)) }); }
+    catch (e) { fail(res, e); }
+  });
   // An H1 → three questions a searcher asks (owner 2026-12-25), in the language of the H1.
   app.post('/api/owner/ai-writer/question', async (req, res) => {
     if (!owner(req, res)) return;
@@ -169,7 +179,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1326;border:1px so
 <button type="button" id="write">Schrijf automatisch</button> <small id="writeStatus" role="status"></small></div>
 <h2>Of schrijven met een externe AI (dezelfde prompt)</h2><div class="card"><p class="muted">Kopieer de prompt naar ChatGPT, Claude of een andere AI. Plak het antwoord hieronder: dezelfde controle keurt elke zin.</p>
 <pre id="prompt"></pre><button type="button" class="ghost" id="copyPrompt">Kopieer prompt</button>
-<label for="external">Antwoord van de externe AI</label><textarea id="external"></textarea><button type="button" id="check">Controleer</button> <small id="checkStatus" role="status"></small></div></section><section class="panel" data-step="5"><h2>Resultaat en herstellen</h2><div id="writeResult"></div><div id="checkResult"></div><div id="repairBox" class="card" hidden><strong>Herschrijf alleen de open punten</strong> <small id="repairCount"></small><p class="muted">Plak deze prompt in een externe AI. Alleen de punten die nog niet zijn goedgekeurd gaan terug (afgekeurd of niet geschreven, door Gemini of extern), met de reden. Wat goedgekeurd is, blijft staan.</p><pre id="repairPrompt"></pre><button type="button" class="ghost" id="copyRepair">Kopieer herstelprompt</button><label for="repairText">Antwoord op de herstelprompt</label><textarea id="repairText"></textarea><button type="button" id="checkRepair">Controleer herstel</button></div></section><section class="panel" data-step="6"><h2>Klaar om te publiceren</h2><div class="card"><p>Alle kernpunten zijn goedgekeurd. Kopieer de sectie en plak die op je pagina. Meet na publicatie opnieuw met dezelfde vraag.</p><div id="readyNote"></div><pre id="readyText" class="ready"></pre><button type="button" id="copyReadyMain">Kopieer sectie</button></div></section></div>
+<label for="external">Antwoord van de externe AI</label><textarea id="external"></textarea><button type="button" id="check">Controleer</button> <small id="checkStatus" role="status"></small></div></section><section class="panel" data-step="5"><h2>Resultaat en herstellen</h2><div id="writeResult"></div><div id="checkResult"></div><div id="repairBox" class="card" hidden><strong>Herschrijf alleen de open punten</strong> <small id="repairCount"></small><p class="muted">Plak deze prompt in een externe AI. Alleen de punten die nog niet zijn goedgekeurd gaan terug (afgekeurd of niet geschreven, door Gemini of extern), met de reden. Wat goedgekeurd is, blijft staan.</p><pre id="repairPrompt"></pre><button type="button" class="ghost" id="copyRepair">Kopieer herstelprompt</button><label for="repairText">Antwoord op de herstelprompt</label><textarea id="repairText"></textarea><button type="button" id="checkRepair">Controleer herstel</button></div></section><section class="panel" data-step="6"><h2>Klaar om te publiceren</h2><div class="card"><p>Alle kernpunten zijn goedgekeurd. Kopieer de sectie en plak die op je pagina. Meet na publicatie opnieuw met dezelfde vraag.</p><div id="readyNote"></div><div id="ownBox" hidden><h3>Zelf schrijven, uit eigen ervaring</h3><p class="muted">Voor deze punten vond geen enkel systeem een officiële bron. Hier staat een voorstel zonder bron en zonder cijfers: pas het aan op wat je echt doet. Het komt op de juiste plek in de sectie.</p><div id="ownItems"></div><button type="button" class="ghost" id="ownSuggest">Stel een tekst voor</button> <small id="ownStatus" role="status"></small></div><pre id="readyText" class="ready"></pre><button type="button" id="copyReadyMain">Kopieer sectie</button></div></section></div>
 <details class="card" id="labHelp"><summary><strong>Wat dit lab doet, waarom, en waarom het kan werken</strong></summary>
 <p><strong>Wat het doet.</strong> Je stelt één echte zoekvraag aan meerdere AI-systemen (Google AI Overview, ChatGPT, Perplexity, Gemini, Claude). Het lab haalt uit hun antwoorden de punten die ze noemen, telt hoeveel systemen elk punt noemen en welke pagina's ze als bron gebruiken. Daarna schrijft een AI één sectie die die punten beter en vollediger dekt, en alleen met feiten uit de pagina's die echt gelezen zijn. Een controle keurt elke zin: wat niet in een gelezen bron staat, gaat eruit. Of je nu automatisch schrijft of de prompt in een externe AI plakt, het is dezelfde prompt en dezelfde controle.</p>
 <p><strong>Waarom.</strong> AI-systemen citeren pagina's die hun antwoord het duidelijkst en het best onderbouwd geven. Wat meerdere systemen samen noemen, is wat zij als het kernantwoord zien; wat maar één systeem noemt, is een kans om vollediger te zijn dan de rest. Daarom zie je per punt "x van y" en de bronnen: je weet wat erin moet en wat je extra kunt geven.</p>
@@ -197,14 +207,14 @@ $('toQuestion').onclick=function(){var h=$('q').value.trim();$('qStatus').textCo
 document.addEventListener('click',function(e){var b=e.target.closest('button.qChoice');if(!b)return;$('q').value=b.textContent;if(b.dataset.lang)$('lang').value=b.dataset.lang;save();$('qChoices').innerHTML='';$('qStatus').textContent='';qCheck();researchPrompt()});
 var systems=[],KEY='cs-ai-writer-lab-v1',saved={};
 try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){saved={}}
-function save(){var d={fields:{},answers:{},analysis:saved.analysis||null,written:saved.written||null,checked:saved.checked||null,pool:saved.pool||[],result:saved.result||null};['q','lang','country','writer','external'].forEach(function(id){d.fields[id]=$(id).value});d.fields.officialOnly=$('officialOnly').checked;
+function save(){var d={fields:{},answers:{},analysis:saved.analysis||null,written:saved.written||null,checked:saved.checked||null,pool:saved.pool||[],result:saved.result||null,own:saved.own||{}};['q','lang','country','writer','external'].forEach(function(id){d.fields[id]=$(id).value});d.fields.officialOnly=$('officialOnly').checked;
  systems.forEach(function(s){var t=$('a_'+s.id);if(t)d.answers[s.id]=t.value});saved=d;try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}if(typeof guide==='function'&&$('guide'))setTimeout(guide,0)}
 (function(){var f=saved.fields||{};['q','lang','country','writer','external'].forEach(function(id){if(f[id]!=null&&f[id]!==''){var el=$(id);
  if(el.tagName!=='SELECT'||el.querySelector('option[value="'+String(f[id]).replace(/"/g,'')+'"]'))el.value=f[id]}});if(f.officialOnly===false)$('officialOnly').checked=false;qCheck();if(f.q)researchPrompt()})();
 document.addEventListener('input',function(e){if(e.target.closest('input,textarea'))save()});
 document.addEventListener('change',function(e){if(e.target.closest('select,input,textarea'))save()});
 var resetArmed=null;$('resetLab').onclick=function(){var b=$('resetLab');if(!resetArmed){b.textContent='Zeker? Klik nogmaals';resetArmed=setTimeout(function(){resetArmed=null;b.textContent='Formulier leegmaken'},4000);return}
- clearTimeout(resetArmed);resetArmed=null;b.textContent='Formulier leegmaken';try{localStorage.removeItem(KEY)}catch(e){}saved={pool:[],result:null};
+ clearTimeout(resetArmed);resetArmed=null;b.textContent='Formulier leegmaken';try{localStorage.removeItem(KEY)}catch(e){}saved={pool:[],result:null,own:{}};
  ['q','external'].forEach(function(id){$(id).value=''});$('lang').value='nl';$('country').value='';$('officialOnly').checked=true;$('writer').selectedIndex=0;
  systems.forEach(function(s){$('a_'+s.id).value='';$('st_'+s.id).textContent=''});state={points:[],checked:0};
  $('analysis').hidden=true;$('points').querySelector('tbody').innerHTML='';$('report').innerHTML='';$('prompt').textContent='';['writeResult','checkResult'].forEach(function(id){$(id).innerHTML=''});$('repairBox').hidden=true;$('barRepair').hidden=true;$('barCopyRepair').hidden=true;
@@ -224,7 +234,7 @@ var reArmed=null;$('analyse').onclick=function(){if((saved.pool||[]).length&&!re
  if(!b.question){$('analyseStatus').textContent='Vul eerst de vraag in.';return}$('analyseStatus').textContent='Bezig: punten uit de antwoorden halen…';
  post('/analyse',Object.assign(b,{answers:answers,officialOnly:$('officialOnly').checked})).then(function(v){if(!v.success){$('analyseStatus').textContent=v.error||'Mislukt';return}
   // A new analysis is a new start: answers written for the old points do not fit the new ones (owner 2026-12-25).
-  saved.analysis=v;saved.pool=[];saved.result=null;saved.written=null;saved.checked=null;['writeResult','checkResult'].forEach(function(id){$(id).innerHTML=''});$('repairBox').hidden=true;save();showAnalysis(v)})};
+  saved.analysis=v;saved.pool=[];saved.result=null;saved.own={};saved.written=null;saved.checked=null;['writeResult','checkResult'].forEach(function(id){$(id).innerHTML=''});$('repairBox').hidden=true;save();showAnalysis(v)})};
 function showAnalysis(v){
   state.points=v.points;state.checked=v.checked;$('analysis').hidden=false;$('analyseStatus').textContent=v.points.length+' punten uit '+v.checked+' antwoorden.';
   $('report').innerHTML='<strong>Antwoorden:</strong> '+v.report.map(function(r){return esc(r.label)+': '+(r.status==='OK'?'<span class="ok">ok</span> · '+r.words+' woorden · '+r.sources+' bronnen':r.status==='EMPTY'?'leeg':'<span class="bad">geen antwoord</span> '+esc(r.reason||''))}).join(' · ')+
@@ -244,7 +254,7 @@ function render(box,v){if(!v.success){box.innerHTML='<p class="bad">'+esc(v.erro
   +'<p><small>'+v.pages_read.length+' pagina\\'s gelezen'+(v.rounds?' · afgekeurde punten automatisch herschreven: '+v.rounds+' ronde'+(v.rounds>1?'s':''):'')+'. Klaar = elk kernpunt goedgekeurd (een punt dat minstens de helft van de AI-systemen noemt) en minstens 3 punten. Per punt gaat de best leesbare goedgekeurde versie op de pagina.</small></p>'
   +(v.markdown?'<label>Sectie tot nu toe</label><pre class="ready">'+esc(v.markdown)+'</pre>':'')+(v.raw?'<details><summary>Ruwe uitvoer van de schrijver</summary><pre>'+esc(v.raw)+'</pre></details>':'')+'</details>';
  box.innerHTML=head+'<table class="result"><thead><tr><th>#</th><th>Kop</th><th>Uitkomst</th></tr></thead><tbody>'+rows+'</tbody></table>'+(kept?'':'<p class="bad">Geen enkel punt kwam door de controle.</p>')+details;
- $('readyText').textContent=v.markdown||'';$('readyNote').innerHTML=nofTxt}
+ $('readyNote').innerHTML=nofTxt;ownBox(v);composeReady()}
 $('copyReadyMain').onclick=function(){var t=$('readyText').textContent;if(!t)return;navigator.clipboard.writeText(t).then(function(){$('copyReadyMain').textContent='Gekopieerd';setTimeout(function(){$('copyReadyMain').textContent='Kopieer sectie'},1500)})};
 // One pool for every writer (owner 2026-12-25): what is approved anywhere stays; only open points are written again.
 function addPool(list){saved.pool=saved.pool||[];(list||[]).forEach(function(x){if(x&&x.text&&!saved.pool.some(function(y){return y.text===x.text}))saved.pool.push(x)})}
@@ -311,6 +321,22 @@ $('barCheck').onclick=function(){$('check').click()};
 $('barRepair').onclick=function(){if(!$('repairText').value.trim()){goTo('repairText');$('barGuide').innerHTML='<strong>Stap 5 van 6</strong> · Plak eerst het antwoord van je externe AI in "Antwoord op de herstelprompt".';return}copiedRepair=false;$('checkRepair').click()};
 document.addEventListener('input',guide);document.addEventListener('change',guide);
 setTimeout(guide,0);
+// Own-experience items for points without an official source, in the section at their place (owner 2026-12-25).
+function composeReady(){var r=saved.result;if(!r||!r.success){$('readyText').textContent='';return}
+ var own=(r.no_official||[]).map(function(id){var o=(saved.own||{})[id];return o&&o.text?{id:id,md:'1. **'+o.heading+'**\\n   '+o.text}:null}).filter(Boolean);
+ var all=(r.blocks||[]).map(function(b){return {id:b.id,md:String(b.md||'').trim()}}).concat(own).sort(function(a,b){return a.id-b.id});
+ var body=all.map(function(b,i){return b.md.replace(/^\\d+\\./,(i+1)+'.')}).join('\\n');
+ $('readyText').textContent=[String(r.head||'').trim(),body].filter(Boolean).join('\\n\\n')||(r.markdown||'')}
+function ownBox(v){var ids=(v&&v.success&&v.no_official)||[];$('ownBox').hidden=!ids.length;if(!ids.length)return;saved.own=saved.own||{};
+ $('ownItems').innerHTML=ids.map(function(id){var o=saved.own[id]||{heading:'',text:''},p=(state.points||[]).find(function(x){return x.id===id})||{};
+  return '<div class="card own" data-id="'+id+'"><small class="muted">Punt '+id+': '+esc(p.point||'')+'</small><label>Kop</label><input class="ownHead" value="'+esc(o.heading)+'"><label>Tekst</label><textarea class="ownText">'+esc(o.text)+'</textarea></div>'}).join('');
+ if(ids.some(function(id){return !(saved.own[id]&&saved.own[id].text)})&&!ownAsked){ownAsked=true;$('ownSuggest').click()}}
+var ownAsked=false;
+$('ownItems').addEventListener('input',function(e){var c=e.target.closest('.own');if(!c)return;var id=Number(c.dataset.id);saved.own=saved.own||{};
+ saved.own[id]={heading:c.querySelector('.ownHead').value.trim(),text:c.querySelector('.ownText').value.trim()};save();composeReady()});
+$('ownSuggest').onclick=function(){var r=saved.result;if(!r||!(r.no_official||[]).length)return;$('ownStatus').textContent='Bezig: voorstel schrijven…';
+ post('/own',Object.assign(base(),{points:state.points,ids:r.no_official})).then(function(v){$('ownStatus').textContent=v.success?'':(v.error||'Mislukt');if(!v.success)return;
+  saved.own=saved.own||{};(v.items||[]).forEach(function(x){saved.own[x.id]={heading:x.heading,text:x.text}});save();ownBox(saved.result);composeReady()})};
 </script></main></body></html>`;
 }
 
