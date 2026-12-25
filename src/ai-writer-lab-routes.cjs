@@ -14,6 +14,7 @@ function registerAiWriterLab(app, deps = {}) {
   const adminKey = deps.adminKey !== undefined ? deps.adminKey : adminKeyOf(process.env);
   const owner = (req, res) => { headers(res); if (ownerSessionValid(req, adminKey)) return true; res.status(404).json({ success: false, error: 'Not found' }); return false; };
   const input = b => ({ question: str(b && b.question, 300).trim(), language: lab.langOf(b && b.language), country: str(b && b.country, 2).toUpperCase() });
+  const voiceOf = b => (b && b.voice === 'general' ? 'general' : 'i');
   // Points come back from the page: only the fields the prompt and the check use, cut to size.
   const pointsIn = list => arr(list).slice(0, 10).map((p, i) => ({ id: i + 1, point: str(p && p.point, 160), count: Math.max(0, Math.min(5, Number(p && p.count) || 0)),
     systems: arr(p && p.systems).slice(0, 5).map(s => str(s, 40)), said: arr(p && p.said).slice(0, 5).map(s => ({ system: str(s && s.system, 40), excerpt: str(s && s.excerpt, 220) })),
@@ -72,7 +73,7 @@ function registerAiWriterLab(app, deps = {}) {
       const proposed = JSON.parse(String(await deps.gemini(lab.pointsPrompt(question, language, observations), { json: true, maxTokens: 4000 }) || '{}').replace(/^```(?:json)?|```$/g, ''));
       const ranking = await Promise.resolve(deps.rankingHosts ? deps.rankingHosts(question, { language, country }) : []).catch(() => []);
       const points = lab.pointsOf(proposed, observations, ranking, { officialOnly: !(req.body && req.body.officialOnly === false) });
-      res.json({ success: true, report, checked: observations.length, ranking, points, prompt: lab.writePrompt({ question, language, points, checked: observations.length }) });
+      res.json({ success: true, report, checked: observations.length, ranking, points, prompt: lab.writePrompt({ question, language, points, checked: observations.length, voice: voiceOf(req.body) }) });
     } catch (e) { fail(res, e); }
   });
   // One pool (owner 2026-12-25: "afgekeurde punten van allemaal … onthouden werkt niet"): every earlier answer (Gemini,
@@ -131,8 +132,9 @@ function registerAiWriterLab(app, deps = {}) {
       let result = drafts.length ? await judgedCheck(drafts, ctx()) : null, rounds = 0;
       // The first round writes every point (or only the open ones when there is a pool); then up to two repair rounds.
       for (let round = 0; round < 3; round++) {
-        const prompt = !result ? lab.writePrompt({ question, language, points, checked, pages: writer === 'gemini' ? pages : null })
-          : lab.repairPrompt({ question, language, points, checked, result, pages: writer === 'gemini' ? pages : null });
+        const voice = voiceOf(req.body);
+        const prompt = !result ? lab.writePrompt({ question, language, points, checked, pages: writer === 'gemini' ? pages : null, voice })
+          : lab.repairPrompt({ question, language, points, checked, result, pages: writer === 'gemini' ? pages : null, voice });
         if (!prompt) break;
         const raw = writer === 'gemini' ? await deps.gemini(prompt, { maxTokens: 8192 }) : await deps.perplexity(prompt);
         const by = label + (round ? ' herstel ' + round : '');
@@ -142,7 +144,7 @@ function registerAiWriterLab(app, deps = {}) {
         result = await judgedCheck(drafts, ctx());
       }
       res.json({ success: true, writer, rounds, added, keep_pool: result ? keepPool(pool.concat(added), result) : pool, raw: str(added.map(x => '--- ' + x.by + ' ---\n' + x.text).join('\n\n'), 30000), pages_read: pages.map(p => p.url),
-        ...result, repair_prompt: lab.repairPrompt({ question, language, points, checked, result }) });
+        ...result, repair_prompt: lab.repairPrompt({ question, language, points, checked, result, voice: voiceOf(req.body) }) });
     } catch (e) { fail(res, e); }
   });
   // An answer of an external AI to the same prompt (or to the repair prompt): the same reader and the same check, together
@@ -157,8 +159,15 @@ function registerAiWriterLab(app, deps = {}) {
       const all = [...poolIn(req.body && req.body.pool), { by, text }], drafts = all.map(parse);
       const pages = await readAll([...new Set(drafts.flatMap(d => lab.namedPages(d)))]);
       const result = await judgedCheck(drafts, { pages, points, question, language, checked });
-      res.json({ success: true, writer: 'external', added: [{ by, text }], keep_pool: keepPool(all, result), pages_read: pages.map(p => p.url), ...result, repair_prompt: lab.repairPrompt({ question, language, points, checked, result }) });
+      res.json({ success: true, writer: 'external', added: [{ by, text }], keep_pool: keepPool(all, result), pages_read: pages.map(p => p.url), ...result, repair_prompt: lab.repairPrompt({ question, language, points, checked, result, voice: voiceOf(req.body) }) });
     } catch (e) { fail(res, e); }
+  });
+  // The prompt for an external AI, again after the voice changed.
+  app.post('/api/owner/ai-writer/prompt', (req, res) => {
+    if (!owner(req, res)) return;
+    const { question, language } = input(req.body), points = pointsIn(req.body && req.body.points), checked = Math.max(1, Math.min(5, Number(req.body && req.body.checked) || 5));
+    if (!question || !points.length) return res.status(400).json({ success: false, error: 'Analyse the answers first.' });
+    res.json({ success: true, prompt: lab.writePrompt({ question, language, points, checked, voice: voiceOf(req.body) }) });
   });
 }
 
@@ -187,7 +196,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1326;border:1px so
 <p><button type="button" class="ghost" id="fetchAll">Alles ophalen</button> <small id="fetchAllStatus"></small></p><div class="grid" id="systems"></div>
 <p><button type="button" id="analyse">Analyseer antwoorden</button> <small id="analyseStatus" role="status"></small></p>
 <div id="analysis" hidden><section class="panel" data-step="3"><h2>Wat de AI-systemen tonen</h2><div class="card" id="report"></div><div class="card"><table id="points"><thead><tr><th>#</th><th>Punt</th><th>Samen</th><th>Pagina's om naar te linken</th></tr></thead><tbody></tbody></table></div>
-</section><section class="panel" data-step="4"><h2>Schrijven: automatisch</h2><div class="card"><label for="writer">Schrijver</label><select id="writer"><option value="gemini">Gemini · wij lezen de geciteerde pagina's</option><option value="perplexity">Perplexity · zoekt zelf, daarna lezen wij de pagina's die het noemt</option></select>
+</section><section class="panel" data-step="4"><h2>Schrijven: automatisch</h2><div class="card"><label for="voice">Stem</label><select id="voice"><option value="i">Ik-vorm: jij als consultant (jouw eigen dienstenpagina)</option><option value="general">Algemeen: advies aan de lezer</option></select><label for="writer">Schrijver</label><select id="writer"><option value="gemini">Gemini · wij lezen de geciteerde pagina's</option><option value="perplexity">Perplexity · zoekt zelf, daarna lezen wij de pagina's die het noemt</option></select>
 <button type="button" id="write">Schrijf automatisch</button> <small id="writeStatus" role="status"></small></div>
 <h2>Of schrijven met een externe AI (dezelfde prompt)</h2><div class="card"><p class="muted">Kopieer de prompt naar ChatGPT, Claude of een andere AI. Plak het antwoord hieronder: dezelfde controle keurt elke zin.</p>
 <pre id="prompt"></pre><button type="button" class="ghost" id="copyPrompt">Kopieer prompt</button>
@@ -203,7 +212,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1326;border:1px so
 var API='/api/owner/ai-writer',state={points:[],checked:0};
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function $(id){return document.getElementById(id)}
-function base(){return {question:$('q').value.trim(),language:$('lang').value,country:$('country').value.trim()}}
+function base(){return {question:$('q').value.trim(),language:$('lang').value,country:$('country').value.trim(),voice:$('voice').value}}
 function post(path,body){return fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(body)}).then(function(r){return r.json()}).catch(function(){return {success:false,error:'Verbinding mislukt. Probeer het opnieuw.'}})}
 // An H1 without a question mark: offer to turn it into questions (owner 2026-12-25).
 function qCheck(){var v=$('q').value.trim();$('qHelp').hidden=!v||/\\?\\s*$/.test(v)}
@@ -219,9 +228,9 @@ $('toQuestion').onclick=function(){var h=$('q').value.trim();$('qStatus').textCo
 document.addEventListener('click',function(e){var b=e.target.closest('button.qChoice');if(!b)return;$('q').value=b.textContent;if(b.dataset.lang)$('lang').value=b.dataset.lang;save();$('qChoices').innerHTML='';$('qStatus').textContent='';qCheck();researchPrompt()});
 var systems=[],KEY='cs-ai-writer-lab-v1',saved={};
 try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){saved={}}
-function save(){var d={fields:{},answers:{},analysis:saved.analysis||null,written:saved.written||null,checked:saved.checked||null,pool:saved.pool||[],result:saved.result||null,own:saved.own||{},analysisKey:saved.analysisKey||''};['q','lang','country','writer','external'].forEach(function(id){d.fields[id]=$(id).value});d.fields.officialOnly=$('officialOnly').checked;
+function save(){var d={fields:{},answers:{},analysis:saved.analysis||null,written:saved.written||null,checked:saved.checked||null,pool:saved.pool||[],result:saved.result||null,own:saved.own||{},analysisKey:saved.analysisKey||''};['q','lang','country','writer','external','voice'].forEach(function(id){d.fields[id]=$(id).value});d.fields.officialOnly=$('officialOnly').checked;
  systems.forEach(function(s){var t=$('a_'+s.id);if(t)d.answers[s.id]=t.value});saved=d;try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}if(typeof guide==='function'&&$('guide'))setTimeout(guide,0)}
-(function(){var f=saved.fields||{};['q','lang','country','writer','external'].forEach(function(id){if(f[id]!=null&&f[id]!==''){var el=$(id);
+(function(){var f=saved.fields||{};['q','lang','country','writer','external','voice'].forEach(function(id){if(f[id]!=null&&f[id]!==''){var el=$(id);
  if(el.tagName!=='SELECT'||el.querySelector('option[value="'+String(f[id]).replace(/"/g,'')+'"]'))el.value=f[id]}});if(f.officialOnly===false)$('officialOnly').checked=false;qCheck();if(f.q)researchPrompt()})();
 document.addEventListener('input',function(e){if(e.target.closest('input,textarea'))save()});
 document.addEventListener('change',function(e){if(e.target.closest('select,input,textarea'))save()});
@@ -364,6 +373,7 @@ $('barFinish').onclick=function(){if(busyId||!saved.analysis)return;var round=0;
    finishMsg=!v.success?'Maak af gestopt: '+(v.error||'mislukt'):r.ready?'Maak af klaar na '+round+' ronde'+(round>1?'s':'')+': Klaar, '+k+' van '+t+'.':'Maak af klaar na '+round+' ronde'+(round>1?'s':'')+': '+k+' van '+t+'. Nog open: '+(r.core_missing||[]).join(', ')+' (probeer de herstelprompt in een externe AI).';
    guide()})}
  step()};
+$('voice').addEventListener('change',function(){if(!state.points||!state.points.length)return;post('/prompt',Object.assign(base(),{points:state.points,checked:state.checked})).then(function(v){if(v.success)$('prompt').textContent=v.prompt})});
 </script></main></body></html>`;
 }
 
