@@ -82,6 +82,14 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     assert.equal(await p.locator('#q').inputValue(), '¿Qué hace un consultor GEO?', 'a chosen question is remembered');
     assert.equal(await p.locator('#lang').inputValue(), 'es');
     await p.selectOption('#lang', 'nl');
+    // Step by step for someone new (owner 2026-12-25: "stap 1 is AI-systemen, stap 2 …"): the guide shows where you are
+    // and what to do; the bar says it again with a button that goes there.
+    const step = () => p.evaluate(() => [...document.querySelectorAll('#guide li')].findIndex(li => li.classList.contains('current')) + 1);
+    assert.equal(await p.locator('#guide li').count(), 6);
+    assert.equal(await step(), 2, 'a question is in: the AI systems');
+    assert.match(await p.locator('#barGuide').innerText(), /Stap 2 van 6/);
+    await p.fill('#q', '');
+    assert.equal(await step(), 1, 'no question: step 1');
     await p.fill('#q', 'hoe optimaliseer ik voor AI Overviews');
     // The prompt to paste into each AI system (owner 2026-12-25: "ik mis de knop voor prompt kopiëren"), updated with the
     // question, language and country.
@@ -99,6 +107,7 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     await p.locator('#st_google_aio', { hasText: 'Opgehaald' }).waitFor();
     assert.equal(fetched[0].country, '', 'asked without a country');
     await p.fill('#a_chatgpt', ANSWER('Je pagina moet geïndexeerd zijn. Volgens Google blijven de bestaande SEO-principes de basis.', [GOOGLE, BLOG]));
+    assert.equal(await step(), 3, 'question and answers in: analyse');
     await p.click('#analyse');
     await p.locator('#points tbody tr').first().waitFor();
     const row = await p.locator('#points tbody tr').first().innerText();
@@ -108,6 +117,7 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     assert.match(prompt, /open every page in the lists yourself/);
     await p.click('#write');
     await p.locator('#writeResult pre.ready').waitFor({ timeout: 30000 });
+    assert.ok(await step() >= 5, 'written: repair or done');
     const auto = await p.locator('#writeResult').innerText();
     assert.match(auto, /1 van 1 punten goedgekeurd/); assert.match(auto, /1 pagina's gelezen/);
     assert.match(await p.locator('#writeResult pre.ready').innerText(), /^## Hoe optimaliseer ik voor AI Overviews\?[\s\S]*Bron: \[developers\.google\.com\]/);
@@ -170,6 +180,7 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     await p.locator('#checkResult pre.ready').waitFor({ timeout: 5000 });
     assert.match(await p.locator('#checkResult').innerText(), /1 van 1 punten goedgekeurd/, 'the last result (after the repair)');
     assert.ok((await p.evaluate(() => saved.pool.map(x => x.by))).includes('Extern herstel 1'), 'the pool is remembered');
+    assert.ok(await step() >= 5, 'the step is remembered after a reload');
     await p.locator('#a_chatgpt').waitFor();
     assert.equal(await p.locator('#q').inputValue(), 'hoe optimaliseer ik voor AI Overviews');
     assert.equal(await p.locator('#lang').inputValue(), 'nl');
