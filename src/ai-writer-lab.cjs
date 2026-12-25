@@ -162,16 +162,31 @@ function parseWritten(text) {
   return { h2, intro, items, missing };
 }
 
+// Word overlap of an item with a point: words many points share say little; a long point does not win by its length.
+function scorers(ps) {
+  const mk = f => {
+    const pw = new Map(ps.map(p => [p.id, words(f(p))]));
+    const df = new Map(); for (const q of pw.values()) for (const x of q) df.set(x, (df.get(x) || 0) + 1);
+    return (item, p) => { const w = words([item.heading, ...item.sentences.map(s => s.text)].join(' ')), q = pw.get(p.id) || new Set(); let n = 0; for (const x of w) if (q.has(x)) n += 1 / (df.get(x) || 1); return q.size ? n / Math.sqrt(q.size) : 0; };
+  };
+  return { topic: mk(p => p.point), said: mk(p => arr(p.said).map(s => s.excerpt).join(' ')) };
+}
+// An item about another point is not approved for this one: it fits another point's own words far better.
+function offPoint(d, points) {
+  const ps = arr(points); if (ps.length < 2) return false;
+  const t = scorers(ps).topic, own = ps.find(p => p.id === d.point_id); if (!own) return false;
+  const mine = t(d, own), best = Math.max(...ps.filter(p => p !== own).map(p => t(d, p)));
+  return best > 0 && mine < 0.5 * best;
+}
 // 4a. An external AI may number its items 1, 2, 3… while they are about points 4, 6, 7 (owner 2026-12-25). Each item goes
 // to the point it writes about: the one with the most words in common.
 // A number that fits as well as any other stays. Points without an item are reported as missing.
 const words = t => new Set(String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{4,}/g) || []);
 function realign(draft, points) {
   const ps = arr(points); if (!ps.length) return draft;
-  const pw = new Map(ps.map(p => [p.id, words([p.point, ...arr(p.said).map(s => s.excerpt)].join(' '))]));
-  // A word many points share says little; a long point does not win by its length.
-  const df = new Map(); for (const q of pw.values()) for (const x of q) df.set(x, (df.get(x) || 0) + 1);
-  const score = (item, p) => { const w = words([item.heading, ...item.sentences.map(s => s.text)].join(' ')), q = pw.get(p.id); let n = 0; for (const x of w) if (q.has(x)) n += 1 / (df.get(x) || 1); return q.size ? n / Math.sqrt(q.size) : 0; };
+  // What the point itself says weighs more than what one AI system said under it (owner 2026-12-25: a Copilot sentence
+  // about content under the brand point pulled a content item onto it).
+  const sc = scorers(ps), score = (item, p) => sc.topic(item, p) + 0.5 * sc.said(item, p);
   const used = new Set(), out = [];
   const plans = draft.items.map((item, i) => {
     const url = (item.sentences[0] || {}).source_url || '';
@@ -197,6 +212,7 @@ const FIX = {
   quote: 'the Passage is not word for word on the page; copy 8 to 40 words exactly as they stand on that page, never from an AI answer',
   quote_length: 'the Passage is too short or too long; copy 8 to 40 words (one or two sentences, not a paragraph) exactly as they stand on the page',
   page: 'the page could not be read; use another page listed for this point',
+  off_point: 'the item is about another point; write about this point itself, or NOT CONFIRMED when no listed page states it',
   not_a_listed_page: 'the page is not listed for this point; use only a page listed for this point',
   heading_support: 'the heading promises something the item and its page do not say; build the heading from words on the page',
   heading_term: 'the heading uses a word that is not on the page; build the heading from words on the page',
@@ -254,6 +270,7 @@ function itemCheck(d, { pages, points, question }) {
   if (!src) return { d, kept: false, reasons: ['no_source'] };
   if (p && !listedFor(p, src) && !listedAny(points, src)) return { d, kept: false, reasons: ['not_a_listed_page'] };
   d = cutQuote(d, pages);
+  if (offPoint(d, points)) return { d, kept: false, reasons: ['off_point'] };
   const reasons = [];
   const out = LS.verify({ items: [d] }, { pages, points, keyword: question }, issue => reasons.push(issue));
   return { d, kept: out.items.length > 0, reasons: [...new Set(reasons)] };
