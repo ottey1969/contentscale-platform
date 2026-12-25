@@ -64306,7 +64306,8 @@ require('./ai-writer-lab-routes.cjs').registerAiWriterLab(app, (() => {
     readPage: async (url, maxChars) => { const sc = await scrapeBodyText(url, maxChars || 8000, reader, { compact: true, allowTruncated: true });
       if (!(sc && sc.text)) console.warn('[ai-writer-lab] page not read', url, sc && (sc.reason || sc.status || sc.error)); return String(sc && sc.text || ''); },
     gemini: geminiKey ? async (prompt, { json = false, maxTokens = 4000 } = {}) => {
-      const r = await callGeminiWithFallback(geminiKey, { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2, maxOutputTokens: maxTokens, ...(json ? { responseMimeType: 'application/json' } : {}), thinkingConfig: { thinkingBudget: 0 } } });
+      const r = await callGeminiWithFallback(geminiKey, { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0, seed: 7, maxOutputTokens: maxTokens, ...(json ? { responseMimeType: 'application/json' } : {}), thinkingConfig: { thinkingBudget: 0 } } });
+      // The same question gives the same answer as far as Gemini allows (owner 2026-12-25: "elke keer iets anders").
       if (!r || !r.ok) throw new Error('Gemini unavailable');
       return (r.data?.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('');
     } : null,
