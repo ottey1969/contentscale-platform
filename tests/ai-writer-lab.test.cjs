@@ -417,3 +417,14 @@ test('the judge must name another point; no_official only for a source problem',
   assert.deepEqual(r.no_official, [], 'a topic rejection is not a missing source');
   assert.deepEqual(r.core_missing, [3]);
 });
+
+// Owner 2026-12-25: after a new analysis (7 points instead of 10) the pool still held items written for the old 10, so
+// items for points 8 and 9 showed up and numbers were mixed. Only points of the analysis count.
+test('items for points that are not in the analysis do not count', () => {
+  const P = [{ id: 1, point: 'Zorg dat de pagina geïndexeerd is', count: 3, systems: [], said: [], links: [GOOGLE] }];
+  const item = n => [n + '. **Zorg dat Google je pagina kan indexeren**',
+    'Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen.',
+    'Passage: "a page must be indexed and eligible to be shown in Google Search with a snippet"', 'Bron: [g](' + GOOGLE + ')'].join('\n');
+  const r = L.check([L.parseWritten(['## V?', 'Intro.', item(1), '', item(8), '', item(9)].join('\n'))], { pages: [{ url: GOOGLE, text: PAGE }], points: P, question: Q, language: 'nl', checked: 3 });
+  assert.deepEqual(r.items.map(i => i.id), [1]);
+});

@@ -324,7 +324,8 @@ function check(drafts, { pages, points, question, language, checked = 0, judged 
     for (const id of [...arr(d.missing), ...r.items.map(i => i.point_id)]) tried[k].add(id); return r; });
   pages = arr(pages).map(p => Object.assign({}, p, { text: tidy(p.text) }));
   const ctx = { pages, points, question, judged };
-  const ids = [...new Set([...arr(points).map(p => p.id), ...list.flatMap(d => d.items.map(i => i.point_id))])];
+  // Only the points of the analysis (owner 2026-12-25: items for points 8 and 9 of an older analysis showed up).
+  const ids = arr(points).length ? arr(points).map(p => p.id) : [...new Set(list.flatMap(d => d.items.map(i => i.point_id)))];
   const chosen = [], items = [], used = new Set();
   for (const id of ids) {
     const cands = list.flatMap((d, ix) => d.items.filter(i => i.point_id === id).map(i => ({ i, by: d.by || '', ix }))).map(c => Object.assign({ by: c.by, ix: c.ix }, itemCheck(c.i, ctx)));
