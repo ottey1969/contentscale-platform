@@ -418,8 +418,10 @@ test('the judge must name another point; no_official only for a source problem',
   const ctx = { pages: [{ url: GOOGLE, text: PAGE }], points: P, question: Q, language: 'nl', checked: 5 };
   const r = L.check([g, e], Object.assign({}, ctx, { judged: { '3|Zorg dat Google je pagina kan indexeren': false } }));
   assert.deepEqual(r.items.find(i => i.id === 3).reasons, ['off_point']);
-  assert.deepEqual(r.no_official, [], 'a topic rejection is not a missing source');
-  assert.deepEqual(r.core_missing, [3]);
+  // Changed 2026-12-25 (later): when both writers' items are about another point, no listed page covers this one, so it
+  // is "no official source". A wrong off_point verdict is prevented by the judge having to name the other point (#889).
+  assert.deepEqual(r.no_official, [3], 'both writers off the point: no official source');
+  assert.deepEqual(r.core_missing, []);
 });
 
 // Owner 2026-12-25: after a new analysis (7 points instead of 10) the pool still held items written for the old 10, so
@@ -546,4 +548,25 @@ test('the analysis merges points that say the same', () => {
   assert.equal(pts[0].count, 2);
   assert.deepEqual(pts[0].said.map(s => s.system).sort(), ['Google AI Overviews / Gemini', 'Perplexity']);
   assert.match(L.pointsPrompt(Q, 'nl', observations), /distinct topic/);
+});
+
+// Owner 2026-12-25, ChatGPT's repair: item 7 was rejected as overclaim because its second sentence (structured data are
+// not required) is on the page but not in the 20-word Passage; the judge may only flag promises, generalisations beyond
+// Google and contradictions. Point 2 was off_point for both writers: no official page covers it, so it is "no official
+// source" and does not block Klaar.
+test('the judge flags promises, generalisations and contradictions only; off_point by both writers is no official source', () => {
+  const jp = L.judgePrompt({ points: [{ id: 1, point: 'x' }], result: { items: [{ id: 1, kept: true, heading: 'h', texts: ['a.'] }], section: { items: [] } }, language: 'es' });
+  assert.match(jp, /promises a result, generalises beyond Google or contradicts/);
+  assert.match(jp, /not because a detail is missing from the PASSAGE/);
+  const P = [{ id: 1, point: 'Zorg dat de pagina geïndexeerd is', count: 5, systems: [], said: [], links: [GOOGLE] },
+    { id: 2, point: 'Audit concurrenten in AI-antwoorden', count: 5, systems: [], said: [], links: [GOOGLE] }];
+  const item = n => [n + '. **Zorg dat Google je pagina kan indexeren**',
+    'Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen.',
+    'Passage: "a page must be indexed and eligible to be shown in Google Search with a snippet"', 'Bron: [g](' + GOOGLE + ')'].join('\n');
+  const g = Object.assign(L.parseWritten(['## V?', 'Intro.', item(1), '', '2. **Meet je zichtbaarheid**', VARIANT[3], 'Passage: "a page must be indexed and eligible to be shown in Google Search with a snippet"', 'Bron: [g](' + GOOGLE + ')'].join('\n')), { by: 'Gemini' });
+  const e = Object.assign(L.parseWritten(['2. **Controleer je vindbaarheid**', VARIANT[2], 'Passage: "a page must be indexed and eligible to be shown in Google Search with a snippet"', 'Bron: [g](' + GOOGLE + ')'].join('\n')), { by: 'Extern herstel 1' });
+  const ctx = { pages: [{ url: GOOGLE, text: PAGE }], points: P, question: Q, language: 'nl', checked: 5 };
+  const r = L.check([g, e], Object.assign({}, ctx, { judged: { '2|Meet je zichtbaarheid': false, '2|Controleer je vindbaarheid': false } }));
+  assert.deepEqual(r.items.find(i => i.id === 2).reasons, ['off_point']);
+  assert.deepEqual([r.no_official, r.core_missing, r.ready], [[2], [], false], 'not ready: fewer than 3 items, but point 2 no longer blocks');
 });
