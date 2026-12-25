@@ -92,7 +92,7 @@ function writePrompt({ question, language, points, checked, pages = null, repair
   const out = [
     'TASK',
     'Write one list section for a web page. Write everything in ' + L + '. The question of the searcher: ' + JSON.stringify(clean(question, 300)) + '.',
-    ...(repair ? ['Rewrite only the points below; the other points of the section are already approved. Each point says why the earlier item was rejected or that it was not written: fix exactly that. Leave out the ## heading, the intro and the CHECK block; start with the first item.'] : []),
+    ...(repair ? ['Rewrite only the points below; the other points of the section are already approved. Each point says why the earlier item was rejected or that it was not written: fix exactly that. Keep the numbers of the points as given. Leave out the ## heading, the intro and the CHECK block; start with the first item.'] : []),
     '',
     'WHAT YOU GET',
     '- ' + arr(points).length + ' points from the answers of ' + checked + ' AI systems. Per point: how many systems give it, what each system said, and the pages you may use as source.',
@@ -194,8 +194,8 @@ function realign(draft, points) {
 // 4b. One check: code compares every sentence with the page it names (the page must have been read).
 // Why an item was rejected, in words for the writer (owner 2026-12-25: "herschrijf alleen de fouten").
 const FIX = {
-  quote: 'the Passage is not word for word on the page; copy 8 to 40 words exactly as they stand there',
-  quote_length: 'the Passage is too short or too long; copy 8 to 40 words exactly as they stand on the page',
+  quote: 'the Passage is not word for word on the page; copy 8 to 40 words exactly as they stand on that page, never from an AI answer',
+  quote_length: 'the Passage is too short or too long; copy 8 to 40 words (one or two sentences, not a paragraph) exactly as they stand on the page',
   page: 'the page could not be read; use another page listed for this point',
   not_a_listed_page: 'the page is not listed for this point; use only a page listed for this point',
   heading_support: 'the heading promises something the item and its page do not say; build the heading from words on the page',
@@ -212,23 +212,39 @@ const FIX = {
 // ai-features?hl=es where ai-features was listed).
 const pageKey = u => { try { const x = new URL(u); x.searchParams.delete('hl'); x.hash = ''; return (x.host.replace(/^www\./, '') + x.pathname.replace(/\/+$/, '') + (x.search === '?' ? '' : x.search)).toLowerCase(); } catch (e) { return String(u || ''); } };
 const listedFor = (p, u) => arr(p && p.links).some(l => pageKey(l) === pageKey(u));
+// A space before punctuation ("spam .", left by a link) is no other text (owner 2026-12-25).
+const tidy = t => String(t || '').replace(/\s+([.,;:!?)\]])/g, '$1');
+const low = t => tidy(t).replace(/\s+/g, ' ').trim().toLowerCase();
+// The quote is word for word on another listed page that was read: that page is the source (owner 2026-12-25, live run:
+// Gemini quoted the guide and named ai-features).
+function sourceOfQuote(d, p, pages) {
+  const u = (d.sentences[0] || {}).source_url || '', ev = low((d.sentences[0] || {}).evidence);
+  if (!ev || ev.length < 20) return d;
+  const has = url => { const pg = arr(pages).find(x => x.url === url); return pg && low(pg.text).includes(ev); };
+  if (has(u)) return d;
+  const other = arr(pages).find(x => x.url !== u && listedFor(p, x.url) && has(x.url));
+  return other ? Object.assign({}, d, { sentences: d.sentences.map(x => Object.assign({}, x, { source_url: other.url })) }) : d;
+}
 // One item on its own: kept, and if not, why.
 function itemCheck(d, { pages, points, question }) {
   const p = arr(points).find(x => x.id === d.point_id), u = (d.sentences[0] || {}).source_url || '';
-  if (p && !listedFor(p, u)) return { kept: false, reasons: ['not_a_listed_page'] };
+  d = Object.assign({}, d, { sentences: d.sentences.map(x => Object.assign({}, x, { evidence: tidy(x.evidence) })) });
+  if (p) d = sourceOfQuote(d, p, pages);
+  if (p && !listedFor(p, (d.sentences[0] || {}).source_url || u)) return { d, kept: false, reasons: ['not_a_listed_page'] };
   const reasons = [];
   const out = LS.verify({ items: [d] }, { pages, points, keyword: question }, issue => reasons.push(issue));
-  return { kept: out.items.length > 0, reasons: [...new Set(reasons)] };
+  return { d, kept: out.items.length > 0, reasons: [...new Set(reasons)] };
 }
 // 4b. One check: code compares every sentence with the page it names (the page must have been read). Several answers
 // (the first and its repairs): per point the first approved item counts, so an approved item is never replaced.
 function check(drafts, { pages, points, question, language, checked = 0 }) {
   const list = (Array.isArray(drafts) ? drafts : [drafts]).filter(Boolean).map(d => realign(d, points));
+  pages = arr(pages).map(p => Object.assign({}, p, { text: tidy(p.text) }));
   const ctx = { pages, points, question };
   const ids = [...new Set([...arr(points).map(p => p.id), ...list.flatMap(d => d.items.map(i => i.point_id))])];
   const chosen = [], items = [];
   for (const id of ids) {
-    const cands = list.flatMap(d => d.items.filter(i => i.point_id === id).map(i => ({ i, by: d.by || '' }))).map(c => Object.assign({ d: c.i, by: c.by }, itemCheck(c.i, ctx)));
+    const cands = list.flatMap(d => d.items.filter(i => i.point_id === id).map(i => ({ i, by: d.by || '' }))).map(c => Object.assign({ by: c.by }, itemCheck(c.i, ctx)));
     if (!cands.length) continue;
     const pick = cands.find(c => c.kept) || cands[cands.length - 1];
     if (pick.kept) chosen.push(pick.d);

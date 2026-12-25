@@ -244,3 +244,21 @@ test('one pool: approved items of every writer stay, the language version of a l
   assert.match(fix, /^3\. Voeg afbeeldingen en video toe[\s\S]*NOT WRITTEN BEFORE: read the listed pages again/m, 'a skipped point is tried again');
   assert.doesNotMatch(fix, /^1\. Zorg dat de pagina geïndexeerd is —/m);
 });
+
+// Owner 2026-12-25, live run: Gemini quoted the Spanish guide word for word but named ai-features as the source, and
+// copied "políticas de spam ." with the space a link leaves. The words are on a listed page that was read, so that page
+// is the source; a space before a full stop is no other text. A quote on no listed page is still rejected.
+test('a quote found word for word on another listed page that was read gets that page as source; " ." is "."', () => {
+  const F = 'https://developers.google.com/search/docs/appearance/ai-features';
+  const P = [{ id: 1, point: 'Zorg dat de pagina geïndexeerd is', count: 2, systems: [], said: [], links: [F, GOOGLE] }];
+  const item = (url, passage) => L.parseWritten(['## V?', 'Intro.', '1. **Zorg dat Google je pagina kan indexeren**',
+    'Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen.',
+    'Passage: "' + passage + '"', 'Bron: [d](' + url + ')'].join('\n'));
+  const pages = [{ url: F, text: 'Images and videos can appear in AI features. Nothing about indexing here at all.' }, { url: GOOGLE, text: PAGE.replace('with a snippet.', 'with a snippet .') }];
+  const ctx = { pages, points: P, question: Q, language: 'nl', checked: 2 };
+  const moved = L.check(item(F, 'a page must be indexed and eligible to be shown in Google Search with a snippet.'), ctx);
+  assert.deepEqual(moved.items.map(i => [i.kept, i.source]), [[true, GOOGLE]]);
+  assert.match(moved.markdown, /ai-optimization-guide\)/);
+  const none = L.check(item(F, 'every page gets a bonus for using FAQ schema markup on it'), ctx);
+  assert.equal(none.items[0].kept, false);
+});
