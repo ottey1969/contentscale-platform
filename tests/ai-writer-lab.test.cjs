@@ -57,6 +57,9 @@ test('one prompt: automatic and external have the same rules, format and example
 });
 
 const PAGE = 'AI features in Google Search. To be eligible to be shown as a supporting link in AI Overviews, a page must be indexed and eligible to be shown in Google Search with a snippet. There are no additional technical requirements.';
+// Different wording per point, so that items for different points are not duplicates of each other.
+const VARIANT = { 2: 'Zonder indexering kan Google een pagina niet als ondersteunende link in AI Overviews tonen. De pagina moet ook met een fragment in de zoekresultaten kunnen verschijnen.',
+  3: 'Voor AI Overviews gelden geen extra technische eisen bovenop de gewone zoekregels. Een geïndexeerde pagina met een fragment komt al in aanmerking.' };
 const WRITTEN = `Hier is de sectie:
 ## Hoe optimaliseer ik voor AI Overviews?
 Zorg dat je pagina geïndexeerd is en een tekstfragment kan tonen.
@@ -197,7 +200,7 @@ test('repair: only the rejected points go back with their reason; an approved it
   const P = [{ id: 1, point: 'Zorg dat de pagina geïndexeerd is', count: 2, systems: ['ChatGPT Search', 'Perplexity'], said: [], links: [GOOGLE] },
     { id: 2, point: 'Zorg dat de pagina geïndexeerd is en een fragment toont', count: 2, systems: ['ChatGPT Search', 'Perplexity'], said: [], links: [GOOGLE] }];
   const item = (n, passage) => [n + '. **Zorg dat Google je pagina kan indexeren**',
-    'Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen.',
+    VARIANT[n] || 'Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen.',
     'Passage: "' + passage + '"', 'Bron: [developers.google.com](' + GOOGLE + ')'].join('\n');
   const GOOD = 'a page must be indexed and eligible to be shown in Google Search with a snippet', BAD = 'pages get a bonus when they use FAQ schema markup everywhere';
   const first = L.parseWritten(['## Hoe optimaliseer ik voor AI Overviews?', 'Intro.', '', item(1, BAD), '', item(2, GOOD)].join('\n'));
@@ -381,7 +384,7 @@ test('realign keeps the writer\'s number unless the item clearly belongs to anot
 test('a core point both writers tried without an official source does not block ready', () => {
   const P = [1, 2, 3, 4].map(id => ({ id, point: id === 4 ? 'Bouw merkautoriteit op in externe media' : 'Zorg dat de pagina geïndexeerd is ' + id, count: 5, systems: [], said: [], links: [GOOGLE] }));
   const item = n => [n + '. **Zorg dat Google je pagina kan indexeren**',
-    'Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen.',
+    VARIANT[n] || 'Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen.',
     'Passage: "a page must be indexed and eligible to be shown in Google Search with a snippet"', 'Bron: [g](' + GOOGLE + ')'].join('\n');
   const gemini = Object.assign(L.parseWritten(['## V?', 'Intro.', item(1), '', item(2), '', item(3), '', '4. NOT CONFIRMED'].join('\n')), { by: 'Gemini' });
   const ctx = { pages: [{ url: GOOGLE, text: PAGE }], points: P, question: Q, language: 'nl', checked: 5 };
@@ -442,4 +445,51 @@ test('prompt rules for the imperative and no filler; own-experience prompt; the 
   assert.deepEqual(L.ownOf('4. **Unifica tu marca fuera de tu web**\nRevisamos los directorios. Corregimos lo que no encaja.\nFuente: [x](https://x.com)'), [{ id: 4, heading: 'Unifica tu marca fuera de tu web', text: 'Revisamos los directorios. Corregimos lo que no encaja.' }], 'a source line is dropped');
   const md = L.compose({ head: '## V?\n\nIntro.', blocks: [{ id: 1, md: '9. **Crea contenido útil**\n   Texto.\n   Fuente: [g](' + GOOGLE + ')' }, { id: 5, md: '3. **Usa datos**\n   Texto.' }] }, [{ id: 4, heading: 'Unifica tu marca', text: 'Revisamos. Corregimos.' }]);
   assert.equal(md, '## V?\n\nIntro.\n\n1. **Crea contenido útil**\n   Texto.\n   Fuente: [g](' + GOOGLE + ')\n2. **Unifica tu marca**\n   Revisamos. Corregimos.\n3. **Usa datos**\n   Texto.');
+});
+
+// Owner 2026-12-25: "ik was blij Klaar groen te zien en dan is het nog niet goed". Green has to mean good:
+// 1. Spanish infinitive headings become the imperative and filler at the start of a sentence goes (form only).
+// 2. Two approved items that say the same: the best stays, the other point is covered by it.
+// 3. The judge sees the item's text and Passage, and a sentence that says more than the source is dropped (or the item,
+//    when too little is left).
+test('green means good: style, duplicates, sentences that say more than the source', () => {
+  const t = (h, s) => L.tidyItem({ heading: h, sentences: s.map(x => ({ text: x })) }, 'es');
+  assert.equal(t('Monitorizar la visibilidad en Search Console', []).heading, 'Monitoriza la visibilidad en Search Console');
+  assert.equal(t('Cumplir los requisitos técnicos', []).heading, 'Cumple los requisitos técnicos');
+  assert.equal(t('Medir el tráfico', []).heading, 'Mide el tráfico');
+  assert.equal(t('Mantener la web rápida', []).heading, 'Mantén la web rápida');
+  assert.equal(t('Crea contenido', []).heading, 'Crea contenido', 'already the imperative');
+  assert.deepEqual(t('Crea contenido', ['Asimismo, es necesario mantener los datos.', 'Adicionalmente conviene revisar.']).sentences.map(x => x.text), ['Es necesario mantener los datos.', 'Conviene revisar.']);
+  assert.equal(L.tidyItem({ heading: 'Maken van content', sentences: [] }, 'nl').heading, 'Maken van content', 'Dutch is left as is');
+
+  const P = [{ id: 1, point: 'Zorg dat de pagina geïndexeerd is', count: 5, systems: [], said: [], links: [GOOGLE] },
+    { id: 2, point: 'Laat Google de pagina indexeren', count: 5, systems: [], said: [], links: [GOOGLE] }];
+  const item = (n, extra) => [n + '. **Zorg dat Google je pagina kan indexeren**',
+    'Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen.' + (extra || ''),
+    'Passage: "a page must be indexed and eligible to be shown in Google Search with a snippet"', 'Bron: [g](' + GOOGLE + ')'].join('\n');
+  const ctx = { pages: [{ url: GOOGLE, text: PAGE }], points: P, question: Q, language: 'nl', checked: 5 };
+  const r = L.check([L.parseWritten(['## V?', 'Intro.', item(1), '', item(2)].join('\n'))], ctx);
+  assert.deepEqual(r.items.map(i => [i.id, i.kept, i.reasons, i.covered_by || 0]), [[1, true, [], 0], [2, false, ['duplicate'], 1]]);
+  assert.deepEqual(r.duplicates, [[2, 1]]);
+  assert.equal(r.section.items.length, 1, 'said once');
+  assert.deepEqual(r.core_missing, [], 'a duplicate point is covered');
+
+  const one = L.check([L.parseWritten(['## V?', 'Intro.', item(1, ' Dit verbetert ook je ranking in alle zoekmachines.')].join('\n'))], { pages: ctx.pages, points: [P[0]], question: Q, language: 'nl', checked: 5 });
+  const jp = L.judgePrompt({ points: [P[0]], result: one, language: 'nl' });
+  assert.match(jp, /ITEM: Zorg dat Google je pagina kan indexeren — \(1\) Een pagina verschijnt/);
+  assert.match(jp, /PASSAGE: "a page must be indexed/);
+  assert.match(jp, /unsupported/);
+  const j = L.judgeAll('{"answers":[{"id":1,"about_point":true,"unsupported":[3]}]}', [1]);
+  assert.deepEqual(j, { off: [], drop: { 1: [3] }, same: {} });
+  // The judge also says when an item repeats another (the owner's points 2 and 3, both about Search Console).
+  assert.deepEqual(L.judgeAll('{"answers":[{"id":1,"about_point":true},{"id":2,"about_point":true,"same_as":1}]}', [1, 2]).same, { 2: 1 });
+  const P2 = [P[0], { id: 2, point: 'Meet je zichtbaarheid', count: 5, systems: [], said: [], links: [GOOGLE] }];
+  const two = ['## V?', 'Intro.', item(1), '', '2. **Laat Google je pagina indexeren**', VARIANT[2], 'Passage: "a page must be indexed and eligible to be shown in Google Search with a snippet"', 'Bron: [g](' + GOOGLE + ')'].join('\n');
+  const plain = L.check([L.parseWritten(two)], { pages: ctx.pages, points: P2, question: Q, language: 'nl', checked: 5 });
+  assert.deepEqual(plain.items.map(i => i.kept), [true, true], 'words alone do not see it');
+  const same = L.check([L.parseWritten(two)], { pages: ctx.pages, points: P2, question: Q, language: 'nl', checked: 5, judged: L.judgedKeys(plain, [], {}, {}, { 2: 1 }) });
+  assert.deepEqual(same.items.map(i => [i.id, i.kept, i.covered_by || 0]), [[1, true, 0], [2, false, 1]]);
+  const fixed = L.check([L.parseWritten(['## V?', 'Intro.', item(1, ' Dit verbetert ook je ranking in alle zoekmachines.')].join('\n'))], { pages: ctx.pages, points: [P[0]], question: Q, language: 'nl', checked: 5, judged: L.judgedKeys(one, [], {}, j.drop) });
+  assert.ok(fixed.items[0].kept);
+  assert.doesNotMatch(fixed.markdown, /alle zoekmachines/);
 });

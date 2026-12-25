@@ -216,12 +216,17 @@ function realign(draft, points) {
 function judgePrompt({ points, result, language }) {
   const kept = arr(result && result.items).filter(i => i.kept), sec = arr(result && result.section && result.section.items);
   if (!kept.length) return '';
-  const lines = kept.map(i => { const p = arr(points).find(x => x.id === i.id) || {}, s = sec.find(x => x.heading === i.heading) || { sentences: [] };
-    return i.id + '. POINT: ' + clean(p.point, 200) + '\n   ITEM: ' + clean(i.heading, 120) + ' — ' + clean(arr(s.sentences).map(x => x.text).join(' '), 600); });
+  // The judge sees the item's sentences (numbered) and its Passage (owner 2026-12-25: it saw only the heading).
+  const lines = kept.map(i => { const p = arr(points).find(x => x.id === i.id) || {}, s = sec.find(x => x.heading === i.heading) || {};
+    const texts = arr(i.texts).length ? i.texts : String(s.text || '').split(/(?<=[.!?])\s+/).filter(Boolean);
+    return i.id + '. POINT: ' + clean(p.point, 200) + '\n   ITEM: ' + clean(i.heading, 120) + ' — ' + texts.map((t, k) => '(' + (k + 1) + ') ' + clean(t, 300)).join(' ')
+      + (i.passage ? '\n   PASSAGE: ' + JSON.stringify(clean(i.passage, 400)) : ''); });
   const all = arr(points).map(p => 'P' + p.id + ': ' + clean(p.point, 160));
   return ['For each numbered pair: is the ITEM about its POINT, or about something else? Judge the topic only, not the quality.',
     'An item is about its point when it explains, gives the action or covers part of that point. Answer about_point false only when the item is mainly about ANOTHER point of the list below, and name that point in better_point.',
-    'Return JSON only: {"answers":[{"id":1,"about_point":true},{"id":2,"about_point":false,"better_point":5}]} with one answer per number.',
+    'When an ITEM says the same as another ITEM in this list (only other words), give that other number in same_as.',
+    'Also list in unsupported the numbers of sentences that claim more than the PASSAGE says (a broader claim, another effect, all search engines instead of Google, a result or a promise). A plain explanation of the passage in other words is supported.',
+    'Return JSON only: {"answers":[{"id":1,"about_point":true,"unsupported":[]},{"id":2,"about_point":false,"better_point":5,"unsupported":[3]},{"id":3,"about_point":true,"same_as":1}]} with one answer per number.',
     '', 'ALL POINTS', ...all, '', 'PAIRS', ...lines].join('\n');
 }
 // Off only when the judge names another existing point (owner 2026-12-25: a Search Console item was judged off its
@@ -231,7 +236,34 @@ function judgeOf(text, ids = null) {
     return arr(j.answers).filter(a => a && a.about_point === false && Number.isInteger(Number(a.id)) && Number.isInteger(Number(a.better_point))
       && Number(a.better_point) !== Number(a.id) && (!ids || ids.includes(Number(a.better_point)))).map(a => Number(a.id)); } catch (e) { return []; }
 }
-const judgedKeys = (result, offIds, prev = {}) => Object.assign({}, prev, Object.fromEntries(arr(result && result.items).filter(i => i.kept && offIds.includes(i.id)).map(i => [i.id + '|' + i.heading, false])));
+function judgeAll(text, ids = null) {
+  const off = judgeOf(text, ids), drop = {}, same = {};
+  try { const m = String(text || '').match(/\{[\s\S]*\}/); const j = JSON.parse(m ? m[0] : 'x');
+    for (const a of arr(j.answers)) { if (!a || !Number.isInteger(Number(a.id))) continue; const id = Number(a.id);
+      const n = arr(a.unsupported).map(Number).filter(x => Number.isInteger(x) && x > 0); if (n.length) drop[id] = n;
+      const sa = Number(a.same_as); if (Number.isInteger(sa) && sa !== id && (!ids || ids.includes(sa))) same[id] = sa; } } catch (e) { /* none */ }
+  return { off, drop, same };
+}
+const judgedKeys = (result, offIds, prev = {}, drop = {}, same = {}) => Object.assign({}, prev,
+  Object.fromEntries(arr(result && result.items).filter(i => i.kept && (arr(offIds).includes(i.id) || drop[i.id] || same[i.id]))
+    .map(i => [i.id + '|' + i.heading, arr(offIds).includes(i.id) ? false : { drop: drop[i.id] || [], same: same[i.id] || 0 }])));
+// Form only, never content (owner 2026-12-25: "Monitorizar", "Cumplir", "Asimismo, …"): a Spanish infinitive heading
+// becomes the tú imperative, filler at the start of a sentence goes.
+const IMP_ES = { medir: 'mide', pedir: 'pide', seguir: 'sigue', conseguir: 'consigue', elegir: 'elige', repetir: 'repite', servir: 'sirve',
+  mantener: 'mantén', obtener: 'obtén', contener: 'contén', tener: 'ten', poner: 'pon', hacer: 'haz', decir: 'di', salir: 'sal', venir: 'ven', ir: 've', ser: 'sé',
+  mostrar: 'muestra', encontrar: 'encuentra', probar: 'prueba', comprobar: 'comprueba', recordar: 'recuerda', mover: 'mueve', resolver: 'resuelve',
+  volver: 'vuelve', devolver: 'devuelve', demostrar: 'demuestra', entender: 'entiende', atender: 'atiende', defender: 'defiende', extender: 'extiende',
+  pensar: 'piensa', empezar: 'empieza', comenzar: 'comienza', cerrar: 'cierra', recomendar: 'recomienda', invertir: 'invierte', convertir: 'convierte',
+  preferir: 'prefiere', sugerir: 'sugiere', adquirir: 'adquiere', construir: 'construye', incluir: 'incluye', distribuir: 'distribuye', contribuir: 'contribuye' };
+const FILLER_START = /^(asimismo|adem[aá]s|adicionalmente|por otro lado|cabe destacar que|por (lo )?tanto|bovendien|daarnaast|verder|furthermore|moreover|additionally)\s*,?\s+/i;
+function tidyItem(d, language) {
+  const lang = langOf(language), cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+  let heading = String(d.heading || '');
+  if (lang === 'es') heading = heading.replace(/^([A-Za-zÁÉÍÓÚáéíóúÑñ]+)/, w => { const l = w.toLowerCase();
+    const imp = IMP_ES[l] || (/^[a-zñ]{3,}(ar|er|ir)$/.test(l) ? l.slice(0, -2) + (l.endsWith('ar') ? 'a' : 'e') : null); return imp ? cap(imp) : w; });
+  const sentences = arr(d.sentences).map(x => Object.assign({}, x, { text: cap(String(x.text || '').replace(FILLER_START, '')) }));
+  return Object.assign({}, d, { heading, sentences });
+}
 // How well an approved item reads (owner 2026-12-25: "de beste moet op de pagina"): 2 or 3 sentences, no sentence over
 // 25 words, no filler, a heading that says what to do (not an infinitive in Spanish or Dutch).
 const FILLER = /\b(asimismo|además|resulta indispensable|verdaderamente|cabe destacar|es importante|bovendien|daarnaast|werkelijk|van groot belang|furthermore|moreover|it is important|truly)\b/gi;
@@ -302,7 +334,12 @@ function sourceOfQuote(d, p, pages, points) {
 // One item on its own: kept, and if not, why.
 function itemCheck(d, { pages, points, question, judged }) {
   const p = arr(points).find(x => x.id === d.point_id), u = (d.sentences[0] || {}).source_url || '';
-  if (judged && judged[d.point_id + '|' + d.heading] === false) return { d, kept: false, reasons: ['off_point'] };
+  const jv = judged && judged[d.point_id + '|' + d.heading];
+  if (jv === false) return { d, kept: false, reasons: ['off_point'] };
+  // Sentences the judge found to say more than the source go; too little left (or the first one) and the item goes.
+  if (jv && arr(jv.drop).length) { const keep = d.sentences.filter((x, k) => !jv.drop.includes(k + 1));
+    if (jv.drop.includes(1) || keep.length < 2) return { d, kept: false, reasons: ['overclaim'] };
+    d = Object.assign({}, d, { sentences: keep }); }
   d = Object.assign({}, d, { sentences: d.sentences.map(x => Object.assign({}, x, { evidence: tidy(x.evidence) })) });
   if (p) d = sourceOfQuote(d, p, pages, points);
   const src = (d.sentences[0] || {}).source_url || u;
@@ -333,10 +370,23 @@ function check(drafts, { pages, points, question, language, checked = 0, judged 
     // Of the approved versions the best one; of equals the first (an approved item is never replaced by a worse one).
     const ok = cands.filter(c => c.kept);
     const pick = ok.length ? ok.reduce((a, b) => quality(b.d, language) > quality(a.d, language) ? b : a) : cands[cands.length - 1];
-    if (pick.kept) { chosen.push(pick.d); used.add(pick.ix); }
+    if (pick.kept) { pick.d = tidyItem(pick.d, language); chosen.push(pick.d); used.add(pick.ix); }
     const u = (pick.d.sentences[0] || {}).source_url || '';
-    items.push({ id, by: pick.by, versions: ok.length, heading: pick.d.heading, kept: pick.kept, source: u, read: arr(pages).some(p => p.url === u), reasons: pick.reasons });
+    items.push({ id, by: pick.by, versions: ok.length, heading: pick.d.heading, texts: pick.d.sentences.map(x => x.text), passage: (pick.d.sentences[0] || {}).evidence || '', kept: pick.kept, source: u, read: arr(pages).some(p => p.url === u), reasons: pick.reasons });
   }
+  // Two approved items that say the same (owner 2026-12-25: points 2 and 3 both about Search Console): the better one
+  // stays, the other point is covered by it.
+  const duplicates = [], sim = (a, b) => { const x = words([a.heading, ...a.sentences.map(t => t.text)].join(' ')), y = words([b.heading, ...b.sentences.map(t => t.text)].join(' '));
+    let n = 0; for (const w of x) if (y.has(w)) n++; return n / Math.max(1, Math.min(x.size, y.size)); };
+  for (let a = 0; a < chosen.length; a++) for (let b = a + 1; b < chosen.length; b++) {
+    const jsame = (x, y) => { const v = judged && judged[x.point_id + '|' + x.heading]; return v && v.same === y.point_id; };
+    if (!chosen[a] || !chosen[b] || (sim(chosen[a], chosen[b]) < 0.7 && !jsame(chosen[a], chosen[b]) && !jsame(chosen[b], chosen[a]))) continue;
+    const [keepI, dropI] = quality(chosen[b], language) > quality(chosen[a], language) ? [b, a] : [a, b];
+    const gone = items.find(i => i.kept && i.heading === chosen[dropI].heading && i.id === chosen[dropI].point_id), stay = chosen[keepI];
+    if (gone) { gone.kept = false; gone.reasons = ['duplicate']; gone.covered_by = stay.point_id; duplicates.push([gone.id, stay.point_id]); }
+    chosen[dropI] = null;
+  }
+  for (let k = chosen.length - 1; k >= 0; k--) if (!chosen[k]) chosen.splice(k, 1);
   const head = list.find(d => d.h2) || list[0] || {};
   const section = LS.verify({ h2: head.h2, intro: head.intro, items: chosen }, { pages, points, keyword: question }, () => {});
   const missing = arr(points).map(p => p.id).filter(id => !items.some(i => i.id === id));
@@ -346,7 +396,7 @@ function check(drafts, { pages, points, question, language, checked = 0, judged 
   const most = Math.max(...arr(points).map(p => Number(p.count) || 0), 0);
   const n = Number(checked) || most;
   const core = arr(points).filter(p => (Number(p.count) || 0) >= 2 && (Number(p.count) || 0) * 2 >= n).map(p => p.id);
-  const kept = items.filter(i => i.kept).map(i => i.id);
+  const kept = items.filter(i => i.kept || i.covered_by).map(i => i.id);
   // A core point both kinds of writer tried, still without an approved item: no official page states it. It does not block
   // "Klaar"; write it from own experience without a source link (owner 2026-12-25).
   const SOURCE = new Set(['quote', 'quote_length', 'page', 'not_a_listed_page', 'no_source']);
@@ -357,7 +407,7 @@ function check(drafts, { pages, points, question, language, checked = 0, judged 
   const markdown = section.items.length ? LS.markdown(section, langOf(language)) : '';
   const parts = markdown.split(/\n(?=\d+\.\s+\*\*)/), headMd = (parts.shift() || '').trim();
   const blocks = parts.map((md, i) => ({ id: (section.items[i] || {}).point_id || (chosen[i] || {}).point_id, md: md.trim() }));
-  return { section, markdown, head: headMd, blocks, items, missing, reasons, core, core_missing, no_official, ready, used: [...used].sort((a, b) => a - b) };
+  return { section, markdown, head: headMd, blocks, items, missing, reasons, core, core_missing, no_official, duplicates, ready, used: [...used].sort((a, b) => a - b) };
 }
 // The prompt for only the rejected items, each with its reason. Empty when nothing is left to fix.
 function repairPrompt({ question, language, points, checked, result, pages = null }) {
@@ -419,4 +469,4 @@ function compose({ head, blocks }, own = []) {
     ...arr(own).filter(o => o && o.text).map(o => ({ id: o.id, md: '1. **' + o.heading + '**\n   ' + o.text }))].sort((a, b) => a.id - b.id);
   return [String(head || '').trim(), all.map((b, i) => b.md.replace(/^\d+\./, (i + 1) + '.')).join('\n')].filter(Boolean).join('\n\n');
 }
-module.exports = { ownPrompt, ownOf, compose,  judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
+module.exports = { tidyItem, judgeAll, ownPrompt, ownOf, compose,  judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
