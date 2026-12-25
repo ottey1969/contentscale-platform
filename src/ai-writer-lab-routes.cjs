@@ -220,10 +220,11 @@ function fetchOne(id){var b=base();if(!b.question){$('st_'+id).textContent='Vul 
 document.addEventListener('click',function(e){var b=e.target.closest('button.fetch');if(b)fetchOne(b.dataset.id)});
 $('fetchAll').onclick=function(){var ids=systems.filter(function(s){return s.automatic}).map(function(s){return s.id});$('fetchAllStatus').textContent=ids.length?'Bezig…':'Geen systeem met een API-sleutel.';
  Promise.all(ids.map(fetchOne)).then(function(){if(ids.length)$('fetchAllStatus').textContent='Klaar'})};
-$('analyse').onclick=function(){var b=base(),answers={};systems.forEach(function(s){answers[s.id]=$('a_'+s.id).value});
+var reArmed=null;$('analyse').onclick=function(){if((saved.pool||[]).length&&!reArmed){$('analyseStatus').textContent='Opnieuw analyseren begint opnieuw: je geschreven punten passen niet bij nieuwe punten. Klik nogmaals om door te gaan.';reArmed=setTimeout(function(){reArmed=null;$('analyseStatus').textContent=''},6000);return}clearTimeout(reArmed);reArmed=null;var b=base(),answers={};systems.forEach(function(s){answers[s.id]=$('a_'+s.id).value});
  if(!b.question){$('analyseStatus').textContent='Vul eerst de vraag in.';return}$('analyseStatus').textContent='Bezig: punten uit de antwoorden halen…';
  post('/analyse',Object.assign(b,{answers:answers,officialOnly:$('officialOnly').checked})).then(function(v){if(!v.success){$('analyseStatus').textContent=v.error||'Mislukt';return}
-  saved.analysis=v;save();showAnalysis(v)})};
+  // A new analysis is a new start: answers written for the old points do not fit the new ones (owner 2026-12-25).
+  saved.analysis=v;saved.pool=[];saved.result=null;saved.written=null;saved.checked=null;['writeResult','checkResult'].forEach(function(id){$(id).innerHTML=''});$('repairBox').hidden=true;save();showAnalysis(v)})};
 function showAnalysis(v){
   state.points=v.points;state.checked=v.checked;$('analysis').hidden=false;$('analyseStatus').textContent=v.points.length+' punten uit '+v.checked+' antwoorden.';
   $('report').innerHTML='<strong>Antwoorden:</strong> '+v.report.map(function(r){return esc(r.label)+': '+(r.status==='OK'?'<span class="ok">ok</span> · '+r.words+' woorden · '+r.sources+' bronnen':r.status==='EMPTY'?'leeg':'<span class="bad">geen antwoord</span> '+esc(r.reason||''))}).join(' · ')+
