@@ -122,7 +122,7 @@ const COUNTRIES = [['NL', 'Nederland'], ['BE', 'België'], ['US', 'Verenigde Sta
 function page(signedIn) {
   if (!signedIn) return '<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>AI-schrijflab</title></head><body style="font-family:system-ui;padding:40px"><h1>AI-schrijflab</h1><p>Log eerst in op <a href="/owner">/owner</a>.</p></body></html>';
   return `<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>AI-schrijflab</title>
-<style>@keyframes csPulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.6)}50%{box-shadow:0 0 0 8px rgba(239,68,68,0)}}@keyframes csSpin{to{transform:rotate(360deg)}}#actionBar button{transition:transform .15s,opacity .15s}#actionBar button:hover:not(:disabled){transform:translateY(-1px)}#actionBar button:active:not(:disabled){transform:scale(.97)}#actionBar button.next{animation:csPulse 1.6s ease-in-out infinite}#actionBar button:not(.next):not(.busy){opacity:.75}#actionBar button.busy{opacity:1}#actionBar button.busy::before{content:'';display:inline-block;width:.8em;height:.8em;margin-right:.4em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-1px;animation:csSpin .8s linear infinite}#actionBar button.ready{background:#16a34a}#actionBar{position:sticky;bottom:0;z-index:5;display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 12px;margin-top:16px;background:#0b1220;border-top:1px solid #2a3550;box-shadow:0 -6px 16px rgba(0,0,0,.35)}#actionBar[hidden]{display:none}body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0}main{max-width:1100px;margin:0 auto;padding:24px}h1{margin:0 0 4px}h2{margin:28px 0 8px;font-size:20px}
+<style>#guide{display:flex;gap:6px;flex-wrap:wrap;list-style:none;padding:0;margin:12px 0}#guide li{flex:1 1 120px;padding:8px 10px;border-radius:8px;background:#111a2e;border:1px solid #2a3550;font-size:13px;color:#94a3b8}#guide li b{display:block;color:#cbd5e1}#guide li.done{border-color:#166534;color:#86efac}#guide li.done b::before{content:'✓ '}#guide li.current{border-color:#ef4444;background:#1f1630;color:#fecaca;animation:csPulse 1.6s ease-in-out infinite}#barGuide{flex:1 1 100%;font-size:14px;color:#e2e8f0}#barGuide strong{color:#fca5a5}@keyframes csPulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.6)}50%{box-shadow:0 0 0 8px rgba(239,68,68,0)}}@keyframes csSpin{to{transform:rotate(360deg)}}#actionBar button{transition:transform .15s,opacity .15s}#actionBar button:hover:not(:disabled){transform:translateY(-1px)}#actionBar button:active:not(:disabled){transform:scale(.97)}#actionBar button.next{animation:csPulse 1.6s ease-in-out infinite}#actionBar button:not(.next):not(.busy){opacity:.75}#actionBar button.busy{opacity:1}#actionBar button.busy::before{content:'';display:inline-block;width:.8em;height:.8em;margin-right:.4em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-1px;animation:csSpin .8s linear infinite}#actionBar button.ready{background:#16a34a}#actionBar{position:sticky;bottom:0;z-index:5;display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 12px;margin-top:16px;background:#0b1220;border-top:1px solid #2a3550;box-shadow:0 -6px 16px rgba(0,0,0,.35)}#actionBar[hidden]{display:none}body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0}main{max-width:1100px;margin:0 auto;padding:24px}h1{margin:0 0 4px}h2{margin:28px 0 8px;font-size:20px}
 .card{background:#111c33;border:1px solid #23304d;border-radius:12px;padding:16px;margin:12px 0}.muted{color:#94a3b8}label{display:block;font-weight:600;margin:8px 0 4px}
 input,select,textarea{width:100%;box-sizing:border-box;background:#0b1326;color:#e2e8f0;border:1px solid #334155;border-radius:8px;padding:8px;font:inherit}textarea{min-height:130px}
 button{background:#ef4444;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:700;cursor:pointer;margin:6px 6px 0 0}button.ghost{background:#1e293b;border:1px solid #475569}button:disabled{opacity:.5;cursor:default}
@@ -130,6 +130,7 @@ button{background:#ef4444;color:#fff;border:0;border-radius:8px;padding:9px 14px
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1326;border:1px solid #334155;border-radius:8px;padding:12px;font-size:13px;max-height:520px;overflow:auto}
 .ok{color:#4ade80;font-weight:700}.bad{color:#f87171;font-weight:700}.row{display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px}small{color:#94a3b8}a{color:#93c5fd}</style></head>
 <body><main><h1>AI-schrijflab</h1><p class="muted">Alleen voor de eigenaar. Niets wordt op de server opgeslagen en niets gaat naar een klantbrief. Eén prompt voor automatisch en extern, één controle per zin.</p>
+<ol id="guide"><li data-go="q"><b>1. Vraag</b>De vraag van je lezer</li><li data-go="fetchAll"><b>2. AI-systemen</b>Antwoorden ophalen of plakken</li><li data-go="analyse"><b>3. Analyse</b>Wat de systemen zeggen</li><li data-go="write"><b>4. Schrijven</b>Gemini of je externe AI</li><li data-go="repairBox"><b>5. Herstellen</b>Alleen de open punten</li><li data-go="analysis"><b>6. Klaar</b>Kopieer de sectie</li></ol>
 <p><button type="button" class="ghost" id="resetLab">Formulier leegmaken</button> <small class="muted">Je invoer, de antwoorden en de resultaten blijven in deze browser staan, ook na herladen.</small></p>
 <div class="card"><div class="row"><div><label for="q">Vraag (of je H1)</label><input id="q" placeholder="hoe optimaliseer ik voor AI Overviews"><p id="qHelp" hidden><small>Dit is geen vraag. AI-systemen beantwoorden vragen; maak er een van.</small> <button type="button" class="ghost" id="toQuestion">Maak er een vraag van</button> <small id="qStatus" role="status"></small></p><div id="qChoices"></div></div>
 <div><label for="lang">Taal</label><select id="lang"><option value="nl">Nederlands</option><option value="en">English</option><option value="es">Español</option></select></div>
@@ -150,7 +151,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1326;border:1px so
 <p><strong>Waarom het kan werken.</strong> Je schrijft voor de vraag die mensen echt stellen (daarom "Maak er een vraag van" bij een H1), in hun taal en eventueel hun land. Je dekt alle punten die de systemen samen belangrijk vinden, in één heldere sectie met een kop als vraag, korte direct bruikbare zinnen en een officiële bron waar die er is. Dat is precies het soort passage dat een AI-systeem letterlijk kan overnemen en citeren. Omdat elke zin te controleren is, staat er niets op je pagina wat een systeem als onjuist kan afwijzen.</p>
 <p><strong>Wat het niet belooft.</strong> Een citatie is nooit gegarandeerd: systemen veranderen hun antwoorden en bronnen. Meet daarom na publicatie opnieuw met dezelfde vraag en vergelijk.</p>
 <p class="muted"><small>Je invoer wordt in deze browser onthouden. "Formulier leegmaken" (bovenaan, twee keer klikken) wist alles.</small></p></details>
-<div id="actionBar" hidden><button type="button" id="barWrite">Schrijf automatisch</button><button type="button" id="barCheck">Controleer</button><button type="button" class="ghost" id="barCopyRepair" hidden>Kopieer herstelprompt</button><button type="button" id="barRepair" hidden title="Controleert het antwoord dat je externe AI op de herstelprompt gaf">Controleer herstel</button><button type="button" id="barCopyReady" class="ready" hidden>Kopieer sectie</button><small id="barStatus" class="muted" role="status"></small></div>
+<div id="actionBar"><div id="barGuide" role="status"></div><button type="button" class="ghost" id="barGo">Ga naar deze stap</button><button type="button" id="barWrite">Schrijf automatisch</button><button type="button" id="barCheck">Controleer</button><button type="button" class="ghost" id="barCopyRepair" hidden>Kopieer herstelprompt</button><button type="button" id="barRepair" hidden title="Controleert het antwoord dat je externe AI op de herstelprompt gaf">Controleer herstel</button><button type="button" id="barCopyReady" class="ready" hidden>Kopieer sectie</button><small id="barStatus" class="muted" role="status"></small></div>
 <script>
 var API='/api/owner/ai-writer',state={points:[],checked:0};
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -171,17 +172,17 @@ $('toQuestion').onclick=function(){var h=$('q').value.trim();$('qStatus').textCo
 document.addEventListener('click',function(e){var b=e.target.closest('button.qChoice');if(!b)return;$('q').value=b.textContent;if(b.dataset.lang)$('lang').value=b.dataset.lang;save();$('qChoices').innerHTML='';$('qStatus').textContent='';qCheck();researchPrompt()});
 var systems=[],KEY='cs-ai-writer-lab-v1',saved={};
 try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){saved={}}
-function save(){var d={fields:{},answers:{},analysis:saved.analysis||null,written:saved.written||null,checked:saved.checked||null,pool:saved.pool||[]};['q','lang','country','writer','external'].forEach(function(id){d.fields[id]=$(id).value});d.fields.officialOnly=$('officialOnly').checked;
+function save(){var d={fields:{},answers:{},analysis:saved.analysis||null,written:saved.written||null,checked:saved.checked||null,pool:saved.pool||[],result:saved.result||null};['q','lang','country','writer','external'].forEach(function(id){d.fields[id]=$(id).value});d.fields.officialOnly=$('officialOnly').checked;
  systems.forEach(function(s){var t=$('a_'+s.id);if(t)d.answers[s.id]=t.value});saved=d;try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}}
 (function(){var f=saved.fields||{};['q','lang','country','writer','external'].forEach(function(id){if(f[id]!=null&&f[id]!==''){var el=$(id);
  if(el.tagName!=='SELECT'||el.querySelector('option[value="'+String(f[id]).replace(/"/g,'')+'"]'))el.value=f[id]}});if(f.officialOnly===false)$('officialOnly').checked=false;qCheck();if(f.q)researchPrompt()})();
 document.addEventListener('input',function(e){if(e.target.closest('input,textarea'))save()});
 document.addEventListener('change',function(e){if(e.target.closest('select,input,textarea'))save()});
 var resetArmed=null;$('resetLab').onclick=function(){var b=$('resetLab');if(!resetArmed){b.textContent='Zeker? Klik nogmaals';resetArmed=setTimeout(function(){resetArmed=null;b.textContent='Formulier leegmaken'},4000);return}
- clearTimeout(resetArmed);resetArmed=null;b.textContent='Formulier leegmaken';try{localStorage.removeItem(KEY)}catch(e){}saved={pool:[]};
+ clearTimeout(resetArmed);resetArmed=null;b.textContent='Formulier leegmaken';try{localStorage.removeItem(KEY)}catch(e){}saved={pool:[],result:null};
  ['q','external'].forEach(function(id){$(id).value=''});$('lang').value='nl';$('country').value='';$('officialOnly').checked=true;$('writer').selectedIndex=0;
  systems.forEach(function(s){$('a_'+s.id).value='';$('st_'+s.id).textContent=''});state={points:[],checked:0};
- $('analysis').hidden=true;$('points').querySelector('tbody').innerHTML='';$('report').innerHTML='';$('prompt').textContent='';['writeResult','checkResult'].forEach(function(id){$(id).innerHTML=''});$('repairBox').hidden=true;$('actionBar').hidden=true;$('barRepair').hidden=true;$('barCopyRepair').hidden=true;
+ $('analysis').hidden=true;$('points').querySelector('tbody').innerHTML='';$('report').innerHTML='';$('prompt').textContent='';['writeResult','checkResult'].forEach(function(id){$(id).innerHTML=''});$('repairBox').hidden=true;$('barRepair').hidden=true;$('barCopyRepair').hidden=true;
  ['qChoices','qStatus','analyseStatus','fetchAllStatus'].forEach(function(id){var el=$(id);if(el)el[id==='qChoices'?'innerHTML':'textContent']=''});qCheck();$('researchPrompt').textContent='Vul eerst de vraag in.';barState()};
 fetch(API+'/engines',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){systems=d.systems||[];
  $('systems').innerHTML=systems.map(function(s){return '<div class="card"><label for="a_'+s.id+'">'+esc(s.label)+'</label><textarea id="a_'+s.id+'" data-system="'+s.id+'"></textarea>'+
@@ -199,7 +200,6 @@ $('analyse').onclick=function(){var b=base(),answers={};systems.forEach(function
  post('/analyse',Object.assign(b,{answers:answers,officialOnly:$('officialOnly').checked})).then(function(v){if(!v.success){$('analyseStatus').textContent=v.error||'Mislukt';return}
   saved.analysis=v;save();showAnalysis(v)})};
 function showAnalysis(v){
-  $('actionBar').hidden=false;
   state.points=v.points;state.checked=v.checked;$('analysis').hidden=false;$('analyseStatus').textContent=v.points.length+' punten uit '+v.checked+' antwoorden.';
   $('report').innerHTML='<strong>Antwoorden:</strong> '+v.report.map(function(r){return esc(r.label)+': '+(r.status==='OK'?'<span class="ok">ok</span> · '+r.words+' woorden · '+r.sources+' bronnen':r.status==='EMPTY'?'leeg':'<span class="bad">geen antwoord</span> '+esc(r.reason||''))}).join(' · ')+
    (v.ranking&&v.ranking.length?'<br><small>Rankt in Google (nooit een link, tenzij officieel): '+esc(v.ranking.slice(0,10).join(', '))+'</small>':'');
@@ -251,6 +251,29 @@ $('barCopyReady').onclick=function(){var r=saved.result;if(!r||!r.markdown)retur
 $('repairText').addEventListener('input',barState);
 $('barCheck').onclick=function(){if(!$('external').value.trim()){$('external').focus();$('barStatus').textContent='Plak eerst het antwoord van de externe AI.';return}$('barStatus').textContent='';$('check').click()};
 $('barRepair').onclick=function(){if(!$('repairText').value.trim()){$('repairText').focus();$('barStatus').textContent='Plak eerst het antwoord op de herstelprompt.';return}$('barStatus').textContent='';$('checkRepair').click()};
+// Step by step (owner 2026-12-25: "voor iemand die dit niet kent, stap voor stap begeleiding"): where you are, what to
+// do now, and a button that goes there.
+var GUIDE=[
+ ['q','Vul de vraag in die je lezer in Google typt. Heb je alleen je H1? Vul die in en klik "Maak er een vraag van".'],
+ ['fetchAll','Klik "Alles ophalen", of kopieer de prompt hierboven en plak de antwoorden van minstens 2 AI-systemen in de vakken.'],
+ ['analyse','Klik "Analyseer antwoorden". Je ziet dan welke punten de AI-systemen noemen en welke pagina\\'s ze als bron gebruiken.'],
+ ['write','Klik "Schrijf automatisch". Of kopieer de prompt naar je externe AI, plak het antwoord bij "Antwoord van de externe AI" en klik "Controleer".'],
+ ['repairBox','Nog niet klaar. Klik "Schrijf open punten (Gemini)", of kopieer de herstelprompt naar je externe AI en controleer het antwoord. Herhaal tot er "Klaar" staat.'],
+ ['analysis','Klaar om te publiceren. Klik "Kopieer sectie" en plak de sectie op je pagina. Meet na publicatie opnieuw met dezelfde vraag.']];
+function guideStep(){var r=saved.result,ans=systems.filter(function(x){var t=$('a_'+x.id);return t&&t.value.trim().length>20}).length;
+ if($('q').value.trim().length<8)return 1;if(!saved.analysis&&ans<2)return 2;if(!saved.analysis)return 3;
+ if(!(r&&r.success))return 4;return r.ready?6:5}
+function guide(){var n=guideStep(),lis=document.querySelectorAll('#guide li');
+ lis.forEach(function(li,i){li.classList.toggle('done',i+1<n);li.classList.toggle('current',i+1===n)});
+ var extra=n===5&&saved.result&&(saved.result.core_missing||[]).length?' Kernpunten nog open: '+saved.result.core_missing.join(', ')+'.':'';
+ $('barGuide').innerHTML='<strong>Stap '+n+' van 6</strong> · '+esc(GUIDE[n-1][1]+extra);
+ var act=!!saved.analysis;['barWrite','barCheck'].forEach(function(id){$(id).hidden=!act});$('barGo').dataset.go=GUIDE[n-1][0]}
+function goTo(id){var el=$(id);if(!el||el.hidden){el=$('analysis').hidden?$('q'):$('analysis')}el.scrollIntoView({behavior:'smooth',block:'center'});if(el.focus&&/^(INPUT|TEXTAREA|BUTTON)$/.test(el.tagName))el.focus({preventScroll:true})}
+$('barGo').onclick=function(){goTo(this.dataset.go)};
+document.querySelectorAll('#guide li').forEach(function(li){li.style.cursor='pointer';li.onclick=function(){goTo(li.dataset.go)}});
+document.addEventListener('input',guide);document.addEventListener('change',guide);
+var _barState=barState;barState=function(){_barState();guide()};
+setTimeout(guide,0);
 </script></main></body></html>`;
 }
 
