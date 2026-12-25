@@ -251,6 +251,7 @@ function itemCheck(d, { pages, points, question }) {
   d = Object.assign({}, d, { sentences: d.sentences.map(x => Object.assign({}, x, { evidence: tidy(x.evidence) })) });
   if (p) d = sourceOfQuote(d, p, pages, points);
   const src = (d.sentences[0] || {}).source_url || u;
+  if (!src) return { d, kept: false, reasons: ['no_source'] };
   if (p && !listedFor(p, src) && !listedAny(points, src)) return { d, kept: false, reasons: ['not_a_listed_page'] };
   d = cutQuote(d, pages);
   const reasons = [];
@@ -295,7 +296,7 @@ function repairPrompt({ question, language, points, checked, result, pages = nul
   const subset = arr(points).filter(p => !kept.has(p.id) && arr(p.links).length);
   if (!subset.length) return '';
   const repair = Object.fromEntries(subset.map(p => { const i = items.find(x => x.id === p.id);
-    return [p.id, i ? 'REJECTED BEFORE: ' + JSON.stringify(i.heading) + ' — ' + (arr(i.reasons).map(r => FIX[r] || r).join('; ') || 'it did not pass the check')
+    return [p.id, i ? 'REJECTED BEFORE: ' + JSON.stringify(i.heading) + ' — ' + (arr(i.reasons).map(r => r === 'no_source' ? 'the item has no ' + SOURCE[langOf(language)] + ' line; end every item with ' + SOURCE[langOf(language)] + ': [site](full URL)' : FIX[r] || r).join('; ') || 'it did not pass the check')
       : 'NOT WRITTEN BEFORE: read the listed pages again; write NOT CONFIRMED only when none of them states the point']; }));
   return writePrompt({ question, language, points: subset, checked, pages, repair });
 }
