@@ -58,7 +58,7 @@ function pointsPrompt(question, language, observations) {
   const blocks = observations.map(o => '### ' + o.engine + '\n' + clean(o.answer_excerpt, 6000)).join('\n\n');
   return ['List the points that these AI answers give to the question ' + JSON.stringify(question) + '. Write each point in ' + LANGS[langOf(language)] + '.',
     'Return JSON only: {"points":[{"point":"one point, max 120 characters","sources":[{"engine":"google|chatgpt|perplexity|claude|copilot","excerpt":"exact passage from that answer, 15-220 characters, copied character for character"}]}]}',
-    'Rules: up to ' + MAX_POINTS + ' points, the point given by the most answers first. One source per answer that gives the point. Copy every excerpt exactly. Only points the answers below give; never what you expect a system to say.',
+    'Rules: up to ' + MAX_POINTS + ' points, the point given by the most answers first. Each point is a distinct topic: when two points say the same in other words, make them one point with the sources of both. One source per answer that gives the point. Copy every excerpt exactly. Only points the answers below give; never what you expect a system to say.',
     '', blocks].join('\n');
 }
 function pointsOf(proposed, observations, rankingHosts = [], { officialOnly = false } = {}) {
@@ -70,7 +70,16 @@ function pointsOf(proposed, observations, rankingHosts = [], { officialOnly = fa
   // Official only (default in the lab, owner 2026-12-25): an agency that does not rank in the top 10 for this exact
   // question is still a competitor (consultoresia.com for a Spanish GEO question).
   const allowed = u => { const h = hostOf(u); return h && (isOfficial(u) || (!officialOnly && ![...ranking].some(r => h === r || h.endsWith('.' + r)))); };
-  return m.points.slice(0, MAX_POINTS).map((p, i) => {
+  // Points that say the same are one point (owner 2026-12-25: two points both about Search Console).
+  const merged = [];
+  for (const p of m.points) {
+    const w = words(p.point), same = merged.find(q => { const x = words(q.point); let n = 0; for (const t of w) if (x.has(t)) n++; return Math.min(w.size, x.size) >= 2 && n / Math.min(w.size, x.size) >= 0.6; });
+    if (!same) { merged.push(Object.assign({}, p, { engines: [...p.engines], sources: [...p.sources] })); continue; }
+    for (const e of p.engines) if (!same.engines.includes(e)) same.engines.push(e);
+    for (const x of p.sources) if (!same.sources.some(y => y.engine === x.engine)) same.sources.push(x);
+  }
+  merged.sort((a, b) => b.engines.length - a.engines.length);
+  return merged.slice(0, MAX_POINTS).map((p, i) => {
     const count = new Map();
     for (const e of p.engines) for (const u of urlsOf(e)) if (allowed(u)) count.set(u, (count.get(u) || 0) + 1);
     const links = [...count].sort((a, b) => b[1] - a[1]).slice(0, LINKS_PER_POINT).map(([url]) => url);
@@ -96,19 +105,21 @@ function writePrompt({ question, language, points, checked, pages = null, repair
     '',
     'WHAT YOU GET',
     '- ' + arr(points).length + ' points from the answers of ' + checked + ' AI systems. Per point: how many systems give it, what each system said, and the pages you may use as source.',
+    '- The AI answers are research input, not evidence: agreement between systems does not make a claim true.',
     ...how,
     '',
     'RULES (follow every rule; when you cannot meet a rule for a point, write NOT CONFIRMED for that point)',
     '1. Write one item per point, in the order and with the numbers given. Do not add, merge or skip points.',
-    '2. Combine what the AI systems say: write what they agree on. A detail that only one system gives goes in only when a listed page states it.',
+    '2. Keep the central recommendation the AI systems share when a listed page supports it. When the page supports the recommendation but not every detail, leave the unsupported details out and write the item: never NOT CONFIRMED because of a secondary detail. Never reject a point only because the page uses other words or another grammatical form.',
     '3. Every fact must be on the page you give as ' + src + ': no number, price, name, date, percentage or claim that is not on that page.',
-    '4. Use only the pages listed for that point. Never another page, never a page you found yourself.',
+    '4. Use only the pages listed for that point, never a page you found yourself. Per item one page: the one with the strongest evidence; every claim in heading and text is on that same page. Do not add recommendations that are on the page but not in the point.',
     '5. Heading: 3 to 8 words, starts with a verb, says what to do. Build it from words that are on the ' + src.toLowerCase() + ' page; promise nothing the item does not say. Use the imperative: in Spanish the tú form ("Crea", "Mide", not "Crear"), in Dutch the stem ("Maak", not "Maken").',
     '6. Text: 2 or 3 sentences in your own words. The first sentence states the point itself. Never copy a sentence from a page or from an AI answer. No filler words (asimismo, además, cabe destacar, bovendien, daarnaast, furthermore).',
-    '7. Passage: copy 8 to 40 words exactly as they stand on the ' + src.toLowerCase() + ' page, in the language of that page. Do not translate it, do not shorten words. It proves the item.',
+    '7. Passage: copy one continuous passage of 8 to 25 words exactly as it stands on the ' + src.toLowerCase() + ' page, in the language of that page. Do not translate, combine fragments or insert ellipses. It proves the item.',
     '8. ' + src + ': one page from the list of that point, as [site](full URL).',
-    '9. When no listed page states the point: write only the number and NOT CONFIRMED for that item.',
+    '9. NOT CONFIRMED only when you read every listed page and none supports the point. When you could not open a listed page and no page you could read supports it, write SOURCE UNAVAILABLE. Never invent a passage or claim to have read a page you could not open.',
     '10. Answer with the section in the format below and then the CHECK block. Nothing before it, nothing after it, no explanation.',
+    '11. Before you answer, check every item: number kept; heading of 3 to 8 words starting with the imperative; 2 or 3 sentences; every claim on the source page; passage exact and continuous; source from the list; the earlier reason fixed. Fix an item before you reject it.',
     '',
     'FORMAT (copy it exactly; replace each part between < and >)',
     '## <the question as a searcher asks it>',
@@ -120,6 +131,8 @@ function writePrompt({ question, language, points, checked, pages = null, repair
     src + ': [<site>](<full URL>)',
     '',
     '2. NOT CONFIRMED',
+    '',
+    '3. SOURCE UNAVAILABLE',
     '',
     'CHECK',
     '1. Confirmed by <site>',
@@ -144,10 +157,12 @@ function parseWritten(text) {
   const h2 = clean((/^\s*##\s+(.+)$/m.exec(body) || [])[1], 200);
   const starts = [...body.matchAll(/^\s*(\d{1,2})\.\s+(.*)$/gm)];
   const intro = clean(body.slice(body.indexOf(h2) + h2.length, starts.length ? starts[0].index : undefined).replace(/^#+.*$/m, ''), 500);
-  const items = [], missing = [];
+  const items = [], missing = [], unavailable = [];
   starts.forEach((m, i) => {
     const id = Number(m[1]), first = m[2].trim();
     const block = body.slice(m.index + m[0].length, i + 1 < starts.length ? starts[i + 1].index : undefined);
+    // SOURCE UNAVAILABLE: a listed page could not be opened; not the same as no page stating it (owner 2026-12-25).
+    if (/^(SOURCE UNAVAILABLE|FUENTE NO DISPONIBLE|BRON NIET BESCHIKBAAR)\b/i.test(first)) { unavailable.push(id); return; }
     if (/^NOT CONFIRMED\b/i.test(first) || /NIET BEVESTIGD|NO CONFIRMADO/i.test(first)) { missing.push(id); return; }
     const heading = clean(first.replace(/^\*\*|\*\*$/g, ''), 200);
     const lines = block.split('\n').map(x => x.trim()).filter(Boolean);
@@ -159,7 +174,7 @@ function parseWritten(text) {
       .map(s => ({ text: s, source_url: url, evidence: passage }));
     items.push({ point_id: id, heading, sentences });
   });
-  return { h2, intro, items, missing };
+  return { h2, intro, items, missing, unavailable };
 }
 
 // Word overlap of an item with a point: words many points share say little; a long point does not win by its length.
@@ -219,13 +234,13 @@ function judgePrompt({ points, result, language }) {
   // The judge sees the item's sentences (numbered) and its Passage (owner 2026-12-25: it saw only the heading).
   const lines = kept.map(i => { const p = arr(points).find(x => x.id === i.id) || {}, s = sec.find(x => x.heading === i.heading) || {};
     const texts = arr(i.texts).length ? i.texts : String(s.text || '').split(/(?<=[.!?])\s+/).filter(Boolean);
-    return i.id + '. POINT: ' + clean(p.point, 200) + '\n   ITEM: ' + clean(i.heading, 120) + ' — ' + texts.map((t, k) => '(' + (k + 1) + ') ' + clean(t, 300)).join(' ')
+    return i.id + '. POINT: ' + clean(p.point, 200) + '\n   ITEM: (H) ' + clean(i.heading, 120) + ' — ' + texts.map((t, k) => '(' + (k + 1) + ') ' + clean(t, 300)).join(' ')
       + (i.passage ? '\n   PASSAGE: ' + JSON.stringify(clean(i.passage, 400)) : ''); });
   const all = arr(points).map(p => 'P' + p.id + ': ' + clean(p.point, 160));
   return ['For each numbered pair: is the ITEM about its POINT, or about something else? Judge the topic only, not the quality.',
     'An item is about its point when it explains, gives the action or covers part of that point. Answer about_point false only when the item is mainly about ANOTHER point of the list below, and name that point in better_point.',
     'When an ITEM says the same as another ITEM in this list (only other words), give that other number in same_as.',
-    'Also list in unsupported the numbers of sentences that claim more than the PASSAGE says (a broader claim, another effect, all search engines instead of Google, a result or a promise). A plain explanation of the passage in other words is supported.',
+    'Also list in unsupported the numbers of sentences (and "H" for the heading) that claim more than the PASSAGE says, or the opposite of it (a broader claim, another effect, all search engines instead of Google, a result or a promise). A plain explanation of the passage in other words is supported.',
     'Return JSON only: {"answers":[{"id":1,"about_point":true,"unsupported":[]},{"id":2,"about_point":false,"better_point":5,"unsupported":[3]},{"id":3,"about_point":true,"same_as":1}]} with one answer per number.',
     '', 'ALL POINTS', ...all, '', 'PAIRS', ...lines].join('\n');
 }
@@ -240,7 +255,7 @@ function judgeAll(text, ids = null) {
   const off = judgeOf(text, ids), drop = {}, same = {};
   try { const m = String(text || '').match(/\{[\s\S]*\}/); const j = JSON.parse(m ? m[0] : 'x');
     for (const a of arr(j.answers)) { if (!a || !Number.isInteger(Number(a.id))) continue; const id = Number(a.id);
-      const n = arr(a.unsupported).map(Number).filter(x => Number.isInteger(x) && x > 0); if (n.length) drop[id] = n;
+      const n = arr(a.unsupported).map(x => /^h$/i.test(String(x)) ? 0 : Number(x)).filter(x => Number.isInteger(x) && x >= 0); if (n.length) drop[id] = n;
       const sa = Number(a.same_as); if (Number.isInteger(sa) && sa !== id && (!ids || ids.includes(sa))) same[id] = sa; } } catch (e) { /* none */ }
   return { off, drop, same };
 }
@@ -282,6 +297,7 @@ const FIX = {
   quote: 'the Passage is not word for word on the page; copy 8 to 40 words exactly as they stand on that page, never from an AI answer',
   quote_length: 'the Passage is too short or too long; copy 8 to 40 words (one or two sentences, not a paragraph) exactly as they stand on the page',
   page: 'the page could not be read; use another page listed for this point',
+  heading_overclaim: 'the heading says more than the page, or the opposite of it; build the heading from what the page says',
   off_point: 'the item is about another point; write about this point itself, or NOT CONFIRMED when no listed page states it',
   not_a_listed_page: 'the page is not listed for this point; use only a page listed for this point',
   heading_support: 'the heading promises something the item and its page do not say; build the heading from words on the page',
@@ -337,6 +353,7 @@ function itemCheck(d, { pages, points, question, judged }) {
   const jv = judged && judged[d.point_id + '|' + d.heading];
   if (jv === false) return { d, kept: false, reasons: ['off_point'] };
   // Sentences the judge found to say more than the source go; too little left (or the first one) and the item goes.
+  if (jv && arr(jv.drop).includes(0)) return { d, kept: false, reasons: ['heading_overclaim'] };
   if (jv && arr(jv.drop).length) { const keep = d.sentences.filter((x, k) => !jv.drop.includes(k + 1));
     if (jv.drop.includes(1) || keep.length < 2) return { d, kept: false, reasons: ['overclaim'] };
     d = Object.assign({}, d, { sentences: keep }); }
@@ -396,6 +413,18 @@ function check(drafts, { pages, points, question, language, checked = 0, judged 
   const most = Math.max(...arr(points).map(p => Number(p.count) || 0), 0);
   const n = Number(checked) || most;
   const core = arr(points).filter(p => (Number(p.count) || 0) >= 2 && (Number(p.count) || 0) * 2 >= n).map(p => p.id);
+  // A point that says the same as an approved point is covered by it (owner 2026-12-25: point 3 'Monitoriza la
+  // visibilidad en Search Console' next to approved point 2 about the same).
+  const topicW = new Map(arr(points).map(p => [p.id, words(p.point)]));
+  const samePoint = (a, b) => { const x = topicW.get(a) || new Set(), y = topicW.get(b) || new Set(); let n = 0; for (const w of x) if (y.has(w)) n++; return Math.min(x.size, y.size) >= 2 && n / Math.min(x.size, y.size) >= 0.6; };
+  for (const p of arr(points)) {
+    if (items.some(i => i.id === p.id && (i.kept || i.covered_by))) continue;
+    const by = items.find(i => i.kept && i.id !== p.id && samePoint(p.id, i.id));
+    if (!by) continue;
+    const it = items.find(i => i.id === p.id);
+    if (it) Object.assign(it, { covered_by: by.id, reasons: ['duplicate'] }); else items.push({ id: p.id, by: '', heading: '', kept: false, covered_by: by.id, reasons: ['duplicate'], source: '', read: true });
+  }
+  items.sort((a, b) => a.id - b.id);
   const kept = items.filter(i => i.kept || i.covered_by).map(i => i.id);
   // A core point both kinds of writer tried, still without an approved item: no official page states it. It does not block
   // "Klaar"; write it from own experience without a source link (owner 2026-12-25).
@@ -413,7 +442,7 @@ function check(drafts, { pages, points, question, language, checked = 0, judged 
 function repairPrompt({ question, language, points, checked, result, pages = null }) {
   // Every point not approved yet: rejected (with the reason) or not written at all (NOT CONFIRMED, skipped), when it has a
   // listed page (owner 2026-12-25: "afgekeurde punten van allemaal").
-  const items = arr(result && result.items), kept = new Set(items.filter(i => i.kept).map(i => i.id));
+  const items = arr(result && result.items), kept = new Set(items.filter(i => i.kept || i.covered_by).map(i => i.id));
   const subset = arr(points).filter(p => !kept.has(p.id) && arr(p.links).length);
   if (!subset.length) return '';
   const repair = Object.fromEntries(subset.map(p => { const i = items.find(x => x.id === p.id);

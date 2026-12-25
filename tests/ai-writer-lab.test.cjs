@@ -51,7 +51,7 @@ test('one prompt: automatic and external have the same rules, format and example
   assert.match(ext, /Bron: \[<site>\]\(<full URL>\)/);
   assert.match(ext, /1\. Beantwoord de vraag direct bovenaan — given by 3 of 5 AI systems/);
   assert.match(ext, /2\. Gebruik llms\.txt — given by 1 of 5[\s\S]*Pages you may use: none \(write NOT CONFIRMED for this point\)/);
-  for (const rule of [/1\. Write one item per point/, /3\. Every fact must be on the page/, /5\. Heading: 3 to 8 words, starts with a verb/, /7\. Passage: copy 8 to 40 words exactly/, /9\. When no listed page states the point/, /10\. Answer with the section in the format below/])
+  for (const rule of [/1\. Write one item per point/, /3\. Every fact must be on the page/, /5\. Heading: 3 to 8 words, starts with a verb/, /7\. Passage: copy one continuous passage of 8 to 25 words exactly/, /9\. NOT CONFIRMED only when you read every listed page/, /10\. Answer with the section in the format below/])
     assert.match(ext, rule);
   assert.match(ext, /EXAMPLE OF ONE ITEM/);
 });
@@ -198,7 +198,7 @@ test('realign: the content decides the point, not where the cited page happens t
 // After the check only the rejected items go back, with the reason in words; what was approved stays.
 test('repair: only the rejected points go back with their reason; an approved item is never replaced', () => {
   const P = [{ id: 1, point: 'Zorg dat de pagina geïndexeerd is', count: 2, systems: ['ChatGPT Search', 'Perplexity'], said: [], links: [GOOGLE] },
-    { id: 2, point: 'Zorg dat de pagina geïndexeerd is en een fragment toont', count: 2, systems: ['ChatGPT Search', 'Perplexity'], said: [], links: [GOOGLE] }];
+    { id: 2, point: 'Toon een tekstfragment in de zoekresultaten', count: 2, systems: ['ChatGPT Search', 'Perplexity'], said: [], links: [GOOGLE] }];
   const item = (n, passage) => [n + '. **Zorg dat Google je pagina kan indexeren**',
     VARIANT[n] || 'Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen.',
     'Passage: "' + passage + '"', 'Bron: [developers.google.com](' + GOOGLE + ')'].join('\n');
@@ -230,7 +230,7 @@ test('repair: only the rejected points go back with their reason; an approved it
 // The language version of a listed page (?hl=es) is the same page. A point left NOT CONFIRMED can be tried again.
 test('one pool: approved items of every writer stay, the language version of a listed page counts, skipped points go back', () => {
   const P = [{ id: 1, point: 'Zorg dat de pagina geïndexeerd is', count: 3, systems: ['ChatGPT Search'], said: [], links: [GOOGLE] },
-    { id: 2, point: 'Zorg dat de pagina geïndexeerd is en een fragment toont', count: 3, systems: ['ChatGPT Search'], said: [], links: [GOOGLE] },
+    { id: 2, point: 'Toon een tekstfragment in de zoekresultaten', count: 3, systems: ['ChatGPT Search'], said: [], links: [GOOGLE] },
     { id: 3, point: 'Voeg afbeeldingen en video toe', count: 1, systems: ['Claude'], said: [], links: [GOOGLE] }];
   const item = (n, url, passage) => [n + '. **Zorg dat Google je pagina kan indexeren**',
     'Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen.',
@@ -359,7 +359,7 @@ test('the check names the answers that supplied an approved item; a judged item 
   const r = L.check(drafts, ctx);
   assert.deepEqual(r.used, [1]);
   const judge = L.judgePrompt({ points: P, result: r, language: 'nl' });
-  assert.match(judge, /^1\. POINT: Zorg dat de pagina geïndexeerd is\n   ITEM: Zorg dat Google je pagina kan indexeren — /m);
+  assert.match(judge, /^1\. POINT: Zorg dat de pagina geïndexeerd is\n   ITEM: \(H\) Zorg dat Google je pagina kan indexeren — /m);
   assert.deepEqual(L.judgeOf('{"answers":[{"id":1,"about_point":false,"better_point":2}]}'), [1], 'off only when another point is named');
   assert.deepEqual(L.judgeOf('nonsense'), []);
   const off = L.check(drafts, Object.assign({}, ctx, { judged: L.judgedKeys(r, [1]) }));
@@ -408,9 +408,10 @@ test('the judge must name another point; no_official only for a source problem',
   assert.deepEqual(L.judgeOf('{"answers":[{"id":2,"about_point":false,"better_point":1}]}', [1, 2, 3]), [2]);
   assert.deepEqual(L.judgeOf('{"answers":[{"id":2,"about_point":false,"better_point":9}]}', [1, 2, 3]), [], 'a point that does not exist');
   assert.match(L.judgePrompt({ points: [{ id: 1, point: 'x' }], result: { items: [{ id: 1, kept: true, heading: 'h' }], section: { items: [] } }, language: 'es' }), /better_point/);
-  const P = [1, 2, 3].map(id => ({ id, point: 'Zorg dat de pagina geïndexeerd is ' + id, count: 5, systems: [], said: [], links: [GOOGLE] }));
+  const NAMES = { 1: 'Zorg dat de pagina geïndexeerd is', 2: 'Toon een tekstfragment in de zoekresultaten', 3: 'Voldoe aan de technische eisen van Google' };
+  const P = [1, 2, 3].map(id => ({ id, point: NAMES[id], count: 5, systems: [], said: [], links: [GOOGLE] }));
   const item = n => [n + '. **Zorg dat Google je pagina kan indexeren**',
-    'Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen.',
+    VARIANT[n] || 'Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen.',
     'Passage: "a page must be indexed and eligible to be shown in Google Search with a snippet"', 'Bron: [g](' + GOOGLE + ')'].join('\n');
   const g = Object.assign(L.parseWritten(['## V?', 'Intro.', item(1), '', item(2), '', item(3)].join('\n')), { by: 'Gemini' });
   const e = Object.assign(L.parseWritten(item(3)), { by: 'Extern' });
@@ -476,7 +477,7 @@ test('green means good: style, duplicates, sentences that say more than the sour
 
   const one = L.check([L.parseWritten(['## V?', 'Intro.', item(1, ' Dit verbetert ook je ranking in alle zoekmachines.')].join('\n'))], { pages: ctx.pages, points: [P[0]], question: Q, language: 'nl', checked: 5 });
   const jp = L.judgePrompt({ points: [P[0]], result: one, language: 'nl' });
-  assert.match(jp, /ITEM: Zorg dat Google je pagina kan indexeren — \(1\) Een pagina verschijnt/);
+  assert.match(jp, /ITEM: \(H\) Zorg dat Google je pagina kan indexeren — \(1\) Een pagina verschijnt/);
   assert.match(jp, /PASSAGE: "a page must be indexed/);
   assert.match(jp, /unsupported/);
   const j = L.judgeAll('{"answers":[{"id":1,"about_point":true,"unsupported":[3]}]}', [1]);
@@ -492,4 +493,57 @@ test('green means good: style, duplicates, sentences that say more than the sour
   const fixed = L.check([L.parseWritten(['## V?', 'Intro.', item(1, ' Dit verbetert ook je ranking in alle zoekmachines.')].join('\n'))], { pages: ctx.pages, points: [P[0]], question: Q, language: 'nl', checked: 5, judged: L.judgedKeys(one, [], {}, j.drop) });
   assert.ok(fixed.items[0].kept);
   assert.doesNotMatch(fixed.markdown, /alle zoekmachines/);
+});
+
+// Owner 2026-12-25: 9 of 10, point 3 open; ChatGPT wrote NOT CONFIRMED twice "zonder iets te doen" and proposed a better
+// prompt. (1) A point that says the same as an approved point is covered by it. (2) SOURCE UNAVAILABLE (a page could not
+// be opened) is not "no official source". (3) The better parts of that prompt. (4) The judge also checks the heading.
+test('covered points, SOURCE UNAVAILABLE, prompt v2, the heading in the judge', () => {
+  const P = [{ id: 1, point: 'Zorg dat de pagina geïndexeerd is', count: 5, systems: [], said: [], links: [GOOGLE] },
+    { id: 2, point: 'Zorg dat de pagina geïndexeerd wordt', count: 5, systems: [], said: [], links: [GOOGLE] },
+    { id: 3, point: 'Voeg afbeeldingen en video toe', count: 1, systems: [], said: [], links: [GOOGLE] }];
+  const item = ['1. **Zorg dat Google je pagina kan indexeren**',
+    'Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen.',
+    'Passage: "a page must be indexed and eligible to be shown in Google Search with a snippet"', 'Bron: [g](' + GOOGLE + ')'].join('\n');
+  const ctx = { pages: [{ url: GOOGLE, text: PAGE }], points: P, question: Q, language: 'nl', checked: 5 };
+  const g = Object.assign(L.parseWritten(['## V?', 'Intro.', item, '', '2. NOT CONFIRMED'].join('\n')), { by: 'Gemini' });
+  const r = L.check([g], ctx);
+  assert.deepEqual(r.items.find(i => i.id === 2) && [r.items.find(i => i.id === 2).covered_by], [1], 'point 2 says the same as approved point 1');
+  assert.deepEqual(r.core_missing, []);
+  assert.equal(L.repairPrompt({ question: Q, language: 'nl', points: P, checked: 5, result: r }).includes('2. Zorg dat de pagina geïndexeerd wordt'), false, 'a covered point is not sent back');
+
+  const u = L.parseWritten(['1. SOURCE UNAVAILABLE', '', '3. NOT CONFIRMED'].join('\n'));
+  assert.deepEqual([u.unavailable, u.missing], [[1], [3]]);
+  const P4 = [P[0], { id: 4, point: 'Bouw merkautoriteit op', count: 5, systems: [], said: [], links: [GOOGLE] }];
+  const nc = L.check([Object.assign(L.parseWritten('## V?\nIntro.\n' + item + '\n\n4. NOT CONFIRMED'), { by: 'Gemini' }), Object.assign(L.parseWritten('4. SOURCE UNAVAILABLE'), { by: 'Extern' })], Object.assign({}, ctx, { points: P4 }));
+  assert.deepEqual([nc.no_official, nc.core_missing], [[], [4]], 'the external AI could not open the page: not tried');
+
+  const w = L.writePrompt({ question: Q, language: 'es', points: P, checked: 5 });
+  assert.match(w, /research input, not evidence/);
+  assert.match(w, /leave the unsupported details out/);
+  assert.match(w, /SOURCE UNAVAILABLE/);
+  assert.match(w, /8 to 25 words/);
+  assert.match(w, /other words or another grammatical form/);
+  assert.match(w, /Before you answer, check every item/);
+
+  const jp = L.judgePrompt({ points: [P[0]], result: L.check([g], Object.assign({}, ctx, { points: [P[0]] })), language: 'nl' });
+  assert.match(jp, /\(H\) Zorg dat Google je pagina kan indexeren/);
+  const j = L.judgeAll('{"answers":[{"id":1,"about_point":true,"unsupported":["H"]}]}', [1]);
+  assert.deepEqual(j.drop, { 1: [0] }, 'the heading is sentence 0');
+  const bad = L.check([g], Object.assign({}, ctx, { points: [P[0]], judged: L.judgedKeys(L.check([g], Object.assign({}, ctx, { points: [P[0]] })), [], {}, j.drop) }));
+  assert.deepEqual(bad.items.map(i => [i.kept, i.reasons]), [[false, ['heading_overclaim']]]);
+});
+
+// Owner 2026-12-25: "hoe kan het dat twee punten over hetzelfde gaan, dat moet het systeem toch oplossen". The analysis
+// asks for distinct points, and points that still say the same are merged (systems, excerpts and pages together).
+test('the analysis merges points that say the same', () => {
+  const { observations } = L.observationsOf(TEXTS, Q);
+  const proposed = { points: [
+    { point: 'Zorg dat de pagina geïndexeerd is', sources: [{ engine: 'google', excerpt: 'Zorg dat je pagina geïndexeerd is' }] },
+    { point: 'Zorg dat je pagina geïndexeerd wordt', sources: [{ engine: 'perplexity', excerpt: 'Je pagina moet geïndexeerd zijn.' }] }] };
+  const pts = L.pointsOf(proposed, observations, []);
+  assert.equal(pts.length, 1);
+  assert.equal(pts[0].count, 2);
+  assert.deepEqual(pts[0].said.map(s => s.system).sort(), ['Google AI Overviews / Gemini', 'Perplexity']);
+  assert.match(L.pointsPrompt(Q, 'nl', observations), /distinct topic/);
 });
