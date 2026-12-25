@@ -282,3 +282,13 @@ test('a long word-for-word quote is cut to its supporting sentences; any page of
   assert.equal(outside.items[0].kept, false);
   assert.deepEqual(outside.items[0].reasons, ['not_a_listed_page']);
 });
+
+// Owner 2026-12-25, live run: Gemini wrote point 2 without a Fuente line and the reason said not_a_listed_page. An item
+// without a source says so, and the repair prompt asks for the Fuente line.
+test('an item without a source line is rejected as no_source, and the repair asks for the Fuente line', () => {
+  const P = [{ id: 1, point: 'Zorg dat de pagina geïndexeerd is', count: 3, systems: [], said: [], links: [GOOGLE] }];
+  const d = L.parseWritten(['## V?', 'Intro.', '1. **Zorg dat Google je pagina kan indexeren**', 'Een pagina moet geïndexeerd zijn. Er zijn geen extra eisen.', 'Passage: "a page must be indexed and eligible to be shown in Google Search with a snippet"'].join('\n'));
+  const r = L.check(d, { pages: [{ url: GOOGLE, text: PAGE }], points: P, question: Q, language: 'nl', checked: 3 });
+  assert.deepEqual(r.items.map(i => [i.kept, i.reasons]), [[false, ['no_source']]]);
+  assert.match(L.repairPrompt({ question: Q, language: 'es', points: P, checked: 3, result: r }), /REJECTED BEFORE: .* — the item has no Fuente line/);
+});
