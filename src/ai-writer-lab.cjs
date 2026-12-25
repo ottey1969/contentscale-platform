@@ -161,7 +161,7 @@ function parseWritten(text) {
 }
 
 // 4a. An external AI may number its items 1, 2, 3… while they are about points 4, 6, 7 (owner 2026-12-25). Each item goes
-// to the point it writes about: among the points whose pages hold its source, the one with the most words in common.
+// to the point it writes about: the one with the most words in common.
 // A number that fits as well as any other stays. Points without an item are reported as missing.
 const words = t => new Set(String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{4,}/g) || []);
 function realign(draft, points) {
@@ -173,8 +173,9 @@ function realign(draft, points) {
   const used = new Set(), out = [];
   const plans = draft.items.map((item, i) => {
     const url = (item.sentences[0] || {}).source_url || '';
-    const cands = ps.filter(p => !url || arr(p.links).includes(url));
-    const scored = (cands.length ? cands : ps).map(p => ({ id: p.id, s: score(item, p) })).sort((a, b) => b.s - a.s);
+    // The content decides; a listed page only breaks a tie (owner 2026-12-25: an item about point 9 that cited a page of
+    // point 1 was given point 1). An item on a page not listed for its point is dropped by the check afterwards.
+    const scored = ps.map(p => ({ id: p.id, s: score(item, p) + (url && arr(p.links).includes(url) ? 0.001 : 0) })).sort((a, b) => b.s - a.s);
     return { i, item, scored };
   }).sort((a, b) => (b.scored[0] || { s: 0 }).s - (a.scored[0] || { s: 0 }).s);
   for (const pl of plans) {
