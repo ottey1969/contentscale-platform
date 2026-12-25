@@ -428,3 +428,18 @@ test('items for points that are not in the analysis do not count', () => {
   const r = L.check([L.parseWritten(['## V?', 'Intro.', item(1), '', item(8), '', item(9)].join('\n'))], { pages: [{ url: GOOGLE, text: PAGE }], points: P, question: Q, language: 'nl', checked: 3 });
   assert.deepEqual(r.items.map(i => i.id), [1]);
 });
+
+// Owner 2026-12-25: "als iets niet klopt moet het systeem werken". What was done by hand goes into the lab: headings in
+// the imperative and no filler are rules of the prompt; a core point without an official source gets an own-experience
+// proposal (no source, no numbers), and the section is put together in point order with the numbers right.
+test('prompt rules for the imperative and no filler; own-experience prompt; the section in point order', () => {
+  const P = [{ id: 1, point: 'Crea contenido útil', count: 5, systems: [], said: [], links: [GOOGLE] }, { id: 4, point: 'Gestiona la autoridad de la marca en fuentes externas', count: 5, systems: [], said: [{ excerpt: 'presencia de la marca en directorios y medios' }], links: [] }];
+  const w = L.writePrompt({ question: '¿Qué hace un consultor GEO?', language: 'es', points: P, checked: 5 });
+  assert.match(w, /imperative/); assert.match(w, /no filler/i);
+  const own = L.ownPrompt({ question: '¿Qué hace un consultor GEO?', language: 'es', points: P, ids: [4] });
+  assert.match(own, /Spanish/); assert.match(own, /^4\. Gestiona la autoridad de la marca/m);
+  assert.match(own, /no source/i); assert.match(own, /no numbers/i); assert.doesNotMatch(own, /^1\. Crea contenido/m);
+  assert.deepEqual(L.ownOf('4. **Unifica tu marca fuera de tu web**\nRevisamos los directorios. Corregimos lo que no encaja.\nFuente: [x](https://x.com)'), [{ id: 4, heading: 'Unifica tu marca fuera de tu web', text: 'Revisamos los directorios. Corregimos lo que no encaja.' }], 'a source line is dropped');
+  const md = L.compose({ head: '## V?\n\nIntro.', blocks: [{ id: 1, md: '9. **Crea contenido útil**\n   Texto.\n   Fuente: [g](' + GOOGLE + ')' }, { id: 5, md: '3. **Usa datos**\n   Texto.' }] }, [{ id: 4, heading: 'Unifica tu marca', text: 'Revisamos. Corregimos.' }]);
+  assert.equal(md, '## V?\n\nIntro.\n\n1. **Crea contenido útil**\n   Texto.\n   Fuente: [g](' + GOOGLE + ')\n2. **Unifica tu marca**\n   Revisamos. Corregimos.\n3. **Usa datos**\n   Texto.');
+});
