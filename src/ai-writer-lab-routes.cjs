@@ -80,23 +80,22 @@ function registerAiWriterLab(app, deps = {}) {
   const poolIn = list => arr(list).slice(-40).map(x => ({ by: str(x && x.by, 40) || 'Eerder', text: str(x && x.text, MAX_PASTE) })).filter(x => x.text.trim());
   const parse = x => Object.assign(lab.parseWritten(x.text), { by: x.by });
   // The check with a judge: is every approved item about its point? (owner 2026-12-25). Judgments are remembered.
-  const JUDGED = new Map(), jkey = (points, i, sec) => { const p = points.find(x => x.id === i.id) || {}, t = arr((arr(sec).find(x => x.heading === i.heading) || {}).sentences).map(x => x && x.text).join(' '); return p.point + '|' + i.heading + '|' + t; };
+  const JUDGED = new Map(), jkey = (points, i) => { const p = points.find(x => x.id === i.id) || {}; return p.point + '|' + i.heading + '|' + arr(i.texts).join(' '); };
   async function judgedCheck(drafts, ctx) {
     let r = lab.check(drafts, ctx), judged = {};
     if (!deps.gemini) return r;
     for (let round = 0; round < 3; round++) {
-      const open = r.items.filter(i => i.kept && !JUDGED.has(jkey(ctx.points, i, r.section.items)));
-      const known = r.items.filter(i => i.kept && JUDGED.get(jkey(ctx.points, i, r.section.items)) === false).map(i => i.id);
-      let off = known;
+      const kept = r.items.filter(i => i.kept), open = kept.filter(i => !JUDGED.has(jkey(ctx.points, i)));
       if (open.length) {
         const prompt = lab.judgePrompt({ points: ctx.points, result: Object.assign({}, r, { items: open }), language: ctx.language });
-        let bad = [];
-        try { bad = lab.judgeOf(await deps.gemini(prompt, { json: true, maxTokens: 800 }), ctx.points.map(p => p.id)); } catch (e) { bad = []; }
-        for (const i of open) JUDGED.set(jkey(ctx.points, i, r.section.items), !bad.includes(i.id));
-        off = off.concat(bad);
+        let j = { off: [], drop: {}, same: {} };
+        try { j = lab.judgeAll(await deps.gemini(prompt, { json: true, maxTokens: 1200 }), ctx.points.map(p => p.id)); } catch (e) { /* keep */ }
+        for (const i of open) JUDGED.set(jkey(ctx.points, i), { off: j.off.includes(i.id), drop: j.drop[i.id] || [], same: j.same[i.id] || 0 });
       }
-      if (!off.length) break;
-      judged = lab.judgedKeys(r, off, judged);
+      const off = [], drop = {}, same = {};
+      for (const i of kept) { const v = JUDGED.get(jkey(ctx.points, i)) || {}; if (v.off) off.push(i.id); else { if (arr(v.drop).length) drop[i.id] = v.drop; if (v.same && kept.some(k => k.id === v.same)) same[i.id] = v.same; } }
+      if (!off.length && !Object.keys(drop).length && !Object.keys(same).length) break;
+      judged = lab.judgedKeys(r, off, judged, drop, same);
       r = lab.check(drafts, Object.assign({}, ctx, { judged }));
     }
     return r;
@@ -242,13 +241,13 @@ function showAnalysis(v){
   $('points').querySelector('tbody').innerHTML=v.points.map(function(p){return '<tr><td>'+p.id+'</td><td>'+esc(p.point)+'<br><small>'+p.said.map(function(s){return esc(s.system)+': “'+esc(s.excerpt)+'”'}).join('<br>')+'</small></td><td><strong>'+p.count+'/'+v.checked+'</strong><br><small>'+esc(p.systems.join(', '))+'</small></td><td>'+(p.links.map(function(u){return '<a href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">'+esc(u.replace(/^https?:\\/\\/(www\\.)?/,'').slice(0,60))+'</a>'}).join('<br>')||'<span class="bad">geen bron</span>')+'</td></tr>'}).join('');
   $('prompt').textContent=v.prompt}
 $('copyPrompt').onclick=function(){navigator.clipboard.writeText($('prompt').textContent).then(function(){$('copyPrompt').textContent='Gekopieerd'})};
-var WHY={quote:'citaat staat niet woordelijk op de pagina',quote_length:'citaat te lang of te kort',heading_support:'kop niet onderbouwd door de pagina',heading_term:'woord in de kop staat niet op de pagina',heading_short:'kop te kort',term:'woord staat niet op de pagina',necessity:'zin niet onderbouwd door het citaat',quantity:'getal staat niet in het citaat',copied:'zin letterlijk overgenomen',not_a_listed_page:'bron komt niet uit de analyse',no_source:'geen bron',off_point:'gaat over een ander punt',page:'pagina niet leesbaar',short:'te kort',too_few:'te kort',length:'zin te lang'};
+var WHY={quote:'citaat staat niet woordelijk op de pagina',quote_length:'citaat te lang of te kort',heading_support:'kop niet onderbouwd door de pagina',heading_term:'woord in de kop staat niet op de pagina',heading_short:'kop te kort',term:'woord staat niet op de pagina',necessity:'zin niet onderbouwd door het citaat',quantity:'getal staat niet in het citaat',copied:'zin letterlijk overgenomen',not_a_listed_page:'bron komt niet uit de analyse',no_source:'geen bron',off_point:'gaat over een ander punt',duplicate:'zegt hetzelfde als een ander punt',overclaim:'zegt meer dan de bron',page:'pagina niet leesbaar',short:'te kort',too_few:'te kort',length:'zin te lang'};
 function render(box,v){if(!v.success){box.innerHTML='<p class="bad">'+esc(v.error||'Mislukt')+'</p>';return}
  var kept=v.items.filter(function(i){return i.kept}).length,total=v.items.length+(v.missing||[]).length;
  var nof=(v.no_official||[]),nofTxt=nof.length?'<p class="nof"><strong>Geen officiële bron voor punt '+nof.join(', ')+'.</strong> Gemini en je externe AI vonden het op geen enkele officiële pagina. Schrijf '+(nof.length>1?'die punten':'dat punt')+' zelf, uit eigen ervaring en zonder bronlink: dat is precies wat AI-systemen als eigen inzicht waarderen.</p>':'';
  var head=v.ready?'<div class="verdict ok"><strong>Klaar om te publiceren</strong><span>'+kept+' van '+total+' punten goedgekeurd · alle kernpunten erin'+(nof.length?' · zonder officiële bron: '+nof.join(', '):'')+'</span></div>'+nofTxt
   :'<div class="verdict bad"><strong>Nog niet klaar</strong><span>'+kept+' van '+total+' punten goedgekeurd'+((v.core_missing||[]).length?' · kernpunten open: '+v.core_missing.join(', '):' · minder dan 3 punten')+'</span></div>';
- var rows=v.items.map(function(i){return '<tr><td>'+i.id+'</td><td>'+esc(i.heading)+'</td><td>'+(i.kept?'<span class="ok">goedgekeurd</span>':'<span class="bad">weggelaten</span> <small>'+esc((i.reasons||[]).map(function(r){return WHY[r]||r}).join(', ')||(!i.source?'geen bron':i.read?'':'pagina niet leesbaar'))+'</small>')+'</td></tr>'}).join('')
+ var rows=v.items.map(function(i){return '<tr><td>'+i.id+'</td><td>'+esc(i.heading)+'</td><td>'+(i.kept?'<span class="ok">goedgekeurd</span>':i.covered_by?'<span class="ok">gedekt door punt '+i.covered_by+'</span> <small>zegt hetzelfde, staat één keer in de sectie</small>':'<span class="bad">weggelaten</span> <small>'+esc((i.reasons||[]).map(function(r){return WHY[r]||r}).join(', ')||(!i.source?'geen bron':i.read?'':'pagina niet leesbaar'))+'</small>')+'</td></tr>'}).join('')
   +(v.missing||[]).map(function(id){return '<tr><td>'+id+'</td><td class="muted">Nog niet geschreven</td><td><small class="muted">geen pagina bevestigt dit punt</small></td></tr>'}).join('');
  var details='<details class="more"><summary>Details</summary><table><thead><tr><th>#</th><th>Door</th><th>Bron</th></tr></thead><tbody>'+v.items.map(function(i){return '<tr><td>'+i.id+'</td><td><small>'+esc(i.by||'')+(i.versions>1?' · beste van '+i.versions:'')+'</small></td><td><small>'+esc(i.source)+'</small></td></tr>'}).join('')+'</tbody></table>'
   +'<p><small>'+v.pages_read.length+' pagina\\'s gelezen'+(v.rounds?' · afgekeurde punten automatisch herschreven: '+v.rounds+' ronde'+(v.rounds>1?'s':''):'')+'. Klaar = elk kernpunt goedgekeurd (een punt dat minstens de helft van de AI-systemen noemt) en minstens 3 punten. Per punt gaat de best leesbare goedgekeurde versie op de pagina.</small></p>'
