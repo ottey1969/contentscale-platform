@@ -190,3 +190,34 @@ test('realign: the content decides the point, not where the cited page happens t
   const out = lab.check(lab.parseWritten(text), { pages: [{ url: G, text: 'x '.repeat(200) }], points, question: 'q', language: 'es' });
   assert.deepEqual(out.items.filter(i => i.id === 3 || i.id === 4).map(i => i.kept), [false, false], 'its page is not listed for that point');
 });
+
+// Owner 2026-12-25: "schrijf auto kan dat niet controleer zijn? … beide oplossen" and "herschrijf alleen de fouten".
+// After the check only the rejected items go back, with the reason in words; what was approved stays.
+test('repair: only the rejected points go back with their reason; an approved item is never replaced', () => {
+  const P = [{ id: 1, point: 'Zorg dat de pagina geïndexeerd is', count: 2, systems: ['ChatGPT Search', 'Perplexity'], said: [], links: [GOOGLE] },
+    { id: 2, point: 'Zorg dat de pagina geïndexeerd is en een fragment toont', count: 2, systems: ['ChatGPT Search', 'Perplexity'], said: [], links: [GOOGLE] }];
+  const item = (n, passage) => [n + '. **Zorg dat Google je pagina kan indexeren**',
+    'Een pagina verschijnt alleen als bron in AI Overviews wanneer Google haar heeft geïndexeerd en een tekstfragment kan tonen. Er zijn daarvoor geen extra technische eisen.',
+    'Passage: "' + passage + '"', 'Bron: [developers.google.com](' + GOOGLE + ')'].join('\n');
+  const GOOD = 'a page must be indexed and eligible to be shown in Google Search with a snippet', BAD = 'pages get a bonus when they use FAQ schema markup everywhere';
+  const first = L.parseWritten(['## Hoe optimaliseer ik voor AI Overviews?', 'Intro.', '', item(1, BAD), '', item(2, GOOD)].join('\n'));
+  const ctx = { pages: [{ url: GOOGLE, text: PAGE }], points: P, question: Q, language: 'nl' };
+  const one = L.check(first, ctx);
+  assert.deepEqual(one.items.map(i => [i.id, i.kept]), [[1, false], [2, true]]);
+  assert.deepEqual(one.items.find(i => i.id === 1).reasons, ['quote']);
+  const prompt = L.repairPrompt({ question: Q, language: 'nl', points: P, checked: 2, result: one });
+  assert.match(prompt, /Rewrite only the points below/);
+  assert.match(prompt, /^1\. Zorg dat de pagina geïndexeerd is — given by/m);
+  assert.doesNotMatch(prompt, /^2\. Zorg dat de pagina geïndexeerd is en een fragment/m, 'an approved point is not sent back');
+  assert.match(prompt, /REJECTED BEFORE: "Zorg dat Google je pagina kan indexeren" — the Passage is not word for word on the page/);
+  // The answer to the repair prompt: point 1 fixed, and a worse point 2 that must not replace the approved one.
+  const repair = L.parseWritten([item(1, GOOD), '', item(2, BAD)].join('\n'));
+  const two = L.check([first, repair], ctx);
+  assert.deepEqual(two.items.map(i => [i.id, i.kept]), [[1, true], [2, true]]);
+  assert.equal(two.section.items.length, 2);
+  assert.equal(two.section.h2, 'Hoe optimaliseer ik voor AI Overviews?', 'the heading of the first answer stays');
+  assert.equal(L.repairPrompt({ question: Q, language: 'nl', points: P, checked: 2, result: two }), '', 'nothing left to repair');
+  // Ready: every core point (given by at least half of the systems) approved and at least 3 items; 2 items is not ready.
+  assert.deepEqual(two.core, [1, 2]); assert.equal(two.ready, false, 'only 2 items');
+  assert.deepEqual(one.core_missing, [1]);
+});
