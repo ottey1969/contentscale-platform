@@ -103,8 +103,8 @@ function writePrompt({ question, language, points, checked, pages = null, repair
     '2. Combine what the AI systems say: write what they agree on. A detail that only one system gives goes in only when a listed page states it.',
     '3. Every fact must be on the page you give as ' + src + ': no number, price, name, date, percentage or claim that is not on that page.',
     '4. Use only the pages listed for that point. Never another page, never a page you found yourself.',
-    '5. Heading: 3 to 8 words, starts with a verb, says what to do. Build it from words that are on the ' + src.toLowerCase() + ' page; promise nothing the item does not say.',
-    '6. Text: 2 or 3 sentences in your own words. The first sentence states the point itself. Never copy a sentence from a page or from an AI answer.',
+    '5. Heading: 3 to 8 words, starts with a verb, says what to do. Build it from words that are on the ' + src.toLowerCase() + ' page; promise nothing the item does not say. Use the imperative: in Spanish the tú form ("Crea", "Mide", not "Crear"), in Dutch the stem ("Maak", not "Maken").',
+    '6. Text: 2 or 3 sentences in your own words. The first sentence states the point itself. Never copy a sentence from a page or from an AI answer. No filler words (asimismo, además, cabe destacar, bovendien, daarnaast, furthermore).',
     '7. Passage: copy 8 to 40 words exactly as they stand on the ' + src.toLowerCase() + ' page, in the language of that page. Do not translate it, do not shorten words. It proves the item.',
     '8. ' + src + ': one page from the list of that point, as [site](full URL).',
     '9. When no listed page states the point: write only the number and NOT CONFIRMED for that item.',
@@ -354,7 +354,10 @@ function check(drafts, { pages, points, question, language, checked = 0, judged 
   const no_official = core.filter(id => !kept.includes(id) && tried.auto.has(id) && tried.ext.has(id) && sourceProblem(id));
   const core_missing = core.filter(id => !kept.includes(id) && !no_official.includes(id));
   const ready = section.items.length >= 3 && !core_missing.length;
-  return { section, markdown: section.items.length ? LS.markdown(section, langOf(language)) : '', items, missing, reasons, core, core_missing, no_official, ready, used: [...used].sort((a, b) => a - b) };
+  const markdown = section.items.length ? LS.markdown(section, langOf(language)) : '';
+  const parts = markdown.split(/\n(?=\d+\.\s+\*\*)/), headMd = (parts.shift() || '').trim();
+  const blocks = parts.map((md, i) => ({ id: (section.items[i] || {}).point_id || (chosen[i] || {}).point_id, md: md.trim() }));
+  return { section, markdown, head: headMd, blocks, items, missing, reasons, core, core_missing, no_official, ready, used: [...used].sort((a, b) => a - b) };
 }
 // The prompt for only the rejected items, each with its reason. Empty when nothing is left to fix.
 function repairPrompt({ question, language, points, checked, result, pages = null }) {
@@ -389,4 +392,31 @@ function questionsOf(text) {
   return { language: j && Object.hasOwn(LANGS, j.language) ? j.language : '', questions: qs };
 }
 
-module.exports = { judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
+// A core point no official page states: an own-experience proposal for the owner to adjust (owner 2026-12-25: "als iets
+// niet klopt moet het systeem werken"). No source, no numbers, no names: the owner's own practice.
+function ownPrompt({ question, language, points, ids }) {
+  const L = LANGS[langOf(language)], ps = arr(points).filter(p => arr(ids).includes(p.id));
+  if (!ps.length) return '';
+  return ['Write one list item per point below for a web page that answers: ' + JSON.stringify(clean(question, 300)) + '. Write in ' + L + '.',
+    'No official page states these points, so write them as the own practice of the consultant who publishes the page ("En nuestras auditorías…", "Revisamos…").',
+    'Rules: heading of 3 to 8 words in the imperative; 2 or 3 short sentences; no source, no links, no numbers, no percentages, no prices, no names of tools, brands or companies, no promises of results; no filler words. Do not claim what Google or any AI system does.',
+    'Format, nothing else:', 'N. **<heading>**', '<sentence 1> <sentence 2> <sentence 3>', '',
+    ...ps.map(p => p.id + '. ' + clean(p.point, 200) + (arr(p.said).length ? ' (AI systems said: ' + arr(p.said).slice(0, 3).map(s => JSON.stringify(clean(s.excerpt, 160))).join('; ') + ')' : ''))].join('\n');
+}
+function ownOf(text) {
+  const out = []; let cur = null;
+  for (const line of String(text || '').replace(/\r/g, '').split('\n')) {
+    const m = /^\s*(\d+)\.\s+\*\*(.+?)\*\*\s*$/.exec(line);
+    if (m) { cur = { id: Number(m[1]), heading: clean(m[2], 120), text: '' }; out.push(cur); continue; }
+    if (!cur || !line.trim() || /^\s*(Fuente|Bron|Source|Passage)\s*:/i.test(line) || /^\s*(CHECK|##)/.test(line)) continue;
+    cur.text = (cur.text + ' ' + line.trim()).trim();
+  }
+  return out.filter(x => x.text);
+}
+// The section in point order, numbered 1…N: approved items and own-experience items.
+function compose({ head, blocks }, own = []) {
+  const all = [...arr(blocks).map(b => ({ id: b.id, md: String(b.md || '').trim() })),
+    ...arr(own).filter(o => o && o.text).map(o => ({ id: o.id, md: '1. **' + o.heading + '**\n   ' + o.text }))].sort((a, b) => a.id - b.id);
+  return [String(head || '').trim(), all.map((b, i) => b.md.replace(/^\d+\./, (i + 1) + '.')).join('\n')].filter(Boolean).join('\n\n');
+}
+module.exports = { ownPrompt, ownOf, compose,  judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };

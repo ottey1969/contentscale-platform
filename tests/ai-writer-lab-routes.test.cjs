@@ -111,7 +111,7 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     await p.fill('#a_chatgpt', ANSWER('Je pagina moet geïndexeerd zijn. Volgens Google blijven de bestaande SEO-principes de basis.', [GOOGLE, BLOG]));
     assert.equal(await step(), 3, 'question and answers in: analyse');
     await p.click('#analyse');
-    assert.equal(await p.locator('#points').isVisible(), false, 'after the analysis the next step (Schrijven) is shown');
+    await p.locator('#points').waitFor({ state: 'hidden' }); // after the analysis the next step (Schrijven) is shown
     assert.deepEqual(await p.evaluate(() => [saved.pool.length, saved.result]), [0, null], 'a new analysis starts with an empty pool');
     await tab(3);
     await p.locator('#points tbody tr').first().waitFor();
