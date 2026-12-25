@@ -217,20 +217,42 @@ const tidy = t => String(t || '').replace(/\s+([.,;:!?)\]])/g, '$1');
 const low = t => tidy(t).replace(/\s+/g, ' ').trim().toLowerCase();
 // The quote is word for word on another listed page that was read: that page is the source (owner 2026-12-25, live run:
 // Gemini quoted the guide and named ai-features).
-function sourceOfQuote(d, p, pages) {
+// Any page of the analysis is a source: all of them are official (or not ranking) pages the AI systems cited (owner
+// 2026-12-25: Gemini used an official page that was listed for another point).
+const listedAny = (points, u) => arr(points).some(p => listedFor(p, u));
+// A quote longer than the check allows that stands word for word on the page: cut it to the run of whole sentences that
+// shares the most words with the item (owner 2026-12-25: Gemini quoted whole paragraphs).
+function cutQuote(d, pages) {
+  const ev = tidy((d.sentences[0] || {}).evidence).trim(), u = (d.sentences[0] || {}).source_url || '';
+  const pg = arr(pages).find(x => x.url === u);
+  if (ev.length <= 300 || !pg || !low(pg.text).includes(low(ev))) return d;
+  const parts = ev.split(/(?<=[.!?])\s+/).filter(Boolean), iw = words([d.heading, ...d.sentences.map(x => x.text)].join(' '));
+  let best = null;
+  for (let i = 0; i < parts.length; i++) for (let j = i; j < parts.length; j++) {
+    const q = parts.slice(i, j + 1).join(' ');
+    if (q.length > 300) break;
+    if (q.length < 15) continue;
+    let n = 0; for (const w of words(q)) if (iw.has(w)) n++;
+    if (!best || n > best.n || (n === best.n && q.length < best.q.length)) best = { q, n };
+  }
+  return best ? Object.assign({}, d, { sentences: d.sentences.map(x => Object.assign({}, x, { evidence: best.q })) }) : d;
+}
+function sourceOfQuote(d, p, pages, points) {
   const u = (d.sentences[0] || {}).source_url || '', ev = low((d.sentences[0] || {}).evidence);
   if (!ev || ev.length < 20) return d;
   const has = url => { const pg = arr(pages).find(x => x.url === url); return pg && low(pg.text).includes(ev); };
   if (has(u)) return d;
-  const other = arr(pages).find(x => x.url !== u && listedFor(p, x.url) && has(x.url));
+  const other = arr(pages).find(x => x.url !== u && listedFor(p, x.url) && has(x.url)) || arr(pages).find(x => x.url !== u && listedAny(points, x.url) && has(x.url));
   return other ? Object.assign({}, d, { sentences: d.sentences.map(x => Object.assign({}, x, { source_url: other.url })) }) : d;
 }
 // One item on its own: kept, and if not, why.
 function itemCheck(d, { pages, points, question }) {
   const p = arr(points).find(x => x.id === d.point_id), u = (d.sentences[0] || {}).source_url || '';
   d = Object.assign({}, d, { sentences: d.sentences.map(x => Object.assign({}, x, { evidence: tidy(x.evidence) })) });
-  if (p) d = sourceOfQuote(d, p, pages);
-  if (p && !listedFor(p, (d.sentences[0] || {}).source_url || u)) return { d, kept: false, reasons: ['not_a_listed_page'] };
+  if (p) d = sourceOfQuote(d, p, pages, points);
+  const src = (d.sentences[0] || {}).source_url || u;
+  if (p && !listedFor(p, src) && !listedAny(points, src)) return { d, kept: false, reasons: ['not_a_listed_page'] };
+  d = cutQuote(d, pages);
   const reasons = [];
   const out = LS.verify({ items: [d] }, { pages, points, keyword: question }, issue => reasons.push(issue));
   return { d, kept: out.items.length > 0, reasons: [...new Set(reasons)] };
