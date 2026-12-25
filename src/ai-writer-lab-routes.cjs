@@ -81,7 +81,7 @@ function registerAiWriterLab(app, deps = {}) {
       if (open.length) {
         const prompt = lab.judgePrompt({ points: ctx.points, result: Object.assign({}, r, { items: open }), language: ctx.language });
         let bad = [];
-        try { bad = lab.judgeOf(await deps.gemini(prompt, { json: true, maxTokens: 800 })); } catch (e) { bad = []; }
+        try { bad = lab.judgeOf(await deps.gemini(prompt, { json: true, maxTokens: 800 }), ctx.points.map(p => p.id)); } catch (e) { bad = []; }
         for (const i of open) JUDGED.set(jkey(ctx.points, i, r.section.items), !bad.includes(i.id));
         off = off.concat(bad);
       }
