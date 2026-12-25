@@ -80,17 +80,19 @@ function pointsOf(proposed, observations, rankingHosts = [], { officialOnly = fa
 }
 
 // 3. The prompt: the same rules, format and example for the automatic way and for an external AI.
-function writePrompt({ question, language, points, checked, pages = null }) {
+function writePrompt({ question, language, points, checked, pages = null, repair = null }) {
   const lang = langOf(language), L = LANGS[lang], src = SOURCE[lang];
   const list = arr(points).map(p => [p.id + '. ' + p.point + ' — given by ' + p.count + ' of ' + checked + ' AI systems (' + p.systems.join(', ') + ')',
     ...arr(p.said).map(s => '   ' + s.system + ' said: "' + s.excerpt + '"'),
-    '   Pages you may use: ' + (p.links.length ? p.links.join(' , ') : 'none (write NOT CONFIRMED for this point)')].join('\n'));
+    '   Pages you may use: ' + (p.links.length ? p.links.join(' , ') : 'none (write NOT CONFIRMED for this point)'),
+    ...(repair && repair[p.id] ? ['   REJECTED BEFORE: ' + repair[p.id]] : [])].join('\n'));
   const how = pages
     ? ['- The text of each page, between PAGE and END PAGE below. Use only these texts; do not use anything you know or find elsewhere.']
     : ['- Before you write, open every page in the lists yourself and read it. Use only what is on those pages; do not use anything you know or find elsewhere.'];
   const out = [
     'TASK',
     'Write one list section for a web page. Write everything in ' + L + '. The question of the searcher: ' + JSON.stringify(clean(question, 300)) + '.',
+    ...(repair ? ['Rewrite only the points below; the other points of the section are already approved. Each point says why your earlier item was rejected: fix exactly that. Leave out the ## heading, the intro and the CHECK block; start with the first item.'] : []),
     '',
     'WHAT YOU GET',
     '- ' + arr(points).length + ' points from the answers of ' + checked + ' AI systems. Per point: how many systems give it, what each system said, and the pages you may use as source.',
@@ -101,7 +103,7 @@ function writePrompt({ question, language, points, checked, pages = null }) {
     '2. Combine what the AI systems say: write what they agree on. A detail that only one system gives goes in only when a listed page states it.',
     '3. Every fact must be on the page you give as ' + src + ': no number, price, name, date, percentage or claim that is not on that page.',
     '4. Use only the pages listed for that point. Never another page, never a page you found yourself.',
-    '5. Heading: 3 to 8 words, starts with a verb, says what to do.',
+    '5. Heading: 3 to 8 words, starts with a verb, says what to do. Build it from words that are on the ' + src.toLowerCase() + ' page; promise nothing the item does not say.',
     '6. Text: 2 or 3 sentences in your own words. The first sentence states the point itself. Never copy a sentence from a page or from an AI answer.',
     '7. Passage: copy 8 to 40 words exactly as they stand on the ' + src.toLowerCase() + ' page, in the language of that page. Do not translate it, do not shorten words. It proves the item.',
     '8. ' + src + ': one page from the list of that point, as [site](full URL).',
@@ -190,18 +192,67 @@ function realign(draft, points) {
 }
 
 // 4b. One check: code compares every sentence with the page it names (the page must have been read).
-function check(draft, { pages, points, question, language }) {
-  draft = realign(draft, points);
+// Why an item was rejected, in words for the writer (owner 2026-12-25: "herschrijf alleen de fouten").
+const FIX = {
+  quote: 'the Passage is not word for word on the page; copy 8 to 40 words exactly as they stand there',
+  quote_length: 'the Passage is too short or too long; copy 8 to 40 words exactly as they stand on the page',
+  page: 'the page could not be read; use another page listed for this point',
+  not_a_listed_page: 'the page is not listed for this point; use only a page listed for this point',
+  heading_support: 'the heading promises something the item and its page do not say; build the heading from words on the page',
+  heading_term: 'the heading uses a word that is not on the page; build the heading from words on the page',
+  heading_short: 'the heading is too short; 3 to 8 words',
+  term: 'a sentence uses a term that is not on the page; use only terms that are on the page',
+  necessity: 'a sentence is not backed by the Passage; every sentence must follow from the Passage',
+  quantity: 'a number is not in the Passage; copy numbers exactly as in the Passage',
+  copied: 'a sentence copies the page; write it in your own words',
+  short: 'the item is too short; write 2 or 3 full sentences', too_few: 'the item is too short; write 2 or 3 full sentences',
+  length: 'a sentence is too long; split it', copy_format: 'a sentence holds a link or markup; plain sentences only', sentence_count: 'write one sentence per sentence',
+};
+// One item on its own: kept, and if not, why.
+function itemCheck(d, { pages, points, question }) {
+  const p = arr(points).find(x => x.id === d.point_id), u = (d.sentences[0] || {}).source_url || '';
+  if (p && !arr(p.links).includes(u)) return { kept: false, reasons: ['not_a_listed_page'] };
   const reasons = [];
-  const out = LS.verify({ h2: draft.h2, intro: draft.intro, items: draft.items }, { pages, points, keyword: question }, (issue, n) => reasons.push(issue));
-  // Rule 4 of the prompt: only a page listed for that point (an external AI may use another one).
-  const listed = d => { const p = arr(points).find(x => x.id === d.point_id); const u = (d.sentences[0] || {}).source_url || ''; return !p || arr(p.links).includes(u); };
-  if (draft.items.some(d => !listed(d))) reasons.push('not_a_listed_page');
-  const kept = new Set(out.items.filter(x => { const d = draft.items.find(i => i.heading === x.heading); return !d || listed(d); }).map(x => x.heading));
-  const items = draft.items.map(d => ({ id: d.point_id, heading: d.heading, kept: kept.has(d.heading),
-    source: (d.sentences[0] || {}).source_url || '', read: pages.some(p => p.url === (d.sentences[0] || {}).source_url) }));
-  const section = Object.assign({}, out, { items: out.items.filter(x => kept.has(x.heading)) });
-  return { section, markdown: section.items.length ? LS.markdown(section, langOf(language)) : '', items, missing: draft.missing, reasons: [...new Set(reasons)] };
+  const out = LS.verify({ items: [d] }, { pages, points, keyword: question }, issue => reasons.push(issue));
+  return { kept: out.items.length > 0, reasons: [...new Set(reasons)] };
+}
+// 4b. One check: code compares every sentence with the page it names (the page must have been read). Several answers
+// (the first and its repairs): per point the first approved item counts, so an approved item is never replaced.
+function check(drafts, { pages, points, question, language, checked = 0 }) {
+  const list = (Array.isArray(drafts) ? drafts : [drafts]).filter(Boolean).map(d => realign(d, points));
+  const ctx = { pages, points, question };
+  const ids = [...new Set([...arr(points).map(p => p.id), ...list.flatMap(d => d.items.map(i => i.point_id))])];
+  const chosen = [], items = [];
+  for (const id of ids) {
+    const cands = list.flatMap(d => d.items.filter(i => i.point_id === id)).map(d => Object.assign({ d }, itemCheck(d, ctx)));
+    if (!cands.length) continue;
+    const pick = cands.find(c => c.kept) || cands[cands.length - 1];
+    if (pick.kept) chosen.push(pick.d);
+    const u = (pick.d.sentences[0] || {}).source_url || '';
+    items.push({ id, heading: pick.d.heading, kept: pick.kept, source: u, read: arr(pages).some(p => p.url === u), reasons: pick.reasons });
+  }
+  const head = list.find(d => d.h2) || list[0] || {};
+  const section = LS.verify({ h2: head.h2, intro: head.intro, items: chosen }, { pages, points, keyword: question }, () => {});
+  const missing = arr(points).map(p => p.id).filter(id => !items.some(i => i.id === id));
+  const reasons = [...new Set(items.filter(i => !i.kept).flatMap(i => i.reasons))];
+  // Ready to publish (owner 2026-12-25: "hoeveel moeten er zijn om te weten dat het ermee door kan?"): every core point
+  // (given by at least half of the AI systems) approved, and at least 3 items.
+  const most = Math.max(...arr(points).map(p => Number(p.count) || 0), 0);
+  const n = Number(checked) || most;
+  const core = arr(points).filter(p => (Number(p.count) || 0) >= 2 && (Number(p.count) || 0) * 2 >= n).map(p => p.id);
+  const kept = items.filter(i => i.kept).map(i => i.id);
+  const core_missing = core.filter(id => !kept.includes(id));
+  const ready = section.items.length >= 3 && !core_missing.length;
+  return { section, markdown: section.items.length ? LS.markdown(section, langOf(language)) : '', items, missing, reasons, core, core_missing, ready };
+}
+// The prompt for only the rejected items, each with its reason. Empty when nothing is left to fix.
+function repairPrompt({ question, language, points, checked, result, pages = null }) {
+  const bad = arr(result && result.items).filter(i => !i.kept);
+  const subset = arr(points).filter(p => bad.some(i => i.id === p.id) && arr(p.links).length);
+  if (!subset.length) return '';
+  const repair = Object.fromEntries(subset.map(p => { const i = bad.find(x => x.id === p.id);
+    return [p.id, JSON.stringify(i.heading) + ' — ' + (arr(i.reasons).map(r => FIX[r] || r).join('; ') || 'it did not pass the check')]; }));
+  return writePrompt({ question, language, points: subset, checked, pages, repair });
 }
 // The pages a written answer names, for the check of an external or Perplexity answer.
 const namedPages = draft => [...new Set(arr(draft.items).map(i => (i.sentences[0] || {}).source_url).filter(u => /^https?:\/\//.test(u)))].slice(0, LS.MAX_PAGES);
@@ -224,4 +275,4 @@ function questionsOf(text) {
   return { language: j && Object.hasOwn(LANGS, j.language) ? j.language : '', questions: qs };
 }
 
-module.exports = { PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
+module.exports = { repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };

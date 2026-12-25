@@ -125,6 +125,17 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     await p.click('#check');
     await p.locator('#checkResult', { hasText: 'weggelaten' }).waitFor();
     assert.match(await p.locator('#checkResult').innerText(), /0 van 1 punten goedgekeurd/);
+    assert.match(await p.locator('#checkResult').innerText(), /Nog niet klaar/);
+    // Only the rejected point goes back to the external AI, with its reason (owner 2026-12-25: "herschrijf alleen de fouten").
+    assert.equal(await p.locator('#repairBox').isVisible(), true);
+    assert.match(await p.locator('#repairPrompt').innerText(), /Rewrite only the points below[\s\S]*REJECTED BEFORE: /);
+    // The sticky bar at the bottom (owner 2026-12-25: "controleer sticky … en herschrijf ook").
+    assert.equal(await p.locator('#actionBar').evaluate(e => getComputedStyle(e).position), 'sticky');
+    assert.equal(await p.locator('#barRepair').isVisible(), true);
+    await p.fill('#repairText', WRITTEN.slice(WRITTEN.indexOf('1. **')));
+    await p.click('#barRepair');
+    await p.locator('#checkResult', { hasText: '1 van 1 punten goedgekeurd' }).waitFor();
+    assert.equal(await p.locator('#repairBox').isVisible(), false, 'nothing left to repair');
     // Remembered after a reload (owner 2026-12-25: "en gegevens onthouden, wellicht een reset form knop"), also what a
     // button filled in (owner 2026-12-25: "onthouden? niet gedaan"): the fetched answer and the written results.
     await p.selectOption('#country', 'BE');
@@ -134,7 +145,7 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     assert.ok((await p.locator('#a_google_aio').inputValue()).length > 20, 'the automatically fetched answer');
     await p.locator('#writeResult pre.ready').waitFor({ timeout: 5000 });
     assert.match(await p.locator('#writeResult').innerText(), /1 van 1 punten goedgekeurd/, 'the written section');
-    assert.match(await p.locator('#checkResult').innerText(), /0 van 1 punten goedgekeurd/, 'the last check');
+    assert.match(await p.locator('#checkResult').innerText(), /1 van 1 punten goedgekeurd/, 'the last check (after the repair)');
     await p.locator('#a_chatgpt').waitFor();
     assert.equal(await p.locator('#q').inputValue(), 'hoe optimaliseer ik voor AI Overviews');
     assert.equal(await p.locator('#lang').inputValue(), 'nl');

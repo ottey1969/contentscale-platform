@@ -81,9 +81,20 @@ function registerAiWriterLab(app, deps = {}) {
         if (!deps.perplexity) return res.status(400).json({ success: false, error: 'No Perplexity API key.' });
         raw = await deps.perplexity(lab.writePrompt({ question, language, points, checked }));
       }
-      const draft = lab.parseWritten(raw);
-      if (writer === 'perplexity') pages = await readAll(lab.namedPages(draft));
-      res.json({ success: true, writer, raw: str(raw, 20000), pages_read: pages.map(p => p.url), ...lab.check(draft, { pages, points, question, language }) });
+      // Check, then send only the rejected items back with their reason, up to two rounds (owner 2026-12-25:
+      // "herschrijf alleen de fouten").
+      const drafts = [lab.parseWritten(raw)], raws = [raw];
+      if (writer === 'perplexity') pages = await readAll(lab.namedPages(drafts[0]));
+      let result = lab.check(drafts, { pages, points, question, language, checked }), rounds = 0;
+      for (; rounds < 2; rounds++) {
+        const fix = lab.repairPrompt({ question, language, points, checked, result, pages: writer === 'gemini' ? pages : null });
+        if (!fix) break;
+        const again = writer === 'gemini' ? await deps.gemini(fix, { maxTokens: 8192 }) : await deps.perplexity(fix);
+        raws.push(again); drafts.push(lab.parseWritten(again));
+        if (writer === 'perplexity') { const more = lab.namedPages(drafts[drafts.length - 1]).filter(u => !pages.some(p => p.url === u)); pages = pages.concat(await readAll(more)); }
+        result = lab.check(drafts, { pages, points, question, language, checked });
+      }
+      res.json({ success: true, writer, rounds, raw: str(raws.join('\n\n--- herstel ---\n\n'), 30000), pages_read: pages.map(p => p.url), ...result });
     } catch (e) { fail(res, e); }
   });
   // An answer of an external AI to the same prompt: the same reader and the same check.
@@ -92,9 +103,13 @@ function registerAiWriterLab(app, deps = {}) {
     const { question, language } = input(req.body), points = pointsIn(req.body && req.body.points), text = str(req.body && req.body.text, MAX_PASTE);
     if (!question || !text.trim()) return res.status(400).json({ success: false, error: 'Paste the answer of the external AI.' });
     try {
-      const draft = lab.parseWritten(text);
-      const pages = await readAll(lab.namedPages(draft));
-      res.json({ success: true, writer: 'external', pages_read: pages.map(p => p.url), ...lab.check(draft, { pages, points, question, language }) });
+      // The first answer and the answers to the repair prompts: per point the first approved item counts.
+      const repairs = (Array.isArray(req.body && req.body.repairs) ? req.body.repairs : []).slice(0, 5).map(t => str(t, MAX_PASTE)).filter(t => t.trim());
+      const checked = Math.max(1, Math.min(5, Number(req.body && req.body.checked) || 5));
+      const drafts = [text, ...repairs].map(t => lab.parseWritten(t));
+      const pages = await readAll([...new Set(drafts.flatMap(d => lab.namedPages(d)))]);
+      const result = lab.check(drafts, { pages, points, question, language, checked });
+      res.json({ success: true, writer: 'external', repairs: repairs.length, pages_read: pages.map(p => p.url), ...result, repair_prompt: lab.repairPrompt({ question, language, points, checked, result }) });
     } catch (e) { fail(res, e); }
   });
 }
@@ -106,7 +121,7 @@ const COUNTRIES = [['NL', 'Nederland'], ['BE', 'België'], ['US', 'Verenigde Sta
 function page(signedIn) {
   if (!signedIn) return '<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>AI-schrijflab</title></head><body style="font-family:system-ui;padding:40px"><h1>AI-schrijflab</h1><p>Log eerst in op <a href="/owner">/owner</a>.</p></body></html>';
   return `<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>AI-schrijflab</title>
-<style>body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0}main{max-width:1100px;margin:0 auto;padding:24px}h1{margin:0 0 4px}h2{margin:28px 0 8px;font-size:20px}
+<style>#actionBar{position:sticky;bottom:0;z-index:5;display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 12px;margin-top:16px;background:#0b1220;border-top:1px solid #2a3550;box-shadow:0 -6px 16px rgba(0,0,0,.35)}#actionBar[hidden]{display:none}body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0}main{max-width:1100px;margin:0 auto;padding:24px}h1{margin:0 0 4px}h2{margin:28px 0 8px;font-size:20px}
 .card{background:#111c33;border:1px solid #23304d;border-radius:12px;padding:16px;margin:12px 0}.muted{color:#94a3b8}label{display:block;font-weight:600;margin:8px 0 4px}
 input,select,textarea{width:100%;box-sizing:border-box;background:#0b1326;color:#e2e8f0;border:1px solid #334155;border-radius:8px;padding:8px;font:inherit}textarea{min-height:130px}
 button{background:#ef4444;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:700;cursor:pointer;margin:6px 6px 0 0}button.ghost{background:#1e293b;border:1px solid #475569}button:disabled{opacity:.5;cursor:default}
@@ -127,13 +142,14 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1326;border:1px so
 <button type="button" id="write">Schrijf automatisch</button> <small id="writeStatus" role="status"></small><div id="writeResult"></div></div>
 <h2>3. Schrijven: extern (dezelfde prompt)</h2><div class="card"><p class="muted">Kopieer de prompt naar ChatGPT, Claude of een andere AI. Plak het antwoord hieronder: dezelfde controle keurt elke zin.</p>
 <pre id="prompt"></pre><button type="button" class="ghost" id="copyPrompt">Kopieer prompt</button>
-<label for="external">Antwoord van de externe AI</label><textarea id="external"></textarea><button type="button" id="check">Controleer</button> <small id="checkStatus" role="status"></small><div id="checkResult"></div></div></div>
+<label for="external">Antwoord van de externe AI</label><textarea id="external"></textarea><button type="button" id="check">Controleer</button> <small id="checkStatus" role="status"></small><div id="checkResult"></div><div id="repairBox" class="card" hidden><strong>Herschrijf alleen de fouten</strong> <small id="repairCount"></small><p class="muted">Plak deze prompt in dezelfde externe AI. Alleen de afgekeurde punten gaan terug, met de reden; wat goedgekeurd is blijft staan.</p><pre id="repairPrompt"></pre><button type="button" class="ghost" id="copyRepair">Kopieer herstelprompt</button><label for="repairText">Antwoord op de herstelprompt</label><textarea id="repairText"></textarea><button type="button" id="checkRepair">Controleer herstel</button></div></div></div>
 <details class="card" id="labHelp"><summary><strong>Wat dit lab doet, waarom, en waarom het kan werken</strong></summary>
 <p><strong>Wat het doet.</strong> Je stelt één echte zoekvraag aan meerdere AI-systemen (Google AI Overview, ChatGPT, Perplexity, Gemini, Claude). Het lab haalt uit hun antwoorden de punten die ze noemen, telt hoeveel systemen elk punt noemen en welke pagina's ze als bron gebruiken. Daarna schrijft een AI één sectie die die punten beter en vollediger dekt, en alleen met feiten uit de pagina's die echt gelezen zijn. Een controle keurt elke zin: wat niet in een gelezen bron staat, gaat eruit. Of je nu automatisch schrijft of de prompt in een externe AI plakt, het is dezelfde prompt en dezelfde controle.</p>
 <p><strong>Waarom.</strong> AI-systemen citeren pagina's die hun antwoord het duidelijkst en het best onderbouwd geven. Wat meerdere systemen samen noemen, is wat zij als het kernantwoord zien; wat maar één systeem noemt, is een kans om vollediger te zijn dan de rest. Daarom zie je per punt "x van y" en de bronnen: je weet wat erin moet en wat je extra kunt geven.</p>
 <p><strong>Waarom het kan werken.</strong> Je schrijft voor de vraag die mensen echt stellen (daarom "Maak er een vraag van" bij een H1), in hun taal en eventueel hun land. Je dekt alle punten die de systemen samen belangrijk vinden, in één heldere sectie met een kop als vraag, korte direct bruikbare zinnen en een officiële bron waar die er is. Dat is precies het soort passage dat een AI-systeem letterlijk kan overnemen en citeren. Omdat elke zin te controleren is, staat er niets op je pagina wat een systeem als onjuist kan afwijzen.</p>
 <p><strong>Wat het niet belooft.</strong> Een citatie is nooit gegarandeerd: systemen veranderen hun antwoorden en bronnen. Meet daarom na publicatie opnieuw met dezelfde vraag en vergelijk.</p>
 <p class="muted"><small>Je invoer wordt in deze browser onthouden. "Formulier leegmaken" (bovenaan, twee keer klikken) wist alles.</small></p></details>
+<div id="actionBar" hidden><button type="button" id="barWrite">Schrijf automatisch</button><button type="button" id="barCheck">Controleer</button><button type="button" class="ghost" id="barCopyRepair" hidden>Kopieer herstelprompt</button><button type="button" id="barRepair" hidden>Controleer herstel</button><small id="barStatus" class="muted" role="status"></small></div>
 <script>
 var API='/api/owner/ai-writer',state={points:[],checked:0};
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -154,7 +170,7 @@ $('toQuestion').onclick=function(){var h=$('q').value.trim();$('qStatus').textCo
 document.addEventListener('click',function(e){var b=e.target.closest('button.qChoice');if(!b)return;$('q').value=b.textContent;if(b.dataset.lang)$('lang').value=b.dataset.lang;save();$('qChoices').innerHTML='';$('qStatus').textContent='';qCheck();researchPrompt()});
 var systems=[],KEY='cs-ai-writer-lab-v1',saved={};
 try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){saved={}}
-function save(){var d={fields:{},answers:{},analysis:saved.analysis||null,written:saved.written||null,checked:saved.checked||null};['q','lang','country','writer','external'].forEach(function(id){d.fields[id]=$(id).value});d.fields.officialOnly=$('officialOnly').checked;
+function save(){var d={fields:{},answers:{},analysis:saved.analysis||null,written:saved.written||null,checked:saved.checked||null,repairs:saved.repairs||[]};['q','lang','country','writer','external'].forEach(function(id){d.fields[id]=$(id).value});d.fields.officialOnly=$('officialOnly').checked;
  systems.forEach(function(s){var t=$('a_'+s.id);if(t)d.answers[s.id]=t.value});saved=d;try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}}
 (function(){var f=saved.fields||{};['q','lang','country','writer','external'].forEach(function(id){if(f[id]!=null&&f[id]!==''){var el=$(id);
  if(el.tagName!=='SELECT'||el.querySelector('option[value="'+String(f[id]).replace(/"/g,'')+'"]'))el.value=f[id]}});if(f.officialOnly===false)$('officialOnly').checked=false;qCheck();if(f.q)researchPrompt()})();
@@ -164,12 +180,12 @@ var resetArmed=null;$('resetLab').onclick=function(){var b=$('resetLab');if(!res
  clearTimeout(resetArmed);resetArmed=null;b.textContent='Formulier leegmaken';try{localStorage.removeItem(KEY)}catch(e){}saved={};
  ['q','external'].forEach(function(id){$(id).value=''});$('lang').value='nl';$('country').value='';$('officialOnly').checked=true;$('writer').selectedIndex=0;
  systems.forEach(function(s){$('a_'+s.id).value='';$('st_'+s.id).textContent=''});state={points:[],checked:0};
- $('analysis').hidden=true;$('points').querySelector('tbody').innerHTML='';$('report').innerHTML='';$('prompt').textContent='';['writeResult','checkResult'].forEach(function(id){$(id).innerHTML=''});
+ $('analysis').hidden=true;$('points').querySelector('tbody').innerHTML='';$('report').innerHTML='';$('prompt').textContent='';['writeResult','checkResult'].forEach(function(id){$(id).innerHTML=''});$('repairBox').hidden=true;$('actionBar').hidden=true;$('barRepair').hidden=true;$('barCopyRepair').hidden=true;
  ['qChoices','qStatus','analyseStatus','fetchAllStatus'].forEach(function(id){var el=$(id);if(el)el[id==='qChoices'?'innerHTML':'textContent']=''});qCheck();$('researchPrompt').textContent='Vul eerst de vraag in.'};
 fetch(API+'/engines',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){systems=d.systems||[];
  $('systems').innerHTML=systems.map(function(s){return '<div class="card"><label for="a_'+s.id+'">'+esc(s.label)+'</label><textarea id="a_'+s.id+'" data-system="'+s.id+'"></textarea>'+
   (s.automatic?'<button type="button" class="ghost fetch" data-id="'+s.id+'">Automatisch ophalen</button>':'<small>Geen API-sleutel: plak het antwoord.</small>')+' <small id="st_'+s.id+'"></small></div>'}).join('');
- var a=saved.answers||{};systems.forEach(function(s){if(a[s.id])$('a_'+s.id).value=a[s.id]});if(saved.analysis)showAnalysis(saved.analysis);if(saved.written)render($('writeResult'),saved.written);if(saved.checked)render($('checkResult'),saved.checked);
+ var a=saved.answers||{};systems.forEach(function(s){if(a[s.id])$('a_'+s.id).value=a[s.id]});if(saved.analysis)showAnalysis(saved.analysis);if(saved.written)render($('writeResult'),saved.written);if(saved.checked){render($('checkResult'),saved.checked);repairBox(saved.checked)}
  if(!(d.writers||{}).perplexity){var o=$('writer').querySelector('option[value=perplexity]');o.disabled=true;o.textContent+=' (geen API-sleutel)'}
 });
 function fetchOne(id){var b=base();if(!b.question){$('st_'+id).textContent='Vul eerst de vraag in.';return Promise.resolve()}
@@ -182,6 +198,7 @@ $('analyse').onclick=function(){var b=base(),answers={};systems.forEach(function
  post('/analyse',Object.assign(b,{answers:answers,officialOnly:$('officialOnly').checked})).then(function(v){if(!v.success){$('analyseStatus').textContent=v.error||'Mislukt';return}
   saved.analysis=v;save();showAnalysis(v)})};
 function showAnalysis(v){
+  $('actionBar').hidden=false;
   state.points=v.points;state.checked=v.checked;$('analysis').hidden=false;$('analyseStatus').textContent=v.points.length+' punten uit '+v.checked+' antwoorden.';
   $('report').innerHTML='<strong>Antwoorden:</strong> '+v.report.map(function(r){return esc(r.label)+': '+(r.status==='OK'?'<span class="ok">ok</span> · '+r.words+' woorden · '+r.sources+' bronnen':r.status==='EMPTY'?'leeg':'<span class="bad">geen antwoord</span> '+esc(r.reason||''))}).join(' · ')+
    (v.ranking&&v.ranking.length?'<br><small>Rankt in Google (nooit een link, tenzij officieel): '+esc(v.ranking.slice(0,10).join(', '))+'</small>':'');
@@ -190,8 +207,11 @@ function showAnalysis(v){
 $('copyPrompt').onclick=function(){navigator.clipboard.writeText($('prompt').textContent).then(function(){$('copyPrompt').textContent='Gekopieerd'})};
 function render(box,v){if(!v.success){box.innerHTML='<p class="bad">'+esc(v.error||'Mislukt')+'</p>';return}
  var kept=v.items.filter(function(i){return i.kept}).length;
+ var verdict=v.ready?'<p class="ok"><strong>Klaar om te publiceren.</strong> Alle kernpunten zijn goedgekeurd.</p>'
+  :'<p class="bad"><strong>Nog niet klaar.</strong> '+((v.core_missing||[]).length?'Kernpunten nog niet goedgekeurd: '+v.core_missing.join(', ')+'.':'Minder dan 3 punten goedgekeurd.')+'</p>';
+ verdict+='<p><small>Klaar = elk kernpunt goedgekeurd (een punt dat minstens de helft van de AI-systemen noemt) en minstens 3 punten. Een punt dat maar één systeem noemt, mag ontbreken.</small></p>'+(v.rounds?'<p><small>Afgekeurde punten automatisch herschreven: '+v.rounds+' ronde'+(v.rounds>1?'s':'')+'.</small></p>':'');
  box.innerHTML='<p><strong>'+kept+' van '+(v.items.length+(v.missing||[]).length)+' punten goedgekeurd</strong> · '+v.pages_read.length+' pagina\\'s gelezen'+((v.missing||[]).length?' · niet bevestigd: '+v.missing.join(', '):'')+'</p>'+
-  '<table><thead><tr><th>#</th><th>Kop</th><th>Bron</th><th>Uitkomst</th></tr></thead><tbody>'+v.items.map(function(i){return '<tr><td>'+i.id+'</td><td>'+esc(i.heading)+'</td><td><small>'+esc(i.source)+'</small></td><td>'+(i.kept?'<span class="ok">goedgekeurd</span>':'<span class="bad">weggelaten</span>'+(i.read?'':' · pagina niet leesbaar'))+'</td></tr>'}).join('')+'</tbody></table>'+
+  verdict+'<table><thead><tr><th>#</th><th>Kop</th><th>Bron</th><th>Uitkomst</th></tr></thead><tbody>'+v.items.map(function(i){return '<tr><td>'+i.id+'</td><td>'+esc(i.heading)+'</td><td><small>'+esc(i.source)+'</small></td><td>'+(i.kept?'<span class="ok">goedgekeurd</span>':'<span class="bad">weggelaten</span>'+(i.read?'':' · pagina niet leesbaar'))+'</td></tr>'}).join('')+'</tbody></table>'+
   ((v.reasons||[]).length?'<p><small>Redenen van weglaten: '+esc(v.reasons.join(', '))+'</small></p>':'')+
   (v.markdown?'<label>Klaar om te plakken</label><pre class="ready">'+esc(v.markdown)+'</pre><button type="button" class="ghost copyReady">Kopieer sectie</button>':'<p class="bad">Geen enkel punt kwam door de controle.</p>')+
   (v.raw?'<details><summary>Ruwe uitvoer van de schrijver</summary><pre>'+esc(v.raw)+'</pre></details>':'');
@@ -199,7 +219,17 @@ function render(box,v){if(!v.success){box.innerHTML='<p class="bad">'+esc(v.erro
 $('write').onclick=function(){$('writeStatus').textContent='Bezig: pagina\\'s lezen en schrijven…';$('write').disabled=true;
  post('/write',Object.assign(base(),{points:state.points,checked:state.checked,writer:$('writer').value})).then(function(v){$('write').disabled=false;$('writeStatus').textContent='';saved.written=v;save();render($('writeResult'),v)})};
 $('check').onclick=function(){$('checkStatus').textContent='Bezig: genoemde pagina\\'s lezen en controleren…';
- post('/check',Object.assign(base(),{points:state.points,text:$('external').value})).then(function(v){$('checkStatus').textContent='';saved.checked=v;save();render($('checkResult'),v)})};
+ (saved.repairs=[],post('/check',Object.assign(base(),{points:state.points,checked:state.checked,text:$('external').value}))).then(function(v){$('checkStatus').textContent='';saved.checked=v;save();render($('checkResult'),v);repairBox(v)})};
+// Only the rejected points back to the external AI (owner 2026-12-25: "herschrijf alleen de fouten").
+function repairBox(v){var b=$('repairBox'),on=!!(v&&v.success&&v.repair_prompt);$('barRepair').hidden=!on;$('barCopyRepair').hidden=!on;if(!on){b.hidden=true;return}b.hidden=false;$('repairPrompt').textContent=v.repair_prompt;$('repairText').value='';
+ $('repairCount').textContent=(saved.repairs||[]).length?'Herstelronde '+((saved.repairs||[]).length+1)+'.':''}
+$('copyRepair').onclick=function(){navigator.clipboard.writeText($('repairPrompt').textContent).then(function(){$('copyRepair').textContent='Gekopieerd';setTimeout(function(){$('copyRepair').textContent='Kopieer herstelprompt'},1500)})};
+$('checkRepair').onclick=function(){var t=$('repairText').value.trim();if(!t)return;saved.repairs=(saved.repairs||[]).concat([t]);$('checkStatus').textContent='Bezig: herstel controleren…';
+ post('/check',Object.assign(base(),{points:state.points,checked:state.checked,text:$('external').value,repairs:saved.repairs})).then(function(v){$('checkStatus').textContent='';saved.checked=v;save();render($('checkResult'),v);repairBox(v)})};
+// A sticky bar at the bottom: write, check and repair without scrolling (owner 2026-12-25).
+$('barWrite').onclick=function(){$('write').click()};$('barCopyRepair').onclick=function(){$('copyRepair').click()};
+$('barCheck').onclick=function(){if(!$('external').value.trim()){$('external').focus();$('barStatus').textContent='Plak eerst het antwoord van de externe AI.';return}$('barStatus').textContent='';$('check').click()};
+$('barRepair').onclick=function(){if(!$('repairText').value.trim()){$('repairText').focus();$('barStatus').textContent='Plak eerst het antwoord op de herstelprompt.';return}$('barStatus').textContent='';$('checkRepair').click()};
 </script></main></body></html>`;
 }
 
