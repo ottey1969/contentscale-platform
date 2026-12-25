@@ -123,6 +123,8 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     await p.click('#write');
     await p.locator('#writeResult table.result').waitFor({ timeout: 30000 });
     assert.ok(await step() >= 5, 'written: repair or done');
+    // The verdict in the sticky bar (owner 2026-12-25: "sticky klaar niet klaar?").
+    assert.match(await p.locator('#barVerdict').innerText(), /^(Nog niet klaar|Klaar) · 1 van 1/);
     const auto = await p.locator('#writeResult').innerText();
     assert.match(auto, /1 van 1 punten goedgekeurd/); assert.match(await p.locator('#writeResult').textContent(), /1 pagina's gelezen/, 'in the folded details');
     assert.match(await p.locator('#readyText').textContent(), /^## Hoe optimaliseer ik voor AI Overviews\?[\s\S]*Bron: \[developers\.google\.com\]/);
