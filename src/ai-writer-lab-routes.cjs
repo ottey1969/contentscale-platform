@@ -67,8 +67,33 @@ function registerAiWriterLab(app, deps = {}) {
   });
   // One pool (owner 2026-12-25: "afgekeurde punten van allemaal … onthouden werkt niet"): every earlier answer (Gemini,
   // external, repairs) comes along; per point the first approved item counts, and only the open points are written.
-  const poolIn = list => arr(list).slice(-12).map(x => ({ by: str(x && x.by, 40) || 'Eerder', text: str(x && x.text, MAX_PASTE) })).filter(x => x.text.trim());
+  const poolIn = list => arr(list).slice(-40).map(x => ({ by: str(x && x.by, 40) || 'Eerder', text: str(x && x.text, MAX_PASTE) })).filter(x => x.text.trim());
   const parse = x => Object.assign(lab.parseWritten(x.text), { by: x.by });
+  // The check with a judge: is every approved item about its point? (owner 2026-12-25). Judgments are remembered.
+  const JUDGED = new Map(), jkey = (points, i, sec) => { const p = points.find(x => x.id === i.id) || {}, t = arr((arr(sec).find(x => x.heading === i.heading) || {}).sentences).map(x => x && x.text).join(' '); return p.point + '|' + i.heading + '|' + t; };
+  async function judgedCheck(drafts, ctx) {
+    let r = lab.check(drafts, ctx), judged = {};
+    if (!deps.gemini) return r;
+    for (let round = 0; round < 3; round++) {
+      const open = r.items.filter(i => i.kept && !JUDGED.has(jkey(ctx.points, i, r.section.items)));
+      const known = r.items.filter(i => i.kept && JUDGED.get(jkey(ctx.points, i, r.section.items)) === false).map(i => i.id);
+      let off = known;
+      if (open.length) {
+        const prompt = lab.judgePrompt({ points: ctx.points, result: Object.assign({}, r, { items: open }), language: ctx.language });
+        let bad = [];
+        try { bad = lab.judgeOf(await deps.gemini(prompt, { json: true, maxTokens: 800 })); } catch (e) { bad = []; }
+        for (const i of open) JUDGED.set(jkey(ctx.points, i, r.section.items), !bad.includes(i.id));
+        off = off.concat(bad);
+      }
+      if (!off.length) break;
+      judged = lab.judgedKeys(r, off, judged);
+      r = lab.check(drafts, Object.assign({}, ctx, { judged }));
+    }
+    return r;
+  }
+  // The pool keeps only the answers that supplied an approved item, and the newest one (owner 2026-12-25: 18 answers,
+  // only the last 12 were checked, so approved points fell out).
+  const keepPool = (all, r) => all.filter((x, i) => arr(r.used).includes(i) || i === all.length - 1).map(x => ({ by: x.by, text: x.text }));
   // Write automatically: Gemini with the pages we read, or Perplexity with its own search. The same prompt, reader, check.
   app.post('/api/owner/ai-writer/write', async (req, res) => {
     if (!owner(req, res)) return;
@@ -81,7 +106,7 @@ function registerAiWriterLab(app, deps = {}) {
       let pages = await readAll([...new Set([...(writer === 'gemini' ? lab.pagesFor(points) : []), ...drafts.flatMap(d => lab.namedPages(d))])]);
       if (writer === 'gemini' && !pages.length) return res.json({ success: false, error: 'None of the cited pages could be read.' });
       const label = writer === 'gemini' ? 'Gemini' : 'Perplexity', ctx = () => ({ pages, points, question, language, checked });
-      let result = drafts.length ? lab.check(drafts, ctx()) : null, rounds = 0;
+      let result = drafts.length ? await judgedCheck(drafts, ctx()) : null, rounds = 0;
       // The first round writes every point (or only the open ones when there is a pool); then up to two repair rounds.
       for (let round = 0; round < 3; round++) {
         const prompt = !result ? lab.writePrompt({ question, language, points, checked, pages: writer === 'gemini' ? pages : null })
@@ -92,9 +117,9 @@ function registerAiWriterLab(app, deps = {}) {
         added.push({ by, text: str(raw, MAX_PASTE) }); drafts.push(parse({ by, text: raw }));
         if (round) rounds++;
         if (writer === 'perplexity') { const more = lab.namedPages(drafts[drafts.length - 1]).filter(u => !pages.some(p => p.url === u)); pages = pages.concat(await readAll(more)); }
-        result = lab.check(drafts, ctx());
+        result = await judgedCheck(drafts, ctx());
       }
-      res.json({ success: true, writer, rounds, added, raw: str(added.map(x => '--- ' + x.by + ' ---\n' + x.text).join('\n\n'), 30000), pages_read: pages.map(p => p.url),
+      res.json({ success: true, writer, rounds, added, keep_pool: result ? keepPool(pool.concat(added), result) : pool, raw: str(added.map(x => '--- ' + x.by + ' ---\n' + x.text).join('\n\n'), 30000), pages_read: pages.map(p => p.url),
         ...result, repair_prompt: lab.repairPrompt({ question, language, points, checked, result }) });
     } catch (e) { fail(res, e); }
   });
@@ -107,10 +132,10 @@ function registerAiWriterLab(app, deps = {}) {
     try {
       const checked = Math.max(1, Math.min(5, Number(req.body && req.body.checked) || 5));
       const by = str(req.body && req.body.by, 40) || 'Extern';
-      const drafts = [...poolIn(req.body && req.body.pool), { by, text }].map(parse);
+      const all = [...poolIn(req.body && req.body.pool), { by, text }], drafts = all.map(parse);
       const pages = await readAll([...new Set(drafts.flatMap(d => lab.namedPages(d)))]);
-      const result = lab.check(drafts, { pages, points, question, language, checked });
-      res.json({ success: true, writer: 'external', added: [{ by, text }], pages_read: pages.map(p => p.url), ...result, repair_prompt: lab.repairPrompt({ question, language, points, checked, result }) });
+      const result = await judgedCheck(drafts, { pages, points, question, language, checked });
+      res.json({ success: true, writer: 'external', added: [{ by, text }], keep_pool: keepPool(all, result), pages_read: pages.map(p => p.url), ...result, repair_prompt: lab.repairPrompt({ question, language, points, checked, result }) });
     } catch (e) { fail(res, e); }
   });
 }
@@ -221,7 +246,7 @@ function render(box,v){if(!v.success){box.innerHTML='<p class="bad">'+esc(v.erro
 $('copyReadyMain').onclick=function(){var t=$('readyText').textContent;if(!t)return;navigator.clipboard.writeText(t).then(function(){$('copyReadyMain').textContent='Gekopieerd';setTimeout(function(){$('copyReadyMain').textContent='Kopieer sectie'},1500)})};
 // One pool for every writer (owner 2026-12-25): what is approved anywhere stays; only open points are written again.
 function addPool(list){saved.pool=saved.pool||[];(list||[]).forEach(function(x){if(x&&x.text&&!saved.pool.some(function(y){return y.text===x.text}))saved.pool.push(x)})}
-function done(v,box,other){viewStep=null;lastStep=0;if(v.success){addPool(v.added);saved.result=v}save();render($(box),v);$(other).innerHTML='';repairBox(v);barState()}
+function done(v,box,other){viewStep=null;lastStep=0;if(v.success){if(Array.isArray(v.keep_pool))saved.pool=v.keep_pool;else addPool(v.added);saved.result=v}save();render($(box),v);$(other).innerHTML='';repairBox(v);barState()}
 function poolBody(extra){return Object.assign(base(),{points:state.points,checked:state.checked,pool:saved.pool||[]},extra)}
 $('write').onclick=function(){$('writeStatus').textContent='Bezig: pagina\\'s lezen en schrijven…';$('write').disabled=true;busy('barWrite',true);
  post('/write',poolBody({writer:$('writer').value})).then(function(v){busy('barWrite',false);$('write').disabled=false;$('writeStatus').textContent='';saved.written=v;saved.checked=null;done(v,'writeResult','checkResult')})};
