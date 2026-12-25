@@ -150,7 +150,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1326;border:1px so
 <p><strong>Waarom het kan werken.</strong> Je schrijft voor de vraag die mensen echt stellen (daarom "Maak er een vraag van" bij een H1), in hun taal en eventueel hun land. Je dekt alle punten die de systemen samen belangrijk vinden, in één heldere sectie met een kop als vraag, korte direct bruikbare zinnen en een officiële bron waar die er is. Dat is precies het soort passage dat een AI-systeem letterlijk kan overnemen en citeren. Omdat elke zin te controleren is, staat er niets op je pagina wat een systeem als onjuist kan afwijzen.</p>
 <p><strong>Wat het niet belooft.</strong> Een citatie is nooit gegarandeerd: systemen veranderen hun antwoorden en bronnen. Meet daarom na publicatie opnieuw met dezelfde vraag en vergelijk.</p>
 <p class="muted"><small>Je invoer wordt in deze browser onthouden. "Formulier leegmaken" (bovenaan, twee keer klikken) wist alles.</small></p></details>
-<div id="actionBar" hidden><button type="button" id="barWrite">Schrijf automatisch</button><button type="button" id="barCheck">Controleer</button><button type="button" class="ghost" id="barCopyRepair" hidden>Kopieer herstelprompt</button><button type="button" id="barRepair" hidden>Controleer herstel</button><small id="barStatus" class="muted" role="status"></small></div>
+<div id="actionBar" hidden><button type="button" id="barWrite">Schrijf automatisch</button><button type="button" id="barCheck">Controleer</button><button type="button" class="ghost" id="barCopyRepair" hidden>Kopieer herstelprompt</button><button type="button" id="barRepair" hidden title="Controleert het antwoord dat je externe AI op de herstelprompt gaf">Controleer herstel</button><small id="barStatus" class="muted" role="status"></small></div>
 <script>
 var API='/api/owner/ai-writer',state={points:[],checked:0};
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -182,11 +182,11 @@ var resetArmed=null;$('resetLab').onclick=function(){var b=$('resetLab');if(!res
  ['q','external'].forEach(function(id){$(id).value=''});$('lang').value='nl';$('country').value='';$('officialOnly').checked=true;$('writer').selectedIndex=0;
  systems.forEach(function(s){$('a_'+s.id).value='';$('st_'+s.id).textContent=''});state={points:[],checked:0};
  $('analysis').hidden=true;$('points').querySelector('tbody').innerHTML='';$('report').innerHTML='';$('prompt').textContent='';['writeResult','checkResult'].forEach(function(id){$(id).innerHTML=''});$('repairBox').hidden=true;$('actionBar').hidden=true;$('barRepair').hidden=true;$('barCopyRepair').hidden=true;
- ['qChoices','qStatus','analyseStatus','fetchAllStatus'].forEach(function(id){var el=$(id);if(el)el[id==='qChoices'?'innerHTML':'textContent']=''});qCheck();$('researchPrompt').textContent='Vul eerst de vraag in.'};
+ ['qChoices','qStatus','analyseStatus','fetchAllStatus'].forEach(function(id){var el=$(id);if(el)el[id==='qChoices'?'innerHTML':'textContent']=''});qCheck();$('researchPrompt').textContent='Vul eerst de vraag in.';barState()};
 fetch(API+'/engines',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){systems=d.systems||[];
  $('systems').innerHTML=systems.map(function(s){return '<div class="card"><label for="a_'+s.id+'">'+esc(s.label)+'</label><textarea id="a_'+s.id+'" data-system="'+s.id+'"></textarea>'+
   (s.automatic?'<button type="button" class="ghost fetch" data-id="'+s.id+'">Automatisch ophalen</button>':'<small>Geen API-sleutel: plak het antwoord.</small>')+' <small id="st_'+s.id+'"></small></div>'}).join('');
- var a=saved.answers||{};systems.forEach(function(s){if(a[s.id])$('a_'+s.id).value=a[s.id]});if(saved.analysis)showAnalysis(saved.analysis);if(saved.written)render($('writeResult'),saved.written);if(saved.checked){render($('checkResult'),saved.checked);repairBox(saved.checked)}else if(saved.written)repairBox(saved.written);
+ var a=saved.answers||{};systems.forEach(function(s){if(a[s.id])$('a_'+s.id).value=a[s.id]});if(saved.analysis)showAnalysis(saved.analysis);if(saved.written)render($('writeResult'),saved.written);if(saved.checked){render($('checkResult'),saved.checked);repairBox(saved.checked)}else if(saved.written)repairBox(saved.written);barState();
  if(!(d.writers||{}).perplexity){var o=$('writer').querySelector('option[value=perplexity]');o.disabled=true;o.textContent+=' (geen API-sleutel)'}
 });
 function fetchOne(id){var b=base();if(!b.question){$('st_'+id).textContent='Vul eerst de vraag in.';return Promise.resolve()}
@@ -219,20 +219,27 @@ function render(box,v){if(!v.success){box.innerHTML='<p class="bad">'+esc(v.erro
  var c=box.querySelector('.copyReady');if(c)c.onclick=function(){navigator.clipboard.writeText(v.markdown).then(function(){c.textContent='Gekopieerd'})}}
 // One pool for every writer (owner 2026-12-25): what is approved anywhere stays; only open points are written again.
 function addPool(list){saved.pool=saved.pool||[];(list||[]).forEach(function(x){if(x&&x.text&&!saved.pool.some(function(y){return y.text===x.text}))saved.pool.push(x)})}
-function done(v,box,other){if(v.success){addPool(v.added);saved.result=v}save();render($(box),v);$(other).innerHTML='';repairBox(v)}
+function done(v,box,other){if(v.success){addPool(v.added);saved.result=v}save();render($(box),v);$(other).innerHTML='';repairBox(v);barState()}
 function poolBody(extra){return Object.assign(base(),{points:state.points,checked:state.checked,pool:saved.pool||[]},extra)}
 $('write').onclick=function(){$('writeStatus').textContent='Bezig: pagina\\'s lezen en schrijven…';$('write').disabled=true;
  post('/write',poolBody({writer:$('writer').value})).then(function(v){$('write').disabled=false;$('writeStatus').textContent='';saved.written=v;saved.checked=null;done(v,'writeResult','checkResult')})};
 $('check').onclick=function(){$('checkStatus').textContent='Bezig: genoemde pagina\\'s lezen en controleren…';
  post('/check',poolBody({text:$('external').value,by:'Extern'})).then(function(v){$('checkStatus').textContent='';saved.checked=v;saved.written=null;done(v,'checkResult','writeResult')})};
 // Every open point (rejected or not written, by anyone) to the external AI (owner 2026-12-25: "afgekeurde punten van allemaal").
-function repairBox(v){var b=$('repairBox'),on=!!(v&&v.success&&v.repair_prompt);$('barRepair').hidden=!on;$('barCopyRepair').hidden=!on;if(!on){b.hidden=true;return}b.hidden=false;$('repairPrompt').textContent=v.repair_prompt;$('repairText').value='';
+function repairBox(v){var b=$('repairBox'),on=!!(v&&v.success&&v.repair_prompt);$('barRepair').hidden=!on;$('barCopyRepair').hidden=!on;if(!on){b.hidden=true;return}b.hidden=false;$('repairPrompt').textContent=v.repair_prompt;$('repairText').value='';if(window.barState)barState();
  var n=(saved.pool||[]).filter(function(x){return /herstel/.test(x.by)}).length;$('repairCount').textContent=n?'Herstelronde '+(n+1)+'.':''}
 $('copyRepair').onclick=function(){navigator.clipboard.writeText($('repairPrompt').textContent).then(function(){$('copyRepair').textContent='Gekopieerd';setTimeout(function(){$('copyRepair').textContent='Kopieer herstelprompt'},1500)})};
 $('checkRepair').onclick=function(){var t=$('repairText').value.trim();if(!t)return;var n=(saved.pool||[]).filter(function(x){return /^Extern herstel/.test(x.by)}).length+1;$('checkStatus').textContent='Bezig: herstel controleren…';
  post('/check',poolBody({text:t,by:'Extern herstel '+n})).then(function(v){$('checkStatus').textContent='';saved.checked=v;saved.written=null;done(v,'checkResult','writeResult')})};
 // A sticky bar at the bottom: write, check and repair without scrolling (owner 2026-12-25).
-$('barWrite').onclick=function(){$('write').click()};$('barCopyRepair').onclick=function(){$('copyRepair').click()};
+$('barWrite').onclick=function(){$('write').click()};
+$('barCopyRepair').onclick=function(){navigator.clipboard.writeText($('repairPrompt').textContent).then(function(){
+ $('barStatus').textContent='Gekopieerd. Plak de prompt in je externe AI en plak het antwoord in het veld hieronder; klik dan Controleer herstel.';
+ $('repairText').scrollIntoView({block:'center'});$('repairText').focus()})};
+// The steps stay clear: 'Controleer herstel' only with a reply; with a pool Gemini writes only the open points.
+function barState(){$('barRepair').disabled=!$('repairText').value.trim();var n=(saved.pool||[]).length;
+ $('barWrite').textContent=n?'Schrijf open punten (Gemini)':'Schrijf automatisch';$('write').textContent=n?'Schrijf open punten':'Schrijf automatisch'}
+$('repairText').addEventListener('input',barState);
 $('barCheck').onclick=function(){if(!$('external').value.trim()){$('external').focus();$('barStatus').textContent='Plak eerst het antwoord van de externe AI.';return}$('barStatus').textContent='';$('check').click()};
 $('barRepair').onclick=function(){if(!$('repairText').value.trim()){$('repairText').focus();$('barStatus').textContent='Plak eerst het antwoord op de herstelprompt.';return}$('barStatus').textContent='';$('checkRepair').click()};
 </script></main></body></html>`;
