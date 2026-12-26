@@ -20,6 +20,8 @@ async function ensure(pool){
    checked_at TIMESTAMPTZ NOT NULL,day DATE NOT NULL,status TEXT NOT NULL,position INT,site_position INT,site_url TEXT,error TEXT,UNIQUE(question_id,day))`,
   'CREATE TABLE IF NOT EXISTS page_tracker_settings(key TEXT PRIMARY KEY,value JSONB NOT NULL)',
   'ALTER TABLE page_tracker_pages ADD COLUMN IF NOT EXISTS gsc_export JSONB',
+  // How many organic results Google returned for the check: "not in the top 100" is only said when 100 were read.
+  'ALTER TABLE page_tracker_results ADD COLUMN IF NOT EXISTS results INT',
   // Share link (owner 2026-12-07): a read-only view of one page for others; the owner can stop it.
   'ALTER TABLE page_tracker_pages ADD COLUMN IF NOT EXISTS share_token TEXT UNIQUE',
   // Who added the page: NULL the owner, "paired:<site>" a site paired by the owner, "plugin:<account>" a free plugin site.
@@ -35,6 +37,28 @@ function readExport(b64,name){
 }
 const EXPORT_LABEL='Search Console export (matched by the page’s words)',EXACT_LABEL='Search Console export of this page';
 const esc=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+// The notable-changes e-mail (owner 2026-12-26: "een tabel werkt overzichtelijk"): one table, drops first.
+// Columns: page, search, country, before, now, change. Not in the top 100 is said in words, never as a number.
+function changesMail(changes,appUrl,at){
+ const worse=c=>(c.to==null?101:c.to)>(c.from==null?101:c.from);
+ const rows=changes.slice().sort((a,b)=>(worse(b)-worse(a))||String(a.url).localeCompare(String(b.url)));
+ const down=rows.filter(worse).length,up=rows.length-down;
+ // Not found: "Not in top 100" only when Google returned 100 results; otherwise the honest depth that was read.
+ const pos=(x,n)=>x!=null?'#'+x:(n!=null&&n<100?'Not in first '+n:'Not in top 100');
+ const th='style="text-align:left;padding:8px 10px;border-bottom:2px solid #d4d4d8;font-size:13px;color:#3f3f46"';
+ const td='style="padding:8px 10px;border-bottom:1px solid #e4e4e7;font-size:14px;color:#18181b;vertical-align:top"';
+ const short=u=>String(u).replace(/^https?:\/\//,'');
+ const body=rows.map(c=>{const bad=worse(c),col=bad?'#b91c1c':'#15803d';
+  return '<tr><td '+td+'><a href="'+esc(c.url)+'" style="color:#4338ca;text-decoration:none">'+esc(short(c.url))+'</a></td><td '+td+'>'+esc(c.query)+'</td><td '+td+'>'+esc(String(c.country||'').toUpperCase())+'</td><td '+td+'>'+esc(pos(c.from,c.from_results))+'</td><td '+td+'>'+esc(pos(c.to,c.to_results))+'</td><td style="padding:8px 10px;border-bottom:1px solid #e4e4e7;font-size:14px;font-weight:700;color:'+col+'">'+(bad?'▼ ':'▲ ')+esc(c.what)+'</td></tr>'}).join('');
+ const date=new Date(at).toISOString().slice(0,10),link=appUrl+'/owner/pages';
+ const html='<div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;max-width:760px">'
+  +'<h2 style="font-size:18px;margin:0 0 6px;color:#18181b">Google positions: '+rows.length+' notable change'+(rows.length===1?'':'s')+'</h2>'
+  +'<p style="margin:0 0 14px;font-size:14px;color:#52525b">Measured on '+esc(date)+'. '+up+' up, '+down+' down. A position is the organic Google result for the country and language of the page; Google is read to position 100 when it returns that many. Notable means 10 places or more, or into or out of the top 10.</p>'
+  +'<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%"><thead><tr><th '+th+'>Page</th><th '+th+'>Search</th><th '+th+'>Country</th><th '+th+'>Before</th><th '+th+'>Now</th><th '+th+'>Change</th></tr></thead><tbody>'+body+'</tbody></table>'
+  +'<p style="margin:16px 0 0;font-size:14px"><a href="'+esc(link)+'" style="color:#4338ca">Open the page tracker</a></p></div>';
+ const text=rows.map(c=>short(c.url)+' | '+c.query+' | '+String(c.country||'').toUpperCase()+' | '+pos(c.from,c.from_results)+' → '+pos(c.to,c.to_results)+' | '+c.what).join('\n')+'\n\n'+link;
+ return {subject:'Page tracker: '+up+' up, '+down+' down',html,text};
+}
 async function brevoMail({to,subject,html}){
  const key=process.env.BREVO_API_KEY||'';if(!key)return false;
  const r=await fetch('https://api.brevo.com/v3/smtp/email',{method:'POST',signal:AbortSignal.timeout(10000),headers:{'Content-Type':'application/json','api-key':key},
@@ -63,10 +87,10 @@ function registerPageTracker(app,pool,{adminKey=adminKeyOf(process.env),readHtml
  const budget=async()=>{const r=(await pool.query("SELECT value FROM page_tracker_settings WHERE key='monthly_credits'")).rows[0];const n=r&&Number(r.value);return Number.isFinite(n)&&n>=0?n:monthlyCredits};
  async function save(q,page,r){
   const p=r.status==='OK'?E.positions(r.organic,page.url):{position:null,site_position:null,site_url:null};
-  await pool.query(`INSERT INTO page_tracker_results(question_id,checked_at,day,status,position,site_position,site_url,error) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-   ON CONFLICT (question_id,day) DO UPDATE SET checked_at=EXCLUDED.checked_at,status=EXCLUDED.status,position=EXCLUDED.position,site_position=EXCLUDED.site_position,site_url=EXCLUDED.site_url,error=EXCLUDED.error`,
-   [q.id,now(),day(now()),r.status==='OK'?'OK':'FAILED',p.position,p.site_position,p.site_url,r.status==='OK'?null:String(r.error||'failed').slice(0,200)]);
-  return p;
+  await pool.query(`INSERT INTO page_tracker_results(question_id,checked_at,day,status,position,site_position,site_url,error,results) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+   ON CONFLICT (question_id,day) DO UPDATE SET checked_at=EXCLUDED.checked_at,status=EXCLUDED.status,position=EXCLUDED.position,site_position=EXCLUDED.site_position,site_url=EXCLUDED.site_url,error=EXCLUDED.error,results=EXCLUDED.results`,
+   [q.id,now(),day(now()),r.status==='OK'?'OK':'FAILED',p.position,p.site_position,p.site_url,r.status==='OK'?null:String(r.error||'failed').slice(0,200),r.status==='OK'?(r.organic||[]).length:null]);
+  return Object.assign({results:r.status==='OK'?(r.organic||[]).length:null},p);
  }
  async function overview(only=null){
   const pages=(await pool.query('SELECT * FROM page_tracker_pages WHERE ($1::bigint IS NULL OR id=$1) ORDER BY id DESC',[only])).rows;
@@ -74,7 +98,7 @@ function registerPageTracker(app,pool,{adminKey=adminKeyOf(process.env),readHtml
   const rs=(await pool.query("SELECT r.* FROM page_tracker_results r JOIN page_tracker_questions q ON q.id=r.question_id WHERE q.active ORDER BY r.day")).rows;
   return pages.map(p=>({id:Number(p.id),url:p.url,title:p.title,country:p.country,language:p.language,gsc_property:p.gsc_property,gsc_export:p.gsc_export,created_at:p.created_at,
    share_url:p.share_token?appUrl+'/share/page/'+p.share_token:null,source:p.source||null,
-   questions:qs.filter(q=>String(q.page_id)===String(p.id)).map(q=>{const series=rs.filter(r=>String(r.question_id)===String(q.id)).map(r=>({day:day(r.day),status:r.status,position:r.position,site_position:r.site_position,site_url:r.site_url}));
+   questions:qs.filter(q=>String(q.page_id)===String(p.id)).map(q=>{const series=rs.filter(r=>String(r.question_id)===String(q.id)).map(r=>({day:day(r.day),status:r.status,position:r.position,site_position:r.site_position,site_url:r.site_url,results:r.results}));
     const ok=series.filter(x=>x.status==='OK');return {id:Number(q.id),query:q.query,source:q.source,series,now:ok.length?ok[ok.length-1]:null,before:ok.length>1?ok[ok.length-2]:null}})}));
  }
  const PAGE=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
@@ -204,7 +228,8 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
  async function pass({pageId=null,force=false}={}){
   if(!search)return {checked:0};
   const due=(await pool.query(`SELECT q.*,p.url,p.country,p.language,(SELECT MAX(checked_at) FROM page_tracker_results r WHERE r.question_id=q.id) AS last,
-   (SELECT position FROM page_tracker_results r WHERE r.question_id=q.id AND r.status='OK' ORDER BY day DESC LIMIT 1) AS prev
+   (SELECT position FROM page_tracker_results r WHERE r.question_id=q.id AND r.status='OK' ORDER BY day DESC LIMIT 1) AS prev,
+   (SELECT results FROM page_tracker_results r WHERE r.question_id=q.id AND r.status='OK' ORDER BY day DESC LIMIT 1) AS prev_results
    ,p.source FROM page_tracker_questions q JOIN page_tracker_pages p ON p.id=q.page_id WHERE q.active AND NOT p.paused AND ($1::bigint IS NULL OR p.id=$1) ORDER BY q.id`,[pageId])).rows;
   const t=now().getTime(),changes=[];let checked=0;
   for(const q of due){
@@ -214,11 +239,10 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
    if(await usedCredits(isFree(q.source))+E.LIMITS.CREDITS_PER_CHECK>(isFree(q.source)?freeBudget:await budget()))continue;
    const r=await search({query:q.query,country:q.country,language:q.language});checked++;
    const p=await save(q,{url:q.url},r);
-   if(r.status==='OK'&&q.last){const n=E.notable(q.prev,p.position);if(n)changes.push({url:q.url,query:q.query,from:q.prev,to:p.position,what:n})}
+   if(r.status==='OK'&&q.last){const n=E.notable(q.prev,p.position);if(n)changes.push({url:q.url,query:q.query,country:q.country,from:q.prev,to:p.position,from_results:q.prev_results,to_results:p.results,what:n})}
   }
   if(changes.length&&sendMail){const to=((await pool.query("SELECT value FROM page_tracker_settings WHERE key='notify_emails'")).rows[0]||{}).value||[];
-   const pos=x=>x==null?'not in the top 100':'#'+x;
-   if(to.length)await sendMail({to,subject:'Page tracker: '+changes.length+' notable change(s)',html:'<p>'+changes.map(c=>esc(c.url+' — “'+c.query+'”: '+pos(c.from)+' → '+pos(c.to)+' ('+c.what+')')).join('</p><p>')+'</p><p><a href="'+esc(appUrl+'/owner/pages')+'">'+esc(appUrl+'/owner/pages')+'</a></p>'}).catch(()=>false)}
+   if(to.length)await sendMail(Object.assign({to},changesMail(changes,appUrl,now()))).catch(()=>false)}
   return {checked,changes};
  }
  if(schedule){const iv=setInterval(()=>{ready.then(()=>pass()).catch(()=>{})},3600000);if(iv.unref)iv.unref()}
@@ -294,7 +318,7 @@ function client(mode){
    var t=el('table'),hr=el('tr');(share?['','Question','Where it comes from','Now','Change','Site']:['','Question','Where it comes from','Now','Change','Site','']).forEach(function(x){hr.appendChild(el('th',null,x))});t.appendChild(hr);
    p.questions.forEach(function(q,i){var r=el('tr');var sw=el('td');sw.appendChild(el('span',{style:'display:inline-block;width:10px;height:10px;border-radius:50%;background:'+COL[i%COL.length]}));r.appendChild(sw);
     r.appendChild(el('td',null,q.query));r.appendChild(el('td',{class:'muted'},q.source||''));
-    r.appendChild(el('td',null,q.now?pos(q.now.position):'first check follows'));
+    r.appendChild(el('td',null,q.now?(q.now.position==null&&q.now.results!=null&&q.now.results<100?'not in first '+q.now.results:pos(q.now.position)):'first check follows'));
     var ch='—',cls='';if(q.now&&q.before){var a1=q.before.position==null?101:q.before.position,b1=q.now.position==null?101:q.now.position;if(a1!==b1){ch=(b1<a1?'▲ ':'▼ ')+Math.abs(a1-b1);cls=b1<a1?'up':'down'}else ch='='}
     r.appendChild(el('td',{class:cls},ch));
     r.appendChild(el('td',{class:'muted'},q.now&&q.now.site_url?'another page of the site ranks higher: #'+q.now.site_position+' '+q.now.site_url:''));
@@ -328,4 +352,4 @@ function client(mode){
    app.appendChild(card(x.page,null))}).catch(function(){app.textContent='Could not load this page.'});
  }else api('').then(render).catch(function(e){app.textContent=e.message});
 }
-module.exports={registerPageTracker,ensure,client,groupPages};
+module.exports={registerPageTracker,ensure,client,groupPages,changesMail};
