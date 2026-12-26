@@ -254,3 +254,62 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     assert.deepEqual(errors, []);
   } finally { await browser.close(); srv.close(); }
 });
+
+// Owner 2026-12-26 ("nu alle antwoorden gezocht wat tijd kost en toen external gedaan"): a question about tools, every
+// source a blog. The lab warns while the answers come in, gives no external prompt when no point has a source, and
+// writes every point as own practice in one step.
+const TOOL_ANSWER = t => ANSWER(t, [BLOG]);
+const cookieOf = () => { const exp = Date.now() + 3600000; return SESSION + '=' + exp + '.' + sign(KEY, exp); };
+const api = (base, path, body) => fetch(base + '/api/owner/ai-writer' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookieOf() }, body: JSON.stringify(body) }).then(r => r.json());
+
+test('no official source: the count says 0, the analysis gives no external prompt', async () => {
+  const { app } = server(); const srv = app.listen(0); const base = 'http://127.0.0.1:' + srv.address().port;
+  try {
+    const answers = { google_aio: TOOL_ANSWER('Zorg dat je pagina geïndexeerd is en meet je zichtbaarheid met een tool.'), chatgpt: TOOL_ANSWER('Je pagina moet geïndexeerd zijn.') };
+    assert.deepEqual(await api(base, '/sources', { question: 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?', answers }), { success: true, answers: 2, sources: 1, official: 0, official_hosts: [] });
+    const v = await api(base, '/analyse', { question: 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?', language: 'nl', answers });
+    assert.equal(v.success, true); assert.equal(v.points.length, 1);
+    assert.equal(v.sourced, 0); assert.equal(v.no_sources, true); assert.equal(v.prompt, '', 'no prompt that can only end in NOT CONFIRMED');
+    // With an official page among the sources the prompt is there as before.
+    const ok = await api(base, '/analyse', { question: 'hoe optimaliseer ik voor AI Overviews?', language: 'nl', answers: { google_aio: ANSWER('Zorg dat je pagina geïndexeerd is.', [GOOGLE]), chatgpt: ANSWER('Je pagina moet geïndexeerd zijn.', [GOOGLE]) } });
+    assert.equal(ok.no_sources, false); assert.equal(ok.sourced, 1); assert.match(ok.prompt, /Pages you may use: https:\/\/developers\.google\.com/);
+    // Own practice for every point at once (up to ten).
+    const points = Array.from({ length: 7 }, (_, i) => ({ point: 'Punt ' + (i + 1), count: 2, systems: ['ChatGPT'], said: [], links: [] }));
+    const own = await api(base, '/own', { question: 'hoe meet ik mijn zichtbaarheid?', language: 'nl', points, ids: [1, 2, 3, 4, 5, 6, 7] });
+    assert.equal(own.success, true);
+  } finally { srv.close(); }
+});
+
+test('browser: warning while pasting, no prompt, all points as own practice', { skip: !chromium && 'Playwright not installed', timeout: 60000 }, async () => {
+  const { app } = server(); const srv = app.listen(0); const base = 'http://127.0.0.1:' + srv.address().port;
+  const browser = await chromium.launch();
+  try {
+    const ctx = await browser.newContext();
+    const exp = Date.now() + 3600000;
+    await ctx.addCookies([{ name: SESSION, value: exp + '.' + sign(KEY, exp), url: base }]);
+    const p = await ctx.newPage(); const errors = []; p.on('pageerror', e => errors.push(e.message));
+    await p.goto(base + '/owner/ai-writer');
+    await p.fill('#q', 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?');
+    await p.locator('#a_chatgpt').waitFor();
+    await p.fill('#a_google_aio', TOOL_ANSWER('Zorg dat je pagina geïndexeerd is en meet je zichtbaarheid met een tool.'));
+    await p.locator('#srcWarn').waitFor();
+    assert.match(await p.locator('#srcWarn').innerText(), /Nog geen enkele officiële bron in 1 antwoord/);
+    // Unticking "official only" removes the warning; ticking it again brings it back.
+    await p.uncheck('#officialOnly'); await p.waitForFunction(() => !document.querySelector('#srcWarn'));
+    await p.check('#officialOnly'); await p.locator('#srcWarn').waitFor();
+    await p.fill('#a_chatgpt', TOOL_ANSWER('Je pagina moet geïndexeerd zijn.'));
+    await p.click('#analyse');
+    await p.locator('#ownAll').waitFor();
+    assert.match(await p.locator('#noSrc').innerText(), /Geen enkel punt heeft een bron/);
+    assert.match(await p.locator('#analyseStatus').innerText(), /0 met een bron/);
+    assert.match(await p.locator('#prompt').innerText(), /Geen prompt/);
+    await p.click('#ownAll');
+    await p.waitForFunction(() => /Zorg dat Google je pagina kan indexeren/.test(document.getElementById('readyText').textContent));
+    assert.match(await p.locator('#readyText').innerText(), /^## hoe meet ik mijn zichtbaarheid in AI-antwoorden\?/);
+    assert.match(await p.locator('#readyIntro').innerText(), /Geen enkel punt heeft een officiële bron/);
+    assert.equal(await p.locator('#ownBox').isVisible(), true);
+    // A reload keeps it.
+    await p.reload(); await p.locator('#ownBox').waitFor({ state: 'visible' });
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); srv.close(); }
+});
