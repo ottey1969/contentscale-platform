@@ -36,12 +36,21 @@ test('the scanner page has no founder badge for Ottmar', () => {
   assert.doesNotMatch(src, /badge:\s*'FOUNDER'/);
 });
 
-test('public pages do not name the City of Amsterdam as his employer', () => {
+// Owner 2026-12-26: Amsterdam is not his place of residence (he works remotely); the City of Amsterdam
+// is correct as his former employer and stays.
+test('public pages do not present Amsterdam as where he lives or works from', () => {
+  const RES = /based in Amsterdam|built in Amsterdam|Made in Amsterdam|consultant in Amsterdam|Ottmar J\.?G\.? Francisca · Amsterdam|"addressLocality":\s*"Amsterdam"/i;
   const hits = [];
   for (const file of [...htmlFiles(ROOT), path.join(ROOT, 'index.js')]) {
-    if (/City of Amsterdam/.test(fs.readFileSync(file, 'utf8'))) hits.push(path.relative(ROOT, file));
+    fs.readFileSync(file, 'utf8').split('\n').forEach((l, i) => { if (RES.test(l)) hits.push(path.relative(ROOT, file) + ':' + (i + 1)); });
   }
   assert.deepStrictEqual(hits, []);
+  const home = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.match(home, /public safety for Dutch municipalities, including the City of Amsterdam, I bring/);
+});
+
+test('the phone assistant never introduces him as founder', () => {
+  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'index.js'), 'utf8'), /founder of ContentScale/i);
 });
 
 test('the example placeholder carries no personal certificate number', () => {
