@@ -106,7 +106,13 @@ test('page tracker end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL no
   await pass();assert.equal(calls,2,'both were measured today: nothing more until two days later');
   clock+=DAY;await pass();assert.equal(calls,2,'nothing after one day');
   clock+=DAY;rank=8;await pass();assert.equal(calls,4);
-  assert.equal(mails.length,1);assert.match(mails[0].html,/“gratis rank tracker”: #40 → #8 \(into the top 10\)/);
+  assert.equal(mails.length,1);
+  // Owner 2026-12-26: the e-mail is one clear table (page, search, country, before, now, change), not a line of text.
+  const m=mails[0];
+  assert.match(m.subject,/^Page tracker: 2 up, 0 down$/);
+  assert.match(m.html,/<table[^>]*>[\s\S]*<th[^>]*>Page<\/th><th[^>]*>Search<\/th><th[^>]*>Country<\/th><th[^>]*>Before<\/th><th[^>]*>Now<\/th><th[^>]*>Change<\/th>/);
+  assert.match(m.html,/<td[^>]*><a href="https:\/\/nl\.contentscale\.site\/rank-tracker\/"[^>]*>nl\.contentscale\.site\/rank-tracker\/<\/a><\/td><td[^>]*>gratis rank tracker<\/td><td[^>]*>NL<\/td><td[^>]*>#40<\/td><td[^>]*>#8<\/td><td[^>]*>▲ into the top 10<\/td>/);
+  assert.match(m.html,/Open the page tracker/);
   clock+=2*DAY;fail=true;await pass();
   const p=(await api('get','').expect(200)).body;
   assert.equal(p.pages[0].questions[0].now.position,8,'a failed check does not replace the last position');
@@ -191,4 +197,18 @@ test('page tracker client: the grouping is shipped with the script, tabs are but
  const exp=Date.now()+3600000,cookie='gf_admin='+exp+'.'+sign(K,String(exp));
  const js=(await request(app).get('/owner/pages.js').set('Cookie',cookie)).text;
  assert.match(js,/^function groupPages\(/);assert.doesNotThrow(()=>new Function(js));
+});
+
+test('notable-changes e-mail: drops first, red, "Not in top 100" in words (owner 2026-12-26: "een tabel werkt overzichtelijk")',()=>{
+ const {changesMail}=require('../src/page-tracker/routes.cjs');
+ const m=changesMail([
+  {url:'https://es.contentscale.site/rastreador/',query:'rastreador seo',country:'es',from:30,to:8,what:'into the top 10'},
+  {url:'https://es.contentscale.site/que-es-un-ai-overview/',query:'que es un ai overview de google',country:'es',from:10,to:null,what:'out of the top 10'}
+ ],'https://app.contentscale.site',new Date('2026-12-26T04:52:00Z'));
+ assert.equal(m.subject,'Page tracker: 1 up, 1 down');
+ const rows=m.html.split('<tr>').slice(2);
+ assert.match(rows[0],/que es un ai overview de google<\/td><td[^>]*>ES<\/td><td[^>]*>#10<\/td><td[^>]*>Not in top 100<\/td><td[^>]*color:#b91c1c[^>]*>▼ out of the top 10/);
+ assert.match(rows[1],/rastreador seo[\s\S]*color:#15803d[^>]*>▲ into the top 10/);
+ assert.match(m.html,/Measured on 2026-12-26\. 1 up, 1 down\./);
+ assert.match(m.text,/que-es-un-ai-overview\/ \| que es un ai overview de google \| ES \| #10 → Not in top 100 \| out of the top 10/);
 });

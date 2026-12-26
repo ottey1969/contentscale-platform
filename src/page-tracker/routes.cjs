@@ -35,6 +35,27 @@ function readExport(b64,name){
 }
 const EXPORT_LABEL='Search Console export (matched by the page’s words)',EXACT_LABEL='Search Console export of this page';
 const esc=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+// The notable-changes e-mail (owner 2026-12-26: "een tabel werkt overzichtelijk"): one table, drops first.
+// Columns: page, search, country, before, now, change. Not in the top 100 is said in words, never as a number.
+function changesMail(changes,appUrl,at){
+ const worse=c=>(c.to==null?101:c.to)>(c.from==null?101:c.from);
+ const rows=changes.slice().sort((a,b)=>(worse(b)-worse(a))||String(a.url).localeCompare(String(b.url)));
+ const down=rows.filter(worse).length,up=rows.length-down;
+ const pos=x=>x==null?'Not in top 100':'#'+x;
+ const th='style="text-align:left;padding:8px 10px;border-bottom:2px solid #d4d4d8;font-size:13px;color:#3f3f46"';
+ const td='style="padding:8px 10px;border-bottom:1px solid #e4e4e7;font-size:14px;color:#18181b;vertical-align:top"';
+ const short=u=>String(u).replace(/^https?:\/\//,'');
+ const body=rows.map(c=>{const bad=worse(c),col=bad?'#b91c1c':'#15803d';
+  return '<tr><td '+td+'><a href="'+esc(c.url)+'" style="color:#4338ca;text-decoration:none">'+esc(short(c.url))+'</a></td><td '+td+'>'+esc(c.query)+'</td><td '+td+'>'+esc(String(c.country||'').toUpperCase())+'</td><td '+td+'>'+esc(pos(c.from))+'</td><td '+td+'>'+esc(pos(c.to))+'</td><td style="padding:8px 10px;border-bottom:1px solid #e4e4e7;font-size:14px;font-weight:700;color:'+col+'">'+(bad?'▼ ':'▲ ')+esc(c.what)+'</td></tr>'}).join('');
+ const date=new Date(at).toISOString().slice(0,10),link=appUrl+'/owner/pages';
+ const html='<div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;max-width:760px">'
+  +'<h2 style="font-size:18px;margin:0 0 6px;color:#18181b">Google positions: '+rows.length+' notable change'+(rows.length===1?'':'s')+'</h2>'
+  +'<p style="margin:0 0 14px;font-size:14px;color:#52525b">Measured on '+esc(date)+'. '+up+' up, '+down+' down. A position is the organic Google result (top 100) for the country and language of the page. Notable means 10 places or more, or into or out of the top 10.</p>'
+  +'<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%"><thead><tr><th '+th+'>Page</th><th '+th+'>Search</th><th '+th+'>Country</th><th '+th+'>Before</th><th '+th+'>Now</th><th '+th+'>Change</th></tr></thead><tbody>'+body+'</tbody></table>'
+  +'<p style="margin:16px 0 0;font-size:14px"><a href="'+esc(link)+'" style="color:#4338ca">Open the page tracker</a></p></div>';
+ const text=rows.map(c=>short(c.url)+' | '+c.query+' | '+String(c.country||'').toUpperCase()+' | '+pos(c.from)+' → '+pos(c.to)+' | '+c.what).join('\n')+'\n\n'+link;
+ return {subject:'Page tracker: '+up+' up, '+down+' down',html,text};
+}
 async function brevoMail({to,subject,html}){
  const key=process.env.BREVO_API_KEY||'';if(!key)return false;
  const r=await fetch('https://api.brevo.com/v3/smtp/email',{method:'POST',signal:AbortSignal.timeout(10000),headers:{'Content-Type':'application/json','api-key':key},
@@ -214,11 +235,10 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
    if(await usedCredits(isFree(q.source))+E.LIMITS.CREDITS_PER_CHECK>(isFree(q.source)?freeBudget:await budget()))continue;
    const r=await search({query:q.query,country:q.country,language:q.language});checked++;
    const p=await save(q,{url:q.url},r);
-   if(r.status==='OK'&&q.last){const n=E.notable(q.prev,p.position);if(n)changes.push({url:q.url,query:q.query,from:q.prev,to:p.position,what:n})}
+   if(r.status==='OK'&&q.last){const n=E.notable(q.prev,p.position);if(n)changes.push({url:q.url,query:q.query,country:q.country,from:q.prev,to:p.position,what:n})}
   }
   if(changes.length&&sendMail){const to=((await pool.query("SELECT value FROM page_tracker_settings WHERE key='notify_emails'")).rows[0]||{}).value||[];
-   const pos=x=>x==null?'not in the top 100':'#'+x;
-   if(to.length)await sendMail({to,subject:'Page tracker: '+changes.length+' notable change(s)',html:'<p>'+changes.map(c=>esc(c.url+' — “'+c.query+'”: '+pos(c.from)+' → '+pos(c.to)+' ('+c.what+')')).join('</p><p>')+'</p><p><a href="'+esc(appUrl+'/owner/pages')+'">'+esc(appUrl+'/owner/pages')+'</a></p>'}).catch(()=>false)}
+   if(to.length)await sendMail(Object.assign({to},changesMail(changes,appUrl,now()))).catch(()=>false)}
   return {checked,changes};
  }
  if(schedule){const iv=setInterval(()=>{ready.then(()=>pass()).catch(()=>{})},3600000);if(iv.unref)iv.unref()}
@@ -328,4 +348,4 @@ function client(mode){
    app.appendChild(card(x.page,null))}).catch(function(){app.textContent='Could not load this page.'});
  }else api('').then(render).catch(function(e){app.textContent=e.message});
 }
-module.exports={registerPageTracker,ensure,client,groupPages};
+module.exports={registerPageTracker,ensure,client,groupPages,changesMail};
