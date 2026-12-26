@@ -310,6 +310,29 @@ test('browser: warning while pasting, no prompt, all points as own practice', { 
     assert.equal(await p.locator('#ownBox').isVisible(), true);
     // A reload keeps it.
     await p.reload(); await p.locator('#ownBox').waitFor({ state: 'visible' });
+    // The question changes afterwards (owner 2026-12-26: "als ik nu intussen de vraag wil wijzigen kan dat niet").
+    assert.equal(await p.locator('#qChanged').isVisible(), false, 'same question: no choice');
+    await p.fill('#q', 'hoe volg ik mijn zichtbaarheid in AI-zoekmachines?');
+    await p.locator('#qChanged').waitFor();
+    assert.match(await p.locator('#qWas').innerText(), /hoe meet ik mijn zichtbaarheid in AI-antwoorden\?/);
+    await p.click('#qHeadOnly');
+    await p.waitForFunction(() => document.getElementById('qChanged').hidden);
+    assert.match(await p.locator('#readyText').innerText(), /^## hoe volg ik mijn zichtbaarheid in AI-zoekmachines\?/, 'only the heading changes');
+    assert.match(await p.locator('#readyText').innerText(), /Zorg dat Google je pagina kan indexeren/, 'the work stays');
+    await p.click('#analyse');
+    assert.match(await p.locator('#analyseStatus').innerText(), /niet veranderd/, 'no new analysis needed');
+    await p.reload(); await p.locator('#ownBox').waitFor({ state: 'visible' });
+    assert.match(await p.locator('#readyText').innerText(), /^## hoe volg ik mijn zichtbaarheid in AI-zoekmachines\?/, 'kept after a reload');
+    // A really new question: start again, settings stay.
+    await p.fill('#q', 'welke tools meten AI-zichtbaarheid?');
+    await p.locator('#qChanged').waitFor();
+    await p.click('#qRestart');
+    await p.waitForFunction(() => document.getElementById('analysis').hidden);
+    assert.equal(await p.locator('#a_chatgpt').inputValue(), '');
+    assert.equal(await p.locator('#q').inputValue(), 'welke tools meten AI-zichtbaarheid?');
+    assert.equal(await p.locator('#officialOnly').isChecked(), true);
+    assert.equal(await p.locator('#qChanged').isVisible(), false);
+    assert.equal(await p.locator('#readyText').innerText(), '');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); srv.close(); }
 });
