@@ -36,6 +36,34 @@ test('the scanner page has no founder badge for Ottmar', () => {
   assert.doesNotMatch(src, /badge:\s*'FOUNDER'/);
 });
 
+test('public pages do not name the City of Amsterdam as his employer', () => {
+  const hits = [];
+  for (const file of [...htmlFiles(ROOT), path.join(ROOT, 'index.js')]) {
+    if (/City of Amsterdam/.test(fs.readFileSync(file, 'utf8'))) hits.push(path.relative(ROOT, file));
+  }
+  assert.deepStrictEqual(hits, []);
+});
+
+test('the example placeholder carries no personal certificate number', () => {
+  const js = fs.readFileSync(path.join(ROOT, 'index.js'), 'utf8');
+  assert.doesNotMatch(js, /Burger Service \d/);
+});
+
+test('author bios speak in first person, without banned claims', () => {
+  const files = ['blog/blog-template.html', 'blog/contentscale-platform-2026.html', 'blog/eeat-ai-priority.html',
+    'blog/top-seo-agency-success-story.html', 'index.html', 'es/index.html', 'nl/index.html', 'unified-scan-page.html'];
+  for (const f of files) {
+    const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
+    assert.doesNotMatch(src, /Francisca(<\/strong>)? is (the creator|an independent)/, f);
+    assert.doesNotMatch(src, /\bhe brings\b/, f);
+    assert.doesNotMatch(src, /\bHe created the (<strong[^>]*>)?GRAAF/, f);
+    assert.match(src, /\bI bring\b/, f);
+  }
+  const scan = fs.readFileSync(path.join(ROOT, 'unified-scan-page.html'), 'utf8');
+  assert.doesNotMatch(scan, /78% traffic recovery rate/);
+  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'index.js'), 'utf8'), /Current role: Founder/);
+});
+
 test('client founders and quoted experts keep their own title', () => {
   const story = fs.readFileSync(path.join(ROOT, 'blog', 'top-seo-agency-success-story.html'), 'utf8');
   assert.match(story, /Founder, DutchSEO \(anonymised\)/);
