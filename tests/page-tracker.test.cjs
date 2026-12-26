@@ -212,3 +212,13 @@ test('notable-changes e-mail: drops first, red, "Not in top 100" in words (owner
  assert.match(m.html,/Measured on 2026-12-26\. 1 up, 1 down\./);
  assert.match(m.text,/que-es-un-ai-overview\/ \| que es un ai overview de google \| ES \| #10 → Not in top 100 \| out of the top 10/);
 });
+
+test('not found: "Not in top 100" only when Google returned 100 results, otherwise the depth that was read',()=>{
+ const {changesMail}=require('../src/page-tracker/routes.cjs');
+ const m=changesMail([
+  {url:'https://es.contentscale.site/que-es-un-ai-overview/',query:'que es un ai overview de google',country:'es',from:10,to:null,from_results:100,to_results:20,what:'out of the top 10'},
+  {url:'https://es.contentscale.site/x/',query:'x y z',country:'es',from:9,to:null,from_results:100,to_results:100,what:'out of the top 10'}
+ ],'https://app.contentscale.site',new Date('2026-12-26T04:52:00Z'));
+ assert.match(m.html,/que es un ai overview de google<\/td><td[^>]*>ES<\/td><td[^>]*>#10<\/td><td[^>]*>Not in first 20<\/td>/);
+ assert.match(m.html,/x y z<\/td><td[^>]*>ES<\/td><td[^>]*>#9<\/td><td[^>]*>Not in top 100<\/td>/);
+});
