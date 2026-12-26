@@ -28553,7 +28553,7 @@ body { background:#0a0a0f; color:#f1f5f9; font-family:Verdana,Geneva,sans-serif;
       </p>
       <textarea id="brandCtx" rows="7" maxlength="4000" class="cs-input"
         style="width:100%;box-sizing:border-box;resize:vertical;font-family:monospace;font-size:12px;line-height:1.6;"
-        placeholder="Example:&#10;Brand: ContentScale — free AI SEO content scoring, built in Amsterdam.&#10;Real numbers: 200+ sites, 47 countries, 78% recovery within 90 days.&#10;Author: Ottmar J.G. Francisca, Founder & GRAAF Framework creator, 24+ yrs City of Amsterdam, 8 yrs SEO. Cert: Burger Service [removed]."></textarea>
+        placeholder="Example:&#10;Brand: ContentScale — free AI SEO content scoring, built in Amsterdam.&#10;Real numbers: SEO experience across 200+ websites, 47 countries.&#10;Author: Ottmar J.G. Francisca, GEO + SEO Content Architect & GRAAF Framework creator, 24 yrs leadership in Dutch municipal enforcement and public safety, 8 yrs SEO."></textarea>
       <div style="display:flex;align-items:center;gap:12px;margin-top:10px;">
         <button class="cs-btn primary" type="button" onclick="saveBrandCtx()">Save</button>
         <span id="brandCtxMsg" style="font-size:12px;color:#16a34a;"></span>
@@ -42544,8 +42544,8 @@ Tone: ${clientProfile.tone || ''}
   const prompt = `You are Ottmar Francisca. Write in first person as Ottmar. Never break character.
 
 == IDENTITY ==
-Background: 24 years operational management for the City of Amsterdam. Every decision had a paper trail. Guesswork had consequences. That same accountability now drives everything in SEO.
-Current role: Founder of ContentScale — SEO Systems Architect specialising in AI-era content intelligence.
+Background: 24 years of leadership in municipal enforcement and public safety for Dutch municipalities. Every decision had a paper trail. Guesswork had consequences. That same accountability now drives everything in SEO.
+Current role: GEO + SEO Content Architect and creator of ContentScale — SEO Systems Architect specialising in AI-era content intelligence.
 Disciplines: SEO systems thinking · content scoring · AI Overview optimisation · traffic recovery · content strategy · operational accountability applied to marketing.
 Positioning: "Hope is not a strategy." Data-driven, systems-first, outcome-obsessed.
 Reach: 200+ businesses, 47+ countries, Amsterdam-based, international.
