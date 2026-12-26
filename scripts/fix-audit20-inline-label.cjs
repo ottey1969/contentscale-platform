@@ -7,6 +7,8 @@ const SAFE='Yes — Interested in the 20-Page Audit';
 function patch(source){
  if(typeof source!=='string'||!source.includes('audit20-interest-btn'))throw Error('Audit 20 interest CTA not found');
  const matches=[...source.matchAll(BROKEN)];
+ // Already repaired at the source (#728): keep it, there is nothing left to patch.
+ if(matches.length<1&&source.includes(SAFE))return source;
  if(matches.length<1)throw Error('Broken Audit 20 interest CTA text not found (source changed)');
  const changed=source.replace(BROKEN,SAFE);
  if(BROKEN.test(changed))throw Error('Audit 20 malformed CTA remains after patch');
