@@ -38,10 +38,10 @@ function registerAiWriterLab(app, deps = {}) {
   app.post('/api/owner/ai-writer/own', async (req, res) => {
     if (!owner(req, res)) return;
     const { question, language } = input(req.body), points = pointsIn(req.body && req.body.points);
-    const ids = arr(req.body && req.body.ids).map(Number).filter(n => points.some(p => p.id === n)).slice(0, 5);
+    const ids = arr(req.body && req.body.ids).map(Number).filter(n => points.some(p => p.id === n)).slice(0, 10);
     if (!question || !ids.length) return res.status(400).json({ success: false, error: 'No point without a source.' });
     if (!deps.gemini) return res.status(400).json({ success: false, error: 'No Gemini API key.' });
-    try { res.json({ success: true, items: lab.ownOf(await deps.gemini(lab.ownPrompt({ question, language, points, ids }), { maxTokens: 1500 })).filter(x => ids.includes(x.id)) }); }
+    try { res.json({ success: true, items: lab.ownOf(await deps.gemini(lab.ownPrompt({ question, language, points, ids }), { maxTokens: ids.length > 5 ? 3000 : 1500 })).filter(x => ids.includes(x.id)) }); }
     catch (e) { fail(res, e); }
   });
   // An H1 → three questions a searcher asks (owner 2026-12-25), in the language of the H1.
@@ -61,6 +61,13 @@ function registerAiWriterLab(app, deps = {}) {
       res.json(out && out.status === 'SUCCESS' ? { success: true, text: out.text, provider: out.provider || '' } : { success: false, error: (out && (out.message || out.status)) || 'No answer' });
     } catch (e) { fail(res, e); }
   });
+  // The official pages among the sources so far: a free count, before the owner pastes the other systems by hand.
+  app.post('/api/owner/ai-writer/sources', (req, res) => {
+    if (!owner(req, res)) return;
+    const { question } = input(req.body);
+    const texts = Object.fromEntries(lab.SYSTEMS.map(s => [s.id, str(req.body && req.body.answers && req.body.answers[s.id], MAX_PASTE)]));
+    res.json({ success: true, ...lab.sourceStats(lab.observationsOf(texts, question || 'x').observations) });
+  });
   // The answers → the points, and the prompt for an external AI.
   app.post('/api/owner/ai-writer/analyse', async (req, res) => {
     if (!owner(req, res)) return;
@@ -73,7 +80,10 @@ function registerAiWriterLab(app, deps = {}) {
       const proposed = JSON.parse(String(await deps.gemini(lab.pointsPrompt(question, language, observations), { json: true, maxTokens: 4000 }) || '{}').replace(/^```(?:json)?|```$/g, ''));
       const ranking = await Promise.resolve(deps.rankingHosts ? deps.rankingHosts(question, { language, country }) : []).catch(() => []);
       const points = lab.pointsOf(proposed, observations, ranking, { officialOnly: !(req.body && req.body.officialOnly === false) });
-      res.json({ success: true, report, checked: observations.length, ranking, points, prompt: lab.writePrompt({ question, language, points, checked: observations.length, voice: voiceOf(req.body) }) });
+      // No point with a page you may use: an external AI can only answer NOT CONFIRMED ten times (owner 2026-12-26).
+      const sourced = points.filter(p => p.links.length).length, no_sources = points.length > 0 && sourced === 0;
+      res.json({ success: true, report, checked: observations.length, ranking, points, sourced, no_sources,
+        prompt: no_sources ? '' : lab.writePrompt({ question, language, points, checked: observations.length, voice: voiceOf(req.body) }) });
     } catch (e) { fail(res, e); }
   });
   // One pool (owner 2026-12-25: "afgekeurde punten van allemaal … onthouden werkt niet"): every earlier answer (Gemini,
@@ -193,14 +203,14 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1326;border:1px so
 <div><label for="country">Land</label><select id="country"><option value="">Alle landen</option>${COUNTRIES.map(([c, n]) => `<option value="${c}">${n}</option>`).join('')}</select></div></div><p><label style="display:inline"><input type="checkbox" id="officialOnly" checked> Link alleen naar officiële bronnen</label> <small class="muted">(Google, overheden, standaarden). Uit: elke site die niet in Google rankt voor de vraag mag. Bureaus en blogs over hetzelfde onderwerp zijn concurrenten, ook als ze niet in de top 10 staan.</small></p></div>
 <h2>1. De antwoorden van de vijf AI-systemen</h2><p class="muted">Plak elk antwoord met de bronnen (ANSWER / RESOURCES), of haal het automatisch op waar een API-sleutel is.</p>
 <div class="card"><strong>Prompt om in elk AI-systeem te plakken</strong> <small>Nieuwe chat, met webzoeken aan. Plak daarna het volledige antwoord met de bronnen hieronder.</small><pre id="researchPrompt"><small>Vul eerst de vraag in.</small></pre><button type="button" class="ghost" id="copyResearch">Kopieer prompt</button></div>
-<p><button type="button" class="ghost" id="fetchAll">Alles ophalen</button> <small id="fetchAllStatus"></small></p><div class="grid" id="systems"></div>
+<p><button type="button" class="ghost" id="fetchAll">Alles ophalen</button> <small id="fetchAllStatus"></small></p><div id="srcNote"></div><div class="grid" id="systems"></div>
 <p><button type="button" id="analyse">Analyseer antwoorden</button> <small id="analyseStatus" role="status"></small></p>
 <div id="analysis" hidden><section class="panel" data-step="3"><h2>Wat de AI-systemen tonen</h2><div class="card" id="report"></div><div class="card"><table id="points"><thead><tr><th>#</th><th>Punt</th><th>Samen</th><th>Pagina's om naar te linken</th></tr></thead><tbody></tbody></table></div>
-</section><section class="panel" data-step="4"><h2>Schrijven: automatisch</h2><div class="card"><label for="voice">Stem</label><select id="voice"><option value="i">Ik-vorm: jij als consultant (jouw eigen dienstenpagina)</option><option value="general">Algemeen: advies aan de lezer</option></select><label for="writer">Schrijver</label><select id="writer"><option value="gemini">Gemini · wij lezen de geciteerde pagina's</option><option value="perplexity">Perplexity · zoekt zelf, daarna lezen wij de pagina's die het noemt</option></select>
+</section><section class="panel" data-step="4"><div id="noSrc" class="card" hidden></div><h2>Schrijven: automatisch</h2><div class="card"><label for="voice">Stem</label><select id="voice"><option value="i">Ik-vorm: jij als consultant (jouw eigen dienstenpagina)</option><option value="general">Algemeen: advies aan de lezer</option></select><label for="writer">Schrijver</label><select id="writer"><option value="gemini">Gemini · wij lezen de geciteerde pagina's</option><option value="perplexity">Perplexity · zoekt zelf, daarna lezen wij de pagina's die het noemt</option></select>
 <button type="button" id="write">Schrijf automatisch</button> <small id="writeStatus" role="status"></small></div>
 <h2>Of schrijven met een externe AI (dezelfde prompt)</h2><div class="card"><p class="muted">Kopieer de prompt naar ChatGPT, Claude of een andere AI. Plak het antwoord hieronder: dezelfde controle keurt elke zin.</p>
 <pre id="prompt"></pre><button type="button" class="ghost" id="copyPrompt">Kopieer prompt</button>
-<label for="external">Antwoord van de externe AI</label><textarea id="external"></textarea><button type="button" id="check">Controleer</button> <small id="checkStatus" role="status"></small></div></section><section class="panel" data-step="5"><h2>Resultaat en herstellen</h2><div id="writeResult"></div><div id="checkResult"></div><div id="repairBox" class="card" hidden><strong>Herschrijf alleen de open punten</strong> <small id="repairCount"></small><p class="muted">Plak deze prompt in een externe AI. Alleen de punten die nog niet zijn goedgekeurd gaan terug (afgekeurd of niet geschreven, door Gemini of extern), met de reden. Wat goedgekeurd is, blijft staan.</p><pre id="repairPrompt"></pre><button type="button" class="ghost" id="copyRepair">Kopieer herstelprompt</button><label for="repairText">Antwoord op de herstelprompt</label><textarea id="repairText"></textarea><button type="button" id="checkRepair">Controleer herstel</button></div></section><section class="panel" data-step="6"><h2>Klaar om te publiceren</h2><div class="card"><p>Alle kernpunten zijn goedgekeurd. Kopieer de sectie en plak die op je pagina. Meet na publicatie opnieuw met dezelfde vraag.</p><div id="readyNote"></div><div id="ownBox" hidden><h3>Zelf schrijven, uit eigen ervaring</h3><p class="muted">Voor deze punten vond geen enkel systeem een officiële bron. Hier staat een voorstel zonder bron en zonder cijfers: pas het aan op wat je echt doet. Het komt op de juiste plek in de sectie.</p><div id="ownItems"></div><button type="button" class="ghost" id="ownSuggest">Stel een tekst voor</button> <small id="ownStatus" role="status"></small></div><pre id="readyText" class="ready"></pre><button type="button" id="copyReadyMain">Kopieer sectie</button></div></section></div>
+<label for="external">Antwoord van de externe AI</label><textarea id="external"></textarea><button type="button" id="check">Controleer</button> <small id="checkStatus" role="status"></small></div></section><section class="panel" data-step="5"><h2>Resultaat en herstellen</h2><div id="writeResult"></div><div id="checkResult"></div><div id="repairBox" class="card" hidden><strong>Herschrijf alleen de open punten</strong> <small id="repairCount"></small><p class="muted">Plak deze prompt in een externe AI. Alleen de punten die nog niet zijn goedgekeurd gaan terug (afgekeurd of niet geschreven, door Gemini of extern), met de reden. Wat goedgekeurd is, blijft staan.</p><pre id="repairPrompt"></pre><button type="button" class="ghost" id="copyRepair">Kopieer herstelprompt</button><label for="repairText">Antwoord op de herstelprompt</label><textarea id="repairText"></textarea><button type="button" id="checkRepair">Controleer herstel</button></div></section><section class="panel" data-step="6"><h2>Klaar om te publiceren</h2><div class="card"><p id="readyIntro">Alle kernpunten zijn goedgekeurd. Kopieer de sectie en plak die op je pagina. Meet na publicatie opnieuw met dezelfde vraag.</p><div id="readyNote"></div><div id="ownBox" hidden><h3>Zelf schrijven, uit eigen ervaring</h3><p class="muted">Voor deze punten vond geen enkel systeem een officiële bron. Hier staat een voorstel zonder bron en zonder cijfers: pas het aan op wat je echt doet. Het komt op de juiste plek in de sectie.</p><div id="ownItems"></div><button type="button" class="ghost" id="ownSuggest">Stel een tekst voor</button> <small id="ownStatus" role="status"></small></div><pre id="readyText" class="ready"></pre><button type="button" id="copyReadyMain">Kopieer sectie</button></div></section></div>
 <details class="card" id="labHelp"><summary><strong>Wat dit lab doet, waarom, en waarom het kan werken</strong></summary>
 <p><strong>Wat het doet.</strong> Je stelt één echte zoekvraag aan meerdere AI-systemen (Google AI Overview, ChatGPT, Perplexity, Gemini, Claude). Het lab haalt uit hun antwoorden de punten die ze noemen, telt hoeveel systemen elk punt noemen en welke pagina's ze als bron gebruiken. Daarna schrijft een AI één sectie die die punten beter en vollediger dekt, en alleen met feiten uit de pagina's die echt gelezen zijn. Een controle keurt elke zin: wat niet in een gelezen bron staat, gaat eruit. Of je nu automatisch schrijft of de prompt in een externe AI plakt, het is dezelfde prompt en dezelfde controle.</p>
 <p><strong>Waarom.</strong> AI-systemen citeren pagina's die hun antwoord het duidelijkst en het best onderbouwd geven. Wat meerdere systemen samen noemen, is wat zij als het kernantwoord zien; wat maar één systeem noemt, is een kans om vollediger te zijn dan de rest. Daarom zie je per punt "x van y" en de bronnen: je weet wat erin moet en wat je extra kunt geven.</p>
@@ -243,12 +253,20 @@ var resetArmed=null;$('resetLab').onclick=function(){var b=$('resetLab');if(!res
 fetch(API+'/engines',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){systems=d.systems||[];
  $('systems').innerHTML=systems.map(function(s){return '<div class="card"><label for="a_'+s.id+'">'+esc(s.label)+'</label><textarea id="a_'+s.id+'" data-system="'+s.id+'"></textarea>'+
   (s.automatic?'<button type="button" class="ghost fetch" data-id="'+s.id+'">Automatisch ophalen</button>':'<small>Geen API-sleutel: plak het antwoord.</small>')+' <small id="st_'+s.id+'"></small></div>'}).join('');
- var a=saved.answers||{};systems.forEach(function(s){if(a[s.id])$('a_'+s.id).value=a[s.id]});if(saved.analysis)showAnalysis(saved.analysis);if(saved.written)render($('writeResult'),saved.written);if(saved.checked){render($('checkResult'),saved.checked);repairBox(saved.checked)}else if(saved.written)repairBox(saved.written);barState();
+ var a=saved.answers||{};systems.forEach(function(s){if(a[s.id])$('a_'+s.id).value=a[s.id]});if(saved.analysis)showAnalysis(saved.analysis);if(saved.written)render($('writeResult'),saved.written);if(saved.checked){render($('checkResult'),saved.checked);repairBox(saved.checked)}else if(saved.written)repairBox(saved.written);if(saved.result&&saved.result.own_only){ownBox(saved.result);composeReady()}barState();
  if(!(d.writers||{}).perplexity){var o=$('writer').querySelector('option[value=perplexity]');o.disabled=true;o.textContent+=' (geen API-sleutel)'}
 });
 function fetchOne(id){var b=base();if(!b.question){$('st_'+id).textContent='Vul eerst de vraag in.';return Promise.resolve()}
- $('st_'+id).textContent='Bezig…';return post('/fetch',Object.assign(b,{engine:id})).then(function(v){if(v.success){$('a_'+id).value=v.text;save();$('st_'+id).textContent='Opgehaald'+(v.provider?' · '+v.provider:'')}else $('st_'+id).textContent=v.error||'Mislukt'})}
+ $('st_'+id).textContent='Bezig…';return post('/fetch',Object.assign(b,{engine:id})).then(function(v){if(v.success){$('a_'+id).value=v.text;save();$('st_'+id).textContent='Opgehaald'+(v.provider?' · '+v.provider:'');srcCheck()}else $('st_'+id).textContent=v.error||'Mislukt'})}
 document.addEventListener('click',function(e){var b=e.target.closest('button.fetch');if(b)fetchOne(b.dataset.id)});
+// Official sources so far (owner 2026-12-26): warn before the other systems are pasted by hand.
+var srcTimer=null;function srcCheck(){clearTimeout(srcTimer);srcTimer=setTimeout(function(){var b=base(),answers={},n=0;systems.forEach(function(s){var t=$('a_'+s.id);answers[s.id]=t?t.value:'';if(answers[s.id].trim().length>20)n++});
+ if(!n||!$('officialOnly').checked||!b.question){$('srcNote').innerHTML='';return}
+ post('/sources',{question:b.question,answers:answers}).then(function(v){if(!v.success||!v.answers){$('srcNote').innerHTML='';return}
+  $('srcNote').innerHTML=v.official?'<p><small class="ok">'+v.official+' officiële bron'+(v.official>1?'nen':'')+' in de antwoorden</small> <small>('+esc(v.official_hosts.join(', '))+')</small></p>'
+   :'<p class="nof" id="srcWarn"><strong>Nog geen enkele officiële bron in '+v.answers+' antwoord'+(v.answers>1?'en':'')+'</strong> ('+v.sources+' bronnen, geen van Google, een overheid of een standaard). Met "Link alleen naar officiële bronnen" krijgt dan waarschijnlijk geen enkel punt een bron, en een externe AI schrijft overal NOT CONFIRMED. Doe eerst dit, vóór je de andere systemen met de hand plakt: stel de vraag zonder merk- of toolnaam, of zet het vinkje uit. Of ga door: na de analyse schrijf je de punten als eigen praktijk.</p>'})},600)}
+document.addEventListener('input',function(e){if(e.target.closest('#systems textarea'))srcCheck()});
+$('officialOnly').addEventListener('change',srcCheck);
 $('fetchAll').onclick=function(){var ids=systems.filter(function(s){return s.automatic}).map(function(s){return s.id});$('fetchAllStatus').textContent=ids.length?'Bezig…':'Geen systeem met een API-sleutel.';
  Promise.all(ids.map(fetchOne)).then(function(){if(ids.length)$('fetchAllStatus').textContent='Klaar'})};
 // The same answers give the same analysis (owner 2026-12-25: "moet ik 50 draaien en elke keer iets anders"): when
@@ -260,11 +278,12 @@ var reArmed=null;$('analyse').onclick=function(){if(saved.analysis&&saved.analys
   // A new analysis is a new start: answers written for the old points do not fit the new ones (owner 2026-12-25).
   saved.analysis=v;saved.analysisKey=answersKey();saved.pool=[];saved.result=null;saved.own={};saved.written=null;saved.checked=null;['writeResult','checkResult'].forEach(function(id){$(id).innerHTML=''});$('repairBox').hidden=true;save();showAnalysis(v)})};
 function showAnalysis(v){
-  state.points=v.points;state.checked=v.checked;$('analysis').hidden=false;$('analyseStatus').textContent=v.points.length+' punten uit '+v.checked+' antwoorden.';
+  state.points=v.points;state.checked=v.checked;$('analysis').hidden=false;$('analyseStatus').textContent=v.points.length+' punten uit '+v.checked+' antwoorden'+(v.sourced!=null?' · '+v.sourced+' met een bron':'')+'.';
+  $('noSrc').hidden=!v.no_sources;$('noSrc').innerHTML=v.no_sources?'<p class="nof"><strong>Geen enkel punt heeft een bron die je mag gebruiken.</strong> Een externe AI kan dan alleen NOT CONFIRMED schrijven, daarom is er geen prompt. Kies: stel de vraag zonder merk- of toolnaam en analyseer opnieuw, zet "Link alleen naar officiële bronnen" uit, of schrijf alle punten als eigen praktijk (zonder bron, cijfers of namen; jij past ze aan).</p><button type="button" id="ownAll">Schrijf alle punten als eigen praktijk</button>':'';
   $('report').innerHTML='<strong>Antwoorden:</strong> '+v.report.map(function(r){return esc(r.label)+': '+(r.status==='OK'?'<span class="ok">ok</span> · '+r.words+' woorden · '+r.sources+' bronnen':r.status==='EMPTY'?'leeg':'<span class="bad">geen antwoord</span> '+esc(r.reason||''))}).join(' · ')+
    (v.ranking&&v.ranking.length?'<br><small>Rankt in Google (nooit een link, tenzij officieel): '+esc(v.ranking.slice(0,10).join(', '))+'</small>':'');
   $('points').querySelector('tbody').innerHTML=v.points.map(function(p){return '<tr><td>'+p.id+'</td><td>'+esc(p.point)+'<br><small>'+p.said.map(function(s){return esc(s.system)+': “'+esc(s.excerpt)+'”'}).join('<br>')+'</small></td><td><strong>'+p.count+'/'+v.checked+'</strong><br><small>'+esc(p.systems.join(', '))+'</small></td><td>'+(p.links.map(function(u){return '<a href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">'+esc(u.replace(/^https?:\\/\\/(www\\.)?/,'').slice(0,60))+'</a>'}).join('<br>')||'<span class="bad">geen bron</span>')+'</td></tr>'}).join('');
-  $('prompt').textContent=v.prompt}
+  $('prompt').textContent=v.no_sources?'Geen prompt: geen enkel punt heeft een bron die je mag gebruiken (zie de analyse).':v.prompt}
 $('copyPrompt').onclick=function(){navigator.clipboard.writeText($('prompt').textContent).then(function(){$('copyPrompt').textContent='Gekopieerd'})};
 var WHY={quote:'citaat staat niet woordelijk op de pagina',quote_length:'citaat te lang of te kort',heading_support:'kop niet onderbouwd door de pagina',heading_term:'woord in de kop staat niet op de pagina',heading_short:'kop te kort',term:'woord staat niet op de pagina',necessity:'zin niet onderbouwd door het citaat',quantity:'getal staat niet in het citaat',copied:'zin letterlijk overgenomen',not_a_listed_page:'bron komt niet uit de analyse',no_source:'geen bron',off_point:'gaat over een ander punt',duplicate:'zegt hetzelfde als een ander punt',overclaim:'zegt meer dan de bron',page:'pagina niet leesbaar',short:'te kort',too_few:'te kort',length:'zin te lang'};
 function render(box,v){if(!v.success){box.innerHTML='<p class="bad">'+esc(v.error||'Mislukt')+'</p>';return}
@@ -346,12 +365,16 @@ $('barRepair').onclick=function(){if(!$('repairText').value.trim()){goTo('repair
 document.addEventListener('input',guide);document.addEventListener('change',guide);
 setTimeout(guide,0);
 // Own-experience items for points without an official source, in the section at their place (owner 2026-12-25).
+// All points without a source (owner 2026-12-26): straight to own practice, every point, no external round.
+document.addEventListener('click',function(e){if(!e.target.closest('#ownAll'))return;var q=base().question;
+ saved.result={success:true,ready:true,own_only:true,items:[],missing:[],blocks:[],core_missing:[],head:'## '+q,no_official:(state.points||[]).map(function(p){return p.id})};
+ saved.own={};ownAsked=false;save();ownBox(saved.result);composeReady();guide()});
 function composeReady(){var r=saved.result;if(!r||!r.success){$('readyText').textContent='';return}
  var own=(r.no_official||[]).map(function(id){var o=(saved.own||{})[id];return o&&o.text?{id:id,md:'1. **'+o.heading+'**\\n   '+o.text}:null}).filter(Boolean);
  var all=(r.blocks||[]).map(function(b){return {id:b.id,md:String(b.md||'').trim()}}).concat(own).sort(function(a,b){return a.id-b.id});
  var body=all.map(function(b,i){return b.md.replace(/^\\d+\\./,(i+1)+'.')}).join('\\n');
  $('readyText').textContent=[String(r.head||'').trim(),body].filter(Boolean).join('\\n\\n')||(r.markdown||'')}
-function ownBox(v){var ids=(v&&v.success&&v.no_official)||[];$('ownBox').hidden=!ids.length;if(!ids.length)return;saved.own=saved.own||{};
+function ownBox(v){var ids=(v&&v.success&&v.no_official)||[];$('readyIntro').textContent=v&&v.own_only?'Geen enkel punt heeft een officiële bron. Pas het voorstel aan op wat je echt doet, en kopieer daarna de sectie.':'Alle kernpunten zijn goedgekeurd. Kopieer de sectie en plak die op je pagina. Meet na publicatie opnieuw met dezelfde vraag.';$('ownBox').hidden=!ids.length;if(!ids.length)return;saved.own=saved.own||{};
  $('ownItems').innerHTML=ids.map(function(id){var o=saved.own[id]||{heading:'',text:''},p=(state.points||[]).find(function(x){return x.id===id})||{};
   return '<div class="card own" data-id="'+id+'"><small class="muted">Punt '+id+': '+esc(p.point||'')+'</small><label>Kop</label><input class="ownHead" value="'+esc(o.heading)+'"><label>Tekst</label><textarea class="ownText">'+esc(o.text)+'</textarea></div>'}).join('');
  if(ids.some(function(id){return !(saved.own[id]&&saved.own[id].text)})&&!ownAsked){ownAsked=true;$('ownSuggest').click()}}

@@ -53,6 +53,16 @@ function observationsOf(texts, question) {
   return { observations: out, report };
 }
 
+// How many official pages the answers cite so far (owner 2026-12-26: "nu alle antwoorden gezocht wat tijd kost en toen
+// external gedaan" — ten points, all NOT CONFIRMED). With "official only" on and no official page among the sources,
+// no point will get a source: the owner should know that before pasting the other AI systems by hand. No AI call.
+function sourceStats(observations) {
+  const all = [...new Set(arr(observations).flatMap(o => arr(o.source_urls)))];
+  const official = all.filter(u => isOfficial(u));
+  const hosts = [...new Set(official.map(u => hostOf(u)).filter(Boolean))];
+  return { answers: arr(observations).length, sources: all.length, official: official.length, official_hosts: hosts.slice(0, 5) };
+}
+
 // 2. The model proposes the points with a passage per system; resolve() keeps only passages that are in the answer.
 function pointsPrompt(question, language, observations) {
   const blocks = observations.map(o => '### ' + o.engine + '\n' + clean(o.answer_excerpt, 6000)).join('\n\n');
@@ -522,4 +532,4 @@ function compose({ head, blocks }, own = []) {
     ...arr(own).filter(o => o && o.text).map(o => ({ id: o.id, md: '1. **' + o.heading + '**\n   ' + o.text }))].sort((a, b) => a.id - b.id);
   return [String(head || '').trim(), all.map((b, i) => b.md.replace(/^\d+\./, (i + 1) + '.')).join('\n')].filter(Boolean).join('\n\n');
 }
-module.exports = { dedupePrompt, dedupeOf, tidyItem, judgeAll, ownPrompt, ownOf, compose,  judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
+module.exports = { sourceStats, dedupePrompt, dedupeOf, tidyItem, judgeAll, ownPrompt, ownOf, compose,  judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };

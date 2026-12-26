@@ -604,3 +604,13 @@ test('voice: first person by default, Google attributed, general on request', ()
   assert.match(r, /first person singular/, 'the repair prompt keeps the voice');
   assert.match(L.ownPrompt({ question: 'q', language: 'es', points: P, ids: [1] }), /"En mis auditorías…", "Reviso…"/);
 });
+
+// Owner 2026-12-26: ten points, all NOT CONFIRMED, after all answers were gathered by hand. The official pages among the
+// sources are counted first, for free, so the owner knows before pasting the other AI systems.
+test('sourceStats: official pages among the sources, once each, tracking removed', () => {
+  const { observations } = L.observationsOf(TEXTS, Q);
+  assert.deepEqual(L.sourceStats(observations), { answers: 3, sources: 3, official: 1, official_hosts: ['developers.google.com'] });
+  const tools = L.observationsOf({ chatgpt: answer('Gebruik een tool die je zichtbaarheid in AI-antwoorden meet.', [BLOG, RANKER]) }, Q).observations;
+  assert.deepEqual(L.sourceStats(tools), { answers: 1, sources: 2, official: 0, official_hosts: [] });
+  assert.deepEqual(L.sourceStats([]), { answers: 0, sources: 0, official: 0, official_hosts: [] });
+});
