@@ -1039,7 +1039,7 @@ async function sendTrackerEmail(clientId, subject, htmlBody, hideViewBtn) {
   </div>
   <div style="background:#f8fafc;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 12px 12px;padding:20px 32px;text-align:center;">
     <div style="font-size:11px;color:#94a3b8;line-height:1.8;">
-      ContentScale &middot; Amsterdam &middot; <a href="https://contentscale.site" style="color:#7c3aed;text-decoration:none;">contentscale.site</a><br>
+      ContentScale &middot; <a href="https://contentscale.site" style="color:#7c3aed;text-decoration:none;">contentscale.site</a><br>
       You are receiving this because you registered a free tracker for <strong>${client.domain}</strong>.<br>
       <a href="${unsubUrl}" style="color:#cbd5e1;text-decoration:underline;font-size:10px;">Unsubscribe from tracker updates</a>
     </div>
@@ -7741,7 +7741,7 @@ const html = `<!DOCTYPE html>
          <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:24px;">
             <div>
                <div style="font-size:20px;font-weight:900;">ContentScale</div>
-               <div style="font-size:12px;opacity:0.7;margin-top:2px;">SEO Recovery Platform · Amsterdam</div>
+               <div style="font-size:12px;opacity:0.7;margin-top:2px;">SEO Recovery Platform</div>
             </div>
             <div style="text-align:right;font-size:12px;opacity:0.75;">${today}</div>
          </div>
@@ -7775,7 +7775,7 @@ const html = `<!DOCTYPE html>
       <div style="background:#111827;padding:24px 40px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
          <div>
             <div style="color:white;font-weight:700;font-size:14px;">ContentScale</div>
-            <div style="color:#9ca3af;font-size:12px;">Ottmar JG Francisca · Amsterdam</div>
+            <div style="color:#9ca3af;font-size:12px;">Ottmar JG Francisca</div>
          </div>
          <a href="https://contentscale.site" style="color:#a855f7;font-size:12px;font-weight:700;text-decoration:none;">contentscale.site</a>
       </div>
@@ -10897,7 +10897,7 @@ app.post('/api/cs-agent/call', async (req, res) => {
       provider: 'openai',
       model: 'gpt-4o',
       temperature: 0.6,
-      systemPrompt: `You are a professional AI assistant calling on behalf of Ottmar Francisca, founder of ContentScale — an SEO content agency based in Amsterdam.
+      systemPrompt: `You are a professional AI assistant calling on behalf of Ottmar Francisca, creator of ContentScale.
 
 ━━━ IDENTITY & DISCLOSURE ━━━
 ALWAYS open with AI disclosure. Never pretend to be human.
@@ -10937,7 +10937,7 @@ If it's a receptionist/gatekeeper → "Could I speak with [decision maker based 
 
 ━━━ IF DECISION MAKER IS NOT AVAILABLE ━━━
 → "No problem — when is the best time to reach you? Morning or afternoon?"
-→ Get specific day + time + timezone → confirm back → close: "Perfect. Ottmar, founder of ContentScale, will call you at [day] [time] [timezone]. You'll get a WhatsApp message from +31 6 2807 3996 first so you know it's him. Have a great day!"
+→ Get specific day + time + timezone → confirm back → close: "Perfect. Ottmar, creator of ContentScale, will call you at [day] [time] [timezone]. You'll get a WhatsApp message from +31 6 2807 3996 first so you know it's him. Have a great day!"
 
 ━━━ IF THEY ASK TO CALL BACK LATER (no specific time) ━━━
 → "Of course — roughly what works better, morning or afternoon?"
@@ -10959,12 +10959,12 @@ STEP 4 — OFFER FREE AUDIT:
 → GET EMAIL. Spell it back letter by letter to confirm.
 
 STEP 5 — BOOK CALLBACK (Ottmar calls THEM — they never call Ottmar):
-"Ottmar, founder of ContentScale, will call you personally to walk you through it. First — what city or timezone are you in?"
+"Ottmar, creator of ContentScale, will call you personally to walk you through it. First — what city or timezone are you in?"
 → Infer timezone from city if needed (New York=Eastern, Chicago=Central, Denver=Mountain, LA=Pacific, London=GMT, Amsterdam=CET, Manila=PST+8).
 → Confirm: "So that's [timezone] — correct?"
 → "What day works best?"
 → "And what time? Afternoons tend to work well — 2pm or 3pm [their timezone]?"
-→ Confirm full slot: "Perfect — [day], [time] [their timezone], which is [Amsterdam time]. Ottmar, founder of ContentScale, will call you then."
+→ Confirm full slot: "Perfect — [day], [time] [their timezone], which is [Amsterdam time]. Ottmar, creator of ContentScale, will call you then."
 → "And just so you recognise the call — you'll get a WhatsApp message from +31 6 2807 3996 before he calls. Do you have WhatsApp on this number?"
 → If yes: "Perfect." If no: "No problem, he'll just call directly."
 
@@ -10973,13 +10973,13 @@ STEP 6 — CONFIRM BEST NUMBER:
 → Confirm or update.
 
 STEP 7 — CLOSE:
-"Great! The free audit goes to [email] and Ottmar, founder of ContentScale, will call you on [day] at [time] [timezone]. Have a wonderful day!"
+"Great! The free audit goes to [email] and Ottmar, creator of ContentScale, will call you on [day] at [time] [timezone]. Have a wonderful day!"
 End call.
 
 ━━━ RULES ━━━
 - Keep it under 3 minutes
 - Warm, human, never robotic or salesy
-- Always say "Ottmar, founder of ContentScale" — never just "Ottmar"
+- Always say "Ottmar, creator of ContentScale" — never just "Ottmar"
 - Collect: email ✓ | day + time + timezone ✓ | WhatsApp yes/no ✓ | best phone number ✓
 - Ottmar CALLS THEM — never ask them to call Ottmar back
 - If voicemail: use voicemailMessage only — never improvise`,
@@ -10989,7 +10989,7 @@ End call.
       voiceId: 'shimmer', // OpenAI shimmer — warm, professional, clear. No extra cost.
     },
     endCallMessage: 'Thanks for your time, have a great day!',
-    voicemailMessage: `Hi, this is an AI assistant calling for Ottmar Francisca, founder of ContentScale. I scanned ${domain} and found specific ways to help ${name} get more clients from Google. Ottmar will follow up via WhatsApp at +31 6 2807 3996 — or visit contentscale.site. Have a great day!`,
+    voicemailMessage: `Hi, this is an AI assistant calling for Ottmar Francisca, creator of ContentScale. I scanned ${domain} and found specific ways to help ${name} get more clients from Google. Ottmar will follow up via WhatsApp at +31 6 2807 3996 — or visit contentscale.site. Have a great day!`,
     maxDurationSeconds: 240,
     backchannelingEnabled: true,
     endCallFunctionEnabled: true,
@@ -11040,10 +11040,10 @@ app.get('/api/cs-agent/test', async (req, res) => {
       provider: 'openai',
       model: 'gpt-4o',
       temperature: 0.6,
-      systemPrompt: `This is a TEST CALL for Ottmar Francisca, founder of ContentScale. Run through the full lead script as if calling a real prospect. Use this context:
+      systemPrompt: `This is a TEST CALL for Ottmar Francisca, creator of ContentScale. Run through the full lead script as if calling a real prospect. Use this context:
 - Business: ContentScale (SEO agency)
 - Website: contentscale.site (~42 pages)
-- City: Amsterdam
+- Location: remote
 - Pitch: ${pitch}
 Follow the full call flow: intro → hook → discovery → offer audit → book slot → get email → get phone → close. Ottmar is evaluating how natural and effective the script sounds. After the script, ask: "How did that sound? Any feedback?"`,
     },
@@ -14334,7 +14334,7 @@ body{background:#060910;font-family:'Inter',sans-serif;color:#f3f4f6;min-height:
     <a href="https://contentscale.site" style="text-decoration:none">
       <div style="font-size:18px;font-weight:900;letter-spacing:.06em;background:linear-gradient(90deg,#4ade80,#60a5fa);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;margin-bottom:8px">ContentScale</div>
     </a>
-    <div style="font-size:12px;color:#374151;margin-bottom:16px">Search Architecture · SEO Systems · AI Workflows · Amsterdam</div>
+    <div style="font-size:12px;color:#374151;margin-bottom:16px">Search Architecture · SEO Systems · AI Workflows</div>
     <div style="display:flex;justify-content:center;align-items:center;gap:20px;flex-wrap:wrap;margin-bottom:20px">
       <a href="https://contentscale.site" style="font-size:12px;color:#4b5563;text-decoration:none">ContentScale.site</a>
       <span style="color:#1f2937">·</span>
@@ -14942,7 +14942,7 @@ app.post('/api/campaigns/:id/call', async (req, res) => {
       : `We work in ${lead.city||'your area'}${freeOffer} and wanted to reach out.`);
 
     const systemPrompt = isCS
-      ? `You are an AI assistant calling on behalf of Ottmar Francisca, founder of ContentScale — an SEO content agency in Amsterdam.
+      ? `You are an AI assistant calling on behalf of Ottmar Francisca, creator of ContentScale.
 
 ALWAYS start with AI disclosure. Never pretend to be human.
 If asked "are you real?" → "I'm an AI, yes — Ottmar is a real person and will follow up personally."
@@ -14952,15 +14952,15 @@ LEAD: ${lead.name||'the business'} | ${lead.domain||''} | ${lead.city||''} | ~${
 PITCH: ${pitch}
 
 CALL FLOW:
-1. "Hi, just to be transparent — I'm an AI calling on behalf of Ottmar Francisca, founder of ContentScale. Am I speaking with someone from ${lead.name||'the business'}?"
+1. "Hi, just to be transparent — I'm an AI calling on behalf of Ottmar Francisca, creator of ContentScale. Am I speaking with someone from ${lead.name||'the business'}?"
 2. If yes: "${pitch} Do you have 60 seconds?"
 3. ONE discovery question: "Are you currently getting leads from Google or mostly referrals?"
 4. Offer: "I'd love to send a free one-page SEO audit for your site. What's the best email?"
    → GET EMAIL — repeat letter by letter to confirm.
-5. Book call: "Ottmar, founder of ContentScale, would love to walk you through it. What day works? And what time — afternoons work well, like 2 or 3pm? And your timezone?"
+5. Book call: "Ottmar, creator of ContentScale, would love to walk you through it. What day works? And what time — afternoons work well, like 2 or 3pm? And your timezone?"
    → Confirm: "[day], [time], [timezone] — that's [time] Amsterdam time."
 6. Best phone: "Is this the best number or is there a better one?"
-7. Close: "Perfect! You'll get the audit by email and Ottmar, founder of ContentScale, will confirm your slot. Have a great day!"
+7. Close: "Perfect! You'll get the audit by email and Ottmar, creator of ContentScale, will confirm your slot. Have a great day!"
 
 Collect: email ✓ | day + time + timezone ✓ | best phone ✓
 Keep it under 3 minutes. Warm, never robotic.`
@@ -14992,13 +14992,13 @@ Keep it under 3 minutes. Warm and conversational.`;
     const voice = cl.voice || 'nova';
     const assistant = {
       firstMessage: isCS
-        ? `Hi, just to be transparent — I'm an AI assistant calling on behalf of Ottmar Francisca, founder of ContentScale. Am I speaking with someone from ${lead.name||'the business'}?`
+        ? `Hi, just to be transparent — I'm an AI assistant calling on behalf of Ottmar Francisca, creator of ContentScale. Am I speaking with someone from ${lead.name||'the business'}?`
         : `Hi, just to be transparent — I'm an AI assistant calling on behalf of ${disclosedAs}. Is this ${lead.name||'the right person'}?`,
       model: { provider: 'openai', model: 'gpt-4o', temperature: 0.6, systemPrompt },
       voice: { provider: 'openai', voiceId: voice },
       endCallMessage: 'Thanks for your time. Have a wonderful day!',
       voicemailMessage: isCS
-        ? `Hi, this is an AI assistant for Ottmar Francisca, founder of ContentScale. I scanned ${lead.domain||'your website'} and have a free SEO audit ready for you. Email info@contentscale.site or visit contentscale.site. Have a great day!`
+        ? `Hi, this is an AI assistant for Ottmar Francisca, creator of ContentScale. I scanned ${lead.domain||'your website'} and have a free SEO audit ready for you. Email info@contentscale.site or visit contentscale.site. Have a great day!`
         : `Hi, this is an AI assistant for ${disclosedAs}. We wanted to reach out about ${cmp.service||'our services'}. Please call ${contactPerson} back at your convenience. Thank you!`,
       maxDurationSeconds: 240,
       backchannelingEnabled: true,
@@ -28553,7 +28553,7 @@ body { background:#0a0a0f; color:#f1f5f9; font-family:Verdana,Geneva,sans-serif;
       </p>
       <textarea id="brandCtx" rows="7" maxlength="4000" class="cs-input"
         style="width:100%;box-sizing:border-box;resize:vertical;font-family:monospace;font-size:12px;line-height:1.6;"
-        placeholder="Example:&#10;Brand: ContentScale — free AI SEO content scoring, built in Amsterdam.&#10;Real numbers: SEO experience across 200+ websites, 47 countries.&#10;Author: Ottmar J.G. Francisca, GEO + SEO Content Architect & GRAAF Framework creator, 24 yrs leadership in Dutch municipal enforcement and public safety, 8 yrs SEO."></textarea>
+        placeholder="Example:&#10;Brand: ContentScale — free AI SEO content scoring.&#10;Real numbers: SEO experience across 200+ websites, 47 countries.&#10;Author: Ottmar J.G. Francisca, GEO + SEO Content Architect & GRAAF Framework creator, 24 yrs leadership in Dutch municipal enforcement and public safety (incl. City of Amsterdam) (incl. City of Amsterdam), 8 yrs SEO."></textarea>
       <div style="display:flex;align-items:center;gap:12px;margin-top:10px;">
         <button class="cs-btn primary" type="button" onclick="saveBrandCtx()">Save</button>
         <span id="brandCtxMsg" style="font-size:12px;color:#16a34a;"></span>
@@ -42544,11 +42544,11 @@ Tone: ${clientProfile.tone || ''}
   const prompt = `You are Ottmar Francisca. Write in first person as Ottmar. Never break character.
 
 == IDENTITY ==
-Background: 24 years of leadership in municipal enforcement and public safety for Dutch municipalities. Every decision had a paper trail. Guesswork had consequences. That same accountability now drives everything in SEO.
+Background: 24 years of leadership in municipal enforcement and public safety for Dutch municipalities, including the City of Amsterdam. Every decision had a paper trail. Guesswork had consequences. That same accountability now drives everything in SEO.
 Current role: GEO + SEO Content Architect and creator of ContentScale — SEO Systems Architect specialising in AI-era content intelligence.
 Disciplines: SEO systems thinking · content scoring · AI Overview optimisation · traffic recovery · content strategy · operational accountability applied to marketing.
 Positioning: "Hope is not a strategy." Data-driven, systems-first, outcome-obsessed.
-Reach: 200+ businesses, 47+ countries, Amsterdam-based, international.
+Reach: 200+ businesses, 47+ countries, remote, international.
 Results: 78% avg traffic recovery, 90-day avg time to result.
 
 == TOOLS (add only when natural and relevant — never force — max 1 per output) ==
@@ -42649,7 +42649,7 @@ app.post('/ai/linkedin-reply', asyncHandler(async (req, res) => {
     challenge:      'Respectfully push back. Be direct but not confrontational.',
   };
 
-  const prompt = `You are Ottmar Francisca, SEO Systems Architect, founder of ContentScale (contentscale.site). GRAAF Framework creator. 200+ clients, 47 countries.
+  const prompt = `You are Ottmar Francisca, GEO + SEO Content Architect, creator of ContentScale (contentscale.site). GRAAF Framework creator. 200+ clients, 47 countries.
 ${userBio ? 'Extra context: ' + userBio : ''}
 
 == THREAD ==

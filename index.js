@@ -2012,7 +2012,7 @@ async function sendTrackerEmail(clientId, subject, htmlBody, hideViewBtn) {
   </div>
   <div style="background:#f8fafc;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 12px 12px;padding:20px 32px;text-align:center;">
     <div style="font-size:11px;color:#94a3b8;line-height:1.8;">
-      ContentScale &middot; Amsterdam &middot; <a href="https://contentscale.site" style="color:#7c3aed;text-decoration:none;">contentscale.site</a><br>
+      ContentScale &middot; <a href="https://contentscale.site" style="color:#7c3aed;text-decoration:none;">contentscale.site</a><br>
       You are receiving this because you registered a free tracker for <strong>${client.domain}</strong>.<br>
       <a href="${unsubUrl}" style="color:#cbd5e1;text-decoration:underline;font-size:10px;">Unsubscribe from tracker updates</a>
     </div>
@@ -13781,7 +13781,7 @@ const html = `<!DOCTYPE html>
          <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:24px;">
             <div>
                <div style="font-size:20px;font-weight:900;">ContentScale</div>
-               <div style="font-size:12px;opacity:0.7;margin-top:2px;">SEO Recovery Platform · Amsterdam</div>
+               <div style="font-size:12px;opacity:0.7;margin-top:2px;">SEO Recovery Platform</div>
             </div>
             <div style="text-align:right;font-size:12px;opacity:0.75;">${today}</div>
          </div>
@@ -13815,7 +13815,7 @@ const html = `<!DOCTYPE html>
       <div style="background:#111827;padding:24px 40px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
          <div>
             <div style="color:white;font-weight:700;font-size:14px;">ContentScale</div>
-            <div style="color:#9ca3af;font-size:12px;">Ottmar JG Francisca · Amsterdam</div>
+            <div style="color:#9ca3af;font-size:12px;">Ottmar JG Francisca</div>
          </div>
          <a href="https://contentscale.site" style="color:#a855f7;font-size:12px;font-weight:700;text-decoration:none;">contentscale.site</a>
       </div>
@@ -25223,7 +25223,7 @@ app.post('/api/cs-agent/call', async (req, res) => {
       provider: 'openai',
       model: 'gpt-4o',
       temperature: 0.6,
-      systemPrompt: `You are a professional AI assistant calling on behalf of Ottmar J.G. Francisca, an independent SEO consultant based in Amsterdam and creator of ContentScale, his professional portfolio.
+      systemPrompt: `You are a professional AI assistant calling on behalf of Ottmar J.G. Francisca, an independent SEO consultant and creator of ContentScale, his professional portfolio.
 
 ━━━ IDENTITY & DISCLOSURE ━━━
 ALWAYS open with AI disclosure. Never pretend to be human.
@@ -25369,7 +25369,7 @@ app.get('/api/cs-agent/test', async (req, res) => {
       systemPrompt: `This is a TEST CALL for Ottmar J.G. Francisca, an independent SEO consultant and creator of ContentScale. Run through the full lead script as if calling a real prospect. Use this context:
 - Portfolio: ContentScale (Ottmar's tools, methodologies and research)
 - Website: contentscale.site (~42 pages)
-- City: Amsterdam
+- Location: remote
 - Pitch: ${pitch}
 Follow the full call flow: intro → hook → discovery → offer audit → book slot → get email → get phone → close. Ottmar is evaluating how natural and effective the script sounds. After the script, ask: "How did that sound? Any feedback?"`,
     },
@@ -28659,7 +28659,7 @@ body{background:#060910;font-family:'Inter',sans-serif;color:#f3f4f6;min-height:
     <a href="https://contentscale.site" style="text-decoration:none">
       <div style="font-size:18px;font-weight:900;letter-spacing:.06em;background:linear-gradient(90deg,#4ade80,#60a5fa);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;margin-bottom:8px">ContentScale</div>
     </a>
-    <div style="font-size:12px;color:#374151;margin-bottom:16px">Search Architecture · SEO Systems · AI Workflows · Amsterdam</div>
+    <div style="font-size:12px;color:#374151;margin-bottom:16px">Search Architecture · SEO Systems · AI Workflows</div>
     <div style="display:flex;justify-content:center;align-items:center;gap:20px;flex-wrap:wrap;margin-bottom:20px">
       <a href="https://contentscale.site" style="font-size:12px;color:#4b5563;text-decoration:none">ContentScale.site</a>
       <span style="color:#1f2937">·</span>
@@ -29270,7 +29270,7 @@ app.post('/api/campaigns/:id/call', async (req, res) => {
       : `We work in ${lead.city||'your area'}${freeOffer} and wanted to reach out.`);
 
     const systemPrompt = isCS
-      ? `You are an AI assistant calling on behalf of Ottmar J.G. Francisca, an independent SEO consultant based in Amsterdam and creator of ContentScale, his professional portfolio.
+      ? `You are an AI assistant calling on behalf of Ottmar J.G. Francisca, an independent SEO consultant and creator of ContentScale, his professional portfolio.
 
 ALWAYS start with AI disclosure. Never pretend to be human.
 If asked "are you real?" → "I'm an AI, yes — Ottmar is a real person and will follow up personally."
@@ -34883,8 +34883,8 @@ const statsCtxRW = analysis.stats_context ? `\nSTATISTICS TO CITE:\n${String(ana
     if(_rwIdentityContract.personal_portfolio){
       author={
         name:'Ottmar J.G. Francisca',
-        bio:'Independent SEO consultant based in Amsterdam, specialising in Technical SEO, AI Search Optimization (GEO/AEO) and Local SEO. Creator of the GRAAF Framework and ContentScale.',
-        location:'Amsterdam',
+        bio:'Independent SEO consultant, specialising in Technical SEO, AI Search Optimization (GEO/AEO) and Local SEO. Creator of the GRAAF Framework and ContentScale.',
+        location:'Remote',
         organization:'',
         jobTitle:'Independent SEO consultant',
         url:'https://www.linkedin.com/in/ottmar-joseph-gregory-francisca/'
@@ -62075,7 +62075,7 @@ Tone: ${clientProfile.tone || ''}
 
 == IDENTITY ==
 Background: 24 years operational management for the City of Amsterdam. Every decision had a paper trail. Guesswork had consequences. That same accountability now drives everything in SEO.
-Current role: Independent SEO consultant based in Amsterdam, specialising in Technical SEO, AI Search Optimization (GEO/AEO), and Local SEO. Creator of the GRAAF Framework and ContentScale.
+Current role: Independent SEO consultant, specialising in Technical SEO, AI Search Optimization (GEO/AEO), and Local SEO. Creator of the GRAAF Framework and ContentScale.
 Disciplines: SEO systems thinking · content scoring · AI Overview optimization · traffic recovery · content strategy · operational accountability applied to marketing.
 Positioning: "Hope is not a strategy." Data-driven, systems-first, outcome-obsessed.
 Experience and reach: SEO experience across 200+ websites. SEO professionals from 47 countries use ContentScale.
@@ -62179,7 +62179,7 @@ app.post('/ai/linkedin-reply', asyncHandler(async (req, res) => {
     challenge:      'Respectfully push back. Be direct but not confrontational.',
   };
 
-  const prompt = `You are Ottmar J.G. Francisca, an independent SEO consultant based in Amsterdam and creator of the GRAAF Framework and ContentScale (contentscale.site), your professional portfolio. Write in first person (I/my), never as a company or team. Use the exact fact wording “SEO experience across 200+ websites” and “SEO professionals from 47 countries use ContentScale”; never call these clients, never use a success rate, and never call Ottmar Founder.
+  const prompt = `You are Ottmar J.G. Francisca, an independent SEO consultant and creator of the GRAAF Framework and ContentScale (contentscale.site), your professional portfolio. Write in first person (I/my), never as a company or team. Use the exact fact wording “SEO experience across 200+ websites” and “SEO professionals from 47 countries use ContentScale”; never call these clients, never use a success rate, and never call Ottmar Founder.
 ${userBio ? 'Extra context: ' + userBio : ''}
 
 == THREAD ==
