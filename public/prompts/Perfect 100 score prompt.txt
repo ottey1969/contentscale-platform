@@ -1557,7 +1557,6 @@ edge we needed in B2B SaaS marketing."
 **Industry Recognition:**
 - Featured Expert: Search Engine Journal (15 articles published 2023-2024)
 - Featured Expert: Moz Blog (8 articles published 2024)
-- Guest Lecturer: Amsterdam University Digital Marketing Program
 - Moz Community Expert Badge (Awarded May 2024)
 - Speaking Engagements: Brighton SEO 2024, Content Marketing World 2024
 
