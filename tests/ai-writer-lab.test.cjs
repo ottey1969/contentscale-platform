@@ -609,8 +609,64 @@ test('voice: first person by default, Google attributed, general on request', ()
 // sources are counted first, for free, so the owner knows before pasting the other AI systems.
 test('sourceStats: official pages among the sources, once each, tracking removed', () => {
   const { observations } = L.observationsOf(TEXTS, Q);
-  assert.deepEqual(L.sourceStats(observations), { answers: 3, sources: 3, official: 1, official_hosts: ['developers.google.com'] });
+  assert.deepEqual(L.sourceStats(observations), { answers: 3, sources: 3, official: 1, other: 2, official_hosts: ['developers.google.com'] });
   const tools = L.observationsOf({ chatgpt: answer('Gebruik een tool die je zichtbaarheid in AI-antwoorden meet.', [BLOG, RANKER]) }, Q).observations;
-  assert.deepEqual(L.sourceStats(tools), { answers: 1, sources: 2, official: 0, official_hosts: [] });
-  assert.deepEqual(L.sourceStats([]), { answers: 0, sources: 0, official: 0, official_hosts: [] });
+  assert.deepEqual(L.sourceStats(tools), { answers: 1, sources: 2, official: 0, other: 2, official_hosts: [] });
+  assert.deepEqual(L.sourceStats([]), { answers: 0, sources: 0, official: 0, other: 0, official_hosts: [] });
+});
+
+// Owner 2026-12-27 ("dus maak dat sterker, los de problemen op"): own facts, competitors per business, no meta-language.
+test('own facts: one per line, real lines only; an own page; every point may rest on one', () => {
+  assert.deepEqual(L.factsOf('- Return trip €339 incl. 5 hours waiting\n• 1. Drop-off at Binnenpad Giethoorn\n2) pick-up at Schiphol arrivals\nx\n- Return trip €339 incl. 5 hours waiting'),
+    ['Return trip €339 incl. 5 hours waiting', '1. Drop-off at Binnenpad Giethoorn', 'pick-up at Schiphol arrivals']);
+  assert.equal(L.ownPage([]), null);
+  assert.deepEqual(L.ownPage(['Return trip €339']), { url: L.OWN_URL, text: 'OWN FACTS. Return trip €339.' });
+  const pts = L.withOwn([{ id: 1, point: 'p', links: [GOOGLE], kinds: { [GOOGLE]: 'official' } }], ['f is a fact of ours']);
+  assert.deepEqual(pts[0].links, [GOOGLE, L.OWN_URL]); assert.equal(pts[0].kinds[L.OWN_URL], 'own');
+  assert.deepEqual(L.withOwn(pts, []), pts, 'no facts: unchanged');
+  assert.deepEqual(L.withOwn(pts, ['f is a fact of ours'])[0].links, [GOOGLE, L.OWN_URL], 'never twice');
+});
+
+test('the prompt: own facts block, no page block for them, the competitor rule names the business', () => {
+  const points = L.withOwn([{ id: 1, point: 'Zorg dat de pagina geïndexeerd is', count: 2, systems: ['Google'], said: [], links: [GOOGLE] }], ['Ik controleer de indexering van elke pagina in Search Console.']);
+  const pr = L.writePrompt({ question: Q + '?', language: 'nl', points, checked: 2, pages: [{ url: GOOGLE, text: 'x' }, L.ownPage(['Ik controleer de indexering van elke pagina in Search Console.'])], facts: ['Ik controleer de indexering van elke pagina in Search Console.'], business: L.businessOf('roofing') });
+  assert.match(pr, /OWN FACTS \(https:\/\/own\.facts\/\)\n- Ik controleer de indexering/);
+  assert.match(pr, /Bron line is \[own facts\]\(https:\/\/own\.facts\/\)/);
+  assert.match(pr, /12\. Never name a company, agency, tool or product that sells what this business sells \(Perfect Roofing Team: a roofing contractor/);
+  assert.match(pr, /Never write that "the page"/);
+  assert.match(pr, /PAGE https:\/\/developers/); assert.doesNotMatch(pr, /PAGE https:\/\/own\.facts/);
+  assert.doesNotMatch(L.writePrompt({ question: Q + '?', language: 'nl', points, checked: 2 }), /OWN FACTS/, 'no facts: no block');
+  assert.equal(L.businessOf('other', 'Kapsalon in Utrecht'), 'Kapsalon in Utrecht');
+  assert.equal(L.businessOf('nope', ''), L.BUSINESSES.contentscale);
+  assert.match(L.judgePrompt({ points, result: { items: [{ id: 1, kept: true, heading: 'Zorg voor indexering', texts: ['Zin een.', 'Zin twee.'] }] }, language: 'nl', business: 'Kapsalon in Utrecht' }), /names a company, agency, tool or product that sells what this business sells: Kapsalon in Utrecht/);
+  assert.match(L.ownPrompt({ question: 'q', language: 'nl', points, ids: [1], facts: ['Ik werk alleen in Utrecht.'] }), /OWN FACTS[\s\S]*- Ik werk alleen in Utrecht\.[\s\S]*other than in the OWN FACTS/);
+});
+
+test('competitors: never a link, ranking or not; the classification keeps only cited hosts; bad JSON fails strict', () => {
+  const { observations } = L.observationsOf(TEXTS, Q);
+  assert.deepEqual(L.citedHosts(observations), ['seo-blog.example', 'ranking-agency.example']);
+  const proposed = { points: [{ point: 'Zorg dat de pagina geïndexeerd is', sources: [{ engine: 'google', excerpt: 'Zorg dat je pagina geïndexeerd is' }, { engine: 'perplexity', excerpt: 'Je pagina moet geïndexeerd zijn.' }] }] };
+  assert.deepEqual(L.pointsOf(proposed, observations, [])[0].links, [GOOGLE, BLOG, RANKER], 'nothing known: all');
+  const p = L.pointsOf(proposed, observations, [], { competitors: ['seo-blog.example'] })[0];
+  assert.deepEqual(p.links, [GOOGLE, RANKER]); assert.deepEqual(p.kinds, { [GOOGLE]: 'official', [RANKER]: 'neutral' });
+  const c = L.classifyOf('Sure: {"competitors":["seo-blog.example","www.other.example","SEO-BLOG.example"],"brand":"Content at Scale","better_question":"hoe meet ik AI-zichtbaarheid?","followups":["welke tools?","nope","hoe vaak meet ik dat?"]}', ['seo-blog.example']);
+  assert.deepEqual(c, { ok: true, competitors: ['seo-blog.example', 'seo-blog.example'], brand: 'Content at Scale', better_question: 'hoe meet ik AI-zichtbaarheid?', followups: ['welke tools?', 'hoe vaak meet ik dat?'] });
+  assert.equal(L.classifyOf('no json', []).ok, false);
+  assert.match(L.classifyPrompt({ question: 'q?', business: 'B', hosts: ['a.example'], language: 'es' }), /in Spanish/);
+});
+
+test('the check: an item on an own fact is kept without a link; a passage that is no fact is not; meta-language goes', () => {
+  const FACT = 'The return trip costs €339 including five hours of waiting in Giethoorn.';
+  const pages = [L.ownPage([FACT]), { url: GOOGLE, text: 'To be eligible to be shown as a supporting link in AI Overviews, a page must be indexed and eligible to be shown in Google Search with a snippet. There are no additional technical requirements.' }];
+  const points = L.withOwn([{ id: 1, point: 'Book a return trip with waiting time', count: 3, systems: [], said: [], links: [] }, { id: 2, point: 'Make sure the page is indexed', count: 3, systems: [], said: [], links: [GOOGLE] }], [FACT]);
+  const item = (n, h, t, pass, url) => n + '. **' + h + '**\n' + t + '\nPassage: "' + pass + '"\nSource: [x](' + url + ')\n';
+  const run = txt => L.check([Object.assign(L.parseWritten('## How much is a taxi from Amsterdam to Giethoorn?\nA fixed trip is simplest.\n\n' + txt), { by: 'Gemini' })], { pages, points, question: 'How much is a taxi from Amsterdam to Giethoorn?', language: 'en', checked: 3 });
+  const ok = run(item(1, 'Choose the return trip with waiting time', 'The return trip costs €339 and includes five hours of waiting in Giethoorn. That waiting time is part of the price of the return trip.', FACT, L.OWN_URL));
+  assert.equal(ok.items[0].kept, true); assert.equal(ok.items[0].own, true);
+  assert.doesNotMatch(ok.markdown, /own\.facts|Source/);
+  const bad = run(item(1, 'Choose the return trip with waiting time', 'The return trip costs €339 and includes five hours of waiting in Giethoorn. That waiting time is part of the price.', 'The return trip costs €300 including waiting in Giethoorn.', L.OWN_URL));
+  assert.deepEqual(bad.items[0].reasons, ['own_fact'], 'a price that is no own fact');
+  const meta = run(item(2, 'Make sure Google can index the page', 'The page says a page must be indexed and eligible for a snippet. Google lists no extra technical requirements for this.', 'a page must be indexed and eligible to be shown in Google Search with a snippet', GOOGLE));
+  assert.deepEqual(meta.items[0].reasons, ['meta']);
+  assert.ok(L.META.test('Volgens de pagina is dat genoeg.') && L.META.test('Según la página es suficiente.') && !L.META.test('A page must be indexed.'));
 });

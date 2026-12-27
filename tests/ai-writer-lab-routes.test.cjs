@@ -22,8 +22,39 @@ Bron: [developers.google.com](${GOOGLE})
 
 CHECK
 1. Confirmed by developers.google.com`;
+// Owner 2026-12-27: an item on an own fact, in the first person (needs "Dit doe ik echt" before it goes on the page).
+const FACT = 'Ik meet elke week dezelfde vijftig vragen in vijf AI-systemen.';
+const OWN_WRITTEN = `## hoe meet ik mijn zichtbaarheid in AI-antwoorden?
+Meet het met vaste vragen in meerdere AI-systemen.
 
-function server() {
+1. **Meet elke week dezelfde vijftig vragen**
+Elke week meet ik dezelfde vijftig vragen, in vijf AI-systemen. Zo vergelijk ik elke week dezelfde vragen in dezelfde systemen.
+Passage: "${FACT}"
+Bron: [own facts](https://own.facts/)
+
+CHECK
+1. Confirmed by own facts`;
+// Three points on three own facts: a section that can be Klaar.
+const FACTS3 = [FACT, 'Elke meting bewaart de bronnen die elk AI-systeem noemt.', 'Na elke wijziging aan een pagina meet ik dezelfde vragen opnieuw.'];
+const POINTS3 = ['Meet elke week dezelfde vragen', 'Bewaar de bronnen van elke meting', 'Meet opnieuw na een wijziging'];
+const OWN_WRITTEN3 = OWN_WRITTEN.replace(/\n\nCHECK[\s\S]*$/, '') + `
+
+2. **Bewaar de bronnen van elke meting**
+Bij elke meting bewaar ik de bronnen die elk AI-systeem noemt. Zo zie ik welke bronnen elk systeem bij een meting noemt.
+Passage: "${FACTS3[1]}"
+Bron: [own facts](https://own.facts/)
+
+3. **Meet opnieuw na elke wijziging**
+Na elke wijziging aan een pagina meet ik opnieuw dezelfde vragen. Zo meet ik dezelfde vragen na elke wijziging aan een pagina.
+Passage: "${FACTS3[2]}"
+Bron: [own facts](https://own.facts/)
+
+CHECK
+1. Confirmed by own facts
+2. Confirmed by own facts
+3. Confirmed by own facts`;
+
+function server({ classifyFails = false, three = false } = {}) {
   const prompts = [], fetched = [], app = express();
   app.use(express.json({ limit: '1mb' }));
   require('../src/ai-writer-lab-routes.cjs').registerAiWriterLab(app, {
@@ -31,6 +62,14 @@ function server() {
     configuredEngines: () => ({ google_aio: true, perplexity: false, chatgpt: false, claude: false, copilot: false }),
     fetchAiAnswer: async (engine, q, o) => { fetched.push(o); return { status: 'SUCCESS', provider: 'TEST', text: ANSWER('Zorg dat je pagina geïndexeerd is en in aanmerking komt voor een tekstfragment. Er zijn geen extra technische eisen.', [GOOGLE]) }; },
     gemini: async (prompt, o) => { prompts.push(prompt);
+      // Who is a competitor of the business (owner 2026-12-26): the SEO blog sells what ContentScale sells.
+      if (/^The business that publishes the page:/.test(prompt)) { if (classifyFails) throw new Error('quota');
+        const q = (prompt.match(/The question the page answers: (".*?")\./) || [])[1] || '""';
+        return JSON.stringify({ competitors: /seo-blog\.example/.test(prompt) ? ['seo-blog.example'] : [], brand: /content at scale/i.test(q) ? 'Content at Scale' : '',
+          better_question: /content at scale/i.test(q) ? 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?' : '',
+          followups: ['welke vragen moet ik meten in AI-systemen?', 'hoe vaak meet ik mijn AI-zichtbaarheid?', 'nope'] }); }
+      if (/OWN FACTS \(/.test(prompt) && !(o && o.json)) return three ? OWN_WRITTEN3 : OWN_WRITTEN;
+      if (three && o && o.json && /^List the points/.test(prompt)) return JSON.stringify({ points: POINTS3.map(point => ({ point, sources: [{ engine: 'google', excerpt: 'meet je zichtbaarheid' }, { engine: 'chatgpt', excerpt: 'geïndexeerd' }] })) });
       if (/Turn this page heading into the questions/.test(prompt)) return JSON.stringify({ language: 'es', questions: ['¿Qué hace un consultor GEO?', '¿Cómo consigo que la IA cite mi web?', '¿Qué es un experto en AI Overview?'] });
       if (o && o.json) return JSON.stringify({ points: [{ point: 'Zorg dat de pagina geïndexeerd is', sources: [{ engine: 'google', excerpt: 'Zorg dat je pagina geïndexeerd is' }, { engine: 'chatgpt', excerpt: 'Je pagina moet geïndexeerd zijn.' }] }] });
       return 'Natuurlijk!\n' + WRITTEN; },
@@ -67,7 +106,10 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     assert.equal(await p.locator('#country option').first().innerText(), 'Alle landen');
     assert.ok(await p.locator('#country option').count() >= 10, 'other countries to choose');
     assert.deepEqual(await p.locator('#lang option').evaluateAll(o => o.map(x => x.value)), ['nl', 'en', 'es']);
-    assert.equal(await p.locator('#officialOnly').isChecked(), true, 'links only to official sources by default (owner 2026-12-25)');
+    // No "official only" any more (owner 2026-12-27): official and neutral sources, never a competitor of this business.
+    assert.equal(await p.locator('#officialOnly').count(), 0);
+    assert.equal(await p.locator('#business').inputValue(), 'contentscale');
+    assert.equal(await p.locator('#businessText').isVisible(), false);
     // An H1 becomes a question (owner 2026-12-25), in its own language.
     await p.fill('#q', 'Consultor GEO y experto en AI Overview para que la IA te cite');
     assert.equal(await p.locator('#qHelp').isVisible(), true, 'no question mark: the offer appears');
@@ -266,7 +308,7 @@ test('no official source: the count says 0, the analysis gives no external promp
   const { app } = server(); const srv = app.listen(0); const base = 'http://127.0.0.1:' + srv.address().port;
   try {
     const answers = { google_aio: TOOL_ANSWER('Zorg dat je pagina geïndexeerd is en meet je zichtbaarheid met een tool.'), chatgpt: TOOL_ANSWER('Je pagina moet geïndexeerd zijn.') };
-    assert.deepEqual(await api(base, '/sources', { question: 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?', answers }), { success: true, answers: 2, sources: 1, official: 0, official_hosts: [] });
+    assert.deepEqual(await api(base, '/sources', { question: 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?', answers }), { success: true, answers: 2, sources: 1, official: 0, other: 1, official_hosts: [] });
     const v = await api(base, '/analyse', { question: 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?', language: 'nl', answers });
     assert.equal(v.success, true); assert.equal(v.points.length, 1);
     assert.equal(v.sourced, 0); assert.equal(v.no_sources, true); assert.equal(v.prompt, '', 'no prompt that can only end in NOT CONFIRMED');
@@ -294,9 +336,9 @@ test('browser: warning while pasting, no prompt, all points as own practice', { 
     await p.fill('#a_google_aio', TOOL_ANSWER('Zorg dat je pagina geïndexeerd is en meet je zichtbaarheid met een tool.'));
     await p.locator('#srcWarn').waitFor();
     assert.match(await p.locator('#srcWarn').innerText(), /Nog geen enkele officiële bron in 1 antwoord/);
-    // Unticking "official only" removes the warning; ticking it again brings it back.
-    await p.uncheck('#officialOnly'); await p.waitForFunction(() => !document.querySelector('#srcWarn'));
-    await p.check('#officialOnly'); await p.locator('#srcWarn').waitFor();
+    // Own facts take the warning away: they are the source; without them it comes back (owner 2026-12-27).
+    await p.fill('#facts', FACT); await p.waitForFunction(() => !document.querySelector('#srcWarn'));
+    await p.fill('#facts', ''); await p.locator('#srcWarn').waitFor();
     await p.fill('#a_chatgpt', TOOL_ANSWER('Je pagina moet geïndexeerd zijn.'));
     await p.click('#analyse');
     await p.locator('#ownAll').waitFor();
@@ -330,9 +372,109 @@ test('browser: warning while pasting, no prompt, all points as own practice', { 
     await p.waitForFunction(() => document.getElementById('analysis').hidden);
     assert.equal(await p.locator('#a_chatgpt').inputValue(), '');
     assert.equal(await p.locator('#q').inputValue(), 'welke tools meten AI-zichtbaarheid?');
-    assert.equal(await p.locator('#officialOnly').isChecked(), true);
+    assert.equal(await p.locator('#business').inputValue(), 'contentscale');
     assert.equal(await p.locator('#qChanged').isVisible(), false);
     assert.equal(await p.locator('#readyText').innerText(), '');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); srv.close(); }
+});
+
+// Owner 2026-12-27 ("dus maak dat sterker, los de problemen op"): competitors per business, never a link; own facts make
+// the page unique; a brand in the question gets a better question; follow-up questions; first person only when true.
+test('competitors and own facts: the blog is out, the own fact is in, no link to it', async () => {
+  const { app, prompts } = server(); const srv = app.listen(0); const base = 'http://127.0.0.1:' + srv.address().port;
+  try {
+    const answers = { google_aio: TOOL_ANSWER('Zorg dat je pagina geïndexeerd is en meet je zichtbaarheid met een tool.'), chatgpt: TOOL_ANSWER('Je pagina moet geïndexeerd zijn.') };
+    const q = 'hoe meet ik mijn zichtbaarheid in AI-antwoorden beyond content at scale?';
+    const v = await api(base, '/analyse', { question: q, language: 'nl', answers, business: 'contentscale', facts: '- ' + FACT + '\nx' });
+    assert.deepEqual(v.competitors, ['seo-blog.example'], 'the SEO blog sells what ContentScale sells');
+    assert.equal(v.own_facts, 1, 'a line of one letter is no fact');
+    assert.equal(v.brand, 'Content at Scale'); assert.equal(v.better_question, 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?');
+    assert.deepEqual(v.followups, ['welke vragen moet ik meten in AI-systemen?', 'hoe vaak meet ik mijn AI-zichtbaarheid?'], 'a follow-up is a question');
+    assert.deepEqual(v.points[0].links, ['https://own.facts/']); assert.equal(v.points[0].kinds['https://own.facts/'], 'own');
+    assert.equal(v.no_sources, false, 'the own fact is a source');
+    assert.match(v.prompt, /OWN FACTS \(https:\/\/own\.facts\/\)\n- Ik meet elke week/);
+    assert.match(v.prompt, /12\. Never name a company, agency, tool or product that sells what this business sells \(ContentScale: an SEO and GEO consultant/);
+    assert.doesNotMatch(v.prompt, /seo-blog\.example/, 'a competitor is no page to use');
+    const cls = prompts.find(x => /^The business that publishes the page:/.test(x));
+    assert.match(cls, /Sites the AI answers cite: seo-blog\.example\./);
+    // A roofer: who is a competitor changes with the business.
+    const roof = await api(base, '/analyse', { question: 'hoe vaak moet ik mijn dak laten inspecteren?', language: 'nl', answers, business: 'roofing' });
+    assert.match(prompts.filter(x => /^The business that publishes the page:/.test(x)).pop(), /Perfect Roofing Team: a roofing contractor in New Jersey/);
+    assert.equal(roof.success, true);
+    const other = await api(base, '/analyse', { question: 'hoe vaak knip ik mijn haar?', language: 'nl', answers, business: 'other', businessText: 'Kapsalon in Utrecht' });
+    assert.match(prompts.filter(x => /^The business that publishes the page:/.test(x)).pop(), /^The business that publishes the page: Kapsalon in Utrecht\./);
+    assert.equal(other.success, true);
+    // Writing with Gemini: the item on the own fact is approved, and the page shows the fact without a link.
+    const w = await api(base, '/write', { question: v.points.length && 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?', language: 'nl', points: v.points, checked: 2, writer: 'gemini', facts: FACT, business: 'contentscale' });
+    assert.equal(w.success, true, w.error);
+    assert.equal(w.items[0].kept, true, JSON.stringify(w.items[0].reasons)); assert.equal(w.items[0].own, true);
+    assert.match(w.markdown, /Elke week meet ik dezelfde vijftig vragen/);
+    assert.doesNotMatch(w.markdown, /own\.facts|Bron:/, 'an own fact is no link');
+    assert.ok(!prompts.some(x => /^TASK\n/.test(x) && /PAGE https:\/\/own\.facts/.test(x)), 'own facts are no page block');
+  } finally { srv.close(); }
+});
+
+test('competitors unknown: only official sources and own facts', async () => {
+  const { app } = server({ classifyFails: true }); const srv = app.listen(0); const base = 'http://127.0.0.1:' + srv.address().port;
+  try {
+    const answers = { google_aio: ANSWER('Zorg dat je pagina geïndexeerd is.', [GOOGLE, 'https://neutral.example/x']), chatgpt: ANSWER('Je pagina moet geïndexeerd zijn.', [GOOGLE]) };
+    const v = await api(base, '/analyse', { question: 'hoe optimaliseer ik voor AI Overviews?', language: 'nl', answers });
+    assert.equal(v.success, true); assert.equal(v.competitors, null);
+    assert.deepEqual(v.points[0].links, [GOOGLE], 'no neutral site when it is not known who competes');
+    assert.equal(v.points[0].kinds[GOOGLE], 'official');
+  } finally { srv.close(); }
+});
+
+test('browser: business, own facts, brand, follow-ups, "Dit doe ik echt"', { skip: !chromium && 'Playwright not installed', timeout: 90000 }, async () => {
+  const { app } = server({ three: true }); const srv = app.listen(0); const base = 'http://127.0.0.1:' + srv.address().port;
+  const browser = await chromium.launch();
+  try {
+    const ctx = await browser.newContext();
+    const exp = Date.now() + 3600000;
+    await ctx.addCookies([{ name: SESSION, value: exp + '.' + sign(KEY, exp), url: base }]);
+    const p = await ctx.newPage(); const errors = []; p.on('pageerror', e => errors.push(e.message));
+    await p.goto(base + '/owner/ai-writer');
+    await p.selectOption('#business', 'other'); assert.equal(await p.locator('#businessText').isVisible(), true);
+    await p.selectOption('#business', 'contentscale'); assert.equal(await p.locator('#businessText').isVisible(), false);
+    await p.fill('#q', 'hoe meet ik mijn zichtbaarheid in AI-antwoorden beyond content at scale?');
+    await p.fill('#facts', FACTS3.join('\n'));
+    await p.locator('#a_chatgpt').waitFor();
+    await p.fill('#a_google_aio', TOOL_ANSWER('Zorg dat je pagina geïndexeerd is en meet je zichtbaarheid met een tool.'));
+    await p.fill('#a_chatgpt', TOOL_ANSWER('Je pagina moet geïndexeerd zijn.'));
+    await p.reload(); assert.equal(await p.locator('#facts').inputValue(), FACTS3.join('\n'), 'own facts are remembered');
+    await p.click('#analyse');
+    await p.locator('#analyseStatus', { hasText: '3 met een bron' }).waitFor();
+    await p.click('#guide li:nth-child(3)');
+    assert.match(await p.locator('#report').innerText(), /Concurrenten \(nooit een link, nooit bij naam\): seo-blog\.example/);
+    assert.match(await p.locator('#points tbody tr').first().innerText(), /eigen feit/);
+    assert.match(await p.locator('#brandNote').innerText(), /Je vraag noemt "Content at Scale"/);
+    assert.equal(await p.locator('#followups button.qUse').count(), 2);
+    // Finish the section: the item is in the first person, so it waits for a yes.
+    await p.click('#guide li:nth-child(4)'); await p.click('#write');
+    await p.locator('#writeResult table.result').waitFor({ state: 'attached', timeout: 30000 });
+    await p.locator('#meBox').waitFor({ state: 'attached' });
+    assert.equal(await p.locator('input.meOk').count(), 3);
+    assert.doesNotMatch(await p.locator('#readyText').textContent(), /Elke week meet ik/, 'not on the page before "Dit doe ik echt"');
+    assert.match(await p.locator('#barVerdict').innerText(), /^Nog niet klaar[\s\S]*ik-vorm niet bevestigd: 1, 2, 3/);
+    assert.equal(await p.evaluate(() => saved.result.ready), true, 'the check itself approves all three');
+    await p.click('#guide li:nth-child(6)');
+    await p.locator('input.meOk').nth(0).check();
+    assert.match(await p.locator('#readyText').textContent(), /Elke week meet ik dezelfde vijftig vragen/);
+    assert.doesNotMatch(await p.locator('#readyText').textContent(), /Bij elke meting bewaar ik/, 'point 2 still waits');
+    assert.match(await p.locator('#meNote').innerText(), /2 punten in de ik-vorm niet bevestigd \(2, 3\)/);
+    await p.locator('input.meOk').nth(1).check(); await p.locator('input.meOk').nth(2).check();
+    assert.match(await p.locator('#readyText').textContent(), /^## [^\n]+\n\n[^\n]+\n\n1\. \*\*Meet elke week[\s\S]*\n2\. \*\*Bewaar[\s\S]*\n3\. \*\*Meet opnieuw/);
+    assert.match(await p.locator('#barVerdict').innerText(), /^Klaar/);
+    assert.doesNotMatch(await p.locator('#readyText').textContent(), /own\.facts/);
+    assert.doesNotMatch(await p.locator('#barVerdict').innerText(), /ik-vorm/);
+    await p.reload(); await p.click('#guide li:nth-child(6)');
+    assert.equal(await p.locator('input.meOk:checked').count(), 3, 'the yes is remembered');
+    // The better question goes into the question field and offers the existing choice.
+    await p.click('#guide li:nth-child(3)');
+    await p.click('#brandNote button.qUse');
+    assert.equal(await p.locator('#q').inputValue(), 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?');
+    await p.locator('#qChanged').waitFor();
     assert.deepEqual(errors, []);
   } finally { await browser.close(); srv.close(); }
 });

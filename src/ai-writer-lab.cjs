@@ -28,6 +28,24 @@ const LANGS = { en: 'English', nl: 'Dutch', es: 'Spanish' };
 const SOURCE = { en: 'Source', nl: 'Bron', es: 'Fuente' };
 const MAX_POINTS = 10, LINKS_PER_POINT = 4;
 
+// Own facts (owner 2026-12-27: "maak dat sterker, los de problemen op"): what only the business knows — its prices, its
+// way of working, its results. They are a source like a page: one item may rest on one fact, copied word for word.
+// https://own.facts/ is no web page; it stands for the OWN FACTS block of the prompt and is never linked on the page.
+const OWN_URL = 'https://own.facts/';
+const factsOf = t => [...new Set(String(t || '').replace(/\r/g, '').split('\n').map(x => clean(x.replace(/^\s*(?:[-*•]+|\d{1,2}[.)])\s+/, ''), 300)).filter(x => x.length >= 15))].slice(0, 20);
+const ownPage = facts => arr(facts).length ? { url: OWN_URL, text: 'OWN FACTS. ' + arr(facts).map(f => /[.!?]$/.test(f) ? f : f + '.').join(' ') } : null;
+// Who the page is for decides who is a competitor (owner 2026-12-26: "en een dak dekker"): for ContentScale an SEO tool,
+// for a roofer another roofer. The presets of the owner's own sites; anything else is typed in.
+const BUSINESSES = {
+  contentscale: 'ContentScale: an SEO and GEO consultant and SEO/AI-visibility software (audits, content scoring, AI citation tracking)',
+  roofing: 'Perfect Roofing Team: a roofing contractor in New Jersey (roof repair, replacement, inspections)',
+  drain: 'New Jersey Drain Pro: a drain cleaning and sewer service in New Jersey',
+  giethoorn: 'A private taxi and transfer service between Amsterdam, Schiphol and Giethoorn',
+};
+const businessOf = (key, text) => Object.hasOwn(BUSINESSES, String(key || '')) ? BUSINESSES[key] : clean(text, 300) || BUSINESSES.contentscale;
+// Words that point at the page instead of saying the fact (live 2026-12-26: "The page describes a tool, AIclicks, …").
+const META = /\b(the|this) (page|article|post|blog|source|guide) (says|states|describes|mentions|shows|notes|explains|lists)|\baccording to (the|this) (page|article|source)|\b(de|deze) (pagina|bron|blog) (zegt|noemt|beschrijft|laat zien|geeft aan)|\bvolgens (de|deze) (pagina|bron)|\b(la|esta) (página|fuente) (dice|indica|describe|menciona|señala)|\bseg[uú]n (la|esta) (página|fuente)/i;
+
 // A whole documentation page, not its first 8,000 characters (owner 2026-12-25: the Spanish Google guide is ~25,000).
 const PAGE_CHARS = 60000;
 const arr = x => Array.isArray(x) ? x : [];
@@ -60,7 +78,7 @@ function sourceStats(observations) {
   const all = [...new Set(arr(observations).flatMap(o => arr(o.source_urls)))];
   const official = all.filter(u => isOfficial(u));
   const hosts = [...new Set(official.map(u => hostOf(u)).filter(Boolean))];
-  return { answers: arr(observations).length, sources: all.length, official: official.length, official_hosts: hosts.slice(0, 5) };
+  return { answers: arr(observations).length, sources: all.length, official: official.length, other: all.length - official.length, official_hosts: hosts.slice(0, 5) };
 }
 
 // 2. The model proposes the points with a passage per system; resolve() keeps only passages that are in the answer.
@@ -71,7 +89,27 @@ function pointsPrompt(question, language, observations) {
     'Rules: up to ' + MAX_POINTS + ' points, the point given by the most answers first. Each point is a distinct topic: when two points say the same in other words, make them one point with the sources of both. One source per answer that gives the point. Copy every excerpt exactly. Only points the answers below give; never what you expect a system to say.',
     '', blocks].join('\n');
 }
-function pointsOf(proposed, observations, rankingHosts = [], { officialOnly = false } = {}) {
+// One call per analysis (owner 2026-12-27): which cited sites sell what this business sells (never a source, whether or
+// not they rank), whether the question carries a brand name, and the next questions a searcher asks.
+function classifyPrompt({ question, business, hosts, language }) {
+  return ['The business that publishes the page: ' + clean(business, 300) + '. The question the page answers: ' + JSON.stringify(clean(question, 300)) + '.',
+    'Sites the AI answers cite: ' + (arr(hosts).length ? arr(hosts).join(', ') : '(none)') + '.',
+    'Return JSON only: {"competitors":["host"],"brand":"","better_question":"","followups":["…?","…?","…?"]}',
+    '- competitors: the hosts above that sell the same kind of product or service as this business (agencies, tools, contractors, booking platforms of the same trade), or that sell to the same customers. Neutral sites are no competitors: official bodies, standards, manufacturers of materials, news, encyclopedias, universities, the platforms the question is about.',
+    '- brand: the name of a company, product or tool in the question that is not this business, or "" when there is none. better_question: the same question without that name, as a searcher asks it, or "".',
+    '- followups: three questions a searcher asks next about this topic, in ' + LANGS[langOf(language)] + ', each 4 to 14 words, ending with a question mark; no brand names.'].join('\n');
+}
+function classifyOf(text, hosts) {
+  const known = new Set(arr(hosts));
+  try { const m = String(text || '').match(/\{[\s\S]*\}/), j = JSON.parse(m ? m[0] : 'x');
+    return { ok: true, competitors: arr(j.competitors).map(h => String(h).replace(/^www\./, '').toLowerCase()).filter(h => known.has(h)),
+      brand: clean(j.brand, 80), better_question: clean(j.better_question, 200),
+      followups: arr(j.followups).map(q => clean(q, 160)).filter(q => /\?\s*$/.test(q) && q.length >= 8).slice(0, 3) }; }
+  catch (e) { return { ok: false, competitors: [], brand: '', better_question: '', followups: [] }; }
+}
+// The cited hosts that are not official: the ones the classification decides on.
+const citedHosts = observations => [...new Set(arr(observations).flatMap(o => arr(o.source_urls)).filter(u => !isOfficial(u)).map(hostOf).filter(Boolean))].slice(0, 40);
+function pointsOf(proposed, observations, rankingHosts = [], { officialOnly = false, competitors = null } = {}) {
   const m = merge.resolve(proposed, observations, []);
   const urlsOf = id => (observations.find(o => o.engine === id) || {}).source_urls || [];
   const ranking = new Set(arr(rankingHosts).map(h => String(h).replace(/^www\./, '').toLowerCase()));
@@ -79,7 +117,9 @@ function pointsOf(proposed, observations, rankingHosts = [], { officialOnly = fa
   // unless it is an official source (Google's own documentation, a government site).
   // Official only (default in the lab, owner 2026-12-25): an agency that does not rank in the top 10 for this exact
   // question is still a competitor (consultoresia.com for a Spanish GEO question).
-  const allowed = u => { const h = hostOf(u); return h && (isOfficial(u) || (!officialOnly && ![...ranking].some(r => h === r || h.endsWith('.' + r)))); };
+  // A site that sells what this business sells is a competitor too (owner 2026-12-26): never a source.
+  const rival = new Set(arr(competitors));
+  const allowed = u => { const h = hostOf(u); return h && (isOfficial(u) || (!officialOnly && ![...ranking].some(r => h === r || h.endsWith('.' + r)) && ![...rival].some(r => h === r || h.endsWith('.' + r)))); };
   // Points that say the same are one point (owner 2026-12-25: two points both about Search Console).
   const merged = [];
   for (const p of m.points) {
@@ -93,10 +133,13 @@ function pointsOf(proposed, observations, rankingHosts = [], { officialOnly = fa
     const count = new Map();
     for (const e of p.engines) for (const u of urlsOf(e)) if (allowed(u)) count.set(u, (count.get(u) || 0) + 1);
     const links = [...count].sort((a, b) => b[1] - a[1]).slice(0, LINKS_PER_POINT).map(([url]) => url);
-    return { id: i + 1, point: p.point, count: p.engines.length, systems: p.engines.map(e => (SYSTEMS.find(s => s.merge === e) || {}).label || e),
+    return { id: i + 1, point: p.point, count: p.engines.length, kinds: Object.fromEntries(links.map(u => [u, isOfficial(u) ? 'official' : 'neutral'])), systems: p.engines.map(e => (SYSTEMS.find(s => s.merge === e) || {}).label || e),
       said: p.sources.map(s => ({ system: (SYSTEMS.find(x => x.merge === s.engine) || {}).label || s.engine, excerpt: clean(s.excerpt, 220) })), links };
   });
 }
+
+// Every point may rest on an own fact as well as on its pages.
+const withOwn = (points, facts) => arr(facts).length ? arr(points).map(p => Object.assign({}, p, { links: [...arr(p.links).filter(u => u !== OWN_URL), OWN_URL], kinds: Object.assign({}, p.kinds, { [OWN_URL]: 'own' }) })) : arr(points);
 
 // 3. The prompt: the same rules, format and example for the automatic way and for an external AI.
 // The voice of the text (owner 2026-12-25: "je hebt het probleem ik-schrijven niet zelf gezien" — the lab wrote "El
@@ -108,7 +151,7 @@ const VOICE = {
     en: 'Write in the first person singular of the consultant who publishes the page ("I check", "in my audits"). What the page says stays attributed to Google ("Google says that…"); never present your own practice as something Google says.' },
   general: { es: 'Write in a neutral voice, as advice to the reader.', nl: 'Write in a neutral voice, as advice to the reader.', en: 'Write in a neutral voice, as advice to the reader.' },
 };
-function writePrompt({ question, language, points, checked, pages = null, repair = null, voice = 'i' }) {
+function writePrompt({ question, language, points, checked, pages = null, repair = null, voice = 'i', facts = [], business = '' }) {
   const lang = langOf(language), L = LANGS[lang], src = SOURCE[lang];
   const list = arr(points).map(p => [p.id + '. ' + p.point + ' — given by ' + p.count + ' of ' + checked + ' AI systems (' + p.systems.join(', ') + ')',
     ...arr(p.said).map(s => '   ' + s.system + ' said: "' + s.excerpt + '"'),
@@ -117,6 +160,8 @@ function writePrompt({ question, language, points, checked, pages = null, repair
   const how = pages
     ? ['- The text of each page, between PAGE and END PAGE below. Use only these texts; do not use anything you know or find elsewhere.']
     : ['- Before you write, open every page in the lists yourself and read it. Use only what is on those pages; do not use anything you know or find elsewhere.'];
+  const own = arr(facts).length ? ['- OWN FACTS: what the business that publishes the page states about itself (block OWN FACTS below). ' + OWN_URL + ' in a list is no web page: it stands for that block. Do not try to open it.',
+    '- Own facts make the page unique: use one for a point when it adds what the pages do not (a price, a place, a time, a way of working, a result of this business). Then the Passage is that fact copied exactly and the ' + src + ' line is [own facts](' + OWN_URL + ').'] : [];
   const out = [
     'TASK',
     'Write one list section for a web page. Write everything in ' + L + '. The question of the searcher: ' + JSON.stringify(clean(question, 300)) + '.',
@@ -126,6 +171,7 @@ function writePrompt({ question, language, points, checked, pages = null, repair
     '- ' + arr(points).length + ' points from the answers of ' + checked + ' AI systems. Per point: how many systems give it, what each system said, and the pages you may use as source.',
     '- The AI answers are research input, not evidence: agreement between systems does not make a claim true.',
     ...how,
+    ...own,
     '',
     'RULES (follow every rule; when you cannot meet a rule for a point, write NOT CONFIRMED for that point)',
     '1. Write one item per point, in the order and with the numbers given. Do not add, merge or skip points.',
@@ -139,6 +185,7 @@ function writePrompt({ question, language, points, checked, pages = null, repair
     '9. NOT CONFIRMED only when you read every listed page and none supports the point. When you could not open a listed page and no page you could read supports it, write SOURCE UNAVAILABLE. Never invent a passage or claim to have read a page you could not open.',
     '10. Answer with the section in the format below and then the CHECK block. Nothing before it, nothing after it, no explanation.',
     '11. Before you answer, check every item: number kept; heading of 3 to 8 words starting with the imperative; 2 or 3 sentences; every claim on the source page; passage exact and continuous; source from the list; the earlier reason fixed. Fix an item before you reject it.',
+    '12. Never name a company, agency, tool or product that sells what this business sells' + (business ? ' (' + clean(business, 200) + ')' : '') + ', even when the page names it. Never write that "the page", "the article" or "the source" says something: state the fact itself; name the organisation only when it is official (Google, a government, a standards body).',
     '',
     'FORMAT (copy it exactly; replace each part between < and >)',
     '## <the question as a searcher asks it>',
@@ -165,7 +212,8 @@ function writePrompt({ question, language, points, checked, pages = null, repair
     '',
     'POINTS',
     ...list];
-  if (pages) for (const p of arr(pages)) out.push('', 'PAGE ' + p.url, clean(p.text, PAGE_CHARS), 'END PAGE');
+  if (arr(facts).length) out.push('', 'OWN FACTS (' + OWN_URL + ')', ...arr(facts).map(f => '- ' + f), 'END OWN FACTS');
+  if (pages) for (const p of arr(pages)) if (p.url !== OWN_URL) out.push('', 'PAGE ' + p.url, clean(p.text, PAGE_CHARS), 'END PAGE');
   return out.join('\n');
 }
 
@@ -247,7 +295,7 @@ function realign(draft, points) {
 
 // A judge (owner 2026-12-25: an item about a unique point of view was approved for the brand point; word overlap is too
 // weak). One question per approved item: is it about its point?
-function judgePrompt({ points, result, language }) {
+function judgePrompt({ points, result, language, business = '' }) {
   const kept = arr(result && result.items).filter(i => i.kept), sec = arr(result && result.section && result.section.items);
   if (!kept.length) return '';
   // The judge sees the item's sentences (numbered) and its Passage (owner 2026-12-25: it saw only the heading).
@@ -260,6 +308,7 @@ function judgePrompt({ points, result, language }) {
     'An item is about its point when it explains, gives the action or covers part of that point. Answer about_point false only when the item is mainly about ANOTHER point of the list below, and name that point in better_point.',
     'When an ITEM says the same as another ITEM in this list (only other words), give that other number in same_as.',
     'Also list in unsupported the numbers of sentences (and "H" for the heading) that promises a result, generalises beyond Google or contradicts the PASSAGE (for example a ranking effect, all search engines instead of Google, a guarantee, or the opposite of what it says). List a sentence not because a detail is missing from the PASSAGE: the rest of the page is checked separately.',
+    ...(business ? ['Also list in unsupported every sentence (and "H") that names a company, agency, tool or product that sells what this business sells: ' + clean(business, 200) + '.'] : []),
     'Return JSON only: {"answers":[{"id":1,"about_point":true,"unsupported":[]},{"id":2,"about_point":false,"better_point":5,"unsupported":[3]},{"id":3,"about_point":true,"same_as":1}]} with one answer per number.',
     '', 'ALL POINTS', ...all, '', 'PAIRS', ...lines].join('\n');
 }
@@ -340,6 +389,8 @@ const FIX = {
   necessity: 'a sentence is not backed by the Passage; every sentence must follow from the Passage',
   quantity: 'a number is not in the Passage; copy numbers exactly as in the Passage',
   copied: 'a sentence copies the page; write it in your own words',
+  meta: 'a sentence says what "the page" or "the article" says; state the fact itself',
+  own_fact: 'the Passage is not one of the OWN FACTS word for word; copy one own fact exactly',
   short: 'the item is too short; write 2 or 3 full sentences', too_few: 'the item is too short; write 2 or 3 full sentences',
   length: 'a sentence is too long; split it', copy_format: 'a sentence holds a link or markup; plain sentences only', sentence_count: 'write one sentence per sentence',
 };
@@ -391,6 +442,14 @@ function itemCheck(d, { pages, points, question, judged }) {
     if (jv.drop.includes(1) || keep.length < 2) return { d, kept: false, reasons: ['overclaim'] };
     d = Object.assign({}, d, { sentences: keep }); }
   d = Object.assign({}, d, { sentences: d.sentences.map(x => Object.assign({}, x, { evidence: tidy(x.evidence) })) });
+  // A sentence about "the page" instead of the fact goes; without the first one, or under two, the item goes.
+  if (META.test(d.heading)) return { d, kept: false, reasons: ['meta'] };
+  if (d.sentences.some(x => META.test(x.text))) { const keep = d.sentences.filter(x => !META.test(x.text));
+    if (META.test((d.sentences[0] || {}).text || '') || keep.length < 2) return { d, kept: false, reasons: ['meta'] };
+    d = Object.assign({}, d, { sentences: keep }); }
+  // An item on an own fact: its passage must be one of the facts, word for word.
+  if (((d.sentences[0] || {}).source_url || '') === OWN_URL) { const own = arr(pages).find(x => x.url === OWN_URL), ev = low((d.sentences[0] || {}).evidence);
+    if (!own || !ev || !low(own.text).includes(ev)) return { d, kept: false, reasons: ['own_fact'] }; }
   if (p) d = sourceOfQuote(d, p, pages, points);
   const src = (d.sentences[0] || {}).source_url || u;
   if (!src) return { d, kept: false, reasons: ['no_source'] };
@@ -422,7 +481,7 @@ function check(drafts, { pages, points, question, language, checked = 0, judged 
     const pick = ok.length ? ok.reduce((a, b) => quality(b.d, language) > quality(a.d, language) ? b : a) : cands[cands.length - 1];
     if (pick.kept) { pick.d = tidyItem(pick.d, language); chosen.push(pick.d); used.add(pick.ix); }
     const u = (pick.d.sentences[0] || {}).source_url || '';
-    items.push({ id, by: pick.by, versions: ok.length, heading: pick.d.heading, texts: pick.d.sentences.map(x => x.text), passage: (pick.d.sentences[0] || {}).evidence || '', kept: pick.kept, source: u, read: arr(pages).some(p => p.url === u), reasons: pick.reasons });
+    items.push({ id, own: ((pick.d.sentences[0] || {}).source_url || '') === OWN_URL, by: pick.by, versions: ok.length, heading: pick.d.heading, texts: pick.d.sentences.map(x => x.text), passage: (pick.d.sentences[0] || {}).evidence || '', kept: pick.kept, source: u, read: arr(pages).some(p => p.url === u), reasons: pick.reasons });
   }
   // Two approved items that say the same (owner 2026-12-25: points 2 and 3 both about Search Console): the better one
   // stays, the other point is covered by it.
@@ -467,13 +526,15 @@ function check(drafts, { pages, points, question, language, checked = 0, judged 
   const no_official = core.filter(id => !kept.includes(id) && tried.auto.has(id) && tried.ext.has(id) && sourceProblem(id));
   const core_missing = core.filter(id => !kept.includes(id) && !no_official.includes(id));
   const ready = section.items.length >= 3 && !core_missing.length;
-  const markdown = section.items.length ? LS.markdown(section, langOf(language)) : '';
+  // An own fact is the business itself: no link on the page (owner 2026-12-27).
+  const ownLine = /\n[ \t]*(?:Source|Bron|Fuente): \[own\.facts\]\(https:\/\/own\.facts\/\)[ \t]*(?=\n|$)/g;
+  const markdown = section.items.length ? LS.markdown(section, langOf(language)).replace(/ · \[own\.facts\]\(https:\/\/own\.facts\/\)/g, '').replace(ownLine, '') : '';
   const parts = markdown.split(/\n(?=\d+\.\s+\*\*)/), headMd = (parts.shift() || '').trim();
   const blocks = parts.map((md, i) => ({ id: (section.items[i] || {}).point_id || (chosen[i] || {}).point_id, md: md.trim() }));
   return { section, markdown, head: headMd, blocks, items, missing, reasons, core, core_missing, no_official, duplicates, ready, used: [...used].sort((a, b) => a - b) };
 }
 // The prompt for only the rejected items, each with its reason. Empty when nothing is left to fix.
-function repairPrompt({ question, language, points, checked, result, pages = null, voice = 'i' }) {
+function repairPrompt({ question, language, points, checked, result, pages = null, voice = 'i', facts = [], business = '' }) {
   // Every point not approved yet: rejected (with the reason) or not written at all (NOT CONFIRMED, skipped), when it has a
   // listed page (owner 2026-12-25: "afgekeurde punten van allemaal").
   const items = arr(result && result.items), kept = new Set(items.filter(i => i.kept || i.covered_by).map(i => i.id));
@@ -482,12 +543,12 @@ function repairPrompt({ question, language, points, checked, result, pages = nul
   const repair = Object.fromEntries(subset.map(p => { const i = items.find(x => x.id === p.id);
     return [p.id, i ? 'REJECTED BEFORE: ' + JSON.stringify(i.heading) + ' — ' + (arr(i.reasons).map(r => r === 'no_source' ? 'the item has no ' + SOURCE[langOf(language)] + ' line; end every item with ' + SOURCE[langOf(language)] + ': [site](full URL)' : FIX[r] || r).join('; ') || 'it did not pass the check')
       : 'NOT WRITTEN BEFORE: read the listed pages again; write NOT CONFIRMED only when none of them states the point']; }));
-  return writePrompt({ question, language, points: subset, checked, pages, repair, voice });
+  return writePrompt({ question, language, points: subset, checked, pages, repair, voice, facts, business });
 }
 // The pages a written answer names, for the check of an external or Perplexity answer.
-const namedPages = draft => [...new Set(arr(draft.items).map(i => (i.sentences[0] || {}).source_url).filter(u => /^https?:\/\//.test(u)))].slice(0, LS.MAX_PAGES);
+const namedPages = draft => [...new Set(arr(draft.items).map(i => (i.sentences[0] || {}).source_url).filter(u => /^https?:\/\//.test(u) && u !== OWN_URL))].slice(0, LS.MAX_PAGES);
 // The pages to read for the automatic way: spread over the points (prewrite-list-section.pagesToRead).
-const pagesFor = points => LS.pagesToRead(arr(points).map(p => ({ point: p.point, links: p.links.map(url => ({ url })) })));
+const pagesFor = points => LS.pagesToRead(arr(points).map(p => ({ point: p.point, links: p.links.filter(u => u !== OWN_URL).map(url => ({ url })) })));
 
 // An H1 is no question (owner 2026-12-25: "als ik een h1 invul dan zou het een vraag moeten maken ervan"). Three questions
 // a searcher types into Google that the heading answers, in the language of the heading; the owner picks one.
@@ -507,12 +568,13 @@ function questionsOf(text) {
 
 // A core point no official page states: an own-experience proposal for the owner to adjust (owner 2026-12-25: "als iets
 // niet klopt moet het systeem werken"). No source, no numbers, no names: the owner's own practice.
-function ownPrompt({ question, language, points, ids }) {
+function ownPrompt({ question, language, points, ids, facts = [], business = '' }) {
   const L = LANGS[langOf(language)], ps = arr(points).filter(p => arr(ids).includes(p.id));
   if (!ps.length) return '';
   return ['Write one list item per point below for a web page that answers: ' + JSON.stringify(clean(question, 300)) + '. Write in ' + L + '.',
     'No official page states these points, so write them as the own practice of the consultant who publishes the page, in the first person singular ("En mis auditorías…", "Reviso…").',
-    'Rules: heading of 3 to 8 words in the imperative; 2 or 3 short sentences; no source, no links, no numbers, no percentages, no prices, no names of tools, brands or companies, no promises of results; no filler words. Do not claim what Google or any AI system does.',
+    ...(arr(facts).length ? ['The business states these OWN FACTS about itself; use them where they fit, copied exactly. They are the only numbers, prices and names you may use:', ...arr(facts).map(f => '- ' + f)] : []),
+    'Rules: heading of 3 to 8 words in the imperative; 2 or 3 short sentences; no source, no links, no numbers, no percentages, no prices, no names of tools, brands or companies' + (arr(facts).length ? ' other than in the OWN FACTS' : '') + (business ? ' (never a competitor of ' + clean(business, 160) + ')' : '') + ', no promises of results; no filler words. Do not claim what Google or any AI system does.',
     'Format, nothing else:', 'N. **<heading>**', '<sentence 1> <sentence 2> <sentence 3>', '',
     ...ps.map(p => p.id + '. ' + clean(p.point, 200) + (arr(p.said).length ? ' (AI systems said: ' + arr(p.said).slice(0, 3).map(s => JSON.stringify(clean(s.excerpt, 160))).join('; ') + ')' : ''))].join('\n');
 }
@@ -532,4 +594,4 @@ function compose({ head, blocks }, own = []) {
     ...arr(own).filter(o => o && o.text).map(o => ({ id: o.id, md: '1. **' + o.heading + '**\n   ' + o.text }))].sort((a, b) => a.id - b.id);
   return [String(head || '').trim(), all.map((b, i) => b.md.replace(/^\d+\./, (i + 1) + '.')).join('\n')].filter(Boolean).join('\n\n');
 }
-module.exports = { sourceStats, dedupePrompt, dedupeOf, tidyItem, judgeAll, ownPrompt, ownOf, compose,  judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
+module.exports = { OWN_URL, factsOf, ownPage, withOwn, BUSINESSES, businessOf, classifyPrompt, classifyOf, citedHosts, META, sourceStats, dedupePrompt, dedupeOf, tidyItem, judgeAll, ownPrompt, ownOf, compose,  judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
