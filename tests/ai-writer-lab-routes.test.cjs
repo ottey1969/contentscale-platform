@@ -440,6 +440,11 @@ test('browser: business, own facts, brand, follow-ups, "Dit doe ik echt"', { ski
     await p.goto(base + '/owner/ai-writer');
     await p.selectOption('#business', 'other'); assert.equal(await p.locator('#businessText').isVisible(), true);
     await p.selectOption('#business', 'contentscale'); assert.equal(await p.locator('#businessText').isVisible(), false);
+    // The example is a form with gaps for this business, never a fact (owner 2026-12-27).
+    assert.match(await p.locator('#facts').getAttribute('placeholder'), /^Voorbeeld \(vul in, of wis\):\nEen SEO- en GEO-optimalisatie kost vanaf €\[prijs\]/);
+    assert.doesNotMatch(await p.locator('#facts').getAttribute('placeholder'), /€339/);
+    await p.selectOption('#business', 'roofing'); assert.match(await p.locator('#facts').getAttribute('placeholder'), /roof inspection costs \$\[price\]/);
+    await p.selectOption('#business', 'contentscale');
     await p.fill('#q', 'hoe meet ik mijn zichtbaarheid in AI-antwoorden beyond content at scale?');
     await p.fill('#facts', FACTS3.join('\n'));
     await p.locator('#a_chatgpt').waitFor();

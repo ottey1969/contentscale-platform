@@ -682,3 +682,8 @@ test('tool questions: half the cited pages of competitors; no tool words in a be
   assert.deepEqual(c.questions, ['hoe zorg ik dat AI mijn website noemt?']);
   assert.match(L.classifyPrompt({ question: 'q?', business: 'B', hosts: [], language: 'nl' }), /- questions: three questions on the same topic, in Dutch, whose answers explain how to do it or why/);
 });
+
+test('own facts: a line with a gap still to fill is no fact', () => {
+  assert.deepEqual(L.factsOf('Voorbeeld (vul in, of wis):\nEen optimalisatie kost vanaf €[prijs] per pagina.\nIk werk voor <klant> sinds 2020.\nResults since … are good.\nXXX clients served so far here\nIk meet citaties per AI-systeem, vóór en na een aanpassing.'),
+    ['Ik meet citaties per AI-systeem, vóór en na een aanpassing.'], 'the example heading and every line with a gap stay out');
+});

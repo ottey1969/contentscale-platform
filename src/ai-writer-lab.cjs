@@ -32,7 +32,9 @@ const MAX_POINTS = 10, LINKS_PER_POINT = 4;
 // way of working, its results. They are a source like a page: one item may rest on one fact, copied word for word.
 // https://own.facts/ is no web page; it stands for the OWN FACTS block of the prompt and is never linked on the page.
 const OWN_URL = 'https://own.facts/';
-const factsOf = t => [...new Set(String(t || '').replace(/\r/g, '').split('\n').map(x => clean(x.replace(/^\s*(?:[-*•]+|\d{1,2}[.)])\s+/, ''), 300)).filter(x => x.length >= 15))].slice(0, 20);
+// A line with a gap still to fill ([price], <name>, …) is no fact yet (owner 2026-12-27: "het lijkt niet precies").
+const UNFILLED = /\[[^\]]*\]|<[^>]*>|\.{3}|…|\bXX+\b|^(voorbeeld|example|ejemplo)\b|:\s*$/i;
+const factsOf = t => [...new Set(String(t || '').replace(/\r/g, '').split('\n').map(x => clean(x.replace(/^\s*(?:[-*•]+|\d{1,2}[.)])\s+/, ''), 300)).filter(x => x.length >= 15 && !UNFILLED.test(x)))].slice(0, 20);
 const ownPage = facts => arr(facts).length ? { url: OWN_URL, text: 'OWN FACTS. ' + arr(facts).map(f => /[.!?]$/.test(f) ? f : f + '.').join(' ') } : null;
 // Who the page is for decides who is a competitor (owner 2026-12-26: "en een dak dekker"): for ContentScale an SEO tool,
 // for a roofer another roofer. The presets of the owner's own sites; anything else is typed in.
