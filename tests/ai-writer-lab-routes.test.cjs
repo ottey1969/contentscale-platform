@@ -65,7 +65,8 @@ function server({ classifyFails = false, three = false } = {}) {
       // Who is a competitor of the business (owner 2026-12-26): the SEO blog sells what ContentScale sells.
       if (/^The business that publishes the page:/.test(prompt)) { if (classifyFails) throw new Error('quota');
         const q = (prompt.match(/The question the page answers: (".*?")\./) || [])[1] || '""';
-        return JSON.stringify({ competitors: /seo-blog\.example/.test(prompt) ? ['seo-blog.example'] : [], brand: /content at scale/i.test(q) ? 'Content at Scale' : '',
+        const cited = ((prompt.match(/Sites the AI answers cite: (.*)\./) || [])[1] || '').split(', ').filter(h => h && h !== '(none)');
+        return JSON.stringify({ neutral: cited.filter(h => h !== 'seo-blog.example'), brand: /content at scale/i.test(q) ? 'Content at Scale' : '',
           better_question: /content at scale/i.test(q) ? 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?' : '',
           followups: ['welke vragen moet ik meten in AI-systemen?', 'hoe vaak meet ik mijn AI-zichtbaarheid?', 'nope'],
           questions: ['hoe zorg ik dat AI-zoekmachines mijn website als bron noemen?', 'welke tool is het beste voor AI-zichtbaarheid?', 'waarom noemt ChatGPT mijn website niet als bron?'] }); }
@@ -167,19 +168,24 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     assert.match(row, /Zorg dat de pagina geïndexeerd is/); assert.match(row, /2\/2/); assert.match(row, /developers\.google\.com/);
     // First person by default; the external prompt follows a change of voice (owner 2026-12-25).
     assert.equal(await p.locator('#voice').inputValue(), 'i');
-    assert.match(await p.locator('#prompt').innerText(), /first person singular of the consultant/);
+    assert.match(await p.locator('#prompt').textContent(), /first person singular of the consultant/);
     await tab(4); await p.selectOption('#voice', 'general');
-    await p.locator('#prompt', { hasText: 'neutral voice' }).waitFor();
+    await p.locator('#prompt', { hasText: 'neutral voice' }).waitFor({ state: 'attached' });
     await p.selectOption('#voice', 'i');
-    await p.locator('#prompt', { hasText: 'first person singular' }).waitFor();
+    await p.locator('#prompt', { hasText: 'first person singular' }).waitFor({ state: 'attached' });
     await tab(3);
-    const prompt = await p.locator('#prompt').innerText();
+    const prompt = await p.locator('#prompt').textContent();
     assert.match(prompt, /^TASK\nWrite one list section for a web page\. Write everything in Dutch\./);
     assert.match(prompt, /open every page in the lists yourself/);
     // One button (owner 2026-12-25: "het duurt lang het voor elkaar te krijgen"): Maak af writes, repairs and stops at
     // Klaar or after three rounds, with the progress in the bar.
     assert.equal(await p.locator('#barFinish').isVisible(), true);
-    assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('#actionBar button.next')].map(b => b.id)), ['barFinish'], 'Maak af is the next step');
+    assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('#actionBar button.next')].map(b => b.id)), ['barCopyPrompt'], 'copying the prompt for ChatGPT or Claude is the next step (owner 2026-12-27)');
+    assert.equal(await p.locator('#barFinish').isVisible(), true, 'Maak af (Gemini) stays');
+    assert.match(await p.locator('#extHead').innerText(), /Schrijven met ChatGPT of Claude \(aanbevolen\)/);
+    assert.equal(await p.locator('#extCard ol.steps li').count(), 3, 'three numbered steps');
+    await p.click('#barCopyPrompt');
+    await p.waitForFunction(() => /Gekopieerd|Kopiëren lukte niet/.test(document.querySelector('#copyPromptStatus').textContent));
     const writes = () => prompts.filter(x => /^TASK\n/.test(x)).length, w0 = writes();
     await p.click('#barFinish');
     await p.locator('#barGuide', { hasText: 'Maak af klaar' }).waitFor({ timeout: 30000 });
@@ -271,7 +277,7 @@ test('owner: fetch, analyse, write automatically, the same prompt externally, pa
     assert.match(await p.locator('#external').inputValue(), /every page gets a bonus/);
     assert.equal(await p.locator('#analysis').isVisible(), true, 'the analysis comes back');
     assert.match(await p.locator('#points tbody').innerText(), /Zorg dat de pagina geïndexeerd is/);
-    assert.match(await p.locator('#prompt').innerText(), /^TASK\nWrite one list section/);
+    assert.match(await p.locator('#prompt').textContent(), /^TASK\nWrite one list section/);
     await p.locator('#researchPrompt', { hasText: 'Belgium' }).waitFor({ timeout: 10000 });
     // A collapsed bar at the bottom explains what it does, why, and why it can work (owner 2026-12-25).
     assert.equal(await p.locator('#labHelp').evaluate(d => d.open), false, 'collapsed');
@@ -347,7 +353,7 @@ test('browser: warning while pasting, no prompt, all points as own practice', { 
     await p.locator('#ownAll').waitFor();
     assert.match(await p.locator('#noSrc').innerText(), /Geen enkel punt heeft een bron/);
     assert.match(await p.locator('#analyseStatus').innerText(), /0 met een bron/);
-    assert.match(await p.locator('#prompt').innerText(), /Geen prompt/);
+    assert.match(await p.locator('#prompt').textContent(), /Geen prompt/);
     await p.click('#ownAll');
     await p.waitForFunction(() => /Zorg dat Google je pagina kan indexeren/.test(document.getElementById('readyText').textContent));
     assert.match(await p.locator('#readyText').innerText(), /^## hoe meet ik mijn zichtbaarheid in AI-antwoorden\?/);
@@ -530,4 +536,15 @@ test('browser: the tool warning after the first answer; a better question in one
     assert.match(await p.locator('#toolWarnQ').innerText(), /Deze vraag trekt tools aan/);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); srv.close(); }
+});
+
+// Owner 2026-12-27: the text version of a Google page becomes the page itself; one site behind most points is flagged.
+test('analysis: Google .md links become the page; one neutral site behind most points', async () => {
+  const { app } = server(); const srv = app.listen(0); const base = 'http://127.0.0.1:' + srv.address().port;
+  try {
+    const v = await api(base, '/analyse', { question: 'hoe optimaliseer ik voor AI Overviews?', language: 'nl',
+      answers: { google_aio: ANSWER('Zorg dat je pagina geïndexeerd is.', ['https://developers.google.com/search/docs/appearance/ai-features.md']), chatgpt: ANSWER('Je pagina moet geïndexeerd zijn.', ['https://developers.google.com/search/docs/appearance/ai-features.md.txt']) } });
+    assert.deepEqual(v.points[0].links, ['https://developers.google.com/search/docs/appearance/ai-features']);
+    assert.equal(v.one_site, null, 'one point is no section to judge');
+  } finally { srv.close(); }
 });

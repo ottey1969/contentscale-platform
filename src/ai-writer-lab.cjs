@@ -55,6 +55,8 @@ const clean = (s, n = 4000) => String(s == null ? '' : s).replace(/\s+/g, ' ').t
 const langOf = l => Object.hasOwn(LANGS, String(l || '').slice(0, 2).toLowerCase()) ? String(l).slice(0, 2).toLowerCase() : 'en';
 const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, '') } catch (e) { return '' } };
 // A trailing backslash ("…?hl=es\\" or its %5C) is markdown escaping, not another page (owner 2026-12-25).
+// The text version of a Google docs page (…/ai-features.md, ….md.txt) is no page for a reader (owner 2026-12-27).
+const canonical = u => { try { const x = new URL(u); if (/(^|\.)google\.com$/.test(x.hostname) && /\.md(\.txt)?$/i.test(x.pathname)) { x.pathname = x.pathname.replace(/\.md(\.txt)?$/i, ''); return x.href; } } catch (e) { /* as is */ } return u; };
 const stripTracking = u => { try { const x = new URL(String(u || '').trim().replace(/(?:\\|%5C)+$/i, '')); for (const k of [...x.searchParams.keys()]) if (/^utm_|^srsltid$|^authuser$/i.test(k)) x.searchParams.delete(k); return x.href.replace(/(?:\\|%5C)+$/i, '').replace(/\?$/, '') } catch (e) { return '' } };
 
 // 1. The pasted (or fetched) answers as observations for the merge. An answer that is no real answer (the prompt pasted
@@ -66,7 +68,7 @@ function observationsOf(texts, question) {
     if (!raw) { report.push({ id: s.id, label: s.label, status: 'EMPTY' }); continue; }
     const p = answers.parseAiAnswer(raw, { query: question, question });
     if (p.validation_status !== 'valid') { report.push({ id: s.id, label: s.label, status: 'INVALID', reason: p.error_message || p.error_reason || '' }); continue; }
-    const urls = [...new Set(p.sources.map(stripTracking).filter(Boolean))];
+    const urls = [...new Set(p.sources.map(stripTracking).filter(Boolean).map(canonical))];
     out.push({ engine: s.merge, checked: true, validation_status: 'valid', answer_excerpt: p.answer, source_urls: urls });
     report.push({ id: s.id, label: s.label, status: 'OK', words: p.answer.split(/\s+/).length, sources: urls.length });
   }
@@ -88,7 +90,7 @@ function pointsPrompt(question, language, observations) {
   const blocks = observations.map(o => '### ' + o.engine + '\n' + clean(o.answer_excerpt, 6000)).join('\n\n');
   return ['List the points that these AI answers give to the question ' + JSON.stringify(question) + '. Write each point in ' + LANGS[langOf(language)] + '.',
     'Return JSON only: {"points":[{"point":"one point, max 120 characters","sources":[{"engine":"google|chatgpt|perplexity|claude|copilot","excerpt":"exact passage from that answer, 15-220 characters, copied character for character"}]}]}',
-    'Rules: up to ' + MAX_POINTS + ' points, the point given by the most answers first. Each point is a distinct topic: when two points say the same in other words, make them one point with the sources of both. One source per answer that gives the point. Copy every excerpt exactly. Only points the answers below give; never what you expect a system to say.',
+    'Rules: up to ' + MAX_POINTS + ' points, the point given by the most answers first. Each point is a distinct topic: when two points say the same in other words, or describe the same step of a process (finding the pages and retrieving the passages are one step), make them one point with the sources of both. One source per answer that gives the point. Copy every excerpt exactly. Only points the answers below give; never what you expect a system to say.',
     '', blocks].join('\n');
 }
 // One call per analysis (owner 2026-12-27): which cited sites sell what this business sells (never a source, whether or
@@ -96,8 +98,9 @@ function pointsPrompt(question, language, observations) {
 function classifyPrompt({ question, business, hosts, language }) {
   return ['The business that publishes the page: ' + clean(business, 300) + '. The question the page answers: ' + JSON.stringify(clean(question, 300)) + '.',
     'Sites the AI answers cite: ' + (arr(hosts).length ? arr(hosts).join(', ') : '(none)') + '.',
-    'Return JSON only: {"competitors":["host"],"brand":"","better_question":"","followups":["…?","…?","…?"],"questions":["…?","…?","…?"]}',
-    '- competitors: the hosts above that sell the same kind of product or service as this business (agencies, tools, contractors, booking platforms of the same trade), or that sell to the same customers. Neutral sites are no competitors: official bodies, standards, manufacturers of materials, news, encyclopedias, universities, the platforms the question is about.',
+    'Return JSON only: {"neutral":["host"],"competitors":["host"],"brand":"","better_question":"","followups":["…?","…?","…?"],"questions":["…?","…?","…?"]}',
+    '- neutral: the hosts above you know to be neutral: official bodies, governments, standards, universities and research archives, encyclopedias, news media and trade press, manufacturers of materials, the platforms the question is about. A site that sells anything to the same customers as this business (an agency, a tool, software, a contractor, a booking platform of the same trade) is no neutral site, even when it writes guides. A site you do not know is no neutral site.',
+    '- competitors: every other host above.',
     '- brand: the name of a company, product or tool in the question that is not this business, or "" when there is none. better_question: the same question without that name, as a searcher asks it, or "".',
     '- followups: three questions a searcher asks next about this topic, in ' + LANGS[langOf(language)] + ', each 4 to 14 words, ending with a question mark; no brand names.',
     '- questions: three questions on the same topic, in ' + LANGS[langOf(language)] + ', whose answers explain how to do it or why, not which product to use: what a searcher asks who wants to understand or have it done. Never the words tool, software, app, platform, best, top, versus, alternative, compare, track or monitor (or the same words in that language); no brand names; each 5 to 16 words, ending with a question mark.'].join('\n');
@@ -105,7 +108,11 @@ function classifyPrompt({ question, business, hosts, language }) {
 function classifyOf(text, hosts) {
   const known = new Set(arr(hosts));
   try { const m = String(text || '').match(/\{[\s\S]*\}/), j = JSON.parse(m ? m[0] : 'x');
-    return { ok: true, competitors: arr(j.competitors).map(h => String(h).replace(/^www\./, '').toLowerCase()).filter(h => known.has(h)),
+    // Neutral must be named; every other cited site counts as a competitor (live 2026-12-27: thestacc.com, an AI SEO
+    // tool, passed as neutral). Older answers without "neutral" keep their list of competitors.
+    const host = h => String(h).trim().toLowerCase().replace(/^www\./, '');
+    const neutral = Array.isArray(j.neutral) ? new Set(j.neutral.map(host)) : null;
+    return { ok: true, competitors: neutral ? [...known].filter(h => !neutral.has(h)) : arr(j.competitors).map(host).filter(h => known.has(h)),
       brand: clean(j.brand, 80), better_question: clean(j.better_question, 200),
       followups: arr(j.followups).map(q => clean(q, 160)).filter(q => /\?\s*$/.test(q) && q.length >= 8).slice(0, 3),
       questions: arr(j.questions).map(q => clean(q, 160)).filter(q => /\?\s*$/.test(q) && q.length >= 8 && !TOOLISH.test(q)).slice(0, 3) }; }
@@ -164,7 +171,12 @@ const VOICE = {
     en: 'Write in the first person singular of the consultant who publishes the page ("I check", "in my audits"). What the page says stays attributed to Google ("Google says that…"); never present your own practice as something Google says.' },
   general: { es: 'Write in a neutral voice, as advice to the reader.', nl: 'Write in a neutral voice, as advice to the reader.', en: 'Write in a neutral voice, as advice to the reader.' },
 };
+// A question about what to do gets instructions as headings; a question about how something works gets headings that
+// name the step or factor (live 2026-12-27: "Convert queries into numerical vector embeddings" for "How do LLMs select…").
+const DO_Q = /(^|[^\p{L}])(i|my|we|our|ik|mijn|we|wij|onze|ons|yo|mi|mis|nuestr[oa]s?)([^\p{L}]|$)|^\s*¿?(how to|hoe kun je|hoe zorg je|hoe maak je|cómo (puedo|hacer|consigo|conseguir))\b/iu;
+const isDoQuestion = q => DO_Q.test(String(q || ''));
 function writePrompt({ question, language, points, checked, pages = null, repair = null, voice = 'i', facts = [], business = '' }) {
+  const doQ = isDoQuestion(question);
   const lang = langOf(language), L = LANGS[lang], src = SOURCE[lang];
   const list = arr(points).map(p => [p.id + '. ' + p.point + ' — given by ' + p.count + ' of ' + checked + ' AI systems (' + p.systems.join(', ') + ')',
     ...arr(p.said).map(s => '   ' + s.system + ' said: "' + s.excerpt + '"'),
@@ -174,7 +186,8 @@ function writePrompt({ question, language, points, checked, pages = null, repair
     ? ['- The text of each page, between PAGE and END PAGE below. Use only these texts; do not use anything you know or find elsewhere.']
     : ['- Before you write, open every page in the lists yourself and read it. Use only what is on those pages; do not use anything you know or find elsewhere.'];
   const own = arr(facts).length ? ['- OWN FACTS: what the business that publishes the page states about itself (block OWN FACTS below). ' + OWN_URL + ' in a list is no web page: it stands for that block. Do not try to open it.',
-    '- Own facts make the page unique: use one for a point when it adds what the pages do not (a price, a place, a time, a way of working, a result of this business). Then the Passage is that fact copied exactly and the ' + src + ' line is [own facts](' + OWN_URL + ').'] : [];
+    '- Own facts make the page unique: the section uses at least one of them, in the item it fits best, and the short answer under the question may name one. A first-person sentence rests on an own fact or on the page of that item; never claim your own practice beyond the facts.',
+    '- Use an own fact for a point when it adds what the pages do not (a price, a place, a time, a way of working, a result of this business). Then the Passage is that fact copied exactly and the ' + src + ' line is [own facts](' + OWN_URL + ').'] : [];
   const out = [
     'TASK',
     'Write one list section for a web page. Write everything in ' + L + '. The question of the searcher: ' + JSON.stringify(clean(question, 300)) + '.',
@@ -191,13 +204,14 @@ function writePrompt({ question, language, points, checked, pages = null, repair
     '2. Keep the central recommendation the AI systems share when a listed page supports it. When the page supports the recommendation but not every detail, leave the unsupported details out and write the item: never NOT CONFIRMED because of a secondary detail. Never reject a point only because the page uses other words or another grammatical form.',
     '3. Every fact must be on the page you give as ' + src + ': no number, price, name, date, percentage or claim that is not on that page.',
     '4. Use only the pages listed for that point, never a page you found yourself. Per item one page: the one with the strongest evidence; every claim in heading and text is on that same page. Do not add recommendations that are on the page but not in the point.',
-    '5. Heading: 3 to 8 words, starts with a verb, says what to do. Build it from words that are on the ' + src.toLowerCase() + ' page; promise nothing the item does not say. Use the imperative: in Spanish the tú form ("Crea", "Mide", not "Crear"), in Dutch the stem ("Maak", not "Maken").',
+    doQ ? '5. Heading: 3 to 8 words, starts with a verb, says what to do. Build it from words that are on the ' + src.toLowerCase() + ' page; promise nothing the item does not say. Use the imperative: in Spanish the tú form ("Crea", "Mide", not "Crear"), in Dutch the stem ("Maak", not "Maken").'
+      : '5. Heading: 3 to 8 words that name the step, factor or fact the item explains (a noun phrase or a short statement), not an instruction: the searcher asks how something works, not what to do. Build it from words that are on the ' + src.toLowerCase() + ' page; promise nothing the item does not say.',
     '6. Text: 2 or 3 sentences in your own words. The first sentence states the point itself. Never copy a sentence from a page or from an AI answer. No filler words (asimismo, además, cabe destacar, bovendien, daarnaast, furthermore). ' + VOICE[voice === 'general' ? 'general' : 'i'][lang],
     '7. Passage: copy one continuous passage of 8 to 25 words exactly as it stands on the ' + src.toLowerCase() + ' page, in the language of that page. Do not translate, combine fragments or insert ellipses. It proves the item.',
     '8. ' + src + ': one page from the list of that point, as [site](full URL).',
     '9. NOT CONFIRMED only when you read every listed page and none supports the point. When you could not open a listed page and no page you could read supports it, write SOURCE UNAVAILABLE. Never invent a passage or claim to have read a page you could not open.',
     '10. Answer with the section in the format below and then the CHECK block. Nothing before it, nothing after it, no explanation.',
-    '11. Before you answer, check every item: number kept; heading of 3 to 8 words starting with the imperative; 2 or 3 sentences; every claim on the source page; passage exact and continuous; source from the list; the earlier reason fixed. Fix an item before you reject it.',
+    '11. Before you answer, check every item: number kept; heading of 3 to 8 words' + (doQ ? ' starting with the imperative' : ' that names the step or factor') + '; 2 or 3 sentences; every claim on the source page; passage exact and continuous; source from the list; the earlier reason fixed. Fix an item before you reject it.',
     '12. Never name a company, agency, tool or product that sells what this business sells' + (business ? ' (' + clean(business, 200) + ')' : '') + ', even when the page names it. Never write that "the page", "the article" or "the source" says something: state the fact itself; name the organisation only when it is official (Google, a government, a standards body).',
     '',
     'FORMAT (copy it exactly; replace each part between < and >)',
@@ -607,4 +621,12 @@ function compose({ head, blocks }, own = []) {
     ...arr(own).filter(o => o && o.text).map(o => ({ id: o.id, md: '1. **' + o.heading + '**\n   ' + o.text }))].sort((a, b) => a.id - b.id);
   return [String(head || '').trim(), all.map((b, i) => b.md.replace(/^\d+\./, (i + 1) + '.')).join('\n')].filter(Boolean).join('\n\n');
 }
-module.exports = { TOOLISH, rivalShare, OWN_URL, factsOf, ownPage, withOwn, BUSINESSES, businessOf, classifyPrompt, classifyOf, citedHosts, META, sourceStats, dedupePrompt, dedupeOf, tidyItem, judgeAll, ownPrompt, ownOf, compose,  judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
+// One site behind most points is a weak section, even when it is neutral (owner 2026-12-27).
+function oneSite(points) {
+  const hosts = arr(points).map(p => arr(p.links).filter(u => u !== OWN_URL).map(hostOf)).filter(h => h.length);
+  if (hosts.length < 2) return null;
+  const only = {}; for (const hs of hosts) if (new Set(hs).size === 1) only[hs[0]] = (only[hs[0]] || 0) + 1;
+  const [host, n] = Object.entries(only).sort((a, b) => b[1] - a[1])[0] || [];
+  return host && n * 2 > hosts.length ? { host, points: n, sourced: hosts.length } : null;
+}
+module.exports = { oneSite, isDoQuestion, canonical, TOOLISH, rivalShare, OWN_URL, factsOf, ownPage, withOwn, BUSINESSES, businessOf, classifyPrompt, classifyOf, citedHosts, META, sourceStats, dedupePrompt, dedupeOf, tidyItem, judgeAll, ownPrompt, ownOf, compose,  judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };

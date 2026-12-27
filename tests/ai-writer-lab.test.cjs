@@ -441,7 +441,10 @@ test('items for points that are not in the analysis do not count', () => {
 test('prompt rules for the imperative and no filler; own-experience prompt; the section in point order', () => {
   const P = [{ id: 1, point: 'Crea contenido útil', count: 5, systems: [], said: [], links: [GOOGLE] }, { id: 4, point: 'Gestiona la autoridad de la marca en fuentes externas', count: 5, systems: [], said: [{ excerpt: 'presencia de la marca en directorios y medios' }], links: [] }];
   const w = L.writePrompt({ question: '¿Qué hace un consultor GEO?', language: 'es', points: P, checked: 5 });
-  assert.match(w, /imperative/); assert.match(w, /no filler/i);
+  // A question about what something is or does: headings name the step, no instruction (owner 2026-12-27).
+  assert.doesNotMatch(w, /starts with a verb/); assert.match(w, /name the step, factor or fact the item explains/); assert.match(w, /no filler/i);
+  const d = L.writePrompt({ question: '¿Cómo puedo aparecer en ChatGPT?', language: 'es', points: P, checked: 5 });
+  assert.match(d, /imperative/); assert.match(d, /starts with a verb/);
   const own = L.ownPrompt({ question: '¿Qué hace un consultor GEO?', language: 'es', points: P, ids: [4] });
   assert.match(own, /Spanish/); assert.match(own, /^4\. Gestiona la autoridad de la marca/m);
   assert.match(own, /no source/i); assert.match(own, /no numbers/i); assert.doesNotMatch(own, /^1\. Crea contenido/m);
@@ -686,4 +689,21 @@ test('tool questions: half the cited pages of competitors; no tool words in a be
 test('own facts: a line with a gap still to fill is no fact', () => {
   assert.deepEqual(L.factsOf('Voorbeeld (vul in, of wis):\nEen optimalisatie kost vanaf €[prijs] per pagina.\nIk werk voor <klant> sinds 2020.\nResults since … are good.\nXXX clients served so far here\nIk meet citaties per AI-systeem, vóór en na een aanpassing.'),
     ['Ik meet citaties per AI-systeem, vóór en na een aanpassing.'], 'the example heading and every line with a gap stay out');
+});
+
+test('sources and headings: neutral must be named, Google text versions, do or explain, one site, one step is one point', () => {
+  assert.equal(L.canonical('https://developers.google.com/search/docs/fundamentals/gen-ai-attribution-factuality.md.txt'), 'https://developers.google.com/search/docs/fundamentals/gen-ai-attribution-factuality');
+  assert.equal(L.canonical('https://example.org/readme.md'), 'https://example.org/readme.md', 'only Google pages');
+  const c = L.classifyOf('{"neutral":["arxiv.org","WWW.SEROUNDTABLE.COM"],"competitors":[]}', ['thestacc.com', 'arxiv.org', 'seroundtable.com', 'unknown.example']);
+  assert.deepEqual(c.competitors, ['thestacc.com', 'unknown.example'], 'a site that is not named neutral is a competitor (live: thestacc.com)');
+  const cp = L.classifyPrompt({ question: 'q?', business: 'B', hosts: ['a.example'], language: 'en' });
+  assert.match(cp, /A site you do not know is no neutral site/); assert.match(cp, /even when it writes guides/);
+  for (const q of ['How do I get my website cited in AI answers?', 'hoe optimaliseer ik voor AI Overviews?', '¿Cómo puedo aparecer en ChatGPT?', 'How to get cited by Perplexity?']) assert.equal(L.isDoQuestion(q), true, q);
+  for (const q of ['How do large language models select websites to cite?', 'Hoe werkt AI Overviews?', '¿Qué hace un consultor GEO?']) assert.equal(L.isDoQuestion(q), false, q);
+  assert.deepEqual(L.oneSite([{ links: ['https://a.com/1'] }, { links: ['https://a.com/2', L.OWN_URL] }, { links: ['https://b.com'] }, { links: [] }]), { host: 'a.com', points: 2, sourced: 3 });
+  assert.equal(L.oneSite([{ links: ['https://a.com/1'] }, { links: ['https://b.com'] }]), null, 'half is not most');
+  assert.equal(L.oneSite([{ links: ['https://a.com/1', 'https://c.com'] }, { links: ['https://a.com/2', 'https://d.com'] }, { links: ['https://b.com'] }]), null, 'other sites too');
+  assert.match(L.pointsPrompt('q', 'en', []), /describe the same step of a process/);
+  const w = L.writePrompt({ question: 'q?', language: 'en', points: [{ id: 1, point: 'p', count: 1, systems: [], said: [], links: [L.OWN_URL] }], checked: 1, facts: ['A fact of our own here.'] });
+  assert.match(w, /the section uses at least one of them/); assert.match(w, /never claim your own practice beyond the facts/);
 });
