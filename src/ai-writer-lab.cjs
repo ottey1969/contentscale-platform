@@ -120,15 +120,23 @@ function classifyOf(text, hosts) {
 }
 // Words that ask for a product instead of a way (owner 2026-12-27: "tools wil ik niet hebben").
 const TOOLISH = /\b(tools?|software|apps?|platform\w*|plugins?|beste|best|top ?\d+|vs\.?|versus|alternatie\w*|alternativ\w*|vergelijk\w*|compar\w*|track\w*|monitor\w*|herramientas?|mejor(es)?)\b/i;
-// How many cited pages belong to competitors: from half on, the question draws tools (owner 2026-12-27).
-function rivalShare(observations, competitors) {
+// Forums and social posts are no source (owner 2026-12-27: "doe erbij", after r/localseo carried all 8 points): anyone
+// can write there, and a post is no fact. They are never a link, like a competitor.
+const FORUM = /(^|\.)(reddit\.com|redd\.it|quora\.com|facebook\.com|fb\.com|x\.com|twitter\.com|linkedin\.com|instagram\.com|tiktok\.com|pinterest\.com|youtube\.com|youtu\.be|threads\.net|discord\.com|tripadvisor\.[a-z.]+)$|(^|\.)(forum|forums|community|discuss|discussion)\./i;
+const isForum = u => FORUM.test(hostOf(u) || '');
+// How many cited pages belong to competitors. On SEO and GEO most pages are written by agencies and tools, so a high
+// share alone says nothing (live 2026-12-27: 12 of 19 pages from competitors, yet all 8 points had a Google page). The
+// question draws tools only when, without the competitors, fewer than two usable pages are left and there are no own facts.
+function rivalShare(observations, competitors, { facts = [] } = {}) {
   const rival = arr(competitors), urls = [...new Set(arr(observations).flatMap(o => arr(o.source_urls)))];
   const hits = urls.filter(u => { const h = hostOf(u); return h && !isOfficial(u) && rival.some(r => h === r || h.endsWith('.' + r)); });
+  const forums = urls.filter(u => !hits.includes(u) && isForum(u)).length;
   const hosts = [...new Set(hits.map(hostOf))];
-  return { sources: urls.length, rivals: hits.length, rival_hosts: hosts.slice(0, 8), tool_heavy: hits.length > 0 && hits.length * 2 >= urls.length };
+  const usable = urls.length - hits.length - forums;
+  return { sources: urls.length, rivals: hits.length, usable, rival_hosts: hosts.slice(0, 8), tool_heavy: hits.length > 0 && hits.length * 2 >= urls.length && usable < 2 && !arr(facts).length };
 }
 // The cited hosts that are not official: the ones the classification decides on.
-const citedHosts = observations => [...new Set(arr(observations).flatMap(o => arr(o.source_urls)).filter(u => !isOfficial(u)).map(hostOf).filter(Boolean))].slice(0, 40);
+const citedHosts = observations => [...new Set(arr(observations).flatMap(o => arr(o.source_urls)).filter(u => !isOfficial(u) && !isForum(u)).map(hostOf).filter(Boolean))].slice(0, 40);
 function pointsOf(proposed, observations, rankingHosts = [], { officialOnly = false, competitors = null } = {}) {
   const m = merge.resolve(proposed, observations, []);
   const urlsOf = id => (observations.find(o => o.engine === id) || {}).source_urls || [];
@@ -139,7 +147,7 @@ function pointsOf(proposed, observations, rankingHosts = [], { officialOnly = fa
   // question is still a competitor (consultoresia.com for a Spanish GEO question).
   // A site that sells what this business sells is a competitor too (owner 2026-12-26): never a source.
   const rival = new Set(arr(competitors));
-  const allowed = u => { const h = hostOf(u); return h && (isOfficial(u) || (!officialOnly && ![...ranking].some(r => h === r || h.endsWith('.' + r)) && ![...rival].some(r => h === r || h.endsWith('.' + r)))); };
+  const allowed = u => { const h = hostOf(u); return h && (isOfficial(u) || (!officialOnly && !isForum(u) && ![...ranking].some(r => h === r || h.endsWith('.' + r)) && ![...rival].some(r => h === r || h.endsWith('.' + r)))); };
   // Points that say the same are one point (owner 2026-12-25: two points both about Search Console).
   const merged = [];
   for (const p of m.points) {
@@ -629,4 +637,4 @@ function oneSite(points) {
   const [host, n] = Object.entries(only).sort((a, b) => b[1] - a[1])[0] || [];
   return host && n * 2 > hosts.length ? { host, points: n, sourced: hosts.length } : null;
 }
-module.exports = { oneSite, isDoQuestion, canonical, TOOLISH, rivalShare, OWN_URL, factsOf, ownPage, withOwn, BUSINESSES, businessOf, classifyPrompt, classifyOf, citedHosts, META, sourceStats, dedupePrompt, dedupeOf, tidyItem, judgeAll, ownPrompt, ownOf, compose,  judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
+module.exports = { isForum, oneSite, isDoQuestion, canonical, TOOLISH, rivalShare, OWN_URL, factsOf, ownPage, withOwn, BUSINESSES, businessOf, classifyPrompt, classifyOf, citedHosts, META, sourceStats, dedupePrompt, dedupeOf, tidyItem, judgeAll, ownPrompt, ownOf, compose,  judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };

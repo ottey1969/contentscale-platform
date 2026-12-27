@@ -676,7 +676,9 @@ test('the check: an item on an own fact is kept without a link; a passage that i
 
 test('tool questions: half the cited pages of competitors; no tool words in a better question', () => {
   const obs = [{ source_urls: [GOOGLE, BLOG] }, { source_urls: [RANKER, 'https://www.seo-blog.example/x'] }];
-  assert.deepEqual(L.rivalShare(obs, ['seo-blog.example']), { sources: 4, rivals: 2, rival_hosts: ['seo-blog.example'], tool_heavy: true });
+  assert.deepEqual(L.rivalShare(obs, ['seo-blog.example']), { sources: 4, rivals: 2, usable: 2, rival_hosts: ['seo-blog.example'], tool_heavy: false }, 'two usable pages left: no tool question');
+  assert.equal(L.rivalShare([{ source_urls: [BLOG, 'https://www.seo-blog.example/x', GOOGLE] }], ['seo-blog.example']).tool_heavy, true, 'one usable page left');
+  assert.equal(L.rivalShare([{ source_urls: [BLOG, 'https://www.seo-blog.example/x', GOOGLE] }], ['seo-blog.example'], { facts: ['an own fact of ours'] }).tool_heavy, false, 'own facts are a source');
   assert.equal(L.rivalShare(obs, []).tool_heavy, false);
   assert.equal(L.rivalShare([{ source_urls: [GOOGLE] }], ['developers.google.com']).rivals, 0, 'official is never a competitor');
   for (const q of ['welke tool is het beste?', 'beste software voor SEO?', 'Ahrefs vs Semrush?', 'cómo hago tracking de mis citas?', 'welk alternatief voor X?', '¿cuál es la mejor herramienta?']) assert.ok(L.TOOLISH.test(q), q);
@@ -706,4 +708,15 @@ test('sources and headings: neutral must be named, Google text versions, do or e
   assert.match(L.pointsPrompt('q', 'en', []), /describe the same step of a process/);
   const w = L.writePrompt({ question: 'q?', language: 'en', points: [{ id: 1, point: 'p', count: 1, systems: [], said: [], links: [L.OWN_URL] }], checked: 1, facts: ['A fact of our own here.'] });
   assert.match(w, /the section uses at least one of them/); assert.match(w, /never claim your own practice beyond the facts/);
+});
+
+test('forums and social posts are no source (owner 2026-12-27, after r/localseo carried all points)', () => {
+  for (const u of ['https://www.reddit.com/r/localseo/comments/1', 'https://quora.com/q', 'https://www.linkedin.com/posts/x', 'https://youtu.be/x', 'https://forum.example.com/t/1', 'https://community.example.org/x']) assert.equal(L.isForum(u), true, u);
+  for (const u of [GOOGLE, 'https://seroundtable.com/x', 'https://arxiv.org/abs/1', 'https://en.wikipedia.org/wiki/X']) assert.equal(L.isForum(u), false, u);
+  const obs = [{ engine: 'google', source_urls: [GOOGLE, 'https://www.reddit.com/r/localseo/comments/1'] }];
+  assert.deepEqual(L.citedHosts(obs), [], 'a forum is not even classified');
+  assert.deepEqual(L.rivalShare([{ source_urls: ['https://www.reddit.com/r/a', 'https://www.reddit.com/r/b', BLOG] }], ['seo-blog.example']), { sources: 3, rivals: 1, usable: 0, rival_hosts: ['seo-blog.example'], tool_heavy: false }, 'forums are no usable page; under half from competitors');
+  const proposed = { points: [{ point: 'Zorg dat de pagina geïndexeerd is', sources: [{ engine: 'google', excerpt: 'Zorg dat je pagina geïndexeerd is' }] }] };
+  const { observations } = L.observationsOf({ google_aio: 'Zorg dat je pagina geïndexeerd is.\n\nSources:\n' + GOOGLE + '\nhttps://www.reddit.com/r/localseo/comments/1' }, Q);
+  assert.deepEqual(L.pointsOf(proposed, observations, [], { competitors: [] })[0].links, [GOOGLE], 'never a link to a forum');
 });

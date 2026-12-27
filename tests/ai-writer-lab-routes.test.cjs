@@ -316,7 +316,7 @@ test('no official source: the count says 0, the analysis gives no external promp
   try {
     const answers = { google_aio: TOOL_ANSWER('Zorg dat je pagina geïndexeerd is en meet je zichtbaarheid met een tool.'), chatgpt: TOOL_ANSWER('Je pagina moet geïndexeerd zijn.') };
     assert.deepEqual(await api(base, '/sources', { question: 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?', answers }), { success: true, answers: 2, sources: 1, official: 0, other: 1, official_hosts: [],
-      competitors: ['seo-blog.example'], rivals: 1, rival_hosts: ['seo-blog.example'], tool_heavy: true,
+      competitors: ['seo-blog.example'], rivals: 1, usable: 0, rival_hosts: ['seo-blog.example'], tool_heavy: true,
       questions: ['hoe zorg ik dat AI-zoekmachines mijn website als bron noemen?', 'waarom noemt ChatGPT mijn website niet als bron?'] }, 'a question that draws tools gets better ones, never one about a tool');
     const v = await api(base, '/analyse', { question: 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?', language: 'nl', answers });
     assert.equal(v.success, true); assert.equal(v.points.length, 1);
@@ -522,17 +522,18 @@ test('browser: the tool warning after the first answer; a better question in one
     await p.fill('#q', 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?');
     await p.locator('#a_google_aio').waitFor();
     await p.fill('#a_google_aio', TOOL_ANSWER('Meet je zichtbaarheid in AI-antwoorden met een tool.'));
-    await p.locator('#toolWarn').waitFor();
-    assert.match(await p.locator('#toolWarn').innerText(), /Deze vraag trekt tools aan: 1 van de 1 geciteerde pagina's zijn van concurrenten \(seo-blog\.example\)/);
-    assert.equal(await p.locator('#toolWarn button.qUse').count(), 2);
-    await p.locator('#toolWarn button.qUse').first().click();
+    await p.locator('#toolWarnQ').waitFor();
+    assert.match(await p.locator('#toolWarnQ').innerText(), /Deze vraag trekt tools aan: 1 van de 1 geciteerde pagina's zijn van concurrenten \(seo-blog\.example\)/);
+    assert.equal(await p.locator('[id^=toolWarn]').count(), 1, 'one warning, under the question');
+    assert.equal(await p.locator('#toolWarnQ button.qUse').count(), 2);
+    await p.locator('#toolWarnQ button.qUse').first().click();
     assert.equal(await p.locator('#q').inputValue(), 'hoe zorg ik dat AI-zoekmachines mijn website als bron noemen?');
-    await p.locator('#qNew').waitFor(); assert.equal(await p.locator('#toolWarn').count(), 0, 'no warning for a question it was not about');
+    await p.locator('#qNew').waitFor(); assert.equal(await p.locator('[id^=toolWarn]').count(), 0, 'no warning for a question it was not about');
     assert.equal(await p.locator('#toolWarnQ').count(), 0);
     // Answers kept from an earlier visit: the warning comes on load, also under the question (live 2026-12-27).
     await p.fill('#q', 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?'); await p.evaluate(() => save());
     await p.reload();
-    await p.locator('#toolWarn').waitFor(); await p.locator('#toolWarnQ').waitFor();
+    await p.locator('#toolWarnQ').waitFor();
     assert.match(await p.locator('#toolWarnQ').innerText(), /Deze vraag trekt tools aan/);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); srv.close(); }
@@ -546,5 +547,21 @@ test('analysis: Google .md links become the page; one neutral site behind most p
       answers: { google_aio: ANSWER('Zorg dat je pagina geïndexeerd is.', ['https://developers.google.com/search/docs/appearance/ai-features.md']), chatgpt: ANSWER('Je pagina moet geïndexeerd zijn.', ['https://developers.google.com/search/docs/appearance/ai-features.md.txt']) } });
     assert.deepEqual(v.points[0].links, ['https://developers.google.com/search/docs/appearance/ai-features']);
     assert.equal(v.one_site, null, 'one point is no section to judge');
+  } finally { srv.close(); }
+});
+
+// Live 2026-12-27 ("7x Deze vraag trekt tools aan"): on SEO and GEO most cited pages are from agencies and tools. Without
+// them enough pages are left, so no warning, only a line in the analysis; the warning shows once, under the question.
+test('many competitors but enough usable pages: no warning, an info line; own facts count as a source', async () => {
+  const { app } = server(); const srv = app.listen(0); const base = 'http://127.0.0.1:' + srv.address().port;
+  try {
+    const answers = { google_aio: ANSWER('Zorg dat je pagina geïndexeerd is.', [GOOGLE, 'https://neutral.example/a', BLOG, 'https://www.seo-blog.example/b', 'https://www.seo-blog.example/c']), chatgpt: ANSWER('Je pagina moet geïndexeerd zijn.', [GOOGLE]) };
+    const v = await api(base, '/sources', { question: 'hoe optimaliseer ik voor AI Overviews?', language: 'nl', answers });
+    assert.equal(v.rivals, 3); assert.equal(v.usable, 2); assert.equal(v.tool_heavy, false, '3 of 5 pages from competitors, 2 usable left');
+    const a = await api(base, '/analyse', { question: 'hoe optimaliseer ik voor AI Overviews?', language: 'nl', answers });
+    assert.equal(a.tool_heavy, false, 'every point kept a source'); assert.equal(a.rivals, 3);
+    const only = { google_aio: TOOL_ANSWER('Meet je zichtbaarheid in AI-antwoorden met een tool.') };
+    assert.equal((await api(base, '/sources', { question: 'hoe meet ik mijn zichtbaarheid?', language: 'nl', answers: only })).tool_heavy, true);
+    assert.equal((await api(base, '/sources', { question: 'hoe meet ik mijn zichtbaarheid?', language: 'nl', answers: only, facts: 'Ik meet elke week dezelfde vijftig vragen in vijf AI-systemen.' })).tool_heavy, false, 'own facts are a source');
   } finally { srv.close(); }
 });
