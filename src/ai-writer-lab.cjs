@@ -94,18 +94,29 @@ function pointsPrompt(question, language, observations) {
 function classifyPrompt({ question, business, hosts, language }) {
   return ['The business that publishes the page: ' + clean(business, 300) + '. The question the page answers: ' + JSON.stringify(clean(question, 300)) + '.',
     'Sites the AI answers cite: ' + (arr(hosts).length ? arr(hosts).join(', ') : '(none)') + '.',
-    'Return JSON only: {"competitors":["host"],"brand":"","better_question":"","followups":["…?","…?","…?"]}',
+    'Return JSON only: {"competitors":["host"],"brand":"","better_question":"","followups":["…?","…?","…?"],"questions":["…?","…?","…?"]}',
     '- competitors: the hosts above that sell the same kind of product or service as this business (agencies, tools, contractors, booking platforms of the same trade), or that sell to the same customers. Neutral sites are no competitors: official bodies, standards, manufacturers of materials, news, encyclopedias, universities, the platforms the question is about.',
     '- brand: the name of a company, product or tool in the question that is not this business, or "" when there is none. better_question: the same question without that name, as a searcher asks it, or "".',
-    '- followups: three questions a searcher asks next about this topic, in ' + LANGS[langOf(language)] + ', each 4 to 14 words, ending with a question mark; no brand names.'].join('\n');
+    '- followups: three questions a searcher asks next about this topic, in ' + LANGS[langOf(language)] + ', each 4 to 14 words, ending with a question mark; no brand names.',
+    '- questions: three questions on the same topic, in ' + LANGS[langOf(language)] + ', whose answers explain how to do it or why, not which product to use: what a searcher asks who wants to understand or have it done. Never the words tool, software, app, platform, best, top, versus, alternative, compare, track or monitor (or the same words in that language); no brand names; each 5 to 16 words, ending with a question mark.'].join('\n');
 }
 function classifyOf(text, hosts) {
   const known = new Set(arr(hosts));
   try { const m = String(text || '').match(/\{[\s\S]*\}/), j = JSON.parse(m ? m[0] : 'x');
     return { ok: true, competitors: arr(j.competitors).map(h => String(h).replace(/^www\./, '').toLowerCase()).filter(h => known.has(h)),
       brand: clean(j.brand, 80), better_question: clean(j.better_question, 200),
-      followups: arr(j.followups).map(q => clean(q, 160)).filter(q => /\?\s*$/.test(q) && q.length >= 8).slice(0, 3) }; }
-  catch (e) { return { ok: false, competitors: [], brand: '', better_question: '', followups: [] }; }
+      followups: arr(j.followups).map(q => clean(q, 160)).filter(q => /\?\s*$/.test(q) && q.length >= 8).slice(0, 3),
+      questions: arr(j.questions).map(q => clean(q, 160)).filter(q => /\?\s*$/.test(q) && q.length >= 8 && !TOOLISH.test(q)).slice(0, 3) }; }
+  catch (e) { return { ok: false, competitors: [], brand: '', better_question: '', followups: [], questions: [] }; }
+}
+// Words that ask for a product instead of a way (owner 2026-12-27: "tools wil ik niet hebben").
+const TOOLISH = /\b(tools?|software|apps?|platform\w*|plugins?|beste|best|top ?\d+|vs\.?|versus|alternatie\w*|alternativ\w*|vergelijk\w*|compar\w*|track\w*|monitor\w*|herramientas?|mejor(es)?)\b/i;
+// How many cited pages belong to competitors: from half on, the question draws tools (owner 2026-12-27).
+function rivalShare(observations, competitors) {
+  const rival = arr(competitors), urls = [...new Set(arr(observations).flatMap(o => arr(o.source_urls)))];
+  const hits = urls.filter(u => { const h = hostOf(u); return h && !isOfficial(u) && rival.some(r => h === r || h.endsWith('.' + r)); });
+  const hosts = [...new Set(hits.map(hostOf))];
+  return { sources: urls.length, rivals: hits.length, rival_hosts: hosts.slice(0, 8), tool_heavy: hits.length > 0 && hits.length * 2 >= urls.length };
 }
 // The cited hosts that are not official: the ones the classification decides on.
 const citedHosts = observations => [...new Set(arr(observations).flatMap(o => arr(o.source_urls)).filter(u => !isOfficial(u)).map(hostOf).filter(Boolean))].slice(0, 40);
@@ -594,4 +605,4 @@ function compose({ head, blocks }, own = []) {
     ...arr(own).filter(o => o && o.text).map(o => ({ id: o.id, md: '1. **' + o.heading + '**\n   ' + o.text }))].sort((a, b) => a.id - b.id);
   return [String(head || '').trim(), all.map((b, i) => b.md.replace(/^\d+\./, (i + 1) + '.')).join('\n')].filter(Boolean).join('\n\n');
 }
-module.exports = { OWN_URL, factsOf, ownPage, withOwn, BUSINESSES, businessOf, classifyPrompt, classifyOf, citedHosts, META, sourceStats, dedupePrompt, dedupeOf, tidyItem, judgeAll, ownPrompt, ownOf, compose,  judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
+module.exports = { TOOLISH, rivalShare, OWN_URL, factsOf, ownPage, withOwn, BUSINESSES, businessOf, classifyPrompt, classifyOf, citedHosts, META, sourceStats, dedupePrompt, dedupeOf, tidyItem, judgeAll, ownPrompt, ownOf, compose,  judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };

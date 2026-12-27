@@ -67,7 +67,8 @@ function server({ classifyFails = false, three = false } = {}) {
         const q = (prompt.match(/The question the page answers: (".*?")\./) || [])[1] || '""';
         return JSON.stringify({ competitors: /seo-blog\.example/.test(prompt) ? ['seo-blog.example'] : [], brand: /content at scale/i.test(q) ? 'Content at Scale' : '',
           better_question: /content at scale/i.test(q) ? 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?' : '',
-          followups: ['welke vragen moet ik meten in AI-systemen?', 'hoe vaak meet ik mijn AI-zichtbaarheid?', 'nope'] }); }
+          followups: ['welke vragen moet ik meten in AI-systemen?', 'hoe vaak meet ik mijn AI-zichtbaarheid?', 'nope'],
+          questions: ['hoe zorg ik dat AI-zoekmachines mijn website als bron noemen?', 'welke tool is het beste voor AI-zichtbaarheid?', 'waarom noemt ChatGPT mijn website niet als bron?'] }); }
       if (/OWN FACTS \(/.test(prompt) && !(o && o.json)) return three ? OWN_WRITTEN3 : OWN_WRITTEN;
       if (three && o && o.json && /^List the points/.test(prompt)) return JSON.stringify({ points: POINTS3.map(point => ({ point, sources: [{ engine: 'google', excerpt: 'meet je zichtbaarheid' }, { engine: 'chatgpt', excerpt: 'geïndexeerd' }] })) });
       if (/Turn this page heading into the questions/.test(prompt)) return JSON.stringify({ language: 'es', questions: ['¿Qué hace un consultor GEO?', '¿Cómo consigo que la IA cite mi web?', '¿Qué es un experto en AI Overview?'] });
@@ -308,7 +309,9 @@ test('no official source: the count says 0, the analysis gives no external promp
   const { app } = server(); const srv = app.listen(0); const base = 'http://127.0.0.1:' + srv.address().port;
   try {
     const answers = { google_aio: TOOL_ANSWER('Zorg dat je pagina geïndexeerd is en meet je zichtbaarheid met een tool.'), chatgpt: TOOL_ANSWER('Je pagina moet geïndexeerd zijn.') };
-    assert.deepEqual(await api(base, '/sources', { question: 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?', answers }), { success: true, answers: 2, sources: 1, official: 0, other: 1, official_hosts: [] });
+    assert.deepEqual(await api(base, '/sources', { question: 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?', answers }), { success: true, answers: 2, sources: 1, official: 0, other: 1, official_hosts: [],
+      competitors: ['seo-blog.example'], rivals: 1, rival_hosts: ['seo-blog.example'], tool_heavy: true,
+      questions: ['hoe zorg ik dat AI-zoekmachines mijn website als bron noemen?', 'waarom noemt ChatGPT mijn website niet als bron?'] }, 'a question that draws tools gets better ones, never one about a tool');
     const v = await api(base, '/analyse', { question: 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?', language: 'nl', answers });
     assert.equal(v.success, true); assert.equal(v.points.length, 1);
     assert.equal(v.sourced, 0); assert.equal(v.no_sources, true); assert.equal(v.prompt, '', 'no prompt that can only end in NOT CONFIRMED');
@@ -475,6 +478,45 @@ test('browser: business, own facts, brand, follow-ups, "Dit doe ik echt"', { ski
     await p.click('#brandNote button.qUse');
     assert.equal(await p.locator('#q').inputValue(), 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?');
     await p.locator('#qChanged').waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); srv.close(); }
+});
+
+// Owner 2026-12-27 ("tools wil ik niet hebben"): the early check says when a question draws tools, with better questions.
+test('the early check: an official source is no tool question; classification once per question and sites', async () => {
+  const { app, prompts } = server(); const srv = app.listen(0); const base = 'http://127.0.0.1:' + srv.address().port;
+  try {
+    const cls = () => prompts.filter(x => /^The business that publishes the page:/.test(x)).length;
+    const mixed = { google_aio: ANSWER('Zorg dat je pagina geïndexeerd is.', [GOOGLE, 'https://neutral.example/a', BLOG]), chatgpt: ANSWER('Je pagina moet geïndexeerd zijn.', [GOOGLE]) };
+    const v = await api(base, '/sources', { question: 'hoe optimaliseer ik voor AI Overviews?', language: 'nl', answers: mixed });
+    assert.equal(v.tool_heavy, false, '1 of 3 pages is a competitor'); assert.deepEqual(v.questions, []); assert.equal(v.rivals, 1);
+    await api(base, '/sources', { question: 'hoe optimaliseer ik voor AI Overviews?', language: 'nl', answers: mixed });
+    await api(base, '/analyse', { question: 'hoe optimaliseer ik voor AI Overviews?', language: 'nl', answers: mixed });
+    assert.equal(cls(), 1, 'the same question and sites: one classification');
+    const off = await api(base, '/sources', { question: 'hoe optimaliseer ik voor AI Overviews?', language: 'nl', answers: { google_aio: ANSWER('Zorg dat je pagina geïndexeerd is.', [GOOGLE]) } });
+    assert.equal(off.tool_heavy, false); assert.equal(cls(), 1, 'only official sources: nothing to classify');
+    const a = await api(base, '/analyse', { question: 'hoe meet ik mijn zichtbaarheid?', language: 'nl', answers: { google_aio: TOOL_ANSWER('Meet je zichtbaarheid met een tool.') } });
+    assert.equal(a.tool_heavy, true); assert.equal(a.questions.length, 2);
+  } finally { srv.close(); }
+});
+
+test('browser: the tool warning after the first answer; a better question in one click', { skip: !chromium && 'Playwright not installed', timeout: 60000 }, async () => {
+  const { app } = server(); const srv = app.listen(0); const base = 'http://127.0.0.1:' + srv.address().port;
+  const browser = await chromium.launch();
+  try {
+    const ctx = await browser.newContext(); const exp = Date.now() + 3600000;
+    await ctx.addCookies([{ name: SESSION, value: exp + '.' + sign(KEY, exp), url: base }]);
+    const p = await ctx.newPage(); const errors = []; p.on('pageerror', e => errors.push(e.message));
+    await p.goto(base + '/owner/ai-writer');
+    await p.fill('#q', 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?');
+    await p.locator('#a_google_aio').waitFor();
+    await p.fill('#a_google_aio', TOOL_ANSWER('Meet je zichtbaarheid in AI-antwoorden met een tool.'));
+    await p.locator('#toolWarn').waitFor();
+    assert.match(await p.locator('#toolWarn').innerText(), /Deze vraag trekt tools aan: 1 van de 1 geciteerde pagina's zijn van concurrenten \(seo-blog\.example\)/);
+    assert.equal(await p.locator('#toolWarn button.qUse').count(), 2);
+    await p.locator('#toolWarn button.qUse').first().click();
+    assert.equal(await p.locator('#q').inputValue(), 'hoe zorg ik dat AI-zoekmachines mijn website als bron noemen?');
+    await p.locator('#qNew').waitFor(); assert.equal(await p.locator('#toolWarn').count(), 0, 'no warning for a question it was not about');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); srv.close(); }
 });
