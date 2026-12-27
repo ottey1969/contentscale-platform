@@ -66,11 +66,28 @@ function registerAiWriterLab(app, deps = {}) {
     } catch (e) { fail(res, e); }
   });
   // The official pages among the sources so far: a free count, before the owner pastes the other systems by hand.
-  app.post('/api/owner/ai-writer/sources', (req, res) => {
+  // One classification per business, question and set of cited sites: the early check and the analysis share it.
+  const CLASSIFIED = new Map();
+  const classify = async ({ question, business, language }, hosts) => {
+    const key = JSON.stringify([business, question, language, [...hosts].sort()]);
+    if (CLASSIFIED.has(key)) return CLASSIFIED.get(key);
+    let cls = { ok: false, competitors: [], brand: '', better_question: '', followups: [], questions: [] };
+    try { cls = lab.classifyOf(await deps.gemini(lab.classifyPrompt({ question, business, hosts, language }), { json: true, maxTokens: 900 }), hosts); } catch (e) { return cls; }
+    if (cls.ok) { if (CLASSIFIED.size >= 200) CLASSIFIED.delete(CLASSIFIED.keys().next().value); CLASSIFIED.set(key, cls); }
+    return cls;
+  };
+  // Right after the first answer (owner 2026-12-27): does the question draw tools? Then a better one, before the rest.
+  app.post('/api/owner/ai-writer/sources', async (req, res) => {
     if (!owner(req, res)) return;
-    const { question } = input(req.body);
+    const b = input(req.body);
     const texts = Object.fromEntries(lab.SYSTEMS.map(s => [s.id, str(req.body && req.body.answers && req.body.answers[s.id], MAX_PASTE)]));
-    res.json({ success: true, ...lab.sourceStats(lab.observationsOf(texts, question || 'x').observations) });
+    const observations = lab.observationsOf(texts, b.question || 'x').observations, stats = lab.sourceStats(observations);
+    const hosts = lab.citedHosts(observations);
+    if (!b.question || !hosts.length) return res.json({ success: true, ...stats, competitors: [], rivals: 0, tool_heavy: false, questions: [] });
+    const cls = await classify(b, hosts);
+    if (!cls.ok) return res.json({ success: true, ...stats, competitors: null, rivals: 0, tool_heavy: false, questions: [] });
+    const share = lab.rivalShare(observations, cls.competitors);
+    res.json({ success: true, ...stats, competitors: cls.competitors, rivals: share.rivals, rival_hosts: share.rival_hosts, tool_heavy: share.tool_heavy, questions: share.tool_heavy ? cls.questions : [] });
   });
   // The answers → the points, and the prompt for an external AI.
   app.post('/api/owner/ai-writer/analyse', async (req, res) => {
@@ -86,12 +103,13 @@ function registerAiWriterLab(app, deps = {}) {
       // Who sells what this business sells is never a source (owner 2026-12-26), ranking or not. When the classification
       // fails, every site that is not official counts as a competitor: no link rather than a wrong one.
       const hosts = lab.citedHosts(observations);
-      let cls = { ok: false, competitors: [], brand: '', better_question: '', followups: [] };
-      try { cls = lab.classifyOf(await deps.gemini(lab.classifyPrompt({ question, business, hosts, language }), { json: true, maxTokens: 800 }), hosts); } catch (e) { /* strict below */ }
+      const cls = await classify({ question, business, language }, hosts);
       const points = lab.withOwn(lab.pointsOf(proposed, observations, ranking, cls.ok ? { competitors: cls.competitors } : { officialOnly: true }), facts);
       // No point with a page you may use: an external AI can only answer NOT CONFIRMED ten times (owner 2026-12-26).
       const sourced = points.filter(p => p.links.length).length, no_sources = points.length > 0 && sourced === 0;
+      const share = cls.ok ? lab.rivalShare(observations, cls.competitors) : { rivals: 0, rival_hosts: [], sources: 0, tool_heavy: false };
       res.json({ success: true, report, checked: observations.length, ranking, points, sourced, no_sources, competitors: cls.ok ? cls.competitors : null,
+        rivals: share.rivals, rival_sources: share.sources, tool_heavy: share.tool_heavy, questions: share.tool_heavy ? cls.questions : [],
         brand: cls.brand, better_question: cls.better_question, followups: cls.followups, own_facts: facts.length,
         prompt: no_sources ? '' : lab.writePrompt({ question, language, points, checked: observations.length, voice: voiceOf(req.body), facts, business }) });
     } catch (e) { fail(res, e); }
@@ -256,7 +274,8 @@ $('copyResearch').onclick=function(){var t=$('researchPrompt').textContent;if(!b
 $('toQuestion').onclick=function(){var h=$('q').value.trim();$('qStatus').textContent='Bezig…';$('toQuestion').disabled=true;
  post('/question',{heading:h}).then(function(v){$('toQuestion').disabled=false;if(!v.success||!v.questions.length){$('qStatus').textContent=v.error||'Geen vraag gevonden.';return}
   $('qStatus').textContent='Kies een vraag:';$('qChoices').innerHTML=v.questions.map(function(q){return '<button type="button" class="ghost qChoice" data-lang="'+esc(v.language)+'">'+esc(q)+'</button>'}).join('')})};
-document.addEventListener('click',function(e){var b=e.target.closest('button.qUse');if(!b)return;$('q').value=b.dataset.q;save();qCheck();qChanged();researchPrompt();goTo('q')});
+document.addEventListener('click',function(e){var b=e.target.closest('button.qUse');if(!b)return;$('q').value=b.dataset.q;save();qCheck();qChanged();researchPrompt();goTo('q');
+ if(!saved.analysis)$('srcNote').innerHTML='<p class="nof" id="qNew"><strong>Nieuwe vraag.</strong> De antwoorden hieronder horen bij de oude vraag: haal ze opnieuw op of plak de nieuwe.</p>'});
 document.addEventListener('click',function(e){var b=e.target.closest('button.qChoice');if(!b)return;$('q').value=b.textContent;if(b.dataset.lang)$('lang').value=b.dataset.lang;save();$('qChoices').innerHTML='';$('qStatus').textContent='';qCheck();researchPrompt()});
 var systems=[],KEY='cs-ai-writer-lab-v1',saved={};
 try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){saved={}}
@@ -284,10 +303,12 @@ document.addEventListener('click',function(e){var b=e.target.closest('button.fet
 // Official sources so far (owner 2026-12-26): warn before the other systems are pasted by hand.
 var srcTimer=null;function srcCheck(){clearTimeout(srcTimer);srcTimer=setTimeout(function(){var b=base(),answers={},n=0;systems.forEach(function(s){var t=$('a_'+s.id);answers[s.id]=t?t.value:'';if(answers[s.id].trim().length>20)n++});
  if(!n||!b.question){$('srcNote').innerHTML='';return}var own=$('facts').value.trim().length>=15;
- post('/sources',{question:b.question,answers:answers}).then(function(v){if(!v.success||!v.answers){$('srcNote').innerHTML='';return}
-  $('srcNote').innerHTML=v.official?'<p><small class="ok">'+v.official+' officiële bron'+(v.official>1?'nen':'')+' in de antwoorden</small> <small>('+esc(v.official_hosts.join(', '))+')</small></p>'
+ post('/sources',{question:b.question,language:b.language,business:b.business,businessText:b.businessText,answers:answers}).then(function(v){if(!v.success||!v.answers){$('srcNote').innerHTML='';return}
+  $('srcNote').innerHTML=toolWarn(v,'toolWarn')+(v.official?'<p><small class="ok">'+v.official+' officiële bron'+(v.official>1?'nen':'')+' in de antwoorden</small> <small>('+esc(v.official_hosts.join(', '))+')</small></p>'
    :own?'<p><small class="muted">Geen officiële bron in de antwoorden; je eigen feiten zijn de bron. Neutrale bronnen tellen mee als ze geen concurrent zijn.</small></p>'
-   :'<p class="nof" id="srcWarn"><strong>Nog geen enkele officiële bron in '+v.answers+' antwoord'+(v.answers>1?'en':'')+'</strong> ('+v.sources+' bronnen, geen van Google, een overheid of een standaard). Dan mogen alleen neutrale bronnen die geen concurrent zijn, en vaak zijn dat er geen. Doe eerst dit, vóór je de andere systemen met de hand plakt: vul je eigen feiten in, of stel de vraag zonder merk- of toolnaam. Of ga door: na de analyse schrijf je de punten als eigen praktijk.</p>'})},600)}
+   :'<p class="nof" id="srcWarn"><strong>Nog geen enkele officiële bron in '+v.answers+' antwoord'+(v.answers>1?'en':'')+'</strong> ('+v.sources+' bronnen, geen van Google, een overheid of een standaard). Dan mogen alleen neutrale bronnen die geen concurrent zijn, en vaak zijn dat er geen. Doe eerst dit, vóór je de andere systemen met de hand plakt: vul je eigen feiten in, of stel de vraag zonder merk- of toolnaam. Of ga door: na de analyse schrijf je de punten als eigen praktijk.</p>')})},600)}
+// A question that draws tools (owner 2026-12-27: "tools wil ik niet hebben"): half or more of the cited pages are competitors.
+function toolWarn(v,id){if(!v||!v.tool_heavy)return '';return '<div class="nof" id="'+id+'"><strong>Deze vraag trekt tools aan:</strong> '+v.rivals+' van de '+(v.rival_sources||v.sources)+' geciteerde pagina\\'s zijn van concurrenten'+(v.rival_hosts&&v.rival_hosts.length?' ('+esc(v.rival_hosts.join(', '))+')':'')+'. Die worden nooit een link, dus je punten houden weinig bronnen over. Vraag hoe of waarom, niet waarmee.'+((v.questions||[]).length?'<br>'+v.questions.map(function(q){return '<button type="button" class="ghost qUse" data-q="'+esc(q)+'">'+esc(q)+'</button>'}).join(' '):'')+'</div>'}
 document.addEventListener('input',function(e){if(e.target.closest('#systems textarea'))srcCheck()});
 $('facts').addEventListener('input',srcCheck);
 $('fetchAll').onclick=function(){var ids=systems.filter(function(s){return s.automatic}).map(function(s){return s.id});$('fetchAllStatus').textContent=ids.length?'Bezig…':'Geen systeem met een API-sleutel.';
@@ -306,6 +327,7 @@ function showAnalysis(v){
   $('report').innerHTML='<strong>Antwoorden:</strong> '+v.report.map(function(r){return esc(r.label)+': '+(r.status==='OK'?'<span class="ok">ok</span> · '+r.words+' woorden · '+r.sources+' bronnen':r.status==='EMPTY'?'leeg':'<span class="bad">geen antwoord</span> '+esc(r.reason||''))}).join(' · ')+
    (v.ranking&&v.ranking.length?'<br><small>Rankt in Google (nooit een link, tenzij officieel): '+esc(v.ranking.slice(0,10).join(', '))+'</small>':'')+
    (v.competitors===undefined?'':v.competitors?(v.competitors.length?'<br><small>Concurrenten (nooit een link, nooit bij naam): '+esc(v.competitors.slice(0,12).join(', '))+'</small>':''):'<br><small class="bad">Concurrenten konden niet worden bepaald: alleen officiële bronnen en je eigen feiten mogen.</small>');
+  $('report').insertAdjacentHTML('beforeend',toolWarn(v,'toolWarnA'));
   $('brandNote').hidden=!v.brand;$('brandNote').innerHTML=v.brand?'<strong>Je vraag noemt "'+esc(v.brand)+'".</strong> Een merknaam in de vraag trekt de antwoorden naar dat merk en zijn concurrenten, en die naam mag niet op je pagina.'+(v.better_question?'<br>Voorstel: <em>'+esc(v.better_question)+'</em> <button type="button" class="ghost qUse" data-q="'+esc(v.better_question)+'">Gebruik deze vraag</button>':''):'';
   $('followups').hidden=!(v.followups&&v.followups.length);$('followups').innerHTML=(v.followups||[]).length?'<strong>Vervolgvragen</strong> <small class="muted">die zoekers hierna stellen. AI-systemen zoeken die mee; geef elk een eigen sectie (een eigen analyse per vraag).</small><br>'+v.followups.map(function(q){return '<button type="button" class="ghost qUse" data-q="'+esc(q)+'">'+esc(q)+'</button>'}).join(' '):'';
   $('points').querySelector('tbody').innerHTML=v.points.map(function(p){return '<tr><td>'+p.id+'</td><td>'+esc(p.point)+'<br><small>'+p.said.map(function(s){return esc(s.system)+': “'+esc(s.excerpt)+'”'}).join('<br>')+'</small></td><td><strong>'+p.count+'/'+v.checked+'</strong><br><small>'+esc(p.systems.join(', '))+'</small></td><td>'+(p.links.map(function(u){var k=(p.kinds||{})[u];if(k==='own')return '<span class="kind own">eigen feit</span>';return '<a href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">'+esc(u.replace(/^https?:\\/\\/(www\\.)?/,'').slice(0,60))+'</a>'+(k?' <span class="kind '+k+'">'+(k==='official'?'officieel':'neutraal')+'</span>':'')}).join('<br>')||'<span class="bad">geen bron</span>')+'</td></tr>'}).join('');

@@ -650,7 +650,7 @@ test('competitors: never a link, ranking or not; the classification keeps only c
   const p = L.pointsOf(proposed, observations, [], { competitors: ['seo-blog.example'] })[0];
   assert.deepEqual(p.links, [GOOGLE, RANKER]); assert.deepEqual(p.kinds, { [GOOGLE]: 'official', [RANKER]: 'neutral' });
   const c = L.classifyOf('Sure: {"competitors":["seo-blog.example","www.other.example","SEO-BLOG.example"],"brand":"Content at Scale","better_question":"hoe meet ik AI-zichtbaarheid?","followups":["welke tools?","nope","hoe vaak meet ik dat?"]}', ['seo-blog.example']);
-  assert.deepEqual(c, { ok: true, competitors: ['seo-blog.example', 'seo-blog.example'], brand: 'Content at Scale', better_question: 'hoe meet ik AI-zichtbaarheid?', followups: ['welke tools?', 'hoe vaak meet ik dat?'] });
+  assert.deepEqual(c, { ok: true, competitors: ['seo-blog.example', 'seo-blog.example'], brand: 'Content at Scale', better_question: 'hoe meet ik AI-zichtbaarheid?', followups: ['welke tools?', 'hoe vaak meet ik dat?'], questions: [] });
   assert.equal(L.classifyOf('no json', []).ok, false);
   assert.match(L.classifyPrompt({ question: 'q?', business: 'B', hosts: ['a.example'], language: 'es' }), /in Spanish/);
 });
@@ -669,4 +669,16 @@ test('the check: an item on an own fact is kept without a link; a passage that i
   const meta = run(item(2, 'Make sure Google can index the page', 'The page says a page must be indexed and eligible for a snippet. Google lists no extra technical requirements for this.', 'a page must be indexed and eligible to be shown in Google Search with a snippet', GOOGLE));
   assert.deepEqual(meta.items[0].reasons, ['meta']);
   assert.ok(L.META.test('Volgens de pagina is dat genoeg.') && L.META.test('Según la página es suficiente.') && !L.META.test('A page must be indexed.'));
+});
+
+test('tool questions: half the cited pages of competitors; no tool words in a better question', () => {
+  const obs = [{ source_urls: [GOOGLE, BLOG] }, { source_urls: [RANKER, 'https://www.seo-blog.example/x'] }];
+  assert.deepEqual(L.rivalShare(obs, ['seo-blog.example']), { sources: 4, rivals: 2, rival_hosts: ['seo-blog.example'], tool_heavy: true });
+  assert.equal(L.rivalShare(obs, []).tool_heavy, false);
+  assert.equal(L.rivalShare([{ source_urls: [GOOGLE] }], ['developers.google.com']).rivals, 0, 'official is never a competitor');
+  for (const q of ['welke tool is het beste?', 'beste software voor SEO?', 'Ahrefs vs Semrush?', 'cómo hago tracking de mis citas?', 'welk alternatief voor X?', '¿cuál es la mejor herramienta?']) assert.ok(L.TOOLISH.test(q), q);
+  for (const q of ['hoe zorg ik dat AI mijn website als bron noemt?', 'waarom citeert ChatGPT mijn pagina niet?', '¿cómo consigo que la IA cite mi web?']) assert.ok(!L.TOOLISH.test(q), q);
+  const c = L.classifyOf('{"competitors":[],"questions":["welke tool is het beste?","hoe zorg ik dat AI mijn website noemt?","kort?"]}', []);
+  assert.deepEqual(c.questions, ['hoe zorg ik dat AI mijn website noemt?']);
+  assert.match(L.classifyPrompt({ question: 'q?', business: 'B', hosts: [], language: 'nl' }), /- questions: three questions on the same topic, in Dutch, whose answers explain how to do it or why/);
 });
