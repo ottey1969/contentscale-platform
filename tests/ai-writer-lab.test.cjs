@@ -653,7 +653,7 @@ test('competitors: never a link, ranking or not; the classification keeps only c
   const p = L.pointsOf(proposed, observations, [], { competitors: ['seo-blog.example'] })[0];
   assert.deepEqual(p.links, [GOOGLE, RANKER]); assert.deepEqual(p.kinds, { [GOOGLE]: 'official', [RANKER]: 'neutral' });
   const c = L.classifyOf('Sure: {"competitors":["seo-blog.example","www.other.example","SEO-BLOG.example"],"brand":"Content at Scale","better_question":"hoe meet ik AI-zichtbaarheid?","followups":["welke tools?","nope","hoe vaak meet ik dat?"]}', ['seo-blog.example']);
-  assert.deepEqual(c, { ok: true, competitors: ['seo-blog.example', 'seo-blog.example'], brand: 'Content at Scale', better_question: 'hoe meet ik AI-zichtbaarheid?', followups: ['welke tools?', 'hoe vaak meet ik dat?'], questions: [] });
+  assert.deepEqual(c, { ok: true, fits: true, competitors: ['seo-blog.example', 'seo-blog.example'], brand: 'Content at Scale', better_question: 'hoe meet ik AI-zichtbaarheid?', followups: ['welke tools?', 'hoe vaak meet ik dat?'], questions: [] });
   assert.equal(L.classifyOf('no json', []).ok, false);
   assert.match(L.classifyPrompt({ question: 'q?', business: 'B', hosts: ['a.example'], language: 'es' }), /in Spanish/);
 });
@@ -699,7 +699,7 @@ test('sources and headings: neutral must be named, Google text versions, do or e
   const c = L.classifyOf('{"neutral":["arxiv.org","WWW.SEROUNDTABLE.COM"],"competitors":[]}', ['thestacc.com', 'arxiv.org', 'seroundtable.com', 'unknown.example']);
   assert.deepEqual(c.competitors, ['thestacc.com', 'unknown.example'], 'a site that is not named neutral is a competitor (live: thestacc.com)');
   const cp = L.classifyPrompt({ question: 'q?', business: 'B', hosts: ['a.example'], language: 'en' });
-  assert.match(cp, /A site you do not know is no neutral site/); assert.match(cp, /even when it writes guides/);
+  assert.match(cp, /A site whose trade you cannot tell from its name is no neutral site/); assert.match(cp, /even when it writes guides/);
   for (const q of ['How do I get my website cited in AI answers?', 'hoe optimaliseer ik voor AI Overviews?', '¿Cómo puedo aparecer en ChatGPT?', 'How to get cited by Perplexity?']) assert.equal(L.isDoQuestion(q), true, q);
   for (const q of ['How do large language models select websites to cite?', 'Hoe werkt AI Overviews?', '¿Qué hace un consultor GEO?']) assert.equal(L.isDoQuestion(q), false, q);
   assert.deepEqual(L.oneSite([{ links: ['https://a.com/1'] }, { links: ['https://a.com/2', L.OWN_URL] }, { links: ['https://b.com'] }, { links: [] }]), { host: 'a.com', points: 2, sourced: 3 });
@@ -719,4 +719,23 @@ test('forums and social posts are no source (owner 2026-12-27, after r/localseo 
   const proposed = { points: [{ point: 'Zorg dat de pagina geïndexeerd is', sources: [{ engine: 'google', excerpt: 'Zorg dat je pagina geïndexeerd is' }] }] };
   const { observations } = L.observationsOf({ google_aio: 'Zorg dat je pagina geïndexeerd is.\n\nSources:\n' + GOOGLE + '\nhttps://www.reddit.com/r/localseo/comments/1' }, Q);
   assert.deepEqual(L.pointsOf(proposed, observations, [], { competitors: [] })[0].links, [GOOGLE], 'never a link to a forum');
+});
+
+test('documents are never a link; neutral is decided by trade (live 2026-12-27)', () => {
+  const PDF = 'https://s3.wp.wsu.edu/uploads/sites/2070/2020/12/10-WSU-Conflict-Resolution-Techniques.pdf';
+  for (const u of [PDF, 'https://x.example/a.DOCX', 'https://x.example/b.pptx']) assert.equal(L.isDocument(u), true, u);
+  for (const u of [GOOGLE, 'https://x.example/pdf-guide/', 'https://x.example/page.html']) assert.equal(L.isDocument(u), false, u);
+  const proposed = { points: [{ point: 'Zorg dat de pagina geïndexeerd is', sources: [{ engine: 'google', excerpt: 'Zorg dat je pagina geïndexeerd is' }] }] };
+  const { observations } = L.observationsOf({ google_aio: 'Zorg dat je pagina geïndexeerd is.\n\nSources:\n' + PDF + '\n' + GOOGLE }, Q);
+  assert.deepEqual(L.pointsOf(proposed, observations, [], { competitors: [] })[0].links, [GOOGLE], 'a PDF cannot be read, so no link');
+  assert.deepEqual(L.citedHosts(observations), [], 'a document is not even classified');
+  const cp = L.classifyPrompt({ question: 'q?', business: 'B', hosts: ['psychologytoday.com'], language: 'nl' });
+  assert.match(cp, /every site of another trade \(for an SEO business, a psychology magazine or a church is neutral/);
+  assert.match(cp, /A site whose trade you cannot tell from its name is no neutral site/);
+});
+
+test('fits: false only when the business has nothing to do with the question', () => {
+  assert.equal(L.classifyOf('{"fits":false,"neutral":[]}', []).fits, false);
+  assert.equal(L.classifyOf('{"neutral":[]}', []).fits, true, 'not said: it fits');
+  assert.match(L.classifyPrompt({ question: 'q?', business: 'B', hosts: [], language: 'nl' }), /- fits: false when this business has nothing to do with the question/);
 });

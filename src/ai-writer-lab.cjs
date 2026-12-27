@@ -98,8 +98,9 @@ function pointsPrompt(question, language, observations) {
 function classifyPrompt({ question, business, hosts, language }) {
   return ['The business that publishes the page: ' + clean(business, 300) + '. The question the page answers: ' + JSON.stringify(clean(question, 300)) + '.',
     'Sites the AI answers cite: ' + (arr(hosts).length ? arr(hosts).join(', ') : '(none)') + '.',
-    'Return JSON only: {"neutral":["host"],"competitors":["host"],"brand":"","better_question":"","followups":["…?","…?","…?"],"questions":["…?","…?","…?"]}',
-    '- neutral: the hosts above you know to be neutral: official bodies, governments, standards, universities and research archives, encyclopedias, news media and trade press, manufacturers of materials, the platforms the question is about. A site that sells anything to the same customers as this business (an agency, a tool, software, a contractor, a booking platform of the same trade) is no neutral site, even when it writes guides. A site you do not know is no neutral site.',
+    'Return JSON only: {"fits":true,"neutral":["host"],"competitors":["host"],"brand":"","better_question":"","followups":["…?","…?","…?"],"questions":["…?","…?","…?"]}',
+    '- fits: false when this business has nothing to do with the question (an SEO business answering a question about a quarrel at home), true otherwise.',
+    '- neutral: the hosts above that do not sell what this business sells: official bodies, governments, standards, universities and research archives, encyclopedias, news media and trade press, manufacturers of materials, the platforms the question is about, and every site of another trade (for an SEO business, a psychology magazine or a church is neutral; for a roofer, a dentist is). A site that sells the same kind of product or service as this business to the same customers (an agency, a tool, software, a contractor, a booking platform of the same trade) is no neutral site, even when it writes guides. A site whose trade you cannot tell from its name is no neutral site.',
     '- competitors: every other host above.',
     '- brand: the name of a company, product or tool in the question that is not this business, or "" when there is none. better_question: the same question without that name, as a searcher asks it, or "".',
     '- followups: three questions a searcher asks next about this topic, in ' + LANGS[langOf(language)] + ', each 4 to 14 words, ending with a question mark; no brand names.',
@@ -112,7 +113,7 @@ function classifyOf(text, hosts) {
     // tool, passed as neutral). Older answers without "neutral" keep their list of competitors.
     const host = h => String(h).trim().toLowerCase().replace(/^www\./, '');
     const neutral = Array.isArray(j.neutral) ? new Set(j.neutral.map(host)) : null;
-    return { ok: true, competitors: neutral ? [...known].filter(h => !neutral.has(h)) : arr(j.competitors).map(host).filter(h => known.has(h)),
+    return { ok: true, fits: j.fits !== false, competitors: neutral ? [...known].filter(h => !neutral.has(h)) : arr(j.competitors).map(host).filter(h => known.has(h)),
       brand: clean(j.brand, 80), better_question: clean(j.better_question, 200),
       followups: arr(j.followups).map(q => clean(q, 160)).filter(q => /\?\s*$/.test(q) && q.length >= 8).slice(0, 3),
       questions: arr(j.questions).map(q => clean(q, 160)).filter(q => /\?\s*$/.test(q) && q.length >= 8 && !TOOLISH.test(q)).slice(0, 3) }; }
@@ -124,19 +125,22 @@ const TOOLISH = /\b(tools?|software|apps?|platform\w*|plugins?|beste|best|top ?\
 // can write there, and a post is no fact. They are never a link, like a competitor.
 const FORUM = /(^|\.)(reddit\.com|redd\.it|quora\.com|facebook\.com|fb\.com|x\.com|twitter\.com|linkedin\.com|instagram\.com|tiktok\.com|pinterest\.com|youtube\.com|youtu\.be|threads\.net|discord\.com|tripadvisor\.[a-z.]+)$|(^|\.)(forum|forums|community|discuss|discussion)\./i;
 const isForum = u => FORUM.test(hostOf(u) || '');
+// A document (PDF, Word, …) is never read (it costs a credit per page), so a sentence on it can never be checked: no
+// link (live 2026-12-27: four points on a WSU PDF all came back "page not read").
+const isDocument = u => { try { return /\.(pdf|docx?|pptx?|xlsx?|odt|ods|odp|rtf|epub)$/i.test(new URL(u).pathname); } catch (e) { return false; } };
 // How many cited pages belong to competitors. On SEO and GEO most pages are written by agencies and tools, so a high
 // share alone says nothing (live 2026-12-27: 12 of 19 pages from competitors, yet all 8 points had a Google page). The
 // question draws tools only when, without the competitors, fewer than two usable pages are left and there are no own facts.
 function rivalShare(observations, competitors, { facts = [] } = {}) {
   const rival = arr(competitors), urls = [...new Set(arr(observations).flatMap(o => arr(o.source_urls)))];
   const hits = urls.filter(u => { const h = hostOf(u); return h && !isOfficial(u) && rival.some(r => h === r || h.endsWith('.' + r)); });
-  const forums = urls.filter(u => !hits.includes(u) && isForum(u)).length;
+  const forums = urls.filter(u => !hits.includes(u) && (isForum(u) || isDocument(u))).length;
   const hosts = [...new Set(hits.map(hostOf))];
   const usable = urls.length - hits.length - forums;
   return { sources: urls.length, rivals: hits.length, usable, rival_hosts: hosts.slice(0, 8), tool_heavy: hits.length > 0 && hits.length * 2 >= urls.length && usable < 2 && !arr(facts).length };
 }
 // The cited hosts that are not official: the ones the classification decides on.
-const citedHosts = observations => [...new Set(arr(observations).flatMap(o => arr(o.source_urls)).filter(u => !isOfficial(u) && !isForum(u)).map(hostOf).filter(Boolean))].slice(0, 40);
+const citedHosts = observations => [...new Set(arr(observations).flatMap(o => arr(o.source_urls)).filter(u => !isOfficial(u) && !isForum(u) && !isDocument(u)).map(hostOf).filter(Boolean))].slice(0, 40);
 function pointsOf(proposed, observations, rankingHosts = [], { officialOnly = false, competitors = null } = {}) {
   const m = merge.resolve(proposed, observations, []);
   const urlsOf = id => (observations.find(o => o.engine === id) || {}).source_urls || [];
@@ -147,7 +151,7 @@ function pointsOf(proposed, observations, rankingHosts = [], { officialOnly = fa
   // question is still a competitor (consultoresia.com for a Spanish GEO question).
   // A site that sells what this business sells is a competitor too (owner 2026-12-26): never a source.
   const rival = new Set(arr(competitors));
-  const allowed = u => { const h = hostOf(u); return h && (isOfficial(u) || (!officialOnly && !isForum(u) && ![...ranking].some(r => h === r || h.endsWith('.' + r)) && ![...rival].some(r => h === r || h.endsWith('.' + r)))); };
+  const allowed = u => { const h = hostOf(u); return h && !isDocument(u) && (isOfficial(u) || (!officialOnly && !isForum(u) && ![...ranking].some(r => h === r || h.endsWith('.' + r)) && ![...rival].some(r => h === r || h.endsWith('.' + r)))); };
   // Points that say the same are one point (owner 2026-12-25: two points both about Search Console).
   const merged = [];
   for (const p of m.points) {
@@ -637,4 +641,4 @@ function oneSite(points) {
   const [host, n] = Object.entries(only).sort((a, b) => b[1] - a[1])[0] || [];
   return host && n * 2 > hosts.length ? { host, points: n, sourced: hosts.length } : null;
 }
-module.exports = { isForum, oneSite, isDoQuestion, canonical, TOOLISH, rivalShare, OWN_URL, factsOf, ownPage, withOwn, BUSINESSES, businessOf, classifyPrompt, classifyOf, citedHosts, META, sourceStats, dedupePrompt, dedupeOf, tidyItem, judgeAll, ownPrompt, ownOf, compose,  judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
+module.exports = { isDocument, isForum, oneSite, isDoQuestion, canonical, TOOLISH, rivalShare, OWN_URL, factsOf, ownPage, withOwn, BUSINESSES, businessOf, classifyPrompt, classifyOf, citedHosts, META, sourceStats, dedupePrompt, dedupeOf, tidyItem, judgeAll, ownPrompt, ownOf, compose,  judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
