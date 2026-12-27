@@ -517,6 +517,12 @@ test('browser: the tool warning after the first answer; a better question in one
     await p.locator('#toolWarn button.qUse').first().click();
     assert.equal(await p.locator('#q').inputValue(), 'hoe zorg ik dat AI-zoekmachines mijn website als bron noemen?');
     await p.locator('#qNew').waitFor(); assert.equal(await p.locator('#toolWarn').count(), 0, 'no warning for a question it was not about');
+    assert.equal(await p.locator('#toolWarnQ').count(), 0);
+    // Answers kept from an earlier visit: the warning comes on load, also under the question (live 2026-12-27).
+    await p.fill('#q', 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?'); await p.evaluate(() => save());
+    await p.reload();
+    await p.locator('#toolWarn').waitFor(); await p.locator('#toolWarnQ').waitFor();
+    assert.match(await p.locator('#toolWarnQ').innerText(), /Deze vraag trekt tools aan/);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); srv.close(); }
 });
