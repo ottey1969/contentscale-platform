@@ -565,3 +565,33 @@ test('many competitors but enough usable pages: no warning, an info line; own fa
     assert.equal((await api(base, '/sources', { question: 'hoe meet ik mijn zichtbaarheid?', language: 'nl', answers: only, facts: 'Ik meet elke week dezelfde vijftig vragen in vijf AI-systemen.' })).tool_heavy, false, 'own facts are a source');
   } finally { srv.close(); }
 });
+
+// Owner 2026-12-27 ("onthouden text"): a pasted answer to the repair prompt was wiped when Gemini wrote a round or the
+// page reloaded. It stays until it is checked.
+test('browser: the answer to the repair prompt is kept until it is checked', { skip: !chromium && 'Playwright not installed', timeout: 90000 }, async () => {
+  const { app } = server(); const srv = app.listen(0); const base = 'http://127.0.0.1:' + srv.address().port;
+  const browser = await chromium.launch();
+  try {
+    const ctx = await browser.newContext(); const exp = Date.now() + 3600000;
+    await ctx.addCookies([{ name: SESSION, value: exp + '.' + sign(KEY, exp), url: base }]);
+    const p = await ctx.newPage(); const errors = []; p.on('pageerror', e => errors.push(e.message));
+    await p.goto(base + '/owner/ai-writer');
+    await p.fill('#q', 'hoe optimaliseer ik voor AI Overviews?');
+    await p.locator('#a_chatgpt').waitFor();
+    await p.fill('#a_google_aio', ANSWER('Zorg dat je pagina geïndexeerd is.', [GOOGLE]));
+    await p.fill('#a_chatgpt', ANSWER('Je pagina moet geïndexeerd zijn.', [GOOGLE]));
+    await p.click('#analyse'); await p.locator('#analyseStatus', { hasText: 'met een bron' }).waitFor();
+    await p.click('#guide li:nth-child(4)'); await p.fill('#external', 'not a section'); await p.click('#check');
+    await p.locator('#repairBox').waitFor({ state: 'attached' }); await p.waitForFunction(() => !!document.querySelector('#repairPrompt').textContent);
+    await p.evaluate(() => { document.querySelector('#repairText').value = 'my pasted repair answer'; document.querySelector('#repairText').dispatchEvent(new Event('input', { bubbles: true })); });
+    await p.reload(); await p.waitForFunction(() => !!document.querySelector('#repairPrompt').textContent);
+    assert.equal(await p.locator('#repairText').inputValue(), 'my pasted repair answer', 'kept after a reload');
+    await p.click('#guide li:nth-child(4)'); await p.click('#write');
+    await p.waitForFunction(() => (saved.pool || []).some(x => x.by === 'Gemini'), null, { timeout: 30000 });
+    assert.equal(await p.locator('#repairText').inputValue(), 'my pasted repair answer', 'kept after a Gemini round');
+    await p.evaluate(() => document.querySelector('#checkRepair').click());
+    await p.waitForFunction(() => document.querySelector('#repairText').value === '', null, { timeout: 30000 });
+    await p.reload(); assert.equal(await p.locator('#repairText').inputValue(), '', 'a checked answer leaves the box');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); srv.close(); }
+});

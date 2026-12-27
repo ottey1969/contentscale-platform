@@ -289,15 +289,15 @@ document.addEventListener('click',function(e){var b=e.target.closest('button.qUs
 document.addEventListener('click',function(e){var b=e.target.closest('button.qChoice');if(!b)return;$('q').value=b.textContent;if(b.dataset.lang)$('lang').value=b.dataset.lang;save();$('qChoices').innerHTML='';$('qStatus').textContent='';qCheck();researchPrompt()});
 var systems=[],KEY='cs-ai-writer-lab-v1',saved={};
 try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){saved={}}
-function save(){var d={fields:{},answers:{},analysis:saved.analysis||null,written:saved.written||null,checked:saved.checked||null,pool:saved.pool||[],result:saved.result||null,own:saved.own||{},analysisKey:saved.analysisKey||'',analysisQ:saved.analysisQ||'',headQ:saved.headQ||'',me:saved.me||{}};['q','lang','country','writer','external','voice','business','businessText','facts'].forEach(function(id){d.fields[id]=$(id).value});
+function save(){var d={fields:{},answers:{},analysis:saved.analysis||null,written:saved.written||null,checked:saved.checked||null,pool:saved.pool||[],result:saved.result||null,own:saved.own||{},analysisKey:saved.analysisKey||'',analysisQ:saved.analysisQ||'',headQ:saved.headQ||'',me:saved.me||{}};['q','lang','country','writer','external','voice','business','businessText','facts','repairText'].forEach(function(id){d.fields[id]=$(id).value});
  systems.forEach(function(s){var t=$('a_'+s.id);if(t)d.answers[s.id]=t.value});saved=d;try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}if(typeof guide==='function'&&$('guide'))setTimeout(guide,0)}
-(function(){var f=saved.fields||{};['q','lang','country','writer','external','voice','business','businessText','facts'].forEach(function(id){if(f[id]!=null&&f[id]!==''){var el=$(id);
+(function(){var f=saved.fields||{};['q','lang','country','writer','external','voice','business','businessText','facts','repairText'].forEach(function(id){if(f[id]!=null&&f[id]!==''){var el=$(id);
  if(el.tagName!=='SELECT'||el.querySelector('option[value="'+String(f[id]).replace(/"/g,'')+'"]'))el.value=f[id]}});$('businessText').hidden=$('business').value!=='other';factForm();qCheck();if(f.q)researchPrompt()})();
 document.addEventListener('input',function(e){if(e.target.closest('input,textarea'))save()});
 document.addEventListener('change',function(e){if(e.target.closest('select,input,textarea'))save()});
 var resetArmed=null;$('resetLab').onclick=function(){var b=$('resetLab');if(!resetArmed){b.textContent='Zeker? Klik nogmaals';resetArmed=setTimeout(function(){resetArmed=null;b.textContent='Formulier leegmaken'},4000);return}
  clearTimeout(resetArmed);resetArmed=null;b.textContent='Formulier leegmaken';try{localStorage.removeItem(KEY)}catch(e){}saved={pool:[],result:null,own:{},me:{}};
- ['q','external'].forEach(function(id){$(id).value=''});$('lang').value='nl';$('country').value='';$('business').value='contentscale';$('businessText').value='';$('businessText').hidden=true;$('facts').value='';factForm();$('writer').selectedIndex=0;
+ ['q','external','repairText'].forEach(function(id){$(id).value=''});$('lang').value='nl';$('country').value='';$('business').value='contentscale';$('businessText').value='';$('businessText').hidden=true;$('facts').value='';factForm();$('writer').selectedIndex=0;
  systems.forEach(function(s){$('a_'+s.id).value='';$('st_'+s.id).textContent=''});state={points:[],checked:0};
  $('analysis').hidden=true;$('points').querySelector('tbody').innerHTML='';$('report').innerHTML='';$('prompt').textContent='';['writeResult','checkResult'].forEach(function(id){$(id).innerHTML=''});$('repairBox').hidden=true;$('barRepair').hidden=true;$('barCopyRepair').hidden=true;
  ['qChoices','qStatus','analyseStatus','fetchAllStatus'].forEach(function(id){var el=$(id);if(el)el[id==='qChoices'?'innerHTML':'textContent']=''});qCheck();$('researchPrompt').textContent='Vul eerst de vraag in.';barState()};
@@ -333,7 +333,7 @@ var reArmed=null;$('analyse').onclick=function(){if(saved.analysis&&saved.analys
  if(!b.question){$('analyseStatus').textContent='Vul eerst de vraag in.';return}$('analyseStatus').textContent='Bezig: punten uit de antwoorden halen…';
  post('/analyse',Object.assign(b,{answers:answers})).then(function(v){if(!v.success){$('analyseStatus').textContent=v.error||'Mislukt';return}
   // A new analysis is a new start: answers written for the old points do not fit the new ones (owner 2026-12-25).
-  saved.analysis=v;saved.analysisKey=answersKey();saved.analysisQ=b.question;saved.headQ=null;saved.pool=[];saved.result=null;saved.own={};saved.me={};saved.written=null;saved.checked=null;['writeResult','checkResult'].forEach(function(id){$(id).innerHTML=''});$('repairBox').hidden=true;save();showAnalysis(v)})};
+  saved.analysis=v;saved.analysisKey=answersKey();saved.analysisQ=b.question;saved.headQ=null;saved.pool=[];saved.result=null;saved.own={};saved.me={};saved.written=null;saved.checked=null;$('repairText').value='';['writeResult','checkResult'].forEach(function(id){$(id).innerHTML=''});$('repairBox').hidden=true;save();showAnalysis(v)})};
 function showAnalysis(v){
   state.points=v.points;state.checked=v.checked;$('analysis').hidden=false;$('analyseStatus').textContent=v.points.length+' punten uit '+v.checked+' antwoorden'+(v.sourced!=null?' · '+v.sourced+' met een bron':'')+'.';
   $('noSrc').hidden=!v.no_sources;$('noSrc').innerHTML=v.no_sources?'<p class="nof"><strong>Geen enkel punt heeft een bron die je mag gebruiken.</strong> Een externe AI kan dan alleen NOT CONFIRMED schrijven, daarom is er geen prompt. Kies: vul je eigen feiten in en analyseer opnieuw, stel de vraag zonder merk- of toolnaam, of schrijf alle punten als eigen praktijk (zonder bron; cijfers en namen alleen uit je eigen feiten; jij past ze aan).</p><button type="button" id="ownAll">Schrijf alle punten als eigen praktijk</button>':'';
@@ -369,11 +369,13 @@ $('write').onclick=function(){$('writeStatus').textContent='Bezig: pagina\\'s le
 $('check').onclick=function(){$('checkStatus').textContent='Bezig: genoemde pagina\\'s lezen en controleren…';busy('barCheck',true);
  post('/check',poolBody({text:$('external').value,by:'Extern'})).then(function(v){busy('barCheck',false);$('checkStatus').textContent='';saved.checked=v;saved.written=null;done(v,'checkResult','writeResult')})};
 // Every open point (rejected or not written, by anyone) to the external AI (owner 2026-12-25: "afgekeurde punten van allemaal").
-function repairBox(v){var b=$('repairBox'),on=!!(v&&v.success&&v.repair_prompt);$('barRepair').hidden=!on;$('barCopyRepair').hidden=!on;if(!on){b.hidden=true;return}b.hidden=false;$('repairPrompt').textContent=v.repair_prompt;$('repairText').value='';if(window.barState)barState();
+function repairBox(v){var b=$('repairBox'),on=!!(v&&v.success&&v.repair_prompt);$('barRepair').hidden=!on;$('barCopyRepair').hidden=!on;if(!on){b.hidden=true;return}b.hidden=false;$('repairPrompt').textContent=v.repair_prompt;if(window.barState)barState();
  var n=(saved.pool||[]).filter(function(x){return /herstel/.test(x.by)}).length;$('repairCount').textContent=n?'Herstelronde '+(n+1)+'.':''}
 $('copyRepair').onclick=function(){navigator.clipboard.writeText($('repairPrompt').textContent).then(function(){$('copyRepair').textContent='Gekopieerd';setTimeout(function(){$('copyRepair').textContent='Kopieer herstelprompt'},1500)})};
 $('checkRepair').onclick=function(){var t=$('repairText').value.trim();if(!t)return;var n=(saved.pool||[]).filter(function(x){return /^Extern herstel/.test(x.by)}).length+1;$('checkStatus').textContent='Bezig: herstel controleren…';busy('barRepair',true);
- post('/check',poolBody({text:t,by:'Extern herstel '+n})).then(function(v){busy('barRepair',false);$('checkStatus').textContent='';saved.checked=v;saved.written=null;done(v,'checkResult','writeResult')})};
+ post('/check',poolBody({text:t,by:'Extern herstel '+n})).then(function(v){busy('barRepair',false);$('checkStatus').textContent='';
+  // A pasted answer stays until it is checked (owner 2026-12-27: "onthouden text"): only a checked answer leaves the box.
+  if(v&&v.success)$('repairText').value='';saved.checked=v;saved.written=null;done(v,'checkResult','writeResult')})};
 // A sticky bar at the bottom: write, check and repair without scrolling (owner 2026-12-25).
 $('barWrite').onclick=function(){finishMsg='';$('write').click()};
 // Tabs and one next step (owner 2026-12-25: "zaken onder tabs zetten, alleen laten zien wat ik echt moet doen …
