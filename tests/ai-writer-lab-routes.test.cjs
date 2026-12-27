@@ -66,7 +66,7 @@ function server({ classifyFails = false, three = false } = {}) {
       if (/^The business that publishes the page:/.test(prompt)) { if (classifyFails) throw new Error('quota');
         const q = (prompt.match(/The question the page answers: (".*?")\./) || [])[1] || '""';
         const cited = ((prompt.match(/Sites the AI answers cite: (.*)\./) || [])[1] || '').split(', ').filter(h => h && h !== '(none)');
-        return JSON.stringify({ neutral: cited.filter(h => h !== 'seo-blog.example'), brand: /content at scale/i.test(q) ? 'Content at Scale' : '',
+        return JSON.stringify({ fits: !/verzoening|quarrel/i.test(q), neutral: cited.filter(h => h !== 'seo-blog.example'), brand: /content at scale/i.test(q) ? 'Content at Scale' : '',
           better_question: /content at scale/i.test(q) ? 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?' : '',
           followups: ['welke vragen moet ik meten in AI-systemen?', 'hoe vaak meet ik mijn AI-zichtbaarheid?', 'nope'],
           questions: ['hoe zorg ik dat AI-zoekmachines mijn website als bron noemen?', 'welke tool is het beste voor AI-zichtbaarheid?', 'waarom noemt ChatGPT mijn website niet als bron?'] }); }
@@ -316,7 +316,7 @@ test('no official source: the count says 0, the analysis gives no external promp
   try {
     const answers = { google_aio: TOOL_ANSWER('Zorg dat je pagina geïndexeerd is en meet je zichtbaarheid met een tool.'), chatgpt: TOOL_ANSWER('Je pagina moet geïndexeerd zijn.') };
     assert.deepEqual(await api(base, '/sources', { question: 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?', answers }), { success: true, answers: 2, sources: 1, official: 0, other: 1, official_hosts: [],
-      competitors: ['seo-blog.example'], rivals: 1, usable: 0, rival_hosts: ['seo-blog.example'], tool_heavy: true,
+      fits: true, competitors: ['seo-blog.example'], rivals: 1, usable: 0, rival_hosts: ['seo-blog.example'], tool_heavy: true,
       questions: ['hoe zorg ik dat AI-zoekmachines mijn website als bron noemen?', 'waarom noemt ChatGPT mijn website niet als bron?'] }, 'a question that draws tools gets better ones, never one about a tool');
     const v = await api(base, '/analyse', { question: 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?', language: 'nl', answers });
     assert.equal(v.success, true); assert.equal(v.points.length, 1);
@@ -592,6 +592,26 @@ test('browser: the answer to the repair prompt is kept until it is checked', { s
     await p.evaluate(() => document.querySelector('#checkRepair').click());
     await p.waitForFunction(() => document.querySelector('#repairText').value === '', null, { timeout: 30000 });
     await p.reload(); assert.equal(await p.locator('#repairText').inputValue(), '', 'a checked answer leaves the box');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); srv.close(); }
+});
+
+// Live 2026-12-27: "Hoe kies je voor verzoening in een conflict?" with ContentScale as the business.
+test('browser: a question that does not fit the business says so; another business takes it away', { skip: !chromium && 'Playwright not installed', timeout: 60000 }, async () => {
+  const { app } = server(); const srv = app.listen(0); const base = 'http://127.0.0.1:' + srv.address().port;
+  const browser = await chromium.launch();
+  try {
+    const ctx = await browser.newContext(); const exp = Date.now() + 3600000;
+    await ctx.addCookies([{ name: SESSION, value: exp + '.' + sign(KEY, exp), url: base }]);
+    const p = await ctx.newPage(); const errors = []; p.on('pageerror', e => errors.push(e.message));
+    await p.goto(base + '/owner/ai-writer');
+    await p.fill('#q', 'Hoe kies je voor verzoening in een conflict?');
+    await p.locator('#a_google_aio').waitFor();
+    await p.fill('#a_google_aio', ANSWER('Luister eerst naar de ander.', [GOOGLE, 'https://neutral.example/a']));
+    await p.locator('#fitWarn').waitFor();
+    assert.match(await p.locator('#fitWarn').innerText(), /Deze vraag past niet bij ContentScale \(SEO\/GEO\)/);
+    await p.selectOption('#business', 'other'); await p.fill('#businessText', 'Mediator voor conflicten op het werk'); await p.locator('#businessText').dispatchEvent('change');
+    assert.equal(await p.locator('#fitWarn').count(), 1, 'the fake keeps saying no for this question');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); srv.close(); }
 });
