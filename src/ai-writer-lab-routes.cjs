@@ -86,8 +86,8 @@ function registerAiWriterLab(app, deps = {}) {
     if (!b.question || !hosts.length) return res.json({ success: true, ...stats, competitors: [], rivals: 0, tool_heavy: false, questions: [] });
     const cls = await classify(b, hosts);
     if (!cls.ok) return res.json({ success: true, ...stats, competitors: null, rivals: 0, tool_heavy: false, questions: [] });
-    const share = lab.rivalShare(observations, cls.competitors);
-    res.json({ success: true, ...stats, competitors: cls.competitors, rivals: share.rivals, rival_hosts: share.rival_hosts, tool_heavy: share.tool_heavy, questions: share.tool_heavy ? cls.questions : [] });
+    const share = lab.rivalShare(observations, cls.competitors, { facts: b.facts });
+    res.json({ success: true, ...stats, competitors: cls.competitors, rivals: share.rivals, usable: share.usable, rival_hosts: share.rival_hosts, tool_heavy: share.tool_heavy, questions: share.tool_heavy ? cls.questions : [] });
   });
   // The answers → the points, and the prompt for an external AI.
   app.post('/api/owner/ai-writer/analyse', async (req, res) => {
@@ -107,9 +107,11 @@ function registerAiWriterLab(app, deps = {}) {
       const points = lab.withOwn(lab.pointsOf(proposed, observations, ranking, cls.ok ? { competitors: cls.competitors } : { officialOnly: true }), facts);
       // No point with a page you may use: an external AI can only answer NOT CONFIRMED ten times (owner 2026-12-26).
       const sourced = points.filter(p => p.links.length).length, no_sources = points.length > 0 && sourced === 0;
-      const share = cls.ok ? lab.rivalShare(observations, cls.competitors) : { rivals: 0, rival_hosts: [], sources: 0, tool_heavy: false };
+      // After the analysis the points decide: the question draws tools when fewer than half of them kept a source.
+      const share0 = cls.ok ? lab.rivalShare(observations, cls.competitors, { facts }) : { rivals: 0, rival_hosts: [], sources: 0, usable: 0, tool_heavy: false };
+      const share = Object.assign({}, share0, { tool_heavy: share0.rivals * 2 >= share0.sources && share0.rivals > 0 && points.filter(p => p.links.length).length * 2 < Math.max(1, points.length) });
       res.json({ success: true, report, checked: observations.length, ranking, points, sourced, no_sources, competitors: cls.ok ? cls.competitors : null,
-        one_site: lab.oneSite(points), rivals: share.rivals, rival_sources: share.sources, tool_heavy: share.tool_heavy, questions: share.tool_heavy ? cls.questions : [],
+        one_site: lab.oneSite(points), rivals: share.rivals, usable: share.usable, rival_sources: share.sources, tool_heavy: share.tool_heavy, questions: share.tool_heavy ? cls.questions : [],
         brand: cls.brand, better_question: cls.better_question, followups: cls.followups, own_facts: facts.length,
         prompt: no_sources ? '' : lab.writePrompt({ question, language, points, checked: observations.length, voice: voiceOf(req.body), facts, business }) });
     } catch (e) { fail(res, e); }
@@ -313,7 +315,7 @@ var srcTimer=null;function srcCheck(){clearTimeout(srcTimer);srcTimer=setTimeout
  if(!n||!b.question){$('srcNote').innerHTML='';$('qTool').innerHTML='';return}var own=$('facts').value.trim().length>=15;
  post('/sources',{question:b.question,language:b.language,business:b.business,businessText:b.businessText,answers:answers}).then(function(v){if(!v.success||!v.answers){$('srcNote').innerHTML='';return}
   $('qTool').innerHTML=toolWarn(v,'toolWarnQ');
-  $('srcNote').innerHTML=toolWarn(v,'toolWarn')+(v.official?'<p><small class="ok">'+v.official+' officiële bron'+(v.official>1?'nen':'')+' in de antwoorden</small> <small>('+esc(v.official_hosts.join(', '))+')</small></p>'
+  $('srcNote').innerHTML=(v.official?'<p><small class="ok">'+v.official+' officiële bron'+(v.official>1?'nen':'')+' in de antwoorden</small> <small>('+esc(v.official_hosts.join(', '))+')</small></p>'
    :own?'<p><small class="muted">Geen officiële bron in de antwoorden; je eigen feiten zijn de bron. Neutrale bronnen tellen mee als ze geen concurrent zijn.</small></p>'
    :'<p class="nof" id="srcWarn"><strong>Nog geen enkele officiële bron in '+v.answers+' antwoord'+(v.answers>1?'en':'')+'</strong> ('+v.sources+' bronnen, geen van Google, een overheid of een standaard). Dan mogen alleen neutrale bronnen die geen concurrent zijn, en vaak zijn dat er geen. Doe eerst dit, vóór je de andere systemen met de hand plakt: vul je eigen feiten in, of stel de vraag zonder merk- of toolnaam. Of ga door: na de analyse schrijf je de punten als eigen praktijk.</p>')})},600)}
 // A question that draws tools (owner 2026-12-27: "tools wil ik niet hebben"): half or more of the cited pages are competitors.
@@ -338,7 +340,7 @@ function showAnalysis(v){
   $('report').innerHTML='<strong>Antwoorden:</strong> '+v.report.map(function(r){return esc(r.label)+': '+(r.status==='OK'?'<span class="ok">ok</span> · '+r.words+' woorden · '+r.sources+' bronnen':r.status==='EMPTY'?'leeg':'<span class="bad">geen antwoord</span> '+esc(r.reason||''))}).join(' · ')+
    (v.ranking&&v.ranking.length?'<br><small>Rankt in Google (nooit een link, tenzij officieel): '+esc(v.ranking.slice(0,10).join(', '))+'</small>':'')+
    (v.competitors===undefined?'':v.competitors?(v.competitors.length?'<br><small>Concurrenten (nooit een link, nooit bij naam): '+esc(v.competitors.slice(0,12).join(', '))+'</small>':''):'<br><small class="bad">Concurrenten konden niet worden bepaald: alleen officiële bronnen en je eigen feiten mogen.</small>');
-  $('report').insertAdjacentHTML('beforeend',toolWarn(v,'toolWarnA')+(v.one_site?'<div class="nof" id="oneSite"><strong>'+v.one_site.points+' van de '+v.one_site.sourced+' punten rusten alleen op '+esc(v.one_site.host)+'.</strong> Eén site achter de meeste punten maakt de sectie zwak. Haal antwoorden op van meer AI-systemen, of vul je eigen feiten in.</div>':''));
+  $('report').insertAdjacentHTML('beforeend',(v.tool_heavy?toolWarn(v,'toolWarnA'):v.rivals?'<p class="muted" id="rivalInfo"><small>'+v.rivals+' van de '+v.rival_sources+' geciteerde pagina\\'s zijn van concurrenten en vallen weg. Dat is normaal bij dit onderwerp: je punten rusten op officiële en neutrale bronnen'+(v.own_facts?' en je eigen feiten':'')+'.</small></p>':'')+(v.one_site?'<div class="nof" id="oneSite"><strong>'+v.one_site.points+' van de '+v.one_site.sourced+' punten rusten alleen op '+esc(v.one_site.host)+'.</strong> Eén site achter de meeste punten maakt de sectie zwak. Haal antwoorden op van meer AI-systemen, of vul je eigen feiten in.</div>':''));
   $('brandNote').hidden=!v.brand;$('brandNote').innerHTML=v.brand?'<strong>Je vraag noemt "'+esc(v.brand)+'".</strong> Een merknaam in de vraag trekt de antwoorden naar dat merk en zijn concurrenten, en die naam mag niet op je pagina.'+(v.better_question?'<br>Voorstel: <em>'+esc(v.better_question)+'</em> <button type="button" class="ghost qUse" data-q="'+esc(v.better_question)+'">Gebruik deze vraag</button>':''):'';
   $('followups').hidden=!(v.followups&&v.followups.length);$('followups').innerHTML=(v.followups||[]).length?'<strong>Vervolgvragen</strong> <small class="muted">die zoekers hierna stellen. AI-systemen zoeken die mee; geef elk een eigen sectie (een eigen analyse per vraag).</small><br>'+v.followups.map(function(q){return '<button type="button" class="ghost qUse" data-q="'+esc(q)+'">'+esc(q)+'</button>'}).join(' '):'';
   $('points').querySelector('tbody').innerHTML=v.points.map(function(p){return '<tr><td>'+p.id+'</td><td>'+esc(p.point)+'<br><small>'+p.said.map(function(s){return esc(s.system)+': “'+esc(s.excerpt)+'”'}).join('<br>')+'</small></td><td><strong>'+p.count+'/'+v.checked+'</strong><br><small>'+esc(p.systems.join(', '))+'</small></td><td>'+(p.links.map(function(u){var k=(p.kinds||{})[u];if(k==='own')return '<span class="kind own">eigen feit</span>';return '<a href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">'+esc(u.replace(/^https?:\\/\\/(www\\.)?/,'').slice(0,60))+'</a>'+(k?' <span class="kind '+k+'">'+(k==='official'?'officieel':'neutraal')+'</span>':'')}).join('<br>')||'<span class="bad">geen bron</span>')+'</td></tr>'}).join('');

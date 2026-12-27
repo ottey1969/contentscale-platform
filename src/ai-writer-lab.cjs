@@ -120,12 +120,15 @@ function classifyOf(text, hosts) {
 }
 // Words that ask for a product instead of a way (owner 2026-12-27: "tools wil ik niet hebben").
 const TOOLISH = /\b(tools?|software|apps?|platform\w*|plugins?|beste|best|top ?\d+|vs\.?|versus|alternatie\w*|alternativ\w*|vergelijk\w*|compar\w*|track\w*|monitor\w*|herramientas?|mejor(es)?)\b/i;
-// How many cited pages belong to competitors: from half on, the question draws tools (owner 2026-12-27).
-function rivalShare(observations, competitors) {
+// How many cited pages belong to competitors. On SEO and GEO most pages are written by agencies and tools, so a high
+// share alone says nothing (live 2026-12-27: 12 of 19 pages from competitors, yet all 8 points had a Google page). The
+// question draws tools only when, without the competitors, fewer than two usable pages are left and there are no own facts.
+function rivalShare(observations, competitors, { facts = [] } = {}) {
   const rival = arr(competitors), urls = [...new Set(arr(observations).flatMap(o => arr(o.source_urls)))];
   const hits = urls.filter(u => { const h = hostOf(u); return h && !isOfficial(u) && rival.some(r => h === r || h.endsWith('.' + r)); });
   const hosts = [...new Set(hits.map(hostOf))];
-  return { sources: urls.length, rivals: hits.length, rival_hosts: hosts.slice(0, 8), tool_heavy: hits.length > 0 && hits.length * 2 >= urls.length };
+  const usable = urls.length - hits.length;
+  return { sources: urls.length, rivals: hits.length, usable, rival_hosts: hosts.slice(0, 8), tool_heavy: hits.length > 0 && hits.length * 2 >= urls.length && usable < 2 && !arr(facts).length };
 }
 // The cited hosts that are not official: the ones the classification decides on.
 const citedHosts = observations => [...new Set(arr(observations).flatMap(o => arr(o.source_urls)).filter(u => !isOfficial(u)).map(hostOf).filter(Boolean))].slice(0, 40);

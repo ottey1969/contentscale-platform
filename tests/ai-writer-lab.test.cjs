@@ -676,7 +676,9 @@ test('the check: an item on an own fact is kept without a link; a passage that i
 
 test('tool questions: half the cited pages of competitors; no tool words in a better question', () => {
   const obs = [{ source_urls: [GOOGLE, BLOG] }, { source_urls: [RANKER, 'https://www.seo-blog.example/x'] }];
-  assert.deepEqual(L.rivalShare(obs, ['seo-blog.example']), { sources: 4, rivals: 2, rival_hosts: ['seo-blog.example'], tool_heavy: true });
+  assert.deepEqual(L.rivalShare(obs, ['seo-blog.example']), { sources: 4, rivals: 2, usable: 2, rival_hosts: ['seo-blog.example'], tool_heavy: false }, 'two usable pages left: no tool question');
+  assert.equal(L.rivalShare([{ source_urls: [BLOG, 'https://www.seo-blog.example/x', GOOGLE] }], ['seo-blog.example']).tool_heavy, true, 'one usable page left');
+  assert.equal(L.rivalShare([{ source_urls: [BLOG, 'https://www.seo-blog.example/x', GOOGLE] }], ['seo-blog.example'], { facts: ['an own fact of ours'] }).tool_heavy, false, 'own facts are a source');
   assert.equal(L.rivalShare(obs, []).tool_heavy, false);
   assert.equal(L.rivalShare([{ source_urls: [GOOGLE] }], ['developers.google.com']).rivals, 0, 'official is never a competitor');
   for (const q of ['welke tool is het beste?', 'beste software voor SEO?', 'Ahrefs vs Semrush?', 'cómo hago tracking de mis citas?', 'welk alternatief voor X?', '¿cuál es la mejor herramienta?']) assert.ok(L.TOOLISH.test(q), q);
