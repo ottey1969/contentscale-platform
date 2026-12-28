@@ -248,8 +248,10 @@ function build(brief, options = {}) {
   const rows = arr(b.click_review?.rows).filter(r => !r.own);
   const lead = rows.find(r => Number(r.rank) === 1);
   const common = arr(b.click_review?.patterns).filter(p => arr(p.ranks).length >= 3).map(p => p.key + ' (' + p.ranks.length + '/' + rows.length + ')').slice(0, 3);
+  // Dutch: "Hoe kies u" → "Hoe kiest u" (owner 2026-12-29).
+  const fv = t => lang === 'nl' ? require('./prewrite-language.cjs').formalVerbs(t) : t;
   const meta = {
-    title: PLAIN.plainTitle(clean(m.seo_title), lang), description: clean(m.meta_description), h1: clean(m.h1 || b.recommended_title_h1), slug: clean(m.url_slug),
+    title: fv(PLAIN.plainTitle(clean(m.seo_title), lang)), description: fv(clean(m.meta_description)), h1: fv(clean(m.h1 || b.recommended_title_h1)), slug: clean(m.url_slug),
     leader: lead ? { title: clean(lead.html?.title || lead.title), url: lead.url || '', research: true } : null,
     common
   };
@@ -261,7 +263,7 @@ function build(brief, options = {}) {
     kind: b.answer_basis.kind === 'synthesis' ? 'original' : 'potential', sources: refs(b.answer_basis.sources, competitorUrl)
   } : null;
   // One thing said once (owner 2026-12-29): a sentence that repeats an earlier one goes, with the same test as elsewhere.
-  const answerText = opening ? PLAIN.dropRepeats(plain(opening), (x, y) => overlap(x, y) >= 0.6 || overlap(y, x) >= 0.6) : '';
+  const answerText = opening ? fv(PLAIN.dropRepeats(plain(opening), (x, y) => overlap(x, y) >= 0.6 || overlap(y, x) >= 0.6)) : '';
   const answer = opening ? { text: answerText, basis, check: !basis && !!b.opening_review_needed } : null;
 
   // 4. TL;DR: four to six distinct takeaways that do not repeat the opening.
@@ -273,7 +275,7 @@ function build(brief, options = {}) {
   const sectionBasis = new Map(arr(b.section_basis).map(x => [clean(x.h2), x]));
   const entityNames = ['primary', 'secondary', 'supporting'].flatMap(k => arr(b.entity_strategy?.[k]).map(textOf)).map(clean).filter(Boolean);
   const sections = outline.map(x => {
-    const h2 = clean(x?.h2), sb = sectionBasis.get(h2);
+    const h2 = fv(clean(x?.h2)), sb = sectionBasis.get(clean(x?.h2));
     const cover = arr(x?.cover).map(c => plain(textOf(c))).filter(Boolean).slice(0, 6);
     const all = [h2, x?.purpose, ...cover].join(' ').toLowerCase();
     return {
@@ -406,7 +408,7 @@ function build(brief, options = {}) {
     || (lr ? (lr.ok === false ? !lab.isOfficialLink(url) : hostIn(url, labRival)) : false);
   const ai = aiSystems(b.ai_answer_merge, AI_T[lang], plain, { competitorUrl: isRival, keyword: clean(b.keyword), lang, listSection: b.list_section, market: clean(b.search_scope?.country), technical: options.technical !== false,
     saved: id => require('./prewrite-ai-merge.cjs').cited(savedObs.find(o => o.engine === id)) });
-  if (ai) for (const p of ai.points) { const sec = sections.find(x => x.h2 === p.place); if (sec) sec.ai.push(p.point + ' (' + p.count + '/' + ai.checked + ')'); }
+  if (ai) for (const p of ai.points) { const sec = sections.find(x => x.h2 === p.place || x.h2 === fv(p.place)); if (sec) sec.ai.push(p.point + ' (' + p.count + '/' + ai.checked + ')'); }
 
   // What each AI system needs to cite this page (ai_systems_analysis.citation_needs), once per need with the systems that
   // need it (owner 2026-12-18; Free Growth put these "AI citation gaps first").
@@ -433,7 +435,8 @@ function build(brief, options = {}) {
   // inspections…" and its own check then said "give the answer itself"). When it does not, it becomes the first sentence of
   // the direct answer, within 155 characters at a word boundary. The check reads the description that is shown.
   if (answer && meta.description) { const sn = READY.snippet({ seo_title: meta.title, meta_description: meta.description }, answer.text, clean(b.keyword));
-    if (sn && !sn.answers) { const d = answerDescription(answer.text); if (d) meta.description = d; } }
+    // A teaser ("Leer hoe…", "Ontdek…", "Discover…") names the topic, even with the answer's words in it (live 2026-12-29).
+    if (sn && (!sn.answers || TEASER.test(meta.description))) { const d = answerDescription(answer.text); if (d) meta.description = d; } }
   const ready = readiness({ ...b, meta_package: { ...(b.meta_package || {}), seo_title: meta.title, meta_description: meta.description } }, READY_T[lang], answer ? answer.text : '');
   // Hollow words in the H2s, the SEO title, the meta description or the H1 (owner 2026-12-18: "Immerse Yourself in Mindelo's
   // Music Scene"; "Master content at scale with our comprehensive blueprint").
@@ -521,9 +524,9 @@ const RECIPE_T = {
 // The checked list section (owner 2026-12-19: "ik wil het goed hebben in het systeem"): written from the cited pages and
 // checked sentence by sentence by code (prewrite-list-section.cjs). Shown only when something passed.
 const LIST_READY_T = {
-  en: { title: 'Ready to paste: list section', note: 'Every sentence was checked against the page it links to (# pages read): § kept, % left out.', copy: 'Copy section', copied: 'Copied' },
-  nl: { title: 'Klaar om te plakken: lijstsectie', note: 'Elke zin is gecontroleerd op de pagina waarnaar hij linkt (# pagina\'s gelezen): § behouden, % weggelaten.', copy: 'Kopieer sectie', copied: 'Gekopieerd' },
-  es: { title: 'Lista para pegar: sección de lista', note: 'Cada frase se comprobó en la página que enlaza (# páginas leídas): § conservadas, % omitidas.', copy: 'Copiar sección', copied: 'Copiado' }
+  en: { one: '§ of # points rest on one site only (%). Add a second source for them, or your own experience.', title: 'Ready to paste: list section', note: 'Every sentence was checked against the page it links to (# pages read): § kept, % left out.', copy: 'Copy section', copied: 'Copied' },
+  nl: { one: '§ van de # punten rusten op één site (%). Voeg er een tweede bron of je eigen ervaring aan toe.', title: 'Klaar om te plakken: lijstsectie', note: 'Elke zin is gecontroleerd op de pagina waarnaar hij linkt (# pagina\'s gelezen): § behouden, % weggelaten.', copy: 'Kopieer sectie', copied: 'Gekopieerd' },
+  es: { one: '§ de # puntos se apoyan en un solo sitio (%). Añada una segunda fuente o su propia experiencia.', title: 'Lista para pegar: sección de lista', note: 'Cada frase se comprobó en la página que enlaza (# páginas leídas): § conservadas, % omitidas.', copy: 'Copiar sección', copied: 'Copiado' }
 };
 const PLAIN_REASON = {
   unconfirmed: ['de bronpagina’s bevestigen dit nog niet letterlijk; schrijf het zelf of laat het weg', 'the source pages do not confirm this word for word yet; write it yourself or leave it out', 'las páginas fuente aún no lo confirman literalmente; escríbalo usted mismo u omítalo'],
@@ -534,8 +537,13 @@ const PLAIN_REASON = {
 function readyFor(section, lang) {
   if (!section || !Array.isArray(section.items) || !section.items.length) return null;
   const r = LIST_READY_T[lang] || LIST_READY_T.en, c = section.checked || {};
-  return { title: r.title, copy: r.copy, copied: r.copied, markdown: require('./prewrite-list-section.cjs').markdown(section, lang),
-    note: r.note.replace('#', Number(c.pages) || 0).replace('§', Number(c.kept) || 0).replace('%', Number(c.dropped) || 0) };
+  // One site behind most points is a weak section (owner 2026-12-29: grenswijs.be under 4 of 5 points), as in the AI writer lab.
+  const hostsOf = item => [...new Set([...arr(item && item.sources).map(x => x && x.url), ...arr(item && item.sentences).map(x => x && x.source_url)].filter(Boolean).map(u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } }).filter(Boolean))];
+  const only = {}; for (const h of section.items.map(hostsOf)) if (h.length === 1) only[h[0]] = (only[h[0]] || 0) + 1;
+  const [host, n] = Object.entries(only).sort((x, y) => y[1] - x[1])[0] || [];
+  const one = host && section.items.length >= 3 && n * 2 > section.items.length ? r.one.replace('§', n).replace('#', section.items.length).replace('%', host) : '';
+  return { title: r.title, copy: r.copy, copied: r.copied, markdown: require('./prewrite-list-section.cjs').markdown(section, lang), one,
+    note: r.note.replace('#', Number(c.pages) || 0).replace('§', Number(c.kept) || 0).replace('%', Number(c.dropped) || 0) + (one ? ' ' + one : '') };
 }
 // Owner 2026-12-20 evening (after "zonder ai prompt" that morning): "ik moet voor externe ai hier een prompt hebben om de
 // ai verschillen te schrijven onder het mom schrijf het zelf". The prompt carries every point with how many systems show
@@ -709,6 +717,7 @@ function aiSystems(m, a, plain, links = {}) {
 }
 
 // Four checks, each with a status the code decides: ok, fix, or check on publication (nothing to read yet).
+const TEASER = /^\s*(?:leer|ontdek|lees|bekijk|kom te weten|discover|learn|find out|explore|read|see how|descubr\w*|aprend\w*|conoce|lee)\b/i;
 function answerDescription(text) {
   const first = (String(text || '').match(/^[^.!?]+[.!?]/) || [String(text || '')])[0].trim();
   if (first.length >= 50 && first.length <= 155) return first;

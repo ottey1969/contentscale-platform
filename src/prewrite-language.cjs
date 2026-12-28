@@ -162,4 +162,16 @@ const OFFICIAL_WORDS = { en: 'official source research guide statistics', es: 'f
   de: 'offizielle Quelle Leitfaden Statistik', fr: 'source officielle guide statistiques', pt: 'fonte oficial guia estatísticas', it: 'fonte ufficiale guida statistiche' };
 function officialSearchWords(language) { return OFFICIAL_WORDS[codeOf(language)] || OFFICIAL_WORDS.en; }
 
-module.exports = { officialSearchWords, languageName, codeOf, looksEnglish, englishLeftovers, informalLeftovers, addressRule, repairLanguage, contract };
+// Dutch formal questions put the verb before "u" and give it a -t (owner 2026-12-29: the brief proposed "Hoe kies u voor
+// verzoening in een conflict?"). Only at the start of a sentence or after a question word, so "zodat u kiest" is untouched.
+const U_IRREGULAR = { kan: 'kunt', wil: 'wilt', ben: 'bent', heb: 'hebt', zal: 'zult', mag: 'mag', hoef: 'hoeft' };
+function formalVerbs(text) {
+  return String(text || '').replace(/(^|[.?!]\s+|\b(?:[Hh]oe|[Ww]at|[Ww]anneer|[Ww]aarom|[Ww]aar|[Ww]elke?|[Hh]oeveel|[Ww]aarmee|[Ww]aarvoor)\s+)([A-Za-zÀ-ÿ]+)(\s+u\b)/g, (m, pre, verb, rest) => {
+    const low = verb.toLowerCase(), cap = verb[0] !== low[0];
+    if (/^(?:hoe|wat|wanneer|waarom|waar|welke?|hoeveel|u|uw|de|het|een|en|of|dat|die|dit|deze)$/.test(low)) return m;
+    let out = U_IRREGULAR[low] || (/[td]t$|t$/.test(low) ? low : /d$/.test(low) ? low + 't' : low + 't');
+    if (/^(?:ga|sta|doe|zie|sla|sta)$/.test(low)) out = low + 't';
+    return pre + (cap ? out[0].toUpperCase() + out.slice(1) : out) + rest;
+  });
+}
+module.exports = { formalVerbs, officialSearchWords, languageName, codeOf, looksEnglish, englishLeftovers, informalLeftovers, addressRule, repairLanguage, contract };
