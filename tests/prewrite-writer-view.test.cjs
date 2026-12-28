@@ -280,7 +280,9 @@ test('"use a list of N items" takes the usual list size of the answers, not the 
 
 test('hollow marketing words in the meta description are a fix too (owner 2026-12-18, "content at scale")', () => {
   const b = JSON.parse(JSON.stringify(BRIEF));
-  b.meta_package.meta_description = 'Master content at scale with our comprehensive blueprint. Learn strategies, workflows, and governance.';
+  // A description that answers stays (2026-12-29: one that only names the topic becomes the direct answer), so its hollow
+  // words are still marked.
+  b.meta_package.meta_description = 'Comprehensive plan: the historic center, the markets, Laginha Beach and live morna music in Mindelo.';
   const row = view.build(b, { language: 'en' }).ready.find(x => x.check === 'Plain language');
   assert.equal(row.status, 'fix');
   assert.match(row.text, /comprehensive/);

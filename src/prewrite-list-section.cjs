@@ -38,6 +38,17 @@ const VIDEO = /^https?:\/\/(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be|vimeo\.com
 // Live brief 2026-12-20 ("AI Overview optimalisatie", 1 item where 8 were asked): every point listed the same top links,
 // so two links per point gave the same 5 pages. Now in rounds: each point first gets its own first page not read yet,
 // then its second, so the pages spread over the points, up to MAX_PAGES.
+// Owner 2026-12-29 (roof inspection in New Jersey): every site the AI systems cited was a roofer, so no point had a page
+// it may link to and the list section stayed empty. A point without links gets the official pages the brief found in
+// its own search (Google Search Central, governments, standards), never a competitor, forum or document. The check stays
+// the same: a sentence is kept only when it is on the page it links to.
+function withOfficial(points, candidates, allowed, max = 3) {
+  const urls = [...new Set((Array.isArray(candidates) ? candidates : []).map(c => c && (c.exact_url || c.url)).filter(u => typeof u === 'string' && /^https?:\/\//i.test(u) && allowed(u)))].slice(0, max);
+  if (!urls.length) return points;
+  const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+  return (Array.isArray(points) ? points : []).map(p => p && (!Array.isArray(p.links) || !p.links.length)
+    ? { ...p, links: urls.map(url => ({ url, host: host(url), by: ['official search'], official: true })) } : p);
+}
 function pagesToRead(points, exclude=[]) {
   const lists = (Array.isArray(points) ? points : []).map(p => (Array.isArray(p?.links) ? p.links : [])
     .map(l => l && l.url).filter(u => u && /^https?:\/\//i.test(u) && !VIDEO.test(u)));
@@ -563,4 +574,4 @@ async function retryMissing(reviewed, options, judge, generate) {
   }
 }
 
-module.exports = { mergeFeedback, extendPages, passageIndex,validCopy,rankingClaim,words,draftSchema, reviewSchema, retryMissing, grounded, review, scopeRule, MAX_PAGES, pagesToRead, prompt, verify, markdown, copies, supported };
+module.exports = { withOfficial, mergeFeedback, extendPages, passageIndex,validCopy,rankingClaim,words,draftSchema, reviewSchema, retryMissing, grounded, review, scopeRule, MAX_PAGES, pagesToRead, prompt, verify, markdown, copies, supported };

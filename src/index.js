@@ -64073,9 +64073,14 @@ ${sourceText}`;
         }catch(_lre){brief.link_rivals={ok:false,competitors:[],checked:0};}
       }
       let _lsStage='points';
+      const arr0=v=>Array.isArray(v)?v:[];
       try{
         const _lsMod=require('./prewrite-list-section.cjs');
-        const _lsPoints=(require('./prewrite-writer-view.cjs').build(brief,{language}).ai||{}).points||[];
+        const _lsLab=require('./ai-writer-lab.cjs');
+        const _lsPoints=_lsMod.withOfficial((require('./prewrite-writer-view.cjs').build(brief,{language}).ai||{}).points||[],
+          (typeof _pwbExternalCandidates!=='undefined'?_pwbExternalCandidates:[]).filter(x=>x&&x.source_type==='official_search'),
+          u=>_lsLab.isOfficialLink(u)&&!_lsLab.isForum(u)&&!_lsLab.isDocument(u));
+        brief.list_official_fallback=_lsPoints.filter(p=>p&&arr0(p.links).some(l=>l&&l.official)).length;
         snapshotPoints=_lsPoints;
         const _lsUrls=_lsMod.pagesToRead(_lsPoints);
         const skipList=_lsUrls.length && geminiKey && _pwbSkipForBudget('list_section');
