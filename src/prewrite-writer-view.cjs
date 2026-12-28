@@ -396,8 +396,8 @@ function build(brief, options = {}) {
   const rivalBrands = new Set(arr(b.competitor_table).flatMap(c => [c?.domain ? 'https://' + c.domain : '', c?.exact_url]).map(brandOf).filter(x => x && x.length >= 4));
   // Owner 2026-12-29 (free Pre-Write end to end: primesolutionmedia.com and pushrank.io in the ready list section): who
   // sells what this site sells is a competitor whether it ranks or not. The brief holds one classification of the cited
-  // sites (link_rivals, as in the AI writer lab); forums, social posts and documents are never a source either. When the
-  // classification failed for a brief with a website, only official sites are linked.
+  // sites (link_rivals, as in the AI writer lab, with or without a website); forums, social posts and documents are never a
+  // source either. When the classification failed, only official sites are linked.
   const lab = require('./ai-writer-lab.cjs');
   const lr = b.link_rivals && typeof b.link_rivals === 'object' ? b.link_rivals : null;
   const labRival = new Set(arr(lr && lr.competitors).map(h => String(h).toLowerCase().replace(/^www\./, '')));

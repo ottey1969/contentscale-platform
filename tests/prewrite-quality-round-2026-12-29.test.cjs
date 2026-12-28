@@ -19,7 +19,7 @@ function brief(extra = {}) {
 const hosts = b => view.build(b, { language: 'en' }).ai.points[0].links.map(l => l.host);
 
 test('links: competitors per business from the brief, forums and documents never, strict when the classification failed', () => {
-  assert.deepEqual(hosts(brief()), ['developers.google.com', 'pushrank.io', 'neutral.example'], 'no classification (no website): only forums and documents out');
+  assert.deepEqual(hosts(brief()), ['developers.google.com', 'pushrank.io', 'neutral.example'], 'a brief without a classification (saved before 2026-12-29): only forums and documents out');
   assert.deepEqual(hosts(brief({ link_rivals: { ok: true, competitors: ['pushrank.io'] } })), ['developers.google.com', 'neutral.example'], 'pushrank.io sells what ContentScale sells');
   assert.deepEqual(hosts(brief({ link_rivals: { ok: false, competitors: [] } })), ['developers.google.com'], 'classification failed: only official sites');
 });
@@ -90,4 +90,12 @@ test('the brief classifies its cited sites once, with the website as the busines
   assert.ok(at > 0 && at < src.indexOf("let _lsStage='points';"), 'before the list section is written');
   assert.match(src, /brief\.link_rivals=\{ok:_lrOut\.ok,competitors:_lrOut\.competitors,checked:_lrHosts\.length\}/);
   assert.match(src, /else brief\.link_rivals=\{ok:false,competitors:\[\],checked:_lrHosts\.length\}/, 'a failed call is strict, not open');
+});
+
+// Owner 2026-12-29: "wil ik een site starten moet dat goed kunnen schrijven zonder een website te geven".
+test('without a website the brief still classifies, as a new site on the topic', () => {
+  const src = require('fs').readFileSync(require.resolve('../src/index.js'), 'utf8');
+  assert.match(src, /if\(geminiKey&&!_pwbSkipForBudget\('link_rivals'\)\)\{/, 'no website needed');
+  assert.match(src, /:_lr\.NEW_SITE_BUSINESS;/);
+  assert.match(require('../src/ai-writer-lab.cjs').NEW_SITE_BUSINESS, /Every site that sells a product or service on this topic competes with it \(practitioners, agencies, coaches, training companies/);
 });
