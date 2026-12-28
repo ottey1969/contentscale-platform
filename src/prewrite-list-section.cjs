@@ -58,8 +58,16 @@ function withOfficial(points, candidates, allowed, max = 5, country = '') {
     .filter(u => !HELP.test(hostOf(u)) || help++ < 1).slice(0, max);
   if (!urls.length) return points;
   const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
-  return (Array.isArray(points) ? points : []).map(p => p && (!Array.isArray(p.links) || !p.links.length)
-    ? { ...p, links: urls.map(url => ({ url, host: host(url), by: ['official search'], official: true })) } : p);
+  const add = list => list.map(url => ({ url, host: host(url), by: ['official search'], official: true }));
+  // A point whose pages are all outside the search country (live 2026-12-29: four Dutch points on smallbiztrends.com) also
+  // gets the official pages of that country, after its own; never pages of yet another country.
+  const home = country ? urls.filter(u => fit(u) === 0) : [];
+  return (Array.isArray(points) ? points : []).map(p => {
+    if (!p) return p;
+    if (!Array.isArray(p.links) || !p.links.length) return { ...p, links: add(urls) };
+    if (home.length && !p.links.some(l => l && fit(l.url) === 0)) return { ...p, links: [...p.links, ...add(home.filter(u => !p.links.some(l => l && l.url === u)))] };
+    return p;
+  });
 }
 function pagesToRead(points, exclude=[]) {
   const lists = (Array.isArray(points) ? points : []).map(p => (Array.isArray(p?.links) ? p.links : [])
