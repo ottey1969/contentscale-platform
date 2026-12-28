@@ -64183,12 +64183,34 @@ ${sourceText}`;
     if(publicBrief && !publicBrief.growthContext && brief.ai_quality_check?.ready_for_generation){
       brief.editorial_status='review_needed';
       const editorialIssues=[];
-      let reason='internal', failure;
+      let reason='internal', failure, _edPagesCount;
       try{
         const candidate=structuredClone(brief);
         if(typeof clickReview!=='undefined' && clickReview)candidate.click_review=clickReview.report(_schemaTarget?.url,candidate);
         const editor=require('./prewrite-editorial.cjs');
-        reason=await editor.finish(candidate,language,[...editorialPages,..._pwbOwnPages],async(label,prompt,responseSchema)=>{
+        // Owner 2026-12-29 ("wat is dit als je zegt dat het werkt"): with competitors left out, a brief without a website read
+        // two list pages, and the second check called every proposed sentence "onvoldoende bewijs". The editor gets up to four
+        // more readable pages that are no competitor, forum or document: official search results first, then the neutral
+        // pages the AI systems cited, the search country first.
+        let _edPages=editorialPages;
+        if(_edPages.length<4){
+          try{
+            const _edLab=require('./ai-writer-lab.cjs'),_edFit=require('./prewrite-writer-view.cjs').marketFit;
+            const _edRivals=new Set((brief.link_rivals&&brief.link_rivals.competitors)||[]),_edOk=!!(brief.link_rivals&&brief.link_rivals.ok);
+            const _edHost=u=>{try{return new URL(u).hostname.toLowerCase().replace(/^www\./,'')}catch{return ''}};
+            const _edRival=u=>{const h=_edHost(u);return [..._edRivals].some(r=>h===r||h.endsWith('.'+r));};
+            const _edHave=new Set([..._edPages,..._pwbOwnPages].map(p=>p&&p.url));
+            const _edOfficial=(typeof _pwbExternalCandidates!=='undefined'?_pwbExternalCandidates:[]).filter(x=>x&&x.source_type==='official_search').map(x=>x.exact_url);
+            const _edCited=(_pwbAiResearch?.observations||[]).flatMap(o=>o&&o.source_urls||[]);
+            const _edList=[...new Set([..._edOfficial,..._edCited])].filter(u=>typeof u==='string'&&/^https:\/\//i.test(u)&&!_edHave.has(u)
+              &&!_edLab.isForum(u)&&!_edLab.isDocument(u)&&(_edLab.isOfficialLink(u)||(_edOk&&!_edRival(u))))
+              .map((u,i)=>[u,i]).sort((a,b)=>Number(_edLab.isOfficialLink(b[0]))-Number(_edLab.isOfficialLink(a[0]))||_edFit(a[0],brief.search_scope?.country)-_edFit(b[0],brief.search_scope?.country)||a[1]-b[1]).map(x=>x[0]).slice(0,6);
+            const _edRead=(await Promise.all(_edList.map(async u=>{try{const sc=await readResearchPage(u,8000);return {url:u,text:String(sc&&sc.text||'')}}catch(_e){return null}}))).filter(p=>p&&p.text.trim().length>=200).slice(0,4);
+            _edPages=[..._edPages,..._edRead];
+          }catch(_ede){}
+        }
+        _edPagesCount=_edPages.length+_pwbOwnPages.length;
+        reason=await editor.finish(candidate,language,[..._edPages,..._pwbOwnPages],async(label,prompt,responseSchema)=>{
           const phase=label==='quality_editor'?'editor':label==='quality_editor_recheck'?'recheck':'check';
           if(!geminiKey){failure='configuration';return null;}
           if(_pwbSkipForBudget(label)){failure=phase+'_budget';return null;}
@@ -64224,7 +64246,7 @@ ${sourceText}`;
         }else brief.editorial_status=candidate.editorial_status;
       }catch{console.warn('[prewrite-brief] final editorial check unavailable');}
       Object.assign(brief.generation_usage,_pwbUsageSnapshot(),{
-        editorial_issues:editorialIssues,
+        editorial_issues:editorialIssues,editorial_pages:_edPagesCount,
         editorial_reason:brief.editorial_status==='review_needed' ? failure||reason||'internal' : null
       });
     }

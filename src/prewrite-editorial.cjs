@@ -221,6 +221,11 @@ function diagnosis(b){
       Object.hasOwn(reasons,x.reason) && Number.isSafeInteger(x.number) && x.number>=0 &&
       [1,2].includes(x.attempt)).map(x=>kinds[x.kind]+(x.number?' '+x.number:'')+
         (x.attempt===2?' (hercontrole)':'')+' – '+reasons[x.reason]);
+    // Every text part "onvoldoende bewijs": say the cause in one line, not forty (owner 2026-12-29).
+    const all=array(usage.editorial_issues);
+    if(usage.editorial_reason==='rejected' && all.length>=5 && all.every(x=>x && x.reason==='unsupported'))
+      return messages.rejected+' Alle '+all.length+' tekstdelen hadden onvoldoende bewijs'+(Number.isSafeInteger(usage.editorial_pages)?' in de '+usage.editorial_pages+' gelezen bronpagina\'s':'')+
+        ': te weinig leesbare bronnen die geen concurrent zijn. De tekst van de brief is niet aangepast.';
     return [messages[usage.editorial_reason],...details].join(' · ');
   }
   // Earlier reports only recorded calls and explicit skips. A completed call says nothing about approval.
