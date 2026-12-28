@@ -1,6 +1,6 @@
 'use strict';
 // Page tracker (owner only, first version): /owner/pages and /api/owner/pages. Paste a link: the server finds the
-// questions of that page, reads its Google position up to 100 every other day (Serper.dev) and shows a chart per page.
+// questions of that page, reads its Google position up to 30 every other day (Serper.dev) and shows a chart per page.
 // Owner 2026-12-07: "a link in, and you see where it is"; Serper.dev only, no DataForSEO yet.
 const E=require('./engine.cjs');
 const R=require('../growth-tests/rules.cjs');
@@ -20,7 +20,7 @@ async function ensure(pool){
    checked_at TIMESTAMPTZ NOT NULL,day DATE NOT NULL,status TEXT NOT NULL,position INT,site_position INT,site_url TEXT,error TEXT,UNIQUE(question_id,day))`,
   'CREATE TABLE IF NOT EXISTS page_tracker_settings(key TEXT PRIMARY KEY,value JSONB NOT NULL)',
   'ALTER TABLE page_tracker_pages ADD COLUMN IF NOT EXISTS gsc_export JSONB',
-  // How many organic results Google returned for the check: "not in the top 100" is only said when 100 were read.
+  // How many organic results Google returned for the check: "not in the top 30" is only said when 30 were read.
   'ALTER TABLE page_tracker_results ADD COLUMN IF NOT EXISTS results INT',
   // Share link (owner 2026-12-07): a read-only view of one page for others; the owner can stop it.
   'ALTER TABLE page_tracker_pages ADD COLUMN IF NOT EXISTS share_token TEXT UNIQUE',
@@ -38,13 +38,13 @@ function readExport(b64,name){
 const EXPORT_LABEL='Search Console export (matched by the page’s words)',EXACT_LABEL='Search Console export of this page';
 const esc=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 // The notable-changes e-mail (owner 2026-12-26: "een tabel werkt overzichtelijk"): one table, drops first.
-// Columns: page, search, country, before, now, change. Not in the top 100 is said in words, never as a number.
+// Columns: page, search, country, before, now, change. Not in the top 30 is said in words, never as a number.
 function changesMail(changes,appUrl,at){
  const worse=c=>(c.to==null?101:c.to)>(c.from==null?101:c.from);
  const rows=changes.slice().sort((a,b)=>(worse(b)-worse(a))||String(a.url).localeCompare(String(b.url)));
  const down=rows.filter(worse).length,up=rows.length-down;
- // Not found: "Not in top 100" only when Google returned 100 results; otherwise the honest depth that was read.
- const pos=(x,n)=>x!=null?'#'+x:(n!=null&&n<100?'Not in first '+n:'Not in top 100');
+ // Not found: "Not in top 30" only when Google returned 30 results; otherwise the honest depth that was read.
+ const pos=(x,n)=>x!=null?'#'+x:(n!=null&&n<E.LIMITS.DEPTH?'Not in first '+n:'Not in top '+E.LIMITS.DEPTH);
  const th='style="text-align:left;padding:8px 10px;border-bottom:2px solid #d4d4d8;font-size:13px;color:#3f3f46"';
  const td='style="padding:8px 10px;border-bottom:1px solid #e4e4e7;font-size:14px;color:#18181b;vertical-align:top"';
  const short=u=>String(u).replace(/^https?:\/\//,'');
@@ -53,7 +53,7 @@ function changesMail(changes,appUrl,at){
  const date=new Date(at).toISOString().slice(0,10),link=appUrl+'/owner/pages';
  const html='<div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;max-width:760px">'
   +'<h2 style="font-size:18px;margin:0 0 6px;color:#18181b">Google positions: '+rows.length+' notable change'+(rows.length===1?'':'s')+'</h2>'
-  +'<p style="margin:0 0 14px;font-size:14px;color:#52525b">Measured on '+esc(date)+'. '+up+' up, '+down+' down. A position is the organic Google result for the country and language of the page; Google is read to position 100 when it returns that many. Notable means 10 places or more, or into or out of the top 10.</p>'
+  +'<p style="margin:0 0 14px;font-size:14px;color:#52525b">Measured on '+esc(date)+'. '+up+' up, '+down+' down. A position is the organic Google result for the country and language of the page; Google is read to position '+E.LIMITS.DEPTH+' when it returns that many. Notable means 10 places or more, or into or out of the top 10.</p>'
   +'<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%"><thead><tr><th '+th+'>Page</th><th '+th+'>Search</th><th '+th+'>Country</th><th '+th+'>Before</th><th '+th+'>Now</th><th '+th+'>Change</th></tr></thead><tbody>'+body+'</tbody></table>'
   +'<p style="margin:16px 0 0;font-size:14px"><a href="'+esc(link)+'" style="color:#4338ca">Open the page tracker</a></p></div>';
  const text=rows.map(c=>short(c.url)+' | '+c.query+' | '+String(c.country||'').toUpperCase()+' | '+pos(c.from,c.from_results)+' → '+pos(c.to,c.to_results)+' | '+c.what).join('\n')+'\n\n'+link;
@@ -111,14 +111,14 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
 .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}.pill{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;background:#334155}
 .up{color:#34d399}.down{color:#f87171}
 .tabs{display:flex;flex-wrap:wrap;gap:6px;margin:18px 0 4px;border-bottom:1px solid #334155}.tab{background:#1e293b;color:#cbd5e1;border:1px solid #334155;border-bottom:0;border-radius:10px 10px 0 0;margin:0}.tab.on{background:#4338ca;color:#fff}
-</style></head><body><main><h1>Page tracker</h1><p class="muted">Paste a link: the server finds the searches of that page and reads its Google position (top 100) every other day. A position is Google's organic result for the country and language at that moment, not the Search Console average.</p>
+</style></head><body><main><h1>Page tracker</h1><p class="muted">Paste a link: the server finds the searches of that page and reads its Google position (top 30) every other day. A position is Google's organic result for the country and language at that moment, not the Search Console average.</p>
 <div id="app" class="muted">Loading…</div></main><script src="/owner/pages.js"></script></body></html>`;
  app.get('/owner/pages',(req,res)=>{headers(res);if(!ownerSessionValid(req,adminKey))return res.redirect('/owner');res.type('html').send(PAGE)});
  app.get('/owner/pages.js',(req,res)=>{headers(res);if(!ownerSessionValid(req,adminKey))return res.status(404).end();res.type('js').send(groupPages.toString()+'\n('+client.toString()+')()')});
  // Read-only view of one page for anyone with the link: positions, questions, chart. No budget, e-mail addresses,
  // Search Console property or controls; noindex.
  const SHARE=PAGE.replace('<title>ContentScale — Page tracker</title>','<title>Google positions — ContentScale</title>').replace('/owner/pages.js','/page-share.js').replace('<h1>Page tracker</h1>','<h1>Google positions</h1>')
-  .replace(/<p class="muted">Paste a link:[^<]*<\/p>/,'<p class="muted">Google positions of one page (top 100), measured every other day for the country and language below. A position is Google’s organic result at that moment, not the Search Console average.</p>');
+  .replace(/<p class="muted">Paste a link:[^<]*<\/p>/,'<p class="muted">Google positions of one page (top 30), measured every other day for the country and language below. A position is Google’s organic result at that moment, not the Search Console average.</p>');
  const okToken=t=>/^[A-Za-z0-9_-]{20,40}$/.test(String(t||''));
  app.get('/share/page/:token',(req,res)=>{headers(res);res.type('html').send(SHARE)});
  app.get('/page-share.js',(req,res)=>{headers(res);res.type('js').send(groupPages.toString()+'\n('+client.toString()+')("share")')});
@@ -198,7 +198,7 @@ label{display:block;margin:8px 0}button{background:#4338ca;color:#fff;border:0;p
   const have=(await pool.query('SELECT query FROM page_tracker_questions WHERE page_id=$1 AND active',[p.id])).rows.map(x=>x.query);
   const added=[];
   for(const q of m.rows){if(have.length+added.length>=E.LIMITS.QUESTIONS)break;if([...have,...added].some(h=>E.similar(h,q.query)))continue;
-   await pool.query('INSERT INTO page_tracker_questions(page_id,query,source) VALUES($1,$2,$3) ON CONFLICT (page_id,query) DO UPDATE SET active=TRUE,source=EXCLUDED.source',[p.id,q.query,(m.exact?EXACT_LABEL:EXPORT_LABEL)+': '+q.impressions+' impressions']);added.push(q.query)}
+   await pool.query('INSERT INTO page_tracker_questions(page_id,query,source) VALUES($1,$2,$3) ON CONFLICT (page_id,query) DO UPDATE SET active=TRUE,source=EXCLUDED.source',[p.id,q.query,(m.exact?EXACT_LABEL:EXPORT_LABEL)+': '+E.impressions(q.impressions)]);added.push(q.query)}
   await pool.query('UPDATE page_tracker_pages SET gsc_export=$2 WHERE id=$1',[p.id,JSON.stringify({uploaded_at:now().toISOString(),page:m.page,queries:ex.queries.length})]);
   if(added.length)await pass({pageId:p.id,force:true}).catch(()=>{});
   res.json({success:true,added,matched:m.rows.length,exact:m.exact,page_totals:m.page,pages:await overview()})}));
@@ -266,18 +266,21 @@ function client(mode){
  async function api(path,opt){var r=await fetch('/api/owner/pages'+path,Object.assign({credentials:'same-origin',headers:{'Content-Type':'application/json'}},opt||{}));var d=await r.json().catch(function(){return {}});if(!r.ok||!d.success)throw Error(d.error||'Failed');return d}
  var COL=['#818cf8','#34d399','#fbbf24','#f472b6','#38bdf8'];
  async function b64(f){var u=new Uint8Array(await f.arrayBuffer()),s='';for(var i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)}
- var pos=function(x){return x==null?'not in top 100':'#'+x};
+ var DEPTH=30;// = E.LIMITS.DEPTH (the client is served as a file; a test keeps them equal)
+ var pos=function(x){return x==null?'not in top '+DEPTH:'#'+x};
+ // Labels stored before 2026-12-28 read the way they read now.
+ var label=function(s){return String(s||'').replace(/^from the page: the main part of its H1$/,'your H1 phrase: no searches known').replace(/(^|\D)1 impressions\b/,'$11 impression')};
  function chart(p){
   var NS='http://www.w3.org/2000/svg',W=640,H=180,L=36,B=24,T=8,Rr=10;
   var days=[];p.questions.forEach(function(q){q.series.forEach(function(s){days.push(Date.parse(s.day))})});if(!days.length)return null;
-  var t0=Math.min.apply(null,days),t1=Math.max(Date.now(),Math.max.apply(null,days)),X=function(t){return L+(t-t0)/Math.max(86400000,t1-t0)*(W-L-Rr)},Y=function(v){return T+(Math.min(v,105)-1)/104*(H-T-B)};
+  var t0=Math.min.apply(null,days),t1=Math.max(Date.now(),Math.max.apply(null,days)),X=function(t){return L+(t-t0)/Math.max(86400000,t1-t0)*(W-L-Rr)},Y=function(v){return T+(Math.min(v,DEPTH+3)-1)/(DEPTH+2)*(H-T-B)};
   var mk=function(n,a){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);return e};
   var svg=mk('svg',{viewBox:'0 0 '+W+' '+H,width:'100%',role:'img','aria-label':'Google position over time for '+p.url});
-  [1,10,20,50,100].forEach(function(v){svg.appendChild(mk('line',{x1:L,x2:W-Rr,y1:Y(v),y2:Y(v),stroke:'#334155'}));var tx=mk('text',{x:L-6,y:Y(v)+4,'text-anchor':'end','font-size':'10',fill:'#94a3b8'});tx.textContent='#'+v;svg.appendChild(tx)});
+  [1,10,20,30].forEach(function(v){svg.appendChild(mk('line',{x1:L,x2:W-Rr,y1:Y(v),y2:Y(v),stroke:'#334155'}));var tx=mk('text',{x:L-6,y:Y(v)+4,'text-anchor':'end','font-size':'10',fill:'#94a3b8'});tx.textContent='#'+v;svg.appendChild(tx)});
   p.questions.forEach(function(q,i){var c=COL[i%COL.length],d='';var ok=q.series.filter(function(s){return s.status==='OK'});
    ok.forEach(function(s){if(s.position==null)return;d+=(d?'L':'M')+X(Date.parse(s.day)).toFixed(1)+' '+Y(s.position).toFixed(1)});
    if(d)svg.appendChild(mk('path',{d:d,fill:'none',stroke:c,'stroke-width':'2'}));
-   ok.forEach(function(s){var miss=s.position==null,ci=mk('circle',{cx:X(Date.parse(s.day)),cy:miss?Y(105):Y(s.position),r:'3',fill:miss?'none':c,stroke:c});var tt=mk('title',{});tt.textContent=s.day+' · '+q.query+': '+pos(s.position);ci.appendChild(tt);svg.appendChild(ci)})});
+   ok.forEach(function(s){var miss=s.position==null,ci=mk('circle',{cx:X(Date.parse(s.day)),cy:miss?Y(DEPTH+3):Y(s.position),r:'3',fill:miss?'none':c,stroke:c});var tt=mk('title',{});tt.textContent=s.day+' · '+q.query+': '+pos(s.position);ci.appendChild(tt);svg.appendChild(ci)})});
   var a=mk('text',{x:L,y:H-6,'font-size':'10',fill:'#94a3b8'});a.textContent=new Date(t0).toISOString().slice(0,10);svg.appendChild(a);
   var z=mk('text',{x:W-Rr,y:H-6,'font-size':'10',fill:'#94a3b8','text-anchor':'end'});z.textContent=new Date(t1).toISOString().slice(0,10);svg.appendChild(z);
   return svg;
@@ -315,17 +318,17 @@ function client(mode){
    var h=el('h3');var a=el('a',{href:p.url,target:'_blank',rel:'noopener'},p.title||p.url);h.appendChild(a);c.appendChild(h);
    c.appendChild(el('p',{class:'muted'},p.url+' · '+p.country+' · '+p.language+(p.gsc_property?' · Search Console '+p.gsc_property:'')+' · since '+String(p.created_at).slice(0,10)+(!share&&p.source?(/^plugin:/.test(p.source)?' · added by a free plugin site':' · added from a connected WordPress site'):'')));
    if(p.gsc_export&&p.gsc_export.page){var gx=p.gsc_export.page;c.appendChild(el('p',{class:'muted'},'Search Console export ('+String(p.gsc_export.uploaded_at).slice(0,10)+'): '+gx.impressions+' impressions, '+gx.clicks+' clicks, average position '+(gx.position==null?'—':gx.position)+' (all searches of the page, the period of the export).'))}
-   var t=el('table'),hr=el('tr');(share?['','Question','Where it comes from','Now','Change','Site']:['','Question','Where it comes from','Now','Change','Site','']).forEach(function(x){hr.appendChild(el('th',null,x))});t.appendChild(hr);
+   var t=el('table'),hr=el('tr');(share?['','Search','Where it comes from','Now','Change','Higher page of your site']:['','Search','Where it comes from','Now','Change','Higher page of your site','']).forEach(function(x){hr.appendChild(el('th',null,x))});t.appendChild(hr);
    p.questions.forEach(function(q,i){var r=el('tr');var sw=el('td');sw.appendChild(el('span',{style:'display:inline-block;width:10px;height:10px;border-radius:50%;background:'+COL[i%COL.length]}));r.appendChild(sw);
-    r.appendChild(el('td',null,q.query));r.appendChild(el('td',{class:'muted'},q.source||''));
-    r.appendChild(el('td',null,q.now?(q.now.position==null&&q.now.results!=null&&q.now.results<100?'not in first '+q.now.results:pos(q.now.position)):'first check follows'));
+    r.appendChild(el('td',null,q.query));r.appendChild(el('td',{class:'muted'},label(q.source)));
+    r.appendChild(el('td',null,q.now?(q.now.position==null&&q.now.results!=null&&q.now.results<DEPTH?'not in first '+q.now.results:pos(q.now.position)):'first check follows'));
     var ch='—',cls='';if(q.now&&q.before){var a1=q.before.position==null?101:q.before.position,b1=q.now.position==null?101:q.now.position;if(a1!==b1){ch=(b1<a1?'▲ ':'▼ ')+Math.abs(a1-b1);cls=b1<a1?'up':'down'}else ch='='}
     r.appendChild(el('td',{class:cls},ch));
     r.appendChild(el('td',{class:'muted'},q.now&&q.now.site_url?'another page of the site ranks higher: #'+q.now.site_position+' '+q.now.site_url:''));
     if(!share){var td=el('td'),rm=el('button',{type:'button','aria-label':'Stop tracking '+q.query},'×');rm.onclick=async function(){try{var x=await api('/'+p.id+'/questions/'+q.id+'/remove',{method:'POST',body:'{}'});render(Object.assign(d,{pages:x.pages}))}catch(e){alert(e.message)}};td.appendChild(rm);r.appendChild(td)}
     t.appendChild(r)});
    c.appendChild(t);
-   var g=chart(p);if(g){c.appendChild(el('p',{class:'muted'},'Higher in the chart is better; a hollow dot at the bottom: not in the top 100.'));c.appendChild(g)}
+   var g=chart(p);if(g){c.appendChild(el('p',{class:'muted'},'Higher in the chart is better; a hollow dot at the bottom: not in the top '+DEPTH+'.'));c.appendChild(g)}
    if(share)return c;
    var row=el('div',{class:'row'});var ai=el('input',{placeholder:'add a question','aria-label':'Add a question for '+p.url});var ab=el('button',{type:'button'},'Add question');
    ab.onclick=async function(){try{var x=await api('/'+p.id+'/questions',{method:'POST',body:JSON.stringify({query:ai.value})});render(Object.assign(d,{pages:x.pages}))}catch(e){alert(e.message)}};
