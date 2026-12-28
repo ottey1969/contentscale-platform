@@ -61209,7 +61209,13 @@ function _pwbReadiness(b, questionTopic) {
   const _paaAnswerMap = new Map((Array.isArray(b.paa_questions)?b.paa_questions:[]).map(x=>[ _paaKey(x&&x.q), x&&x.a ]).filter(x=>x[0]));
   // A question set aside as another subject (brief.paa_off_topic) does not count as unanswered (owner 2026-12-18).
   const _offTopic=new Set((Array.isArray(b.paa_off_topic)?b.paa_off_topic:[]).map(x=>_paaKey(x&&x.q)).filter(Boolean));
-  const outstanding=_realPaa.filter(q=>!_s(_paaAnswerMap.get(_paaKey(q)))&&!_offTopic.has(_paaKey(q)));
+  // A question that is the page's own question in other words is answered by the direct answer under the H1 (owner
+  // 2026-12-29: "How to get cited in AI answers?" was "unanswered" on a page about "How do I get my website cited in AI
+  // answers?"). All its content words must be in the keyword: one more word ("ChatGPT", "reference") is another question.
+  const _qWords=v=>new Set((_paaKey(v).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').match(/[a-z0-9]{3,}/g)||[]).filter(w=>!/^(how|what|why|when|which|who|the|and|for|can|you|your|does|are|hoe|wat|waarom|welke|een|het|voor|jouw|mijn|como|que|por|para|una|los|las|del)$/.test(w)).map(w=>w.replace(/(?:ing|ed|es|s)$/,'')));
+  const _ownQ=_qWords(questionTopic===undefined?(b.search_scope?.query||b.keyword):questionTopic);
+  const _byOpening=q=>{const w=_qWords(q);return !!(_s(b.opening_passage?.direct_answer)&&w.size>=2&&[...w].every(x=>_ownQ.has(x)));};
+  const outstanding=_realPaa.filter(q=>!_s(_paaAnswerMap.get(_paaKey(q)))&&!_offTopic.has(_paaKey(q))&&!_byOpening(q));
   // Always try to answer all questions before distinguishing optional preferences.
   const topic=questionTopic===undefined?b.search_scope?.query:questionTopic;
   const questions=topic && outstanding.length
@@ -64048,6 +64054,24 @@ ${sourceText}`;
       // Owner 2026-12-19 ("ik wil niets nakijken, ik wil het goed hebben in het systeem"): the list section ready to paste,
       // written from the pages the AI systems cited ("Link to", never a competitor) and checked sentence by sentence by code.
       // Pages are read with the brief's own reader: the normal reader first, Firecrawl only within the brief's fallback cap.
+      // Owner 2026-12-29: which cited sites sell what this website sells, once per brief, as in the AI writer lab. Without a
+      // website the business is unknown: only forums, social posts and documents are left out (in the writer view).
+      if(_pwbOwnOrigin&&geminiKey&&!_pwbSkipForBudget('link_rivals')){
+        try{
+          const _lr=require('./ai-writer-lab.cjs');
+          const _lrHosts=_lr.citedHosts([...(_pwbAiResearch?.observations||[]),{source_urls:(top10||[]).map(r=>r&&(r.url||r.link)).filter(Boolean)}]).filter(h=>h!==new URL(_pwbOwnOrigin).hostname.replace(/^www\./,''));
+          if(_lrHosts.length){
+            const _lrBusiness='The website '+_pwbOwnOrigin+(_pwbOwnPages.length?', whose own pages are titled: '+_pwbOwnPages.slice(0,6).map(p=>String(p.heading||p.h1||'').trim()).filter(Boolean).join(' | '):'');
+            const _lrPrompt=_lr.classifyPrompt({question:keyword,business:_lrBusiness.slice(0,600),hosts:_lrHosts,language});
+            const _lr0=Date.now(),_lrRes=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:_lrPrompt}]}],generationConfig:{temperature:0,maxOutputTokens:900,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite');
+            if(_lrRes&&_lrRes.ok){
+              _pwbRecordUsage('link_rivals',_lrRes.modelUsed||GEMINI_MODEL,_lrRes.data,{prompt_chars:_lrPrompt.length,max_output_tokens:900,elapsed_ms:Date.now()-_lr0});
+              const _lrOut=_lr.classifyOf((_lrRes.data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join(''),_lrHosts);
+              brief.link_rivals={ok:_lrOut.ok,competitors:_lrOut.competitors,checked:_lrHosts.length};
+            }else brief.link_rivals={ok:false,competitors:[],checked:_lrHosts.length};
+          }
+        }catch(_lre){brief.link_rivals={ok:false,competitors:[],checked:0};}
+      }
       let _lsStage='points';
       try{
         const _lsMod=require('./prewrite-list-section.cjs');

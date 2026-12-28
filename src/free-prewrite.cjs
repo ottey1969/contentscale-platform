@@ -30,9 +30,9 @@ const intentLabels = {
 // The five AI systems, as in the Tracker (owner 2026-11-28: "ai systemen wel").
 const aiEngines = ['google_aio', 'chatgpt', 'perplexity', 'claude', 'copilot'];
 const aiLabels = {
-  en: ['AI answers (optional)', 'Ask the question in each AI system and paste the complete answer with its sources. Without answers, Perplexity is checked automatically.', 'Question you asked the AI systems', 'Which Google source?', 'Not checked', 'Google AI Overview', 'Gemini', 'No AI Overview shown', 'Google AI Overview or Gemini', 'ChatGPT Search', 'Perplexity', 'Claude', 'Microsoft Copilot'],
-  nl: ['AI-antwoorden (optioneel)', 'Stel de vraag in elk AI-systeem en plak het volledige antwoord met de bronnen. Zonder antwoorden wordt Perplexity automatisch gecontroleerd.', 'Vraag die u aan de AI-systemen stelde', 'Welke Google-bron?', 'Niet gecontroleerd', 'Google AI-overzicht', 'Gemini', 'Geen AI-overzicht getoond', 'Google AI-overzicht of Gemini', 'ChatGPT Search', 'Perplexity', 'Claude', 'Microsoft Copilot'],
-  es: ['Respuestas de IA (opcional)', 'Haga la pregunta en cada sistema de IA y pegue la respuesta completa con sus fuentes. Sin respuestas, Perplexity se comprueba automáticamente.', 'Pregunta que hizo a los sistemas de IA', '¿Qué fuente de Google?', 'No comprobado', 'Google AI Overview', 'Gemini', 'No se mostró AI Overview', 'Google AI Overview o Gemini', 'ChatGPT Search', 'Perplexity', 'Claude', 'Microsoft Copilot']
+  en: ['AI answers (optional)', 'Ask the question in each AI system and paste the complete answer with its sources. Without answers, Google AI, Perplexity and Claude are checked automatically.', 'Question you asked the AI systems', 'Which Google source?', 'Not checked', 'Google AI Overview', 'Gemini', 'No AI Overview shown', 'Google AI Overview or Gemini', 'ChatGPT Search', 'Perplexity', 'Claude', 'Microsoft Copilot'],
+  nl: ['AI-antwoorden (optioneel)', 'Stel de vraag in elk AI-systeem en plak het volledige antwoord met de bronnen. Zonder antwoorden worden Google AI, Perplexity en Claude automatisch gecontroleerd.', 'Vraag die u aan de AI-systemen stelde', 'Welke Google-bron?', 'Niet gecontroleerd', 'Google AI-overzicht', 'Gemini', 'Geen AI-overzicht getoond', 'Google AI-overzicht of Gemini', 'ChatGPT Search', 'Perplexity', 'Claude', 'Microsoft Copilot'],
+  es: ['Respuestas de IA (opcional)', 'Haga la pregunta en cada sistema de IA y pegue la respuesta completa con sus fuentes. Sin respuestas, Google AI, Perplexity y Claude se comprueban automáticamente.', 'Pregunta que hizo a los sistemas de IA', '¿Qué fuente de Google?', 'No comprobado', 'Google AI Overview', 'Gemini', 'No se mostró AI Overview', 'Google AI Overview o Gemini', 'ChatGPT Search', 'Perplexity', 'Claude', 'Microsoft Copilot']
 };
 // The exact research prompt of the Tracker Pre-Write, filled in for the question, ready to copy (owner 2026-11-28).
 const promptLabels = {
@@ -101,11 +101,24 @@ async function withGoogleAnswer(manual, { keyword, region, language, searchLangu
       automatic: { ...(manual.automatic || {}), google_aio: String(out.provider || 'Gemini with Google Search') } };
   } catch { return manual; }
 }
-// Both fallbacks at the same time, so the brief does not wait twice.
+// Owner 2026-12-29 ("Claude automatisch meenemen"): an empty Claude answer is fetched too (Claude with web search), the
+// third system that can be read without a person; a pasted answer is never replaced. Off with PREWRITE_FREE_CLAUDE=0.
+async function withClaudeAnswer(manual, { keyword, region, language, searchLanguage, env = process.env, fetchAiAnswer = aiFetch.fetchAiAnswer } = {}) {
+  if (!manual || (typeof manual.claude === 'string' && manual.claude.trim()) || !env.ANTHROPIC_API_KEY || env.PREWRITE_FREE_CLAUDE === '0') return manual;
+  const question = (manual.ai_question || keyword || '').trim();
+  if (!question) return manual;
+  try {
+    const out = await fetchAiAnswer('claude', question, { env, language: (Object.hasOwn(texts, searchLanguage || '') ? searchLanguage : '') || countryLanguage(region) || language || '', country: String(region || '').toLowerCase() });
+    return out && out.status === 'SUCCESS' && typeof out.text === 'string' && out.text.trim()
+      ? { ...manual, claude: out.text.trim().slice(0, 12000), automatic: { ...(manual.automatic || {}), claude: String(out.provider || 'Claude with web search') } } : manual;
+  } catch { return manual; }
+}
+// The fallbacks at the same time, so the brief does not wait for each.
 async function withAutomaticAnswers(manual, options = {}) {
-  const [px, google] = await Promise.all([withPerplexityAnswer(manual, options), withGoogleAnswer(manual, options)]);
+  const [px, google, claude] = await Promise.all([withPerplexityAnswer(manual, options), withGoogleAnswer(manual, options), withClaudeAnswer(manual, options)]);
   if (!px || !google) return px || google;
-  return { ...px, google_aio: google.google_aio, google_source: google.google_source, automatic: { ...(px.automatic || {}), ...(google.automatic || {}) } };
+  return { ...px, google_aio: google.google_aio, google_source: google.google_source, claude: (claude && claude.claude) || px.claude,
+    automatic: { ...(px.automatic || {}), ...(google.automatic || {}), ...((claude && claude.automatic && claude.automatic.claude) ? { claude: claude.automatic.claude } : {}) } };
 }
 function manualEvidence(raw) {
   if (raw == null) return {};
@@ -1075,7 +1088,8 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
       // The writer brief (owner 2026-12-18): what helps to write, with checkable sources; the research stays folded.
       if (result.brief && (result.editor_brief || result.target) && !result.growth_url && result.status !== 'generating') {
         const wv = require('./prewrite-writer-view.cjs');
-        result.writer = wv.build(result.brief, { language: row.language, researchOnly: !!result.research_only, targetUrl: result.target?.url });
+        // The check details per sentence are for the owner; a customer sees one plain reason per point (owner 2026-12-29).
+        result.writer = wv.build(result.brief, { language: row.language, researchOnly: !!result.research_only, targetUrl: result.target?.url, technical: ownerSessionValid(req) });
         result.writer_text = wv.text(result.writer);
       }
       if (!shared && ownerSessionValid(req) && row.status === 'open') {
@@ -1303,4 +1317,4 @@ function readableEmbed(lang) {
     ';window.prewriteReadable=' + JSON.stringify(readableTexts[l]) + ';window.prewriteFailures=' + JSON.stringify(failureTexts[l]) + ';window.prewriteSteps=' + JSON.stringify(stepTexts[l]) + ';window.prewriteIntentTexts=' + JSON.stringify({ ...currentIntentTexts[l], labels: Object.fromEntries(intents.slice(1).map((value, index) => [value, intentLabels[l][index + 2]])) }) +
     ';</script><script src="/free-prewrite.js?v=' + assetVersion('free-prewrite.js') + '" defer></script>';
 }
-module.exports = { growthSourceAnswers, __test: { view, reportTexts: readableTexts, aiFieldsHtml: lang => aiFields(lang) }, aiChecked, briefLanguageOf, withPerplexityAnswer, withGoogleAnswer, withAutomaticAnswers, cleanTopic, prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug, generatorResponse, startGrowthBrief, growthBriefResult, readableEmbed };
+module.exports = { growthSourceAnswers, __test: { view, reportTexts: readableTexts, aiFieldsHtml: lang => aiFields(lang) }, aiChecked, briefLanguageOf, withPerplexityAnswer, withGoogleAnswer, withClaudeAnswer, withAutomaticAnswers, cleanTopic, prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug, generatorResponse, startGrowthBrief, growthBriefResult, readableEmbed };

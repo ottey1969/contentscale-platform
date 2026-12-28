@@ -89,4 +89,28 @@ const instructions = `
 Plain language: never use hollow words such as ${HOLLOW.en.slice(0, 16).join(', ')} (or their equivalents in the output language). Each sentence of the direct answer names a concrete place, action, time or fact. action_plan steps name the specific H2, entity, gap or fix they are about; never generic steps like "create comprehensive content" or "optimize meta tags".
 `;
 
-module.exports = { HOLLOW, hollow, rewritePrompt, acceptRewrite, genericStep, instructions };
+// A title whose hollow words sit in a tail after a colon, dash or pipe loses that tail (owner 2026-12-29: the brief
+// proposed "Get Your Website Cited in AI Answers: The Ultimate Guide" and its own check then called it hollow). Hollow
+// words in the main part stay, so the check still marks them; the tail is only dropped when the rest is 3 words or more.
+const TAIL_SMALL = new Set('the a an your our to for and of in de het een je jouw en van voor el la los las un una tu su y para del'.split(' '));
+function plainTitle(title, language) {
+  const t = String(title || '').trim(), m = t.match(/^(.*?\S)\s*(?::|\s[-–—|]\s)\s*(.+)$/);
+  if (!m || !hollow(m[2], language).length || hollow(m[1], language).length) return t;
+  // Only a tail with nothing else in it ("The Ultimate Guide"); "guía definitiva y precios" keeps its "precios".
+  let rest = ' ' + fold(m[2]).replace(/[^\p{L}\p{N}'-]+/gu, ' ') + ' ';
+  for (const h of hollow(m[2], language)) rest = rest.split(' ' + fold(h) + ' ').join(' ');
+  if (rest.split(' ').filter(w => w && !TAIL_SMALL.has(w)).length) return t;
+  return m[1].split(/\s+/).length >= 3 ? m[1].replace(/[\s:–—|-]+$/, '') : t;
+}
+// A sentence that says again what an earlier one said goes (owner 2026-12-29: "Build off-page authority through mentions on
+// trusted third-party platforms. Consider building off-page authority by getting mentioned on trusted third-party platforms").
+function dropRepeats(text, similar) {
+  const parts = String(text || '').match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/g) || [];
+  const kept = [];
+  for (const p of parts.map(x => x.trim()).filter(Boolean)) if (!kept.some(k => similar(k, p))) kept.push(p);
+  return kept.join(' ');
+}
+// A reason that only says the addition helps tells the reader nothing ("This suggestion helps by emphasizing …").
+const FILLER_WHY = /^\s*(?:this|the)\s+(?:suggestion|answer|addition|change|text|insight)\s+(?:helps|is better|improves|adds value|works)\b|^\s*(?:deze|dit)\s+(?:suggestie|toevoeging|antwoord)\s+(?:helpt|is beter)\b|^\s*(?:esta|este)\s+(?:sugerencia|respuesta|adición)\s+(?:ayuda|es mejor|mejora)\b/i;
+const fillerWhy = text => FILLER_WHY.test(String(text || ''));
+module.exports = { plainTitle, dropRepeats, fillerWhy, HOLLOW, hollow, rewritePrompt, acceptRewrite, genericStep, instructions };

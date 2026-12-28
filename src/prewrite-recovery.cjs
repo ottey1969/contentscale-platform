@@ -233,6 +233,9 @@ module.exports.travelPrecautions = travelPrecautions;
 
 // Only an incidental, unconstrained destination preference in an activity guide can be optional.
 // Keep explicit customer questions, comparisons, safety and practical constraints mandatory.
+// Being cited by AI (the topic) versus citing AI output as a source (APA, MLA, "cite ChatGPT").
+const beCited = /\b(?:cited|citations?|cite[ds]? by|geciteerd|citaties?|citad[oa]s?|citaci[oó]n(?:es)?|referenc\w*|mentioned|vermeld\w*|mencion\w*)\b/u;
+const citeAi = /\b(?:cite|citing|citeer\w*|citar|referenc\w* to)\s+(?:an?\s+|the\s+|een\s+|un[ao]?\s+|la\s+|el\s+)?(?:ai|chatgpt|gpt|llm|generative|gegenereerd\w*|generad\w*|ia)\b|\b(?:apa|mla|harvard|chicago)\b/u;
 function classifyQuestions(questions, topic, brief) {
   const normalized=s=>String(s||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
   const seed=normalized(topic);
@@ -247,6 +250,9 @@ function classifyQuestions(questions, topic, brief) {
       || /^(?:wat|welk|welke) (?:is )?(?:het |de )?(?:mooiste|leukste|fijnste) (?:[\p{L}]+ ){0,4}(?:eiland|stad|strand)(?: (?:van|in) [\p{L} ]+)?$/u.test(text)
       || /^cuál es (?:la|el) (?:isla|ciudad|playa) más (?:bonita|hermosa)(?: de [\p{L} ]+)?$/u.test(text);
     const constrained=/\b(for|with|without|safe\w*|crime|price|cost|cheap\w*|health|accessible|danger\w*|risk\w*|voor|met|veilig\w*|prijs|kosten|para|con|segur\w*|precio)\b/u.test(text);
+    // Owner 2026-12-29 (free Pre-Write "How do I get my website cited in AI answers?"): "How to cite an AI generated
+    // answer?" is a student's question about referencing AI output, not about being cited by AI. It never blocks the brief.
+    if (beCited.test(seed) && !citeAi.test(seed) && citeAi.test(text) && !explicit.includes(text)) { optional.push(q); continue; }
     (guide && simple && !constrained && preference(q) && !explicit.includes(text) ? optional : required).push(q);
   }
   return {optional,required};
