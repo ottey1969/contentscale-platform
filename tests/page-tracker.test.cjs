@@ -78,7 +78,7 @@ test('page tracker end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL no
  const app=express();app.use(express.json());
  // Like src/index.js: the main app registers /share/:token (Pre-Write shares) before the page tracker.
  app.get('/share/:token',(req,res)=>res.status(404).send('Not found'));
- const tracker=registerPageTracker(app,pool,{adminKey:KEY,readHtml,search,monthlyCredits:20,sendMail:async m=>{mails.push(m);return true},now:()=>new Date(clock),schedule:false});
+ const tracker=registerPageTracker(app,pool,{adminKey:KEY,readHtml,search,monthlyCredits:30,sendMail:async m=>{mails.push(m);return true},now:()=>new Date(clock),schedule:false});
  const {pass}=tracker;
  const api=(m,p,b)=>request(app)[m]('/api/owner/pages'+p).set('Cookie',cookie()).send(b);
  await t.test('owner only',async()=>{await request(app).get('/api/owner/pages').expect(404);assert.equal((await request(app).get('/owner/pages').expect(302)).headers.location,'/owner');
@@ -116,11 +116,12 @@ test('page tracker end to end (Postgres)',{skip:!DB&&'GROWTH_E2E_DATABASE_URL no
   clock+=2*DAY;fail=true;await pass();
   const p=(await api('get','').expect(200)).body;
   assert.equal(p.pages[0].questions[0].now.position,8,'a failed check does not replace the last position');
-  assert.equal(p.credits.used,12);
+  // 3 credits a check since 2026-12-28 (three Google pages of 10): six checks so far.
+  assert.equal(p.credits.used,18);
   clock+=2*DAY;fail=false;await pass();
-  assert.equal((await api('get','').expect(200)).body.credits.used,16);
+  assert.equal((await api('get','').expect(200)).body.credits.used,24);
   clock+=2*DAY;await pass();
-  assert.equal((await api('get','').expect(200)).body.credits.used,20,'one more pair fits the budget of 20');
+  assert.equal((await api('get','').expect(200)).body.credits.used,30,'one more pair fits the budget of 30');
   clock+=2*DAY;const before=calls;await pass();assert.equal(calls,before,'budget used up: no more checks this month');
   // Owner 2026-12-07 ("3000 is wrong"): the owner sets the budget on the page; a higher budget lets the checks go on.
   await api('post','/budget',{monthly_credits:-5}).expect(400);
@@ -199,7 +200,7 @@ test('page tracker client: the grouping is shipped with the script, tabs are but
  assert.match(js,/^function groupPages\(/);assert.doesNotThrow(()=>new Function(js));
 });
 
-test('notable-changes e-mail: drops first, red, "Not in top 100" in words (owner 2026-12-26: "een tabel werkt overzichtelijk")',()=>{
+test('notable-changes e-mail: drops first, red, "Not in top 30" in words (owner 2026-12-26: "een tabel werkt overzichtelijk")',()=>{
  const {changesMail}=require('../src/page-tracker/routes.cjs');
  const m=changesMail([
   {url:'https://es.contentscale.site/rastreador/',query:'rastreador seo',country:'es',from:30,to:8,what:'into the top 10'},
@@ -207,18 +208,55 @@ test('notable-changes e-mail: drops first, red, "Not in top 100" in words (owner
  ],'https://app.contentscale.site',new Date('2026-12-26T04:52:00Z'));
  assert.equal(m.subject,'Page tracker: 1 up, 1 down');
  const rows=m.html.split('<tr>').slice(2);
- assert.match(rows[0],/que es un ai overview de google<\/td><td[^>]*>ES<\/td><td[^>]*>#10<\/td><td[^>]*>Not in top 100<\/td><td[^>]*color:#b91c1c[^>]*>▼ out of the top 10/);
+ assert.match(rows[0],/que es un ai overview de google<\/td><td[^>]*>ES<\/td><td[^>]*>#10<\/td><td[^>]*>Not in top 30<\/td><td[^>]*color:#b91c1c[^>]*>▼ out of the top 10/);
  assert.match(rows[1],/rastreador seo[\s\S]*color:#15803d[^>]*>▲ into the top 10/);
  assert.match(m.html,/Measured on 2026-12-26\. 1 up, 1 down\./);
- assert.match(m.text,/que-es-un-ai-overview\/ \| que es un ai overview de google \| ES \| #10 → Not in top 100 \| out of the top 10/);
+ assert.match(m.text,/que-es-un-ai-overview\/ \| que es un ai overview de google \| ES \| #10 → Not in top 30 \| out of the top 10/);
 });
 
-test('not found: "Not in top 100" only when Google returned 100 results, otherwise the depth that was read',()=>{
+test('not found: "Not in top 30" only when Google returned 30 results, otherwise the depth that was read (top 30 since 2026-12-28)',()=>{
  const {changesMail}=require('../src/page-tracker/routes.cjs');
  const m=changesMail([
   {url:'https://es.contentscale.site/que-es-un-ai-overview/',query:'que es un ai overview de google',country:'es',from:10,to:null,from_results:100,to_results:20,what:'out of the top 10'},
-  {url:'https://es.contentscale.site/x/',query:'x y z',country:'es',from:9,to:null,from_results:100,to_results:100,what:'out of the top 10'}
+  {url:'https://es.contentscale.site/x/',query:'x y z',country:'es',from:9,to:null,from_results:30,to_results:30,what:'out of the top 10'}
  ],'https://app.contentscale.site',new Date('2026-12-26T04:52:00Z'));
  assert.match(m.html,/que es un ai overview de google<\/td><td[^>]*>ES<\/td><td[^>]*>#10<\/td><td[^>]*>Not in first 20<\/td>/);
- assert.match(m.html,/x y z<\/td><td[^>]*>ES<\/td><td[^>]*>#9<\/td><td[^>]*>Not in top 100<\/td>/);
+ assert.match(m.html,/x y z<\/td><td[^>]*>ES<\/td><td[^>]*>#9<\/td><td[^>]*>Not in top 30<\/td>/);
+});
+
+// Owner 2026-12-28 ("30 bouw het"): Google dropped &num=100 (Sept 2025), one request gave ~9 results, so the tracker
+// read only page 1 and said "not in first 9". Now pages 1 to 3, 1 credit each.
+test('Serper: Google pages 1 to 3, top 30, suggestions from page 1, a failed later page ends the read', async () => {
+ const E=require('../src/page-tracker/engine.cjs');
+ const calls=[];const page=(n,k)=>Array.from({length:k},(_,i)=>({link:'https://r'+n+'-'+i+'.example/'}));
+ const fetchImpl=async(u,init)=>{const b=JSON.parse(init.body);calls.push(b);
+  if(b.page===3&&/fail/.test(b.q))return {ok:false,status:500};
+  return {ok:true,json:async()=>({organic:page(b.page,10),relatedSearches:b.page===1?[{query:'rel'}]:[{query:'no'}],peopleAlsoAsk:[]})}};
+ const s=E.serper({env:{SERPER_API_KEY:'k'},fetchImpl});
+ const r=await s({query:'consultor geo',country:'es',language:'es'});
+ assert.deepEqual(calls.map(c=>[c.page,c.num]),[[1,10],[2,10],[3,10]]);
+ assert.equal(r.organic.length,30); assert.equal(r.organic[10],'https://r2-0.example/'); assert.deepEqual(r.related,['rel']);
+ calls.length=0;const f=await s({query:'fail here',country:'es',language:'es'});
+ assert.equal(f.status,'OK'); assert.equal(f.organic.length,20,'two pages read: "not in first 20", never "top 30"');
+ const short=E.serper({env:{SERPER_API_KEY:'k'},fetchImpl:async(u,init)=>{const b=JSON.parse(init.body);calls.push(b);return {ok:true,json:async()=>({organic:page(b.page,b.page===1?10:4)})}}});
+ calls.length=0;const sh=await short({query:'rare',country:'es',language:'es'});
+ assert.equal(sh.organic.length,14); assert.equal(calls.length,2,'Google had no third page');
+ const bad=E.serper({env:{SERPER_API_KEY:'k'},fetchImpl:async()=>({ok:false,status:403})});
+ assert.equal((await bad({query:'x y',country:'es',language:'es'})).status,'FAILED');
+ assert.equal(E.LIMITS.DEPTH,30); assert.equal(E.LIMITS.CREDITS_PER_CHECK,3,'three Serper pages of 10');
+ assert.equal(E.notable(8,null),'out of the top 10'); assert.equal(E.notable(25,null),null,'25 → not in top 30 is under 10 places');
+});
+
+test('H1 phrase: no small word at the end; labelled as made by the tracker; 1 impression', () => {
+ const E=require('../src/page-tracker/engine.cjs');
+ assert.equal(E.mainPart('Consultor GEO y experto en AI Overview para empresas en España'),'consultor geo y experto en ai overview');
+ assert.equal(E.mainPart('Gratis rank tracker: zie waar je staat'),'gratis rank tracker');
+ assert.equal(E.H1_LABEL,'your H1 phrase: no searches known');
+ assert.equal(E.impressions(1),'1 impression'); assert.equal(E.impressions(39),'39 impressions');
+ const R=require('../src/page-tracker/routes.cjs');
+ const src=require('fs').readFileSync(require.resolve('../src/page-tracker/routes.cjs'),'utf8');
+ assert.match(src,/var DEPTH=30;/,'the served client shows the same depth as the engine');
+ assert.match(src,/'Search','Where it comes from','Now','Change','Higher page of your site'/);
+ assert.match(src,/replace\(\/\^from the page: the main part of its H1\$\/,'your H1 phrase: no searches known'\)/,'old labels read the new way');
+ assert.ok(R);
 });
