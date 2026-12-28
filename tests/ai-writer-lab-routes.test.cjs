@@ -644,3 +644,38 @@ test('browser: an expired session says so, with the way back, and keeps the work
     assert.deepEqual(errors, []);
   } finally { await browser.close(); srv.close(); }
 });
+
+// Owner 2026-12-28 ("ik wil niet elke keer compleet beginnen vanaf het begin"): a clean analysis keeps the setup.
+test('browser: "Wis antwoorden en resultaten" clears answers and results, keeps question, business and facts', { skip: !chromium && 'Playwright not installed', timeout: 90000 }, async () => {
+  const { app } = server(); const srv = app.listen(0); const base = 'http://127.0.0.1:' + srv.address().port;
+  const browser = await chromium.launch();
+  try {
+    const ctx = await browser.newContext(); const exp = Date.now() + 3600000;
+    await ctx.addCookies([{ name: SESSION, value: exp + '.' + sign(KEY, exp), url: base }]);
+    const p = await ctx.newPage(); const errors = []; p.on('pageerror', e => errors.push(e.message));
+    await p.goto(base + '/owner/ai-writer');
+    await p.fill('#q', 'hoe optimaliseer ik voor AI Overviews?');
+    await p.selectOption('#business', 'other'); await p.fill('#businessText', 'Mediator in Utrecht'); await p.fill('#facts', FACT);
+    await p.selectOption('#lang', 'nl');
+    await p.locator('#a_chatgpt').waitFor();
+    await p.fill('#a_google_aio', ANSWER('Zorg dat je pagina geïndexeerd is.', [GOOGLE]));
+    await p.fill('#a_chatgpt', ANSWER('Je pagina moet geïndexeerd zijn.', [GOOGLE]));
+    await p.click('#analyse'); await p.locator('#analyseStatus', { hasText: 'met een bron' }).waitFor();
+    await p.click('#guide li:nth-child(4)'); await p.fill('#external', 'not a section'); await p.click('#check');
+    await p.waitForFunction(() => (saved.pool || []).length > 0);
+    await p.click('#clearResults');
+    assert.equal(await p.locator('#clearResults').innerText(), 'Zeker? Klik nog eens', 'one click clears nothing');
+    assert.equal(await p.evaluate(() => !!saved.analysis), true);
+    await p.click('#clearResults');
+    for (const id of ['#a_google_aio', '#a_chatgpt', '#external', '#repairText']) assert.equal(await p.locator(id).inputValue(), '', id);
+    assert.deepEqual(await p.evaluate(() => [saved.analysis, (saved.pool || []).length, saved.result]), [null, 0, null]);
+    assert.equal(await p.locator('#analysis').isVisible(), false);
+    assert.match(await p.locator('#fetchAllStatus').innerText(), /^Gewist\. Vraag, bedrijf en eigen feiten staan er nog/);
+    await p.reload();
+    assert.equal(await p.locator('#q').inputValue(), 'hoe optimaliseer ik voor AI Overviews?');
+    assert.equal(await p.locator('#business').inputValue(), 'other'); assert.equal(await p.locator('#businessText').inputValue(), 'Mediator in Utrecht');
+    assert.equal(await p.locator('#facts').inputValue(), FACT);
+    assert.equal(await p.locator('#a_chatgpt').inputValue(), '', 'still cleared after a reload');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); srv.close(); }
+});
