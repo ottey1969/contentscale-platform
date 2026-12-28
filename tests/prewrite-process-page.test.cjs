@@ -40,13 +40,15 @@ test('the copy describes what the Pre-Write code does and invents no numbers or 
     assert.match(text, /Perplexity/); assert.match(text, /ChatGPT/);
   }
   const en = JSON.stringify(page.copyFor('en-gb'));
-  for (const claim of ['same search intent', 'never proposed as a link', 'source page', 'checked against the brief', 'Perplexity is checked automatically'])
+  for (const claim of ['same search intent', 'never proposed as a link', 'source page', 'checked against the brief', 'Google AI, Perplexity and Claude are checked automatically'])
     assert.ok(en.includes(claim), claim);
   // The facts behind those claims exist in the code.
   const src = f => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8');
   assert.match(src('prewrite-existing-page.cjs'), /recommends expanding that page/);
   assert.match(src('prewrite-competitor-links.cjs'), /never become a link target/);
-  assert.match(src('free-prewrite.cjs'), /Without answers, Perplexity is checked automatically/);
+  // Owner 2026-12-29: Claude is the third system fetched automatically, and the code does it.
+  assert.match(src('free-prewrite.cjs'), /Without answers, Google AI, Perplexity and Claude are checked automatically/);
+  assert.match(src('free-prewrite.cjs'), /async function withClaudeAnswer/);
   assert.match(src('free-prewrite.cjs'), /One free brief per person per week/);
   assert.match(src('free-prewrite.cjs'), /Verify live page/);
 });

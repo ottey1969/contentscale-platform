@@ -183,7 +183,13 @@ function placeIn(text, sections) {
 // two sections that cover most.
 const planWords = s => { const f = clean(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
   return [...new Set([...(f.match(/[a-z0-9]{5,}/g) || []).map(w => w.slice(0, 6)), ...(f.match(/\b(?:[a-z]-){2,}[a-z]\b/g) || []).map(x => x.replace(/-/g, ''))])]; };
-const planShare = (plan, text) => { const x = new Set(planWords(plan)), y = planWords(text); return y.length ? y.filter(w => x.has(w)).length / y.length : 0; };
+// Words that describe the ranking page instead of its topics do not count (live brief 2026-12-29: "A comprehensive guide
+// covering … It also addresses …" made 0 of 5 top-10 topics "not in our plan" while the plan covered every one).
+const DESCRIBING = new Set(['compre','guide','guides','coveri','covers','addres','focuse','focusi','offers','offeri','explai','highli','emphas','includ','catego','touche',
+  'touchi','frames','framin','detail','provid','discus','mentio','common','specif','overvi','articl','sectio','points','furthe','beyond','gener','severa','variou',
+  'behand','beschr','uitgeb','overzi','artike','aborda','incluy','explic','descri','compl','sobre','tambie','destac','ofrece','articu']);
+const TOPIC_SMALL = new Set(['that','this','what','with','from','they','them','their','into','also','then','than','about','whether','which','your','page','pages','site','sites','dat','deze','voor','como','para','esta','este','with','does','work','make','making','uses','using']);
+const planShare = (plan, text) => { const x = new Set(planWords(plan)), y = planWords(text).filter(w => !DESCRIBING.has(w)); return y.length ? y.filter(w => x.has(w)).length / y.length : 0; };
 function coverIn(text, sections, detailsOnly) {
   // Preserve the original placement suggestions in previously saved briefs.
   if (!detailsOnly) {
@@ -193,8 +199,14 @@ function coverIn(text, sections, detailsOnly) {
   // A heading suggests placement only. Require a match in the proposed details.
   const detail = s => [detailsOnly ? '' : s.h2, s.write, ...s.cover].join(' ');
   const all = sections.map(detail).join(' ');
-  if (planShare(all, text) < 0.5) return '';
-  return sections.map(s => ({ h2: s.h2, v: planShare(detail(s), text) })).filter(x => x.v > 0)
+  // Owner 2026-12-29: a summary describes the page ("A comprehensive guide covering … It also addresses …"); those words do
+  // not count, and topic words match on their first four letters ("citing"/"citation", "measuring"/"measurement"). In the
+  // plan when at least 40% of its topic words are (live brief: 0 of 5 rows matched while the plan covered them).
+  const w4 = t => [...new Set((clean(t).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{4,}/g) || [])
+    .filter(w => !DESCRIBING.has(w.slice(0, 6)) && !TOPIC_SMALL.has(w)).map(w => w.slice(0, 4)))];
+  const share = (plan, t) => { const x = new Set(w4(plan)), y = w4(t); return y.length ? y.filter(w => x.has(w)).length / y.length : 0; };
+  if (share(all, text) < 0.4) return '';
+  return sections.map(s => ({ h2: s.h2, v: share(detail(s), text) })).filter(x => x.v > 0)
     .sort((a, b) => b.v - a.v).slice(0, 2).map(x => x.h2).join(' + ');
 }
 
@@ -237,7 +249,7 @@ function build(brief, options = {}) {
   const lead = rows.find(r => Number(r.rank) === 1);
   const common = arr(b.click_review?.patterns).filter(p => arr(p.ranks).length >= 3).map(p => p.key + ' (' + p.ranks.length + '/' + rows.length + ')').slice(0, 3);
   const meta = {
-    title: clean(m.seo_title), description: clean(m.meta_description), h1: clean(m.h1 || b.recommended_title_h1), slug: clean(m.url_slug),
+    title: PLAIN.plainTitle(clean(m.seo_title), lang), description: clean(m.meta_description), h1: clean(m.h1 || b.recommended_title_h1), slug: clean(m.url_slug),
     leader: lead ? { title: clean(lead.html?.title || lead.title), url: lead.url || '', research: true } : null,
     common
   };
@@ -245,10 +257,12 @@ function build(brief, options = {}) {
   // 3. Direct answer and its basis.
   const opening = clean(b.opening_passage?.direct_answer) || clean(b.ai_answer?.direct_answer);
   const basis = b.answer_basis && clean(b.answer_basis.addition) ? {
-    addition: plain(b.answer_basis.addition), why: plain(b.answer_basis.why),
+    addition: plain(b.answer_basis.addition), why: PLAIN.fillerWhy(b.answer_basis.why) ? '' : plain(b.answer_basis.why),
     kind: b.answer_basis.kind === 'synthesis' ? 'original' : 'potential', sources: refs(b.answer_basis.sources, competitorUrl)
   } : null;
-  const answer = opening ? { text: plain(opening), basis, check: !basis && !!b.opening_review_needed } : null;
+  // One thing said once (owner 2026-12-29): a sentence that repeats an earlier one goes, with the same test as elsewhere.
+  const answerText = opening ? PLAIN.dropRepeats(plain(opening), (x, y) => overlap(x, y) >= 0.6 || overlap(y, x) >= 0.6) : '';
+  const answer = opening ? { text: answerText, basis, check: !basis && !!b.opening_review_needed } : null;
 
   // 4. TL;DR: four to six distinct takeaways that do not repeat the opening.
   const tldr = arr(b.ai_answer?.key_takeaways).map(x => plain(textOf(x))).filter(x => x && overlap(opening, x) < 0.7)
@@ -380,8 +394,17 @@ function build(brief, options = {}) {
   // A ranking competitor in another country domain is still a competitor (owner 2026-12-19: tripadvisor.in passed because
   // the top 10 had tripadvisor.com). Matched on the brand, the name before the ending; brands under 4 letters never match.
   const rivalBrands = new Set(arr(b.competitor_table).flatMap(c => [c?.domain ? 'https://' + c.domain : '', c?.exact_url]).map(brandOf).filter(x => x && x.length >= 4));
-  const isRival = url => !!competitorUrl(url) || rivalBrands.has(brandOf(url));
-  const ai = aiSystems(b.ai_answer_merge, AI_T[lang], plain, { competitorUrl: isRival, keyword: clean(b.keyword), lang, listSection: b.list_section,
+  // Owner 2026-12-29 (free Pre-Write end to end: primesolutionmedia.com and pushrank.io in the ready list section): who
+  // sells what this site sells is a competitor whether it ranks or not. The brief holds one classification of the cited
+  // sites (link_rivals, as in the AI writer lab); forums, social posts and documents are never a source either. When the
+  // classification failed for a brief with a website, only official sites are linked.
+  const lab = require('./ai-writer-lab.cjs');
+  const lr = b.link_rivals && typeof b.link_rivals === 'object' ? b.link_rivals : null;
+  const labRival = new Set(arr(lr && lr.competitors).map(h => String(h).toLowerCase().replace(/^www\./, '')));
+  const hostIn = (u, set) => { const h = (() => { try { return new URL(u).hostname.toLowerCase().replace(/^www\./, ''); } catch (e) { return ''; } })(); return !!h && [...set].some(r => h === r || h.endsWith('.' + r)); };
+  const isRival = url => !!competitorUrl(url) || rivalBrands.has(brandOf(url)) || lab.isForum(url) || lab.isDocument(url)
+    || (lr ? (lr.ok === false ? !lab.isOfficialLink(url) : hostIn(url, labRival)) : false);
+  const ai = aiSystems(b.ai_answer_merge, AI_T[lang], plain, { competitorUrl: isRival, keyword: clean(b.keyword), lang, listSection: b.list_section, technical: options.technical !== false,
     saved: id => require('./prewrite-ai-merge.cjs').cited(savedObs.find(o => o.engine === id)) });
   if (ai) for (const p of ai.points) { const sec = sections.find(x => x.h2 === p.place); if (sec) sec.ai.push(p.point + ' (' + p.count + '/' + ai.checked + ')'); }
 
@@ -496,6 +519,12 @@ const LIST_READY_T = {
   en: { title: 'Ready to paste: list section', note: 'Every sentence was checked against the page it links to (# pages read): § kept, % left out.', copy: 'Copy section', copied: 'Copied' },
   nl: { title: 'Klaar om te plakken: lijstsectie', note: 'Elke zin is gecontroleerd op de pagina waarnaar hij linkt (# pagina\'s gelezen): § behouden, % weggelaten.', copy: 'Kopieer sectie', copied: 'Gekopieerd' },
   es: { title: 'Lista para pegar: sección de lista', note: 'Cada frase se comprobó en la página que enlaza (# páginas leídas): § conservadas, % omitidas.', copy: 'Copiar sección', copied: 'Copiado' }
+};
+const PLAIN_REASON = {
+  unconfirmed: ['de bronpagina’s bevestigen dit nog niet letterlijk; schrijf het zelf of laat het weg', 'the source pages do not confirm this word for word yet; write it yourself or leave it out', 'las páginas fuente aún no lo confirman literalmente; escríbalo usted mismo u omítalo'],
+  no_sources: ['geen bronpagina waar we naar mogen linken', 'no source page we may link to', 'ninguna página fuente a la que podamos enlazar'],
+  read: ['de bronpagina kon niet worden gelezen', 'the source page could not be read', 'no se pudo leer la página fuente'],
+  unavailable: ['de controle is niet afgerond', 'the check did not finish', 'la comprobación no terminó']
 };
 function readyFor(section, lang) {
   if (!section || !Array.isArray(section.items) || !section.items.length) return null;
@@ -651,6 +680,9 @@ function aiSystems(m, a, plain, links = {}) {
         const where = f.sentence ? ['zin','sentence','frase'][lang] + ' ' + f.sentence : ['lijstpunt','item','punto'][lang];
         return attempt + ', ' + where + ' – ' + rules[f.rule][lang];
       });
+      // A customer reads one plain reason, not the check of each attempt (owner 2026-12-29: "Attempt 1, sentence 2 –
+      // unmatched name, term or number" in a free brief).
+      if (!links.technical) return p.point + ' (' + (PLAIN_REASON[['no_sources','read'].includes(reason) ? reason : ['review_deferred','review_service','review_unavailable','unavailable','invalid_output'].includes(reason) ? 'unavailable' : 'unconfirmed'][lang]) + ')';
       if (details.length) return p.point + ' (' + [reason !== 'validation' && reasons[reason]?.[lang],...details].filter(Boolean).join(' · ') + ')';
       return reason ? p.point + ' (' + (reasons[reason] || reasons.unavailable)[lang] + ')' : p.point;
     }).join(' · '));
@@ -724,7 +756,7 @@ function text(v) {
   if (v.meta.common.length) out.push(t.common + ': ' + v.meta.common.join(', '));
   if (v.answer) {
     out.push('', '# ' + t.answer, v.answer.text);
-    if (v.answer.basis) out.push(t.why + ' [' + t.kinds[v.answer.basis.kind] + ']: ' + v.answer.basis.why, src(v.answer.basis.sources));
+    if (v.answer.basis && v.answer.basis.why) out.push(t.why + ' [' + t.kinds[v.answer.basis.kind] + ']: ' + v.answer.basis.why, src(v.answer.basis.sources));
     if (v.answer.check) out.push(t.check);
   }
   if (v.tldr.length) out.push('', '# ' + t.tldr, ...v.tldr.map(x => '- ' + x));
@@ -776,4 +808,4 @@ function text(v) {
   return out.filter(x => x !== '' || true).join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
 }
 
-module.exports = { brandOf, whereLabel, build, text, statusOf, T };
+module.exports = { coverIn, brandOf, whereLabel, build, text, statusOf, T };

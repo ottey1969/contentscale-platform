@@ -21,6 +21,7 @@ test('no mark from the model, a bad id or a keyword without main words: nothing 
 test('the PAA prompt asks for the mark, and a set-aside question does not count as unanswered', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '../src/index.js'), 'utf8');
   assert.match(src, /gets \{"id":1,"off_topic":true,"reason":"short reason"\} instead of an answer\. Omit unsupported questions\./);
-  assert.match(src, /const outstanding=_realPaa\.filter\(q=>!_s\(_paaAnswerMap\.get\(_paaKey\(q\)\)\)&&!_offTopic\.has\(_paaKey\(q\)\)\);/);
+  // Since 2026-12-29 the page's own question in other words is answered by the opening too (_byOpening).
+  assert.match(src, /const outstanding=_realPaa\.filter\(q=>!_s\(_paaAnswerMap\.get\(_paaKey\(q\)\)\)&&!_offTopic\.has\(_paaKey\(q\)\)&&!_byOpening\(q\)\);/);
   assert.match(src, /brief\.paa_off_topic=_paaOff/);
 });

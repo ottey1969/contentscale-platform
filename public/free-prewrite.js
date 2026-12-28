@@ -342,7 +342,8 @@
   // The full research follows, folded, under "Research and sources".
   function renderWriter(v, box) {
     const t = v.labels, arr = x => Array.isArray(x) ? x : [];
-    const badge = (parent, status) => { if (status && t.status[status]) addText(parent, 'span', t.status[status]).className = 'wb-status wb-' + status; };
+    // A space before the label, so copied text reads "… context. Potential gap", not "context.Potential gap" (owner 2026-12-29).
+    const badge = (parent, status) => { if (status && t.status[status]) { parent.append(' '); addText(parent, 'span', t.status[status]).className = 'wb-status wb-' + status; } };
     const head = (text, status) => { const h = addText(box, 'h3', text); badge(h, status); return h; };
     const pairs = rows => { const dl = document.createElement('dl'); for (const [k, val] of rows) if (k && val) { addText(dl, 'dt', k); addText(dl, 'dd', val); } if (dl.children.length) box.append(dl); return dl; };
     const evidence = (parent, sources, label, short) => {
@@ -416,7 +417,7 @@
       head(t.answer);
       addText(box, 'p', v.answer.text);
       if (v.answer.basis) {
-        const p = addText(box, 'p', ''); addText(p, 'strong', t.why + ': '); p.append(v.answer.basis.why + ' (' + t.kinds[v.answer.basis.kind] + ')');
+        if (v.answer.basis.why) { const p = addText(box, 'p', ''); addText(p, 'strong', t.why + ': '); p.append(v.answer.basis.why + ' (' + t.kinds[v.answer.basis.kind] + ')'); }
         evidence(box, v.answer.basis.sources, t.source);
       }
       if (v.answer.check) addText(box, 'p', t.check).className = 'note';
