@@ -404,7 +404,7 @@ function build(brief, options = {}) {
   const hostIn = (u, set) => { const h = (() => { try { return new URL(u).hostname.toLowerCase().replace(/^www\./, ''); } catch (e) { return ''; } })(); return !!h && [...set].some(r => h === r || h.endsWith('.' + r)); };
   const isRival = url => !!competitorUrl(url) || rivalBrands.has(brandOf(url)) || lab.isForum(url) || lab.isDocument(url)
     || (lr ? (lr.ok === false ? !lab.isOfficialLink(url) : hostIn(url, labRival)) : false);
-  const ai = aiSystems(b.ai_answer_merge, AI_T[lang], plain, { competitorUrl: isRival, keyword: clean(b.keyword), lang, listSection: b.list_section, technical: options.technical !== false,
+  const ai = aiSystems(b.ai_answer_merge, AI_T[lang], plain, { competitorUrl: isRival, keyword: clean(b.keyword), lang, listSection: b.list_section, market: clean(b.search_scope?.country), technical: options.technical !== false,
     saved: id => require('./prewrite-ai-merge.cjs').cited(savedObs.find(o => o.engine === id)) });
   if (ai) for (const p of ai.points) { const sec = sections.find(x => x.h2 === p.place); if (sec) sec.ai.push(p.point + ' (' + p.count + '/' + ai.checked + ')'); }
 
@@ -578,6 +578,16 @@ function recipeFor(points, a, links, checked) {
   return { title: r.title, formula: r.formula.replace('#', n), steps: r.steps.map(x => x.replace('#', n)), promptLabel: r.promptLabel, copy: r.copy, copied: r.copied, prompt };
 }
 
+// 0: the search country (its country domain), 1: no country (.com, .org, .io …), 2: another country.
+const GENERIC_CC = new Set(['io', 'ai', 'co', 'me', 'tv', 'ly', 'so', 'fm', 'gg', 'to', 'sh', 'ws', 'cc', 'eu']);
+function marketFit(url, country) {
+  const c = String(country || '').toLowerCase(), cc = c === 'gb' ? 'uk' : c;
+  if (!/^[a-z]{2}$/.test(cc)) return 1;
+  let h = ''; try { h = new URL(url).hostname.toLowerCase(); } catch (e) { return 1; }
+  const tld = h.split('.').pop();
+  if (tld === cc) return 0;
+  return tld.length === 2 && !GENERIC_CC.has(tld) ? 2 : 1;
+}
 function aiSystems(m, a, plain, links = {}) {
   if (!m || !Array.isArray(m.engines) || !m.checked) return null;
   const names = list => list.map(e => AI_LABEL[e] || e);
@@ -611,7 +621,10 @@ function aiSystems(m, a, plain, links = {}) {
       sources.push({ note: (n ? a.noLinks.replace('#', n) : a.noCite).replace('§', label) });
     }
     const first = new Map(found.map((f, i) => [f.url, i]));
-    found.sort((q, r) => Number(isOfficial(r.url)) - Number(isOfficial(q.url)) || r.by.length - q.by.length || first.get(q.url) - first.get(r.url));
+    // A page of the search country first, then pages without a country, then other countries (owner 2026-12-29: a
+    // Singapore government page led a Dutch page on verzoening); official before not official within each.
+    const fit = u => marketFit(u, links.market);
+    found.sort((q, r) => fit(q.url) - fit(r.url) || Number(isOfficial(r.url)) - Number(isOfficial(q.url)) || r.by.length - q.by.length || first.get(q.url) - first.get(r.url));
     return { links: found.slice(0, 8), sources };
   }
   const points = arr(m.points).map(p => ({ point: plain(p.point), place: p.h2 === 'direct_answer' ? '' : plain(p.h2), count: arr(p.engines).length,
@@ -819,4 +832,4 @@ function text(v) {
   return out.filter(x => x !== '' || true).join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
 }
 
-module.exports = { coverIn, brandOf, whereLabel, build, text, statusOf, T };
+module.exports = { marketFit, coverIn, brandOf, whereLabel, build, text, statusOf, T };

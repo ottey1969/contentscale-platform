@@ -59,3 +59,19 @@ test('a sentence said again in other words goes; different sentences stay', () =
 test('trade press stays neutral even when it sells courses', () => {
   assert.match(lab.classifyPrompt({ question: 'q?', business: 'B', hosts: ['frankwatching.com'], language: 'nl' }), /trade press \(also when they sell events or courses: Search Engine Land, Search Engine Journal, Frankwatching, Marketingfacts\)/);
 });
+
+// Owner 2026-12-29 ("bouwen"): a Singapore government page led the list of a Dutch page on verzoening.
+test('the search country first: its own domains, then pages without a country, then other countries', () => {
+  assert.deepEqual(['https://familyassist.msf.gov.sg/x', 'https://www.learnit.nl/b', 'https://www.verywellmind.com/c', 'https://www.rijksoverheid.nl/a', 'https://brainapps.io/x']
+    .map(u => view.marketFit(u, 'nl')), [2, 0, 1, 0, 1]);
+  assert.equal(view.marketFit('https://www.gov.uk/x', 'gb'), 0); assert.equal(view.marketFit('https://x.example/', ''), 1);
+  const merge = require('../src/prewrite-ai-merge.cjs');
+  const o = (engine, a, urls) => ({ engine, checked: true, validation_status: 'valid', answer_excerpt: a, source_urls: urls });
+  const b = { language: 'nl', keyword: 'hoe kies je voor verzoening in een conflict', search_scope: { country: 'nl' }, definitive_outline: [{ h2: 'Afstand nemen', purpose: 'x', cover: ['pauze'] }] };
+  b.ai_answer_merge = merge.resolve({ points: [{ point: 'Neem afstand om te kalmeren bij ruzie', h2: 'Afstand nemen', sources: [{ engine: 'perplexity', excerpt: 'Neem afstand om te kalmeren' }] }] },
+    [o('perplexity', 'Neem afstand om te kalmeren wanneer de ruzie oploopt.', ['https://familyassist.msf.gov.sg/x', 'https://www.verywellmind.com/c', 'https://www.grenswijs.nl/z'])], b.definitive_outline);
+  assert.deepEqual(view.build(b, { language: 'nl' }).ai.points[0].links.map(l => l.host), ['grenswijs.nl', 'verywellmind.com', 'familyassist.msf.gov.sg']);
+  const ok = u => lab.isOfficialLink(u);
+  assert.deepEqual(LS.withOfficial([{ point: 'p', links: [] }], ['https://www.usa.gov/b', 'https://www.rijksoverheid.nl/a'].map(exact_url => ({ exact_url })), ok, 5, 'nl')[0].links.map(l => l.url),
+    ['https://www.rijksoverheid.nl/a', 'https://www.usa.gov/b']);
+});

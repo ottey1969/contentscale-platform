@@ -47,10 +47,12 @@ const VIDEO = /^https?:\/\/(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be|vimeo\.com
 // up to five candidates so an unreadable page leaves the next one.
 const HELP = /(^|\.)support\.google\.com$|(^|\.)support\.[a-z0-9-]+\.[a-z.]+$|(^|\.)help\.[a-z0-9-]+\.[a-z.]+$/i;
 const DOCS = /(^|\.)(developers\.google\.com|web\.dev|blog\.google|learn\.microsoft\.com|platform\.openai\.com)$/i;
-function withOfficial(points, candidates, allowed, max = 5) {
+function withOfficial(points, candidates, allowed, max = 5, country = '') {
   const hostOf = u => { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } };
   const all = [...new Set((Array.isArray(candidates) ? candidates : []).map(c => c && (c.exact_url || c.url)).filter(u => typeof u === 'string' && /^https?:\/\//i.test(u) && allowed(u)))];
-  const rank = u => DOCS.test(hostOf(u)) ? 0 : HELP.test(hostOf(u)) ? 2 : 1;
+  // Within each kind, the search country first (owner 2026-12-29).
+  const fit = u => require('./prewrite-writer-view.cjs').marketFit(u, country);
+  const rank = u => (DOCS.test(hostOf(u)) ? 0 : HELP.test(hostOf(u)) ? 6 : 3) + fit(u);
   let help = 0;
   const urls = all.map((u, i) => [u, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0])
     .filter(u => !HELP.test(hostOf(u)) || help++ < 1).slice(0, max);

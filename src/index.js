@@ -64079,7 +64079,7 @@ ${sourceText}`;
         const _lsLab=require('./ai-writer-lab.cjs');
         const _lsPoints=_lsMod.withOfficial((require('./prewrite-writer-view.cjs').build(brief,{language}).ai||{}).points||[],
           (typeof _pwbExternalCandidates!=='undefined'?_pwbExternalCandidates:[]).filter(x=>x&&x.source_type==='official_search'),
-          u=>_lsLab.isOfficialLink(u)&&!_lsLab.isForum(u)&&!_lsLab.isDocument(u));
+          u=>_lsLab.isOfficialLink(u)&&!_lsLab.isForum(u)&&!_lsLab.isDocument(u),5,brief.search_scope?.country||'');
         brief.list_official_fallback=_lsPoints.filter(p=>p&&arr0(p.links).some(l=>l&&l.official)).length;
         snapshotPoints=_lsPoints;
         const _lsUrls=_lsMod.pagesToRead(_lsPoints);
