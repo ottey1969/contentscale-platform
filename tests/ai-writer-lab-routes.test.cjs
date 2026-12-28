@@ -615,3 +615,32 @@ test('browser: a question that does not fit the business says so; another busine
     assert.deepEqual(errors, []);
   } finally { await browser.close(); srv.close(); }
 });
+
+// Owner 2026-12-28 ("werkt niet"): the session expired overnight and every click answered "Not found".
+test('browser: an expired session says so, with the way back, and keeps the work', { skip: !chromium && 'Playwright not installed', timeout: 60000 }, async () => {
+  const { app } = server(); const srv = app.listen(0); const base = 'http://127.0.0.1:' + srv.address().port;
+  const browser = await chromium.launch();
+  try {
+    const ctx = await browser.newContext(); const exp = Date.now() + 3600000;
+    await ctx.addCookies([{ name: SESSION, value: exp + '.' + sign(KEY, exp), url: base }]);
+    const p = await ctx.newPage(); const errors = []; p.on('pageerror', e => errors.push(e.message));
+    await p.goto(base + '/owner/ai-writer');
+    assert.equal(await p.locator('#sessionGone').isVisible(), false);
+    await p.fill('#q', 'hoe optimaliseer ik voor AI Overviews?');
+    await p.locator('#a_chatgpt').waitFor();
+    await p.fill('#a_google_aio', ANSWER('Zorg dat je pagina geïndexeerd is.', [GOOGLE]));
+    await p.fill('#a_chatgpt', ANSWER('Je pagina moet geïndexeerd zijn.', [GOOGLE]));
+    await ctx.clearCookies();
+    await p.click('#analyse');
+    await p.locator('#sessionGone').waitFor();
+    assert.match(await p.locator('#sessionGone').innerText(), /Je sessie is verlopen\. Log opnieuw in op \/owner/);
+    assert.equal(await p.locator('#sessionGone a').getAttribute('href'), '/owner');
+    assert.match(await p.locator('#analyseStatus').innerText(), /sessie is verlopen/);
+    assert.doesNotMatch(await p.locator('body').innerText(), /Not found/);
+    assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem('cs-ai-writer-lab-v1')).answers.chatgpt.length > 20), true, 'the work stays');
+    await ctx.addCookies([{ name: SESSION, value: exp + '.' + sign(KEY, exp), url: base }]);
+    await p.click('#analyse'); await p.locator('#analyseStatus', { hasText: 'met een bron' }).waitFor();
+    assert.equal(await p.locator('#sessionGone').isVisible(), false, 'gone again after logging in');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); srv.close(); }
+});
