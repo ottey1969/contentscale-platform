@@ -64055,13 +64055,16 @@ ${sourceText}`;
       // written from the pages the AI systems cited ("Link to", never a competitor) and checked sentence by sentence by code.
       // Pages are read with the brief's own reader: the normal reader first, Firecrawl only within the brief's fallback cap.
       // Owner 2026-12-29: which cited sites sell what this website sells, once per brief, as in the AI writer lab. Without a
-      // website the business is unknown: only forums, social posts and documents are left out (in the writer view).
-      if(_pwbOwnOrigin&&geminiKey&&!_pwbSkipForBudget('link_rivals')){
+      // website the brief is for someone who starts one (owner 2026-12-29: "wil ik een site starten moet dat goed kunnen
+      // schrijven zonder een website te geven"): every site that sells something on this topic competes with it.
+      if(geminiKey&&!_pwbSkipForBudget('link_rivals')){
         try{
           const _lr=require('./ai-writer-lab.cjs');
-          const _lrHosts=_lr.citedHosts([...(_pwbAiResearch?.observations||[]),{source_urls:(top10||[]).map(r=>r&&(r.url||r.link)).filter(Boolean)}]).filter(h=>h!==new URL(_pwbOwnOrigin).hostname.replace(/^www\./,''));
+          const _lrOwnHost=_pwbOwnOrigin?new URL(_pwbOwnOrigin).hostname.replace(/^www\./,''):'';
+          const _lrHosts=_lr.citedHosts([...(_pwbAiResearch?.observations||[]),{source_urls:(top10||[]).map(r=>r&&(r.url||r.link)).filter(Boolean)}]).filter(h=>h!==_lrOwnHost);
           if(_lrHosts.length){
-            const _lrBusiness='The website '+_pwbOwnOrigin+(_pwbOwnPages.length?', whose own pages are titled: '+_pwbOwnPages.slice(0,6).map(p=>String(p.heading||p.h1||'').trim()).filter(Boolean).join(' | '):'');
+            const _lrBusiness=_pwbOwnOrigin?'The website '+_pwbOwnOrigin+(_pwbOwnPages.length?', whose own pages are titled: '+_pwbOwnPages.slice(0,6).map(p=>String(p.heading||p.h1||'').trim()).filter(Boolean).join(' | '):'')
+              :_lr.NEW_SITE_BUSINESS;
             const _lrPrompt=_lr.classifyPrompt({question:keyword,business:_lrBusiness.slice(0,600),hosts:_lrHosts,language});
             const _lr0=Date.now(),_lrRes=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:_lrPrompt}]}],generationConfig:{temperature:0,maxOutputTokens:900,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite');
             if(_lrRes&&_lrRes.ok){
@@ -64079,7 +64082,7 @@ ${sourceText}`;
         const _lsLab=require('./ai-writer-lab.cjs');
         const _lsPoints=_lsMod.withOfficial((require('./prewrite-writer-view.cjs').build(brief,{language}).ai||{}).points||[],
           (typeof _pwbExternalCandidates!=='undefined'?_pwbExternalCandidates:[]).filter(x=>x&&x.source_type==='official_search'),
-          u=>_lsLab.isOfficialLink(u)&&!_lsLab.isForum(u)&&!_lsLab.isDocument(u));
+          u=>_lsLab.isOfficialLink(u)&&!_lsLab.isForum(u)&&!_lsLab.isDocument(u),5,brief.search_scope?.country||'');
         brief.list_official_fallback=_lsPoints.filter(p=>p&&arr0(p.links).some(l=>l&&l.official)).length;
         snapshotPoints=_lsPoints;
         const _lsUrls=_lsMod.pagesToRead(_lsPoints);
