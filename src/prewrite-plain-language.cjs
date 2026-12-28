@@ -104,10 +104,24 @@ function plainTitle(title, language) {
 }
 // A sentence that says again what an earlier one said goes (owner 2026-12-29: "Build off-page authority through mentions on
 // trusted third-party platforms. Consider building off-page authority by getting mentioned on trusted third-party platforms").
+// Said again in other words (live 2026-12-29, NL: "…pas vervolgens uw titels en meta-omschrijvingen aan. Optimaliseer uw
+// titels en meta-omschrijvingen, zoals beschreven…"): a later sentence that shares a run of three words with an earlier
+// one and whose content words are mostly said already (matched on their first six letters).
+const SMALL6 = new Set('their there these those which while about would could should other after before under within'.split(' '));
+function restates(earlier, sentence) {
+  if (!earlier.length) return false;
+  const toks = t => fold(t).replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean);
+  const content = t => [...new Set(toks(t).filter(w => w.length >= 5 && !SMALL6.has(w)).map(w => w.slice(0, 6)))];
+  const grams = t => { const w = toks(t), out = new Set(); for (let i = 0; i + 2 < w.length; i++) if ([w[i], w[i + 1], w[i + 2]].some(x => x.length >= 5)) out.add(w.slice(i, i + 3).join(' ')); return out; };
+  const g = grams(sentence);
+  if (!earlier.some(e => [...grams(e)].some(x => g.has(x)))) return false;
+  const said = new Set(earlier.flatMap(content)), mine = content(sentence);
+  return mine.length > 0 && mine.filter(w => said.has(w)).length / mine.length >= 0.5;
+}
 function dropRepeats(text, similar) {
   const parts = String(text || '').match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/g) || [];
   const kept = [];
-  for (const p of parts.map(x => x.trim()).filter(Boolean)) if (!kept.some(k => similar(k, p))) kept.push(p);
+  for (const p of parts.map(x => x.trim()).filter(Boolean)) if (!kept.some(k => similar(k, p)) && !restates(kept, p)) kept.push(p);
   return kept.join(' ');
 }
 // A reason that only says the addition helps tells the reader nothing ("This suggestion helps by emphasizing …").
