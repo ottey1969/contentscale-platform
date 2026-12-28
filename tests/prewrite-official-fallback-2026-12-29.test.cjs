@@ -17,7 +17,9 @@ test('a point without links gets the official pages of the brief search; never a
   assert.deepEqual(LS.pagesToRead(pts), ['https://www.fema.gov/roof-inspection', 'https://www.weather.gov/x', 'https://www.nj.gov/dca/codes/']);
   assert.equal(LS.withOfficial(pts, [{ exact_url: 'https://summitcrestroofing.com/' }], ok), pts, 'nothing official found: unchanged');
   const src = require('fs').readFileSync(require.resolve('../src/index.js'), 'utf8');
-  assert.match(src, /_lsMod\.withOfficial\(\(require\('\.\/prewrite-writer-view\.cjs'\)\.build\(brief,\{language\}\)\.ai\|\|\{\}\)\.points\|\|\[\],\s*\(typeof _pwbExternalCandidates!=='undefined'\?_pwbExternalCandidates:\[\]\)\.filter\(x=>x&&x\.source_type==='official_search'\)/);
+  // Since 2026-12-29 (mediation) official top-10 pages come first and go to every point.
+  assert.match(src, /const _lsTopOfficial=\(typeof top10!=='undefined'\?top10:\[\]\)\.map\(r=>r&&r\.url\)\.filter\(u=>typeof u==='string'&&_lsLab\.isOfficialLink\(u\)\);/);
+  assert.match(src, /_lsMod\.withOfficial\(\(require\('\.\/prewrite-writer-view\.cjs'\)\.build\(brief,\{language\}\)\.ai\|\|\{\}\)\.points\|\|\[\],\s*\[\.\.\._lsTopOfficial\.map/);
 });
 
 test('the description gives the answer: the first sentence of the direct answer when it only named the topic', () => {

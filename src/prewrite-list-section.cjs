@@ -47,7 +47,8 @@ const VIDEO = /^https?:\/\/(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be|vimeo\.com
 // up to five candidates so an unreadable page leaves the next one.
 const HELP = /(^|\.)support\.google\.com$|(^|\.)support\.[a-z0-9-]+\.[a-z.]+$|(^|\.)help\.[a-z0-9-]+\.[a-z.]+$/i;
 const DOCS = /(^|\.)(developers\.google\.com|web\.dev|blog\.google|learn\.microsoft\.com|platform\.openai\.com)$/i;
-function withOfficial(points, candidates, allowed, max = 5, country = '') {
+const arr0 = v => Array.isArray(v) ? v : [];
+function withOfficial(points, candidates, allowed, max = 5, country = '', always = []) {
   const hostOf = u => { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } };
   const all = [...new Set((Array.isArray(candidates) ? candidates : []).map(c => c && (c.exact_url || c.url)).filter(u => typeof u === 'string' && /^https?:\/\//i.test(u) && allowed(u)))];
   // Within each kind, the search country first (owner 2026-12-29).
@@ -62,8 +63,13 @@ function withOfficial(points, candidates, allowed, max = 5, country = '') {
   // A point whose pages are all outside the search country (live 2026-12-29: four Dutch points on smallbiztrends.com) also
   // gets the official pages of that country, after its own; never pages of yet another country.
   const home = country ? urls.filter(u => fit(u) === 0) : [];
+  // An official page that ranks for this very question (live 2026-12-29: Rijksoverheid.nl was Google #1 for mediation bij
+  // scheiding) belongs to every point, before the rest, up to two.
+  const top = [...new Set((Array.isArray(always) ? always : []).filter(u => typeof u === 'string' && /^https?:\/\//i.test(u) && allowed(u)))].slice(0, 2);
+  const withTop = p => top.length ? { ...p, links: [...add(top.filter(u => !arr0(p.links).some(l => l && l.url === u))), ...arr0(p.links)] } : p;
   return (Array.isArray(points) ? points : []).map(p => {
     if (!p) return p;
+    p = withTop(p);
     if (!Array.isArray(p.links) || !p.links.length) return { ...p, links: add(urls) };
     if (home.length && !p.links.some(l => l && fit(l.url) === 0)) return { ...p, links: [...p.links, ...add(home.filter(u => !p.links.some(l => l && l.url === u)))] };
     return p;
@@ -175,7 +181,9 @@ function prompt({ keyword, language, points, pages, retryIds, locked=[], feedbac
     return id+'. '+topic+' '+JSON.stringify(leads);
   }).join('\n');
   const {texts} = passageIndex(pages,points,retryIds);
-  return 'Write a list section for a web page about "' + clean(keyword) + '": headings and sentences in language "' + clean(language || 'en') + '".\n'
+  // One form of address with the rest of the brief (owner 2026-12-29: the list said "jou en je partner" in a "u" brief).
+  const address = require('./prewrite-language.cjs').addressRule(language);
+  return 'Write a list section for a web page about "' + clean(keyword) + '": headings and sentences in language "' + clean(language || 'en') + '".\n' + (address ? address + '\n' : '')
     + 'The pages may be in another language. The "evidence" identifies an exact passage in the page\'s own language, exactly as it is there, never translated; only "heading", "alternative" and "text" are written in language "' + clean(language || 'en') + '".\n'
     + 'Return only the exact reference printed before the supporting passage (such as @P1.2) as evidence. For a numbered reference set source_url to the empty string "". The reference already identifies the page. For unnumbered passages only, set source_url to the exact PAGE URL and supply a contiguous verbatim quote of 15-300 characters. Never join fragments.\n'
     + 'Start each point with a concrete action for this reader. Prefer current primary sources. Omit unresolved conflicts. Qualify tendencies and never present advice as a guaranteed result. Use only facts that are on the pages below. Write in your own words: never copy ten words in a row from a page.\n'

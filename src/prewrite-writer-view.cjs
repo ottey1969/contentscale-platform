@@ -187,9 +187,12 @@ const planWords = s => { const f = clean(s).toLowerCase().normalize('NFKD').repl
 // covering … It also addresses …" made 0 of 5 top-10 topics "not in our plan" while the plan covered every one).
 const DESCRIBING = new Set(['compre','guide','guides','coveri','covers','addres','focuse','focusi','offers','offeri','explai','highli','emphas','includ','catego','touche',
   'touchi','frames','framin','detail','provid','discus','mentio','common','specif','overvi','articl','sectio','points','furthe','beyond','gener','severa','variou',
-  'behand','beschr','uitgeb','overzi','artike','aborda','incluy','explic','descri','compl','sobre','tambie','destac','ofrece','articu']);
-const TOPIC_SMALL = new Set(['that','this','what','with','from','they','them','their','into','also','then','than','about','whether','which','your','page','pages','site','sites','dat','deze','voor','como','para','esta','este','with','does','work','make','making','uses','using']);
+  'behand','beschr','uitgeb','overzi','artike','aborda','incluy','explic','descri','compl','sobre','tambie','destac','ofrece','articu',
+  // Dutch summaries (owner 2026-12-29, mediation): "Verklaart …", "Introduceert …", "Stelt de vraag centraal …".
+  'verkla','introd','stelt','centra','aangee','belang','aspect','zoeker','inclus','focust','richt','noemt','bespre','gaat','legt']);
+const TOPIC_SMALL = new Set(['tussen','heeft','hebben','welke','nodig','worden','wordt','kunnen','zijn','naar','door','over','juiste','zoals','waarin','that','this','what','with','from','they','them','their','into','also','then','than','about','whether','which','your','page','pages','site','sites','dat','deze','voor','como','para','esta','este','with','does','work','make','making','uses','using']);
 const planShare = (plan, text) => { const x = new Set(planWords(plan)), y = planWords(text).filter(w => !DESCRIBING.has(w)); return y.length ? y.filter(w => x.has(w)).length / y.length : 0; };
+const fold6 = t => ' ' + String(t || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
 function coverIn(text, sections, detailsOnly) {
   // Preserve the original placement suggestions in previously saved briefs.
   if (!detailsOnly) {
@@ -202,9 +205,15 @@ function coverIn(text, sections, detailsOnly) {
   // Owner 2026-12-29: a summary describes the page ("A comprehensive guide covering … It also addresses …"); those words do
   // not count, and topic words match on their first four letters ("citing"/"citation", "measuring"/"measurement"). In the
   // plan when at least 40% of its topic words are (live brief: 0 of 5 rows matched while the plan covered them).
-  const w4 = t => [...new Set((clean(t).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{4,}/g) || [])
-    .filter(w => !DESCRIBING.has(w.slice(0, 6)) && !TOPIC_SMALL.has(w)).map(w => w.slice(0, 4)))];
+  // A comparison is one topic in any of its words ("het verschil tussen een advocaat en een mediator" = "mediation vs. advocaten").
+  const same4 = w => /^(?:versch|vergel|differ|compar|versus|diferen|compara)/.test(w) ? 'comp' : w.slice(0, 4);
+  const w4 = t => [...new Set((clean(t).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\bvs\b\.?/g, ' versus ').match(/[a-z0-9]{4,}/g) || [])
+    .filter(w => !DESCRIBING.has(w.slice(0, 6)) && !TOPIC_SMALL.has(w)).map(same4))];
   const share = (plan, t) => { const x = new Set(w4(plan)), y = w4(t); return y.length ? y.filter(w => x.has(w)).length / y.length : 0; };
+  // A named thing the row is about ("KIES Mediation", 'quoted', an acronym) must be in the plan itself (owner 2026-12-29:
+  // kinderen and scheiding are in the plan, KIES Mediation is not).
+  const named = [...String(text || '').matchAll(/['‘“"]([^'’”"]{3,40})['’”"]|\b([A-Z]{3,}[A-Za-z]*)\b/g)].map(m => m[1] || m[2]).filter(x => !/^(?:SEO|GEO|AEO|FAQ|URL|HTML|API|PDF|USA|EU|LLM|CTR|GSC|PAA|SERP)s?$/.test(x));
+  if (named.some(n => !fold6(all).includes(fold6(n)))) return '';
   if (share(all, text) < 0.4) return '';
   return sections.map(s => ({ h2: s.h2, v: share(detail(s), text) })).filter(x => x.v > 0)
     .sort((a, b) => b.v - a.v).slice(0, 2).map(x => x.h2).join(' + ');
@@ -367,6 +376,9 @@ function build(brief, options = {}) {
   const addQ = (q, a, origin) => {
     q = clean(q); a = plain(a);
     if (!q || !a || faq.some(x => same(x.q, q))) return;
+    // The page's own question, answered with the direct answer again, adds nothing (owner 2026-12-29: the first FAQ of the
+    // mediation brief repeated the direct answer word for word).
+    if (opening && overlap(opening, a) >= 0.8 && overlap(a, opening) >= 0.8) return;
     const src = paaSource.get(q.toLowerCase());
     const url = src && /^https?:\/\//i.test(src.url || '') ? src.url : '';
     faq.push({ q, a, origin, url, excerpt: clean(src?.excerpt), research: url ? competitorUrl(url) : false,
