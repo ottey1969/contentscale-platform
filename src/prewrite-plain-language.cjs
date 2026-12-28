@@ -94,6 +94,9 @@ Plain language: never use hollow words such as ${HOLLOW.en.slice(0, 16).join(', 
 // words in the main part stay, so the check still marks them; the tail is only dropped when the rest is 3 words or more.
 const TAIL_SMALL = new Set('the a an your our to for and of in de het een je jouw en van voor el la los las un una tu su y para del'.split(' '));
 function plainTitle(title, language) {
+  // A question ends the title (live 2026-12-29: "Hoe kiest u voor verzoening in een conflict? stappenplan").
+  const q = String(title || '').trim().match(/^(.{12,}?\?)\s+[^?]+$/);
+  if (q) title = q[1];
   const t = String(title || '').trim(), m = t.match(/^(.*?\S)\s*(?::|\s[-–—|]\s)\s*(.+)$/);
   if (!m || !hollow(m[2], language).length || hollow(m[1], language).length) return t;
   // Only a tail with nothing else in it ("The Ultimate Guide"); "guía definitiva y precios" keeps its "precios".

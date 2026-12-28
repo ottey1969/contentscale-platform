@@ -36,3 +36,17 @@ test('one site behind most points is said under the ready section', () => {
   b.list_section.items = [item('https://www.grenswijs.be/a'), item('https://www.managementsite.nl/c'), item('https://www.rijksoverheid.nl/r'), item('https://www.grenswijs.be/d')];
   assert.equal(view.build(b, { language: 'nl' }).ai.ready.one, '', 'two of four: half is not most');
 });
+
+// Live 2026-12-29, the same question without a website: "Hoe kiest u voor verzoening in een conflict? stappenplan", and
+// all four list points on smallbiztrends.com (an American business site) for a Dutch page.
+test('a question ends the title; foreign-only points also get official pages of the search country', () => {
+  const P = require('../src/prewrite-plain-language.cjs');
+  assert.equal(P.plainTitle('Hoe kiest u voor verzoening in een conflict? stappenplan', 'nl'), 'Hoe kiest u voor verzoening in een conflict?');
+  assert.equal(P.plainTitle('Wat is GEO? Uitleg en voorbeelden', 'nl'), 'Wat is GEO? Uitleg en voorbeelden', 'a short question with a real subtitle stays');
+  const LS = require('../src/prewrite-list-section.cjs'), lab = require('../src/ai-writer-lab.cjs');
+  const out = LS.withOfficial([{ point: 'p', links: [{ url: 'https://smallbiztrends.com/a' }] }, { point: 'q', links: [{ url: 'https://www.x.nl/a' }] }],
+    [{ exact_url: 'https://www.rijksoverheid.nl/a' }, { exact_url: 'https://www.usa.gov/b' }], u => lab.isOfficialLink(u), 5, 'nl');
+  assert.deepEqual(out.map(p => p.links.map(l => l.url)), [['https://smallbiztrends.com/a', 'https://www.rijksoverheid.nl/a'], ['https://www.x.nl/a']]);
+  assert.deepEqual(LS.withOfficial([{ point: 'p', links: [{ url: 'https://smallbiztrends.com/a' }] }], [{ exact_url: 'https://www.usa.gov/b' }], u => lab.isOfficialLink(u), 5, 'nl')[0].links.map(l => l.url),
+    ['https://smallbiztrends.com/a'], 'never pages of yet another country');
+});
