@@ -1,0 +1,36 @@
+'use strict';
+// Owner 2026-12-29 (free Pre-Write, perfectroofingteam.com, "How often should you get a roof inspection in New Jersey?"):
+// all 17 sites the AI systems cited were roofers, so the list section had no page to link to; and the brief proposed a
+// description that only named the topic, which its own check then rejected.
+const test = require('node:test'), assert = require('node:assert/strict');
+const LS = require('../src/prewrite-list-section.cjs'), lab = require('../src/ai-writer-lab.cjs');
+const view = require('../src/prewrite-writer-view.cjs');
+
+test('a point without links gets the official pages of the brief search; never a competitor, forum or document', () => {
+  const ok = u => lab.isOfficialLink(u) && !lab.isForum(u) && !lab.isDocument(u);
+  const cands = [{ exact_url: 'https://www.fema.gov/roof-inspection', source_type: 'official_search' }, { exact_url: 'https://summitcrestroofing.com/blog' },
+    { exact_url: 'https://www.nj.gov/dca/codes/guide.pdf' }, { exact_url: 'https://www.nj.gov/dca/codes/' }, { exact_url: 'https://www.fema.gov/roof-inspection' }];
+  const pts = LS.withOfficial([{ point: 'Inspect once a year', links: [] }, { point: 'After storms', links: [{ url: 'https://www.weather.gov/x', host: 'weather.gov' }] }], cands, ok);
+  assert.deepEqual(pts[0].links.map(l => l.url), ['https://www.fema.gov/roof-inspection', 'https://www.nj.gov/dca/codes/']);
+  assert.equal(pts[0].links[0].official, true);
+  assert.deepEqual(pts[1].links.map(l => l.url), ['https://www.weather.gov/x'], 'a point with its own links keeps them');
+  assert.deepEqual(LS.pagesToRead(pts), ['https://www.fema.gov/roof-inspection', 'https://www.weather.gov/x', 'https://www.nj.gov/dca/codes/']);
+  assert.equal(LS.withOfficial(pts, [{ exact_url: 'https://summitcrestroofing.com/' }], ok), pts, 'nothing official found: unchanged');
+  const src = require('fs').readFileSync(require.resolve('../src/index.js'), 'utf8');
+  assert.match(src, /_lsMod\.withOfficial\(\(require\('\.\/prewrite-writer-view\.cjs'\)\.build\(brief,\{language\}\)\.ai\|\|\{\}\)\.points\|\|\[\],\s*\(typeof _pwbExternalCandidates!=='undefined'\?_pwbExternalCandidates:\[\]\)\.filter\(x=>x&&x\.source_type==='official_search'\)/);
+});
+
+test('the description gives the answer: the first sentence of the direct answer when it only named the topic', () => {
+  const b = { language: 'en', keyword: 'how often should you get a roof inspection in new jersey',
+    meta_package: { seo_title: 'How Often to Inspect Your Roof in New Jersey', meta_description: 'Discover the ideal frequency for roof inspections in New Jersey. Learn when to schedule checks and what to look for after storms.', h1: 'h' },
+    opening_passage: { direct_answer: 'In New Jersey, get a professional roof inspection at least once a year, ideally in spring or fall. After major storms, inspect right away.' } };
+  const v = view.build(b, { language: 'en' });
+  assert.equal(v.meta.description, 'In New Jersey, get a professional roof inspection at least once a year, ideally in spring or fall.');
+  const row = v.ready.find(x => /Title and description/.test(x.check));
+  assert.equal(row.status, 'ok', JSON.stringify(row));
+  const good = { ...b, meta_package: { ...b.meta_package, meta_description: 'Get a professional roof inspection at least once a year, ideally in spring or fall, and after every major storm.' } };
+  assert.equal(view.build(good, { language: 'en' }).meta.description, good.meta_package.meta_description, 'a description that answers stays');
+  const long = { ...b, opening_passage: { direct_answer: 'In New Jersey, it is generally recommended to get a professional roof inspection at least once a year, with many experts advising twice-yearly checks in spring and fall. More.' } };
+  const d = view.build(long, { language: 'en' }).meta.description;
+  assert.ok(d.length <= 155 && d.endsWith('…') && !/\s…$/.test(d), d);
+});

@@ -74,7 +74,7 @@ test('Generator: the list section reads the "Link to" pages with the brief reade
   const SRC = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src', 'index.js'), 'utf8');
   const at = SRC.indexOf("require('./prewrite-list-section.cjs')");
   assert.ok(at > 0, 'the generator builds the list section');
-  const part = SRC.slice(at, at + 2600);
+  const part = SRC.slice(at, at + 3600); // 2026-12-29: the official fallback adds a few lines before the read
   assert.match(part, /pagesToRead\(_lsPoints\)/, 'only the Link to pages (no competitors)');
   assert.match(part, /readResearchPage\(u,8000\)/, 'the brief reader: normal reader first, Firecrawl only within the cap');
   assert.match(part, /brief\.list_section=_lsMod\.verify\(/, 'nothing reaches the brief without the code check');

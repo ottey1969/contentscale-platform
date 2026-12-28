@@ -429,7 +429,12 @@ function build(brief, options = {}) {
   const turns = [];
   for (let i = 0; perSystem.some(l => i < l.length); i++) for (const l of perSystem) if (l[i] && l[i].systems.length === 1) turns.push(l[i]);
   needs.splice(0, needs.length, ...shared, ...turns);
-  const ready = readiness(b, READY_T[lang], answer ? answer.text : '');
+  // The description gives the answer itself (owner 2026-12-29: the brief proposed "Discover the ideal frequency for roof
+  // inspections…" and its own check then said "give the answer itself"). When it does not, it becomes the first sentence of
+  // the direct answer, within 155 characters at a word boundary. The check reads the description that is shown.
+  if (answer && meta.description) { const sn = READY.snippet({ seo_title: meta.title, meta_description: meta.description }, answer.text, clean(b.keyword));
+    if (sn && !sn.answers) { const d = answerDescription(answer.text); if (d) meta.description = d; } }
+  const ready = readiness({ ...b, meta_package: { ...(b.meta_package || {}), seo_title: meta.title, meta_description: meta.description } }, READY_T[lang], answer ? answer.text : '');
   // Hollow words in the H2s, the SEO title, the meta description or the H1 (owner 2026-12-18: "Immerse Yourself in Mindelo's
   // Music Scene"; "Master content at scale with our comprehensive blueprint").
   const hollowIn = [...sections.map(x => x.h2), meta.title, meta.description, meta.h1].filter(Boolean).map(x => ({ x, w: PLAIN.hollow(x, lang) })).filter(y => y.w.length);
@@ -691,6 +696,12 @@ function aiSystems(m, a, plain, links = {}) {
 }
 
 // Four checks, each with a status the code decides: ok, fix, or check on publication (nothing to read yet).
+function answerDescription(text) {
+  const first = (String(text || '').match(/^[^.!?]+[.!?]/) || [String(text || '')])[0].trim();
+  if (first.length >= 50 && first.length <= 155) return first;
+  if (first.length > 155) { const cut = first.slice(0, 154).replace(/\s+\S*$/, '').replace(/[,;:]$/, ''); return cut.length >= 50 ? cut + '…' : ''; }
+  return '';
+}
 function readiness(b, r, answerText) {
   const keyword = clean(b.keyword);
   const ar = b.ai_readiness && typeof b.ai_readiness === 'object' ? b.ai_readiness : null;
