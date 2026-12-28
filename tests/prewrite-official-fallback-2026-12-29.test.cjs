@@ -34,3 +34,28 @@ test('the description gives the answer: the first sentence of the direct answer 
   const d = view.build(long, { language: 'en' }).meta.description;
   assert.ok(d.length <= 155 && d.endsWith('…') && !/\s…$/.test(d), d);
 });
+
+// Live 2026-12-29 (nl.contentscale.site, "Hoe verbeter ik mijn CTR in Google Search Console?"): the fallback chose three
+// support.google.com help pages, none gave usable text, and the list section stayed empty.
+test('readable documentation first: Search Central before help pages, one help page at most, up to five', () => {
+  const ok = u => lab.isOfficialLink(u);
+  const c = ['https://support.google.com/webmasters/answer/7042828?hl=nl', 'https://support.google.com/webmasters/answer/9133276?hl=nl',
+    'https://www.nj.gov/x', 'https://developers.google.com/search/docs/appearance/snippet', 'https://support.google.com/webmasters/answer/10267942',
+    'https://developers.google.com/search/docs/appearance/title-link', 'https://www.fema.gov/a', 'https://www.usa.gov/b'].map(exact_url => ({ exact_url }));
+  assert.deepEqual(LS.withOfficial([{ point: 'p', links: [] }], c, ok)[0].links.map(l => l.url), ['https://developers.google.com/search/docs/appearance/snippet',
+    'https://developers.google.com/search/docs/appearance/title-link', 'https://www.nj.gov/x', 'https://www.fema.gov/a', 'https://www.usa.gov/b']);
+  assert.deepEqual(LS.withOfficial([{ point: 'p', links: [] }], c.slice(0, 2), ok)[0].links.map(l => l.url), ['https://support.google.com/webmasters/answer/7042828?hl=nl'], 'only help pages: one');
+});
+
+test('a sentence said again in other words goes; different sentences stay', () => {
+  const PLAIN = require('../src/prewrite-plain-language.cjs');
+  const t = "Uw CTR in Google Search Console verbeteren doet u door het Prestaties-rapport te analyseren en uw zoekresultaten te optimaliseren. Identificeer pagina's met veel vertoningen en een lage CTR, en pas vervolgens uw titels en meta-omschrijvingen aan. Optimaliseer uw titels en meta-omschrijvingen, zoals beschreven in het Prestaties-rapport, om aantrekkelijker te worden voor zoekers.";
+  assert.equal(PLAIN.dropRepeats(t, () => false), "Uw CTR in Google Search Console verbeteren doet u door het Prestaties-rapport te analyseren en uw zoekresultaten te optimaliseren. Identificeer pagina's met veel vertoningen en een lage CTR, en pas vervolgens uw titels en meta-omschrijvingen aan.");
+  for (const keep of ['The best things to do in Mindelo include the historic center, the markets, Laginha Beach and live morna music. With one day, combine the markets in the morning, the beach in the afternoon and music at night.',
+    'In New Jersey, get a professional roof inspection at least once a year, ideally in spring or fall. After major storms, inspect right away.'])
+    assert.equal(PLAIN.dropRepeats(keep, () => false), keep);
+});
+
+test('trade press stays neutral even when it sells courses', () => {
+  assert.match(lab.classifyPrompt({ question: 'q?', business: 'B', hosts: ['frankwatching.com'], language: 'nl' }), /trade press \(also when they sell events or courses: Search Engine Land, Search Engine Journal, Frankwatching, Marketingfacts\)/);
+});

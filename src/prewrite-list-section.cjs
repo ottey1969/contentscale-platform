@@ -42,8 +42,18 @@ const VIDEO = /^https?:\/\/(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be|vimeo\.com
 // it may link to and the list section stayed empty. A point without links gets the official pages the brief found in
 // its own search (Google Search Central, governments, standards), never a competitor, forum or document. The check stays
 // the same: a sentence is kept only when it is on the page it links to.
-function withOfficial(points, candidates, allowed, max = 3) {
-  const urls = [...new Set((Array.isArray(candidates) ? candidates : []).map(c => c && (c.exact_url || c.url)).filter(u => typeof u === 'string' && /^https?:\/\//i.test(u) && allowed(u)))].slice(0, max);
+// Readable documentation first (live 2026-12-29: three support.google.com help pages gave no usable text, so the
+// section stayed empty): Search Central and other developer docs before help-centre pages, at most one of those, and
+// up to five candidates so an unreadable page leaves the next one.
+const HELP = /(^|\.)support\.google\.com$|(^|\.)support\.[a-z0-9-]+\.[a-z.]+$|(^|\.)help\.[a-z0-9-]+\.[a-z.]+$/i;
+const DOCS = /(^|\.)(developers\.google\.com|web\.dev|blog\.google|learn\.microsoft\.com|platform\.openai\.com)$/i;
+function withOfficial(points, candidates, allowed, max = 5) {
+  const hostOf = u => { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } };
+  const all = [...new Set((Array.isArray(candidates) ? candidates : []).map(c => c && (c.exact_url || c.url)).filter(u => typeof u === 'string' && /^https?:\/\//i.test(u) && allowed(u)))];
+  const rank = u => DOCS.test(hostOf(u)) ? 0 : HELP.test(hostOf(u)) ? 2 : 1;
+  let help = 0;
+  const urls = all.map((u, i) => [u, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0])
+    .filter(u => !HELP.test(hostOf(u)) || help++ < 1).slice(0, max);
   if (!urls.length) return points;
   const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
   return (Array.isArray(points) ? points : []).map(p => p && (!Array.isArray(p.links) || !p.links.length)
