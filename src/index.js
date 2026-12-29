@@ -4024,6 +4024,8 @@ async function _trackerCaseStudyReadonlySchema(spec={}) {
 }
 require('./tracker-growth-cockpit.cjs').registerGrowthCockpit(app,pool);
 // Free public Growth check: separate module, own tables and GROWTH_FREE_* settings (off with GROWTH_FREE_ENABLED=false).
+// Free tools closed for visitors, before their routes (owner 2026-12-29): forms go to /ceo, the owner keeps access.
+app.use(require('./free-tools-gate.cjs').freeToolsGate());
 require('./growth-free/routes.cjs').registerFreeGrowth(app,pool,{completeBrief:{generate:context=>_freeBriefGenerate(context)},rankHandoff:require('./rank-free/handoff.cjs').pgRankHandoff(pool),ensureTrackerCaseSchema:_ensureCaseStudySchema});
 // Search Console reports (owner 2026-11-20): any site's export → the order of pages to work on, sent as a private link.
 require('./gsc-report/routes.cjs').registerGscReport(app,pool);

@@ -28,7 +28,9 @@ test('Pre-Write research through the real server routes', { skip, timeout: 18000
   const capture = path.join(require('node:os').tmpdir(), 'prewrite-e2e-gemini-' + process.pid + '.jsonl');
   fs.rmSync(capture, { force: true });
   const app = cp.spawn(process.execPath, ['--require', path.join(__dirname, 'staging-boot-no-egress.cjs'), '--require', path.join(__dirname, 'prewrite-e2e-gemini-stub.cjs'), built], {
-    env: { ...process.env, PORT: String(port), DATABASE_URL: DB, GEMINI_API_KEY: 'TEST-not-a-real-key', SERPAPI_KEY: 'TEST-not-a-real-key', PREWRITE_E2E_CAPTURE: capture, ENABLE_TRACKER_SCHEDULER: '0', ENABLE_BULK_WORKER: '0', NODE_ENV: 'test' } });
+    // The free tools are closed for visitors since 2026-12-29 (tests/free-tools-closed-2026-12-29.test.cjs); this test
+    // drives the research routes as a visitor, so it runs with the tools open.
+    env: { ...process.env, FREE_TOOLS_OPEN: '1', PORT: String(port), DATABASE_URL: DB, GEMINI_API_KEY: 'TEST-not-a-real-key', SERPAPI_KEY: 'TEST-not-a-real-key', PREWRITE_E2E_CAPTURE: capture, ENABLE_TRACKER_SCHEDULER: '0', ENABLE_BULK_WORKER: '0', NODE_ENV: 'test' } });
   app.stdout.on('data', d => { log += d; }); app.stderr.on('data', d => { log += d; });
   const db = new pg.Client({ connectionString: DB });
   try {
