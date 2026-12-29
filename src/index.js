@@ -61241,7 +61241,7 @@ function _pwbReadiness(b, questionTopic) {
   const _outlineSynced = _outlineIssues.length===0;
   const _aiState=_pwbAiEvidenceStateV506(b),_internalState=_pwbInternalDestinationStateV506(b);
   const checks = {
-    meta_package: !!(b.meta_package && _s(b.meta_package.seo_title) && _s(b.meta_package.meta_description)),
+    meta_package: !!(b.meta_package && _s(b.meta_package.seo_title) && _s(b.meta_package.meta_description) && (b.coverage_version!==2||_s(b.meta_package.h1))),
     opening_passage: !!(b.opening_passage && _s(b.opening_passage.direct_answer)),
     definitive_outline: !!_outlineSynced,
     ai_answer: !!(b.ai_answer && _s(b.ai_answer.direct_answer) && Array.isArray(b.ai_answer.key_takeaways) && b.ai_answer.key_takeaways.filter(_s).length>=3),
@@ -62022,6 +62022,17 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
       _pwbSerperError='SERPAPI_KEY not set';
       console.warn('[prewrite-brief] SERPAPI_KEY not set — cannot fetch SERP results');
     }
+    // The highest own result may not be in the sitemap/homepage discovery
+    // or initial capped own-page sample. Read that real result before using
+    // it as the existing-page recommendation. Never fetch a model-only URL.
+    if(publicBrief&&!publicBrief.growthContext&&!_pwbResearchOnly){
+      const ranked=require('./prewrite-ranking-owner.cjs').ownRanking(serpUrls,_pwbOwnOrigin,{region})[0];
+      if(ranked&&!_pwbOwnPages.some(p=>p.url===ranked.url&&p.text?.trim().length>=100)){
+        let eligible=false;
+        try{eligible=_pwbQuality.publicDiscoveryUrl(new URL(ranked.url),_pwbOwnOrigin)&&!new URL(ranked.url).search;}catch{}
+        if(eligible)_pwbOwnPages.push(...await _pwbReadOwnPages([ranked.url]));
+      }
+    }
     // ── AUTO EXTERNAL LINK RESEARCH — exact verified source pages ─────────
     let _pwbExternalCandidates = [];
     const _pwbClientHost = String(client.domain||'').replace(/^https?:\/\//i,'').replace(/^www\./i,'').split('/')[0].toLowerCase();
@@ -62449,7 +62460,7 @@ Return ONLY valid JSON, no markdown, no preamble.
     const _pwbOptionalGeminiCall=function(label){return /(?:_json_repair$|^quality_|^list_(section|review|retry)$|^evidence_quality_expert_pass2$)/.test(String(label||''));};
     const _pwbBudgetReason=function(label){
       const free=!!publicBrief && !publicBrief.growthContext;
-      const extra=/^(?:opening_evidence|plain_opening|brief_review|paa_answers_fill|paa_answers_retry|prewrite_evidence(?:_retry)?|ai_merge_text|evidence_quality_(?:pass1|recovery))$/;
+      const extra=/^(?:language_repair|opening_evidence|plain_opening|brief_review|paa_answers_fill|paa_answers_retry|prewrite_evidence(?:_retry)?|link_rivals|ai_merge_text|evidence_quality_(?:pass1|recovery))$/;
       if(!_pwbOptionalGeminiCall(label) && !(free && extra.test(label)))return '';
       // Once the editor has run, its check and one recheck always run (owner 2026-12-29, mediation: "Hercontrole overgeslagen
       // wegens de interne limiet" left 12 parts unchecked). Bounded: at most one call over the cap, and 4096 + 1536 output tokens.
@@ -62476,12 +62487,16 @@ Return ONLY valid JSON, no markdown, no preamble.
 
       // Count this call plus the steps still ahead. The first evidence pass is
       // mandatory and runs after opening polish but before brief review.
-      const beforeEvidence=/^(?:opening_evidence|plain_opening|quality_)|_json_repair$/.test(label);
+      const beforeEvidence=/^(?:language_repair|opening_evidence|plain_opening|quality_)|_json_repair$/.test(label);
       const needed={
+        quality_free_completion:8, // draft repair, evidence extraction, comparison, classifier fallback, list and editorial pairs
+        paa_answers_fill:6, // required answer repair, combined evidence/classification, checked list and editorial pairs
+        brief_review:9, // defer optional standalone contradiction check; the editor checks contradictions
         evidence_quality_recovery:4, // retry, answer comparison and editorial pair
         prewrite_evidence_retry:6, // retry, classification, checked list and editorial pair
         prewrite_evidence:3, // permit evidence collection even if the list won't fit
         ai_merge_text:6,
+        link_rivals:5, // separate classifier only when the combined answer omitted it
         list_section:4,
         list_retry:4,
         list_review:3
@@ -62496,7 +62511,7 @@ Return ONLY valid JSON, no markdown, no preamble.
       const reserve=Math.ceil(inputReserve*({
         evidence_quality_recovery:0.5,prewrite_evidence:0.25,prewrite_evidence_retry:0.5,list_section:0.5,list_review:0.25
       }[label] ?? 1));
-      const nextOutput={evidence_quality_recovery:4600+6000,prewrite_evidence_retry:6000+8192+1024,prewrite_evidence:6000,list_section:8192+1024,list_retry:8192+1024,list_review:1024}[label] || 1;
+      const nextOutput={quality_free_completion:4600+4600,paa_answers_fill:2000+6000,language_repair:8192,evidence_quality_recovery:4600+6000,prewrite_evidence_retry:6000+8192+1024,prewrite_evidence:6000,list_section:8192+1024,list_retry:8192+1024,list_review:1024}[label] || 1;
       if(_pwbBudget.max_input_tokens-_pwbUsage.input_tokens<=reserve ||
           outputLeft<editorialOutput+nextOutput)return 'editorial_reserve';
       return '';
@@ -62872,6 +62887,7 @@ ${claimsBlock.slice(0,2400)}`;
     // One language for the whole brief (owner 2026-12-12: "de brief zou niet gemengd moeten zijn"): readable fields still in
     // English are translated in one extra call, only when found. A failed call leaves the brief as it is.
     try{const _pwbLangReview=await _pwbLanguage.repairLanguage(brief,language,async function(items,name,addressRule){
+      if(publicBrief&&!publicBrief.growthContext&&_pwbSkipForBudget('language_repair'))return null;
       const _lp='Translate each "text" into '+name+' (text already in '+name+': rewrite it only where the form of address must change).'+(addressRule?' '+addressRule:'')+' Keep the meaning, proper names (companies, products), acronyms and URLs. Text in quotation marks that is already in '+name+' stays as it is. Return ONLY a JSON object that maps each "id" to its translation.\n\n'+JSON.stringify(items);
       const _lc=new AbortController(),_lt=setTimeout(function(){_lc.abort();},30000);
       try{const _lr=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${geminiKey}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:_lp}]}],generationConfig:{temperature:0,maxOutputTokens:8192,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}}),signal:_lc.signal});
@@ -63161,7 +63177,25 @@ ${claimsBlock.slice(0,2400)}`;
     const _pwbNoCompetitorRule=function(k){return _pwbCompetitorKeys.includes(k)
       ?'\nNEVER NAME THESE COMPANIES OR TOOLS (research only): '+_pwbBrands.map(function(b){return b.name;}).join(', ')+'. Rewrite without them; compare criteria, not named competitors.'
         +(_pwbOwnOffers.length?' Where the reader needs a tool or service, present the site\'s own offer: '+JSON.stringify(_pwbOwnOffers.map(function(o){return {url:o.url,heading:o.heading};}))+'.':''):'';};
-    if(_pwbCanonicalNeeds.length && typeof _pwbCompactCall==='function'){
+    if(publicBrief&&!publicBrief.growthContext){
+      const completion=require('./prewrite-free-completion.cjs');
+      const missing=completion.fields(brief,b=>_pwbReadiness(b,keyword));
+      if(missing.length&&geminiKey&&!_pwbSkipForBudget('quality_free_completion')){
+        await completion.recoverDraft(brief,{language,readiness:b=>_pwbReadiness(b,keyword),
+          research:compSummary.slice(0,8000)+'\n'+_externalSourceBlock.slice(0,5000)+'\n'+claimsBlock.slice(0,2000),
+          ask:async prompt=>{
+            const input=_langPrefix(language)+_pwbLanguage.contract(language)+prompt;
+            const t=Date.now(),r=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:input}]}],
+              generationConfig:{temperature:0,maxOutputTokens:4600,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}},_pwbBriefPrimary,_pwbBriefFallback,1,false);
+            if(!r?.ok)return null;
+            _pwbRecordUsage('quality_free_completion',r.modelUsed||_pwbBriefPrimary,r.data,{prompt_chars:input.length,max_output_tokens:4600,elapsed_ms:Date.now()-t});
+            const c=r.data?.candidates?.[0];
+            if(c?.finishReason&&c.finishReason!=='STOP')return null;
+            return extractJsonFromText((c?.content?.parts||[]).map(p=>p.text||'').join(''));
+          }
+        });
+      }
+    } else if(_pwbCanonicalNeeds.length && typeof _pwbCompactCall==='function'){
       _pwbStage='quality_gate';_pwbReport();
       const _pwbCanonicalRules={
         opening_passage:'Return exactly {"opening_passage":{"direct_answer":"40-60 word self-contained answer","why_it_wins":"one sentence explaining why this passage is clear and extractable"}}. Lead immediately with the answer to the target query. Use only supplied research and conservative definitions. Do not invent URLs, statistics, client outcomes, rankings, guarantees, credentials or experience.',
@@ -63977,6 +64011,7 @@ ${sourceText}`;
       brief.ai_quality_check=_pwbReadiness(brief,keyword);
     }
     _pwbQuality.alignOpening(brief);
+    if(publicBrief&&!publicBrief.growthContext)require('./prewrite-free-completion.cjs').completeMetadata(brief,keyword,language);
     // A stale year and a cut-off meta description are repaired, not only flagged (owner 2026-11-29).
     _pwbQuality.repairMetadata(brief.meta_package,keyword,new Date().getUTCFullYear());
     brief.metadata_review={issues:_pwbQuality.metadataIssues(brief.meta_package,keyword,new Date().getUTCFullYear())};
@@ -64012,6 +64047,14 @@ ${sourceText}`;
       // the full brief the model returned none. Its passages are checked below against the same captured text.
       let _ev={},_evCall='skipped';
       const freeComparison=!!publicBrief && !publicBrief.growthContext;
+      let comparisonRivals=null;
+      if(freeComparison){
+        const lab=require('./ai-writer-lab.cjs');
+        const ownHost=_pwbOwnOrigin?new URL(_pwbOwnOrigin).hostname.replace(/^www\./,''):'';
+        const hosts=lab.citedHosts([...(_pwbAiResearch?.observations||[]),{source_urls:(top10||[]).map(r=>r&&(r.url||r.link)).filter(Boolean)}]).filter(h=>h!==ownHost);
+        const business=_pwbOwnOrigin?'The website '+_pwbOwnOrigin+(_pwbOwnPages.length?', whose own pages are titled: '+_pwbOwnPages.slice(0,6).map(p=>String(p.heading||p.h1||'').trim()).filter(Boolean).join(' | '):''):lab.NEW_SITE_BUSINESS;
+        if(hosts.length)comparisonRivals={question:keyword,business:business.slice(0,600),hosts,language};
+      }
       const skipComparison=geminiKey?_pwbSkipForBudget('prewrite_evidence'):'unavailable';
       if(!skipComparison){
         const evMod=require('./prewrite-evidence-call.cjs');
@@ -64021,7 +64064,7 @@ ${sourceText}`;
           const headroom=_pwbBudget.max_input_tokens-_pwbUsage.input_tokens;
           const maxChars=freeComparison?Math.min(attempt?60000:Infinity,Math.max(headroom*0.4,headroom-36000)*3):Infinity;
           const prompt=evMod.buildPrompt({keyword,language,outline:_sbOutline,directAnswer:brief.opening_passage?.direct_answer,
-            top10,scrapes:compScrapes,observations:_pwbAiResearch?.observations,maxChars,retry:!!attempt});
+            top10,scrapes:compScrapes,observations:_pwbAiResearch?.observations,maxChars,retry:!!attempt,rivals:comparisonRivals});
           const input=_langPrefix(language)+prompt;
           if(freeComparison && input.length>headroom*3){
             _evCall='insufficient_capacity';
@@ -64038,7 +64081,7 @@ ${sourceText}`;
             const candidate=response.data?.candidates?.[0];
             const raw=(candidate?.content?.parts||[]).filter(x=>!x?.thought).map(x=>x?.text||'').join('');
             if(freeComparison){
-              const parsed=evMod.complete(raw,candidate?.finishReason);
+              const parsed=evMod.complete(raw,candidate?.finishReason,comparisonRivals?.hosts);
               if(!parsed){_evCall='invalid_output';continue;}
               _ev=parsed;
             }else _ev=evMod.parse(extractJsonFromText(raw));
@@ -64072,7 +64115,8 @@ ${sourceText}`;
       // Owner 2026-12-29: which cited sites sell what this website sells, once per brief, as in the AI writer lab. Without a
       // website the brief is for someone who starts one (owner 2026-12-29: "wil ik een site starten moet dat goed kunnen
       // schrijven zonder een website te geven"): every site that sells something on this topic competes with it.
-      if(geminiKey&&!_pwbSkipForBudget('link_rivals')){
+      if(freeComparison&&_ev.link_rivals)brief.link_rivals=_ev.link_rivals;
+      else if(geminiKey&&!_pwbSkipForBudget('link_rivals')){
         try{
           const _lr=require('./ai-writer-lab.cjs');
           const _lrOwnHost=_pwbOwnOrigin?new URL(_pwbOwnOrigin).hostname.replace(/^www\./,''):'';
@@ -64108,6 +64152,7 @@ ${sourceText}`;
         // The editor still needs the captured pages when only the list pair was deferred.
         if(_lsStage==='read'||skipList==='editorial_reserve'){
           const _lsPages=(await Promise.all(_lsUrls.map(async u=>{try{const sc=await readResearchPage(u,8000);return {url:u,text:String(sc&&sc.text||'')}}catch(_e){return {url:u,text:''}}}))).filter(p=>p.text.trim().length>=200);
+          await _lsMod.fillReadablePages({points:_lsPoints,pages:_lsPages,requested:_lsUrls,read:readResearchPage});
           editorialPages=_lsPages;
           if(_lsPages.length && !skipList){
             _lsStage='generation';
@@ -64228,7 +64273,7 @@ ${sourceText}`;
             const _edOfficial=(typeof _pwbExternalCandidates!=='undefined'?_pwbExternalCandidates:[]).filter(x=>x&&x.source_type==='official_search').map(x=>x.exact_url);
             const _edCited=(_pwbAiResearch?.observations||[]).flatMap(o=>o&&o.source_urls||[]);
             const _edList=[...new Set([..._edOfficial,..._edCited])].filter(u=>typeof u==='string'&&/^https:\/\//i.test(u)&&!_edHave.has(u)
-              &&!_edLab.isForum(u)&&!_edLab.isDocument(u)&&(_edLab.isOfficialLink(u)||(_edOk&&!_edRival(u))))
+              &&!_edLab.isForum(u)&&!_edLab.isDocument(u)&&(_edLab.isOfficialLink(u)||(_edOk&&!_edRival(u)&&(brief.link_rivals.neutral||[]).includes(_edHost(u)))))
               .map((u,i)=>[u,i]).sort((a,b)=>Number(_edLab.isOfficialLink(b[0]))-Number(_edLab.isOfficialLink(a[0]))||_edLangFit(a[0],language)-_edLangFit(b[0],language)||_edFit(a[0],brief.search_scope?.country)-_edFit(b[0],brief.search_scope?.country)||a[1]-b[1]).map(x=>x[0]).slice(0,10);
             const _edRead=(await Promise.all(_edList.map(async u=>{try{const sc=await readResearchPage(u,8000);return {url:u,text:String(sc&&sc.text||'')}}catch(_e){return null}}))).filter(p=>p&&p.text.trim().length>=200).slice(0,8-_edPages.length);
             _edPages=[..._edPages,..._edRead];
@@ -64308,10 +64353,19 @@ ${sourceText}`;
     let savedBriefId = null;
     let committedBriefsUsed = briefsUsed;
     if (publicBrief) {
-      const { resolveTarget } = require('./prewrite-implementation.cjs');
+      const { resolveTarget, verifiedExistingTarget } = require('./prewrite-implementation.cjs');
       const target = _pwbResearchOnly ? { mode: 'CREATE' } : resolveTarget(brief, publicBrief.site);
-      if (target.mode !== 'CREATE' && !publicBrief.urls.includes(target.url)) {
-        return res.status(422).json({ success: false, stage: 'unverified_existing_page' });
+      if (target.mode !== 'CREATE' && (publicBrief.growthContext
+          ? !publicBrief.urls.includes(target.url)
+          : !verifiedExistingTarget(target,publicBrief.site,publicBrief.urls,_pwbOwnPages))) {
+        if(!publicBrief.growthContext){
+          // Keep the usage trace for the owner, but not an unverified draft
+          // that the public result might interpret as an actionable target.
+          await pool.query(`UPDATE prewrite_briefs SET brief_json=COALESCE(brief_json,'{}'::jsonb)||jsonb_build_object('generation_usage',$2::jsonb)
+            WHERE id=$1 AND client_id IS NULL AND status='generating' AND public_access_hash IS NOT NULL`,
+            [publicBrief.id,JSON.stringify(_pwbUsageSnapshot())]);
+        }
+        return res.status(422).json({ success: false, stage: 'unverified_existing_page', code: 'UNVERIFIED_EXISTING_PAGE' });
       }
       if(!publicBrief.growthContext){
         const urls=top10.map(r=>r.url);

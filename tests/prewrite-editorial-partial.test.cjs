@@ -83,3 +83,19 @@ test('replay saves only validated partial repair and keeps remaining failures re
     if(ready)assert.equal(replay.available(result),true);
   }
 });
+
+test('editor and independent verifier explicitly require original wording and preserve an identical literal question title and H1',async()=>{
+  const b=makeBrief();
+  b.keyword='Hoe vindt u beschikbare plaatsen?';
+  b.meta_package={seo_title:b.keyword,h1:b.keyword};
+  const labels=[];
+  const reason=await finish(b,'nl',pages,async(label,prompt)=>{
+    labels.push(label);
+    assert.match(prompt,/ten consecutive words/i,'both calls know the deterministic copying constraint');
+    return label==='quality_editor'?{edits:[]}:{approved:true,issues:[]};
+  });
+  assert.deepEqual(labels,['quality_editor','quality_editor_check']);
+  assert.equal(reason,undefined);
+  assert.equal(b.editorial_status,'checked');
+  assert.equal(b.meta_package.h1,b.keyword);
+});

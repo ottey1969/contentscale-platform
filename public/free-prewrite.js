@@ -1274,6 +1274,7 @@
     } else if (failure.stage === 'website') why = f.unreachable;
     else if (reason === 'NO_GOOGLE_RESULTS') why = f.noResults;
     else if (reason === 'GOOGLE_UNAVAILABLE') why = f.googleUnavailable;
+    else if (reason === 'UNVERIFIED_EXISTING_PAGE') why = f.unverifiedTarget;
     else {
       const p = plan(result), at = p.at(Number(failure.step) || 1);
       why = (f.step || '').replace('§', at + ' (' + p.label(p.shown[at - 1]) + ')');

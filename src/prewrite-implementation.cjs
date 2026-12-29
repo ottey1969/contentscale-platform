@@ -33,6 +33,23 @@ function resolveTarget(brief, domain) {
   throw new Error('The Brief needs an approved page decision');
 }
 
+// The sitemap is a discovery list, not an exhaustive list of live pages.
+// A real own page that was read during this same research is equally valid.
+// Never accept a model-only URL, a foreign host, a private query, or a
+// different path merely because it resembles a verified one.
+function verifiedExistingTarget(target,site,discovered=[],ownPages=[]) {
+  if(target?.mode==='CREATE')return true;
+  if(!['EXPAND','OPTIMIZE'].includes(target?.mode))return false;
+  try{
+    const url=new URL(exactUrl(target.url)), home=new URL(exactUrl(site));
+    const host=u=>u.hostname.replace(/^www\./,'');
+    if(host(url)!==host(home)||url.port!==home.port||url.search)return false;
+    const same=value=>{try{return exactUrl(value)===url.href}catch{return false}};
+    return (Array.isArray(discovered)&&discovered.some(same)) ||
+      (Array.isArray(ownPages)&&ownPages.some(p=>same(p?.url)&&typeof p.text==='string'&&p.text.trim().length>=100));
+  }catch{return false;}
+}
+
 function readReport(raw, brief, domain, language) {
   const target = resolveTarget(brief, domain);
   const report = parseImplementationReport(raw, target.url);
@@ -167,7 +184,7 @@ async function verifyApprovedContent(url, approvedHtml, fetchHtml, renderHtml, r
   };
 }
 
-module.exports = { resolveTarget, readReport, publicationReport, editorInstructions, verifyApprovedContent };
+module.exports = { resolveTarget, verifiedExistingTarget, readReport, publicationReport, editorInstructions, verifyApprovedContent };
 
 function response(result, trackerPageId, confirmed = Boolean(trackerPageId)) {
   return {

@@ -6,7 +6,8 @@
 // (editorial, with its reason), potential (a gap that is likely but not proven) or needs_verification (no checkable source).
 // The full research stays available, folded, under "Research and sources".
 const { isOfficial } = require('./prewrite-competitor-links.cjs');
-const { writerFilter } = require('./prewrite-quality.cjs');
+const { writerFilter, metadataIssues } = require('./prewrite-quality.cjs');
+const { completeDescription, TEASER } = require('./prewrite-free-completion.cjs');
 const { stripTracking: STRIP, NOT_A_SOURCE: NOT_SOURCE } = require('./prewrite-brief-research.cjs');
 
 const T = {
@@ -496,15 +497,15 @@ function build(brief, options = {}) {
   // The description gives the answer itself (owner 2026-12-29: the brief proposed "Discover the ideal frequency for roof
   // inspections…" and its own check then said "give the answer itself"). When it does not, it becomes the first sentence of
   // the direct answer, within 155 characters at a word boundary. The check reads the description that is shown.
-  if (answer && meta.description) { const sn = READY.snippet({ seo_title: meta.title, meta_description: meta.description }, answer.text, clean(b.keyword));
+  if (answer) { const originalDescription=meta.description; const sn = READY.snippet({ seo_title: meta.title, meta_description: meta.description }, answer.text, clean(b.keyword));
     // A teaser ("Leer hoe…", "Ontdek…", "Discover…") names the topic, even with the answer's words in it (live 2026-12-29).
-    if (sn && (!sn.answers || TEASER.test(meta.description))) { const d = answerDescription(answer.text); if (d) meta.description = d; }
+    if (!meta.description || /(?:…|\.\.\.)$/.test(meta.description) || (sn && (!sn.answers || TEASER.test(meta.description)))) { const d = answerDescription(answer.text,lang); if (d) meta.description = d; }
     // A short description that is only the answer's opening line ("…is een proces dat tijd, rust en geduld vereist.",
     // live 2026-12-29) takes the next sentence too, with the first step, within 155 characters.
     const sents = answer.text.match(/[^.!?]+[.!?]+/g) || [];
-    if (meta.description.length < 90 && sents.length > 1 && overlap(sents[0], meta.description) >= 0.8 && overlap(meta.description, sents[0]) >= 0.8) {
+    if (meta.description===originalDescription && meta.description.length < 90 && sents.length > 1 && overlap(sents[0], meta.description) >= 0.8 && overlap(meta.description, sents[0]) >= 0.8) {
       const two = (meta.description.replace(/\s+$/, '') + ' ' + sents[1].trim()).trim();
-      meta.description = two.length <= 155 ? two : two.slice(0, 154).replace(/\s+\S*$/, '').replace(/[,;:]$/, '') + '…';
+      if(two.length<=155)meta.description=two;
     } }
   const ready = readiness({ ...b, meta_package: { ...(b.meta_package || {}), seo_title: meta.title, meta_description: meta.description } }, READY_T[lang], answer ? answer.text : '');
   // Hollow words in the H2s, the SEO title, the meta description or the H1 (owner 2026-12-18: "Immerse Yourself in Mindelo's
@@ -838,12 +839,10 @@ function aiSystems(m, a, plain, links = {}) {
 }
 
 // Four checks, each with a status the code decides: ok, fix, or check on publication (nothing to read yet).
-const TEASER = /^\s*(?:leer|ontdek|lees|bekijk|kom te weten|discover|learn|find out|explore|read|see how|descubr\w*|aprend\w*|conoce|lee)\b/i;
-function answerDescription(text) {
-  const first = (String(text || '').match(/^[^.!?]+[.!?]/) || [String(text || '')])[0].trim();
-  if (first.length >= 50 && first.length <= 155) return first;
-  if (first.length > 155) { const cut = first.slice(0, 154).replace(/\s+\S*$/, '').replace(/[,;:]$/, ''); return cut.length >= 50 ? cut + '…' : ''; }
-  return '';
+function answerDescription(text,lang) {
+  // Reuse a complete sentence only. A word-boundary truncation can leave
+  // an unfinished claim, which must not be presented as paste-ready copy.
+  return completeDescription(text,lang,50,155);
 }
 function readiness(b, r, answerText) {
   const keyword = clean(b.keyword);
@@ -870,7 +869,12 @@ function readiness(b, r, answerText) {
   // A title of a few words names the topic, not what the page answers (owner 2026-12-29: "Mediation bij scheiding" for
   // "Wanneer kies je voor mediation bij een scheiding?" passed). Under 30 characters it is too bare.
   const bare = sn && clean(b.meta_package?.seo_title).length > 0 && clean(b.meta_package?.seo_title).length < 30;
-  if (sn) rows.push({ check: r.snippet, status: sn.ok && !bare ? 'ok' : 'fix', text: [bare ? r.titleBare.replace('§', '"' + keyword + '"') : sn.titleNames ? r.titleOk : r.titleFix.replace('§', '"' + keyword + '"'), sn.answers ? r.descOk : r.descFix].join(' · ') });
+  if (sn) {
+    const issues=metadataIssues(b.meta_package,keyword,new Date().getUTCFullYear());
+    const titleOk=sn.titleNames&&!issues.some(x=>['seo_title_incomplete','seo_title_off_topic','placeholder','stale_year'].includes(x));
+    const descOk=sn.answers&&!TEASER.test(clean(b.meta_package?.meta_description))&&!issues.some(x=>['meta_description_incomplete','placeholder','stale_year'].includes(x));
+    rows.push({check:r.snippet,status:titleOk&&descOk&&!bare?'ok':'fix',text:[bare?r.titleBare.replace('§','"'+keyword+'"'):titleOk?r.titleOk:r.titleFix.replace('§','"'+keyword+'"'),descOk?r.descOk:r.descFix].join(' · ')});
+  }
   const tr = ar?.trust;
   if (ar?.existing_page && tr) {
     const ok = tr.author && tr.modified;

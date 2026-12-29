@@ -372,7 +372,7 @@ const limitTexts = {
 };
 // The waiting page follows the real research step (owner 2026-11-28: "nu weet ik niet of het werkt of niet").
 const STEP_OF = { website: 1, start: 1, completion: 1, sitemap: 1, serp: 2, competitor_scrape: 3, gemini: 4, gemini_parse: 4,
-  quality_gate: 5, evidence_quality_ladder: 5, link_validation: 5, fact_safety: 5, finalize: 5, persistence: 5, complete: 5 };
+  quality_gate: 5, unverified_existing_page: 5, evidence_quality_ladder: 5, link_validation: 5, fact_safety: 5, finalize: 5, persistence: 5, complete: 5 };
 // Why a free brief stopped (owner 2026-12-10: "Research could not be completed." alone said nothing). Only a short code,
 // the step and a hostname are kept: never an error message, prompt or key (internal data stays server-side).
 const FAILURE_REASON = /^[A-Z][A-Z0-9_]{1,39}$/;
@@ -418,6 +418,7 @@ const failureTexts = {
     unreachable: 'The website could not be reached or did not answer in time. Try again in a few minutes.',
     noResults: 'Google showed no results for this topic. Use a shorter search phrase, the way a customer types it into Google, without quotation marks.',
     googleUnavailable: 'The Google results could not be fetched right now. Try again in a few minutes.',
+    unverifiedTarget: 'The selected existing page could not be verified. No edit recommendation was saved.',
     step: 'The research stopped at step §. Try again; if it happens again, contact us.', retry: 'Start again' },
   nl: { blocked: 'Deze website laat geautomatiseerde tools de homepage niet lezen, dus het onderzoek kon niet starten. Probeer een andere website, of vraag de eigenaar dit toe te staan.',
     notFound: 'De homepage van deze website is niet gevonden. Controleer het adres.',
@@ -425,6 +426,7 @@ const failureTexts = {
     unreachable: 'De website was niet bereikbaar of antwoordde niet op tijd. Probeer het over een paar minuten opnieuw.',
     noResults: 'Google gaf geen resultaten voor dit onderwerp. Gebruik een kortere zoekterm, zoals een klant die in Google typt, zonder aanhalingstekens.',
     googleUnavailable: 'De Google-resultaten konden nu niet worden opgehaald. Probeer het over een paar minuten opnieuw.',
+    unverifiedTarget: 'De gekozen bestaande pagina kon niet worden geverifieerd. Er is geen wijzigingsadvies opgeslagen.',
     step: 'Het onderzoek stopte bij stap §. Probeer het opnieuw; gebeurt het weer, neem dan contact met ons op.', retry: 'Opnieuw beginnen' },
   es: { blocked: 'Este sitio web no permite que herramientas automáticas lean su página de inicio, así que la investigación no pudo empezar. Pruebe con otro sitio o pida al propietario que lo permita.',
     notFound: 'No se encontró la página de inicio de este sitio. Compruebe la dirección.',
@@ -432,6 +434,7 @@ const failureTexts = {
     unreachable: 'No se pudo acceder al sitio web o no respondió a tiempo. Inténtelo de nuevo en unos minutos.',
     noResults: 'Google no mostró resultados para este tema. Use una frase de búsqueda más corta, como la escribiría un cliente en Google, sin comillas.',
     googleUnavailable: 'No se pudieron obtener los resultados de Google en este momento. Inténtelo de nuevo en unos minutos.',
+    unverifiedTarget: 'No se pudo verificar la página existente seleccionada. No se guardó ninguna recomendación de edición.',
     step: 'La investigación se detuvo en el paso §. Inténtelo de nuevo; si vuelva a ocurrir, contáctenos.', retry: 'Empezar de nuevo' }
 };
 const stepTexts = {
@@ -717,7 +720,7 @@ function publicBriefData(brief) {
 function ownerDiagnostics(brief) {
   const usage=brief?.generation_usage;
   if(!usage || typeof usage!=='object')return undefined;
-  const label=v=>typeof v==='string'&&/^(?:part[123]_[a-z_]+|quality_[a-z_]+|evidence_quality_[a-z0-9_]+|opening_evidence|plain_opening|brief_review|paa_answers_(?:fill|retry)|prewrite_evidence(?:_retry)?|ai_merge_text|link_rivals|list_(?:section|review|retry))(?:_json_repair)?$/.test(v)&&v.length<=80;
+  const label=v=>typeof v==='string'&&/^(?:full_brief(?:_parse_retry)?|language_repair|part[123]_[a-z_]+|quality_[a-z_]+|evidence_quality_[a-z0-9_]+|opening_evidence|plain_opening|brief_review|paa_answers_(?:fill|retry)|prewrite_evidence(?:_retry)?|ai_merge_text|link_rivals|list_(?:section|review|retry))(?:_json_repair)?$/.test(v)&&v.length<=80;
   const reasons=new Set(['max_calls','max_input_tokens','max_billable_output_tokens','editorial_reserve']);
   const calls=(Array.isArray(usage.calls)?usage.calls:[]).filter(c=>label(c?.label)).map(c=>c.label);
   const skipped=(Array.isArray(usage.cost_guard?.skipped_calls)?usage.cost_guard.skipped_calls:[])

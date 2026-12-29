@@ -127,6 +127,14 @@ async function extendPages({points,pages,requested,read},ids) {
   pages.push(...rows.filter(Boolean));
 }
 
+// Before the first draft, fill a sparse evidence set from other eligible
+// candidates. Share the same existing request cap, never retry a blocked URL,
+// and do not buy another model call to compensate for the missing pages.
+async function fillReadablePages(options) {
+  if(options.pages.length>=4)return;
+  await extendPages(options,options.points.map((_,i)=>i+1));
+}
+
 // Reserve space for the opening, then share the remaining text budget across points.
 function passages(text, points) {
   const body = clean(text);
@@ -638,4 +646,4 @@ function topSources(urls, rivals) {
   return (Array.isArray(urls) ? urls : []).filter(u => typeof u === 'string' && /^https:\/\//i.test(u) && (lab.isOfficialLink(u) || neutral(u)));
 }
 
-module.exports = { languageFit, topSources, withOfficial, mergeFeedback, extendPages, passageIndex,validCopy,rankingClaim,words,draftSchema, reviewSchema, retryMissing, grounded, review, scopeRule, MAX_PAGES, pagesToRead, prompt, verify, markdown, copies, supported };
+module.exports = { languageFit, topSources, withOfficial, mergeFeedback, extendPages, fillReadablePages, passageIndex,validCopy,rankingClaim,words,draftSchema, reviewSchema, retryMissing, grounded, review, scopeRule, MAX_PAGES, pagesToRead, prompt, verify, markdown, copies, supported };
