@@ -269,7 +269,7 @@ function build(brief, options = {}) {
   const common = arr(b.click_review?.patterns).filter(p => arr(p.ranks).length >= 3).map(p => p.key + ' (' + p.ranks.length + '/' + rows.length + ')').slice(0, 3);
   // Dutch: "Hoe kies u" → "Hoe kiest u" (owner 2026-12-29).
   // "Hoe herstel je" → "Hoe herstelt u" (owner 2026-12-29: the H1 said "je", the rest of the page "u").
-  const fv = t => lang === 'nl' ? require('./prewrite-language.cjs').formalAddress(t) : t;
+  const fv = t => lang === 'nl' || lang === 'es' ? require('./prewrite-language.cjs').formalAddress(t, lang) : t;
   // A heading does not capitalise a word in the middle that the brief's own text writes in lower case ("Burn-out" while the
   // answer says "burn-out"); a name the text capitalises ("Google") stays.
   const body = [clean(b.opening_passage?.direct_answer), clean(b.ai_answer?.direct_answer), ...arr(b.ai_answer?.key_takeaways).map(textOf)].join(' ');

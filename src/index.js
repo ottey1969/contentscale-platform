@@ -62501,7 +62501,8 @@ Return ONLY valid JSON, no markdown, no preamble.
         link_rivals:5, // separate classifier only when the combined answer omitted it
         list_section:4,
         list_retry:4,
-        list_review:3
+        list_review:3,
+        quality_meta_description:5 // this call, the checked list and the editorial pair still to come
       }[label] ?? (beforeEvidence ? 8 : 7);
       if(remaining<needed)return 'editorial_reserve';
 
@@ -62513,7 +62514,7 @@ Return ONLY valid JSON, no markdown, no preamble.
       const reserve=Math.ceil(inputReserve*({
         evidence_quality_recovery:0.5,prewrite_evidence:0.25,prewrite_evidence_retry:0.5,list_section:0.5,list_review:0.25
       }[label] ?? 1));
-      const nextOutput={quality_free_completion:4600+4600,paa_answers_fill:2000+6000,language_repair:8192,evidence_quality_recovery:4600+6000,prewrite_evidence_retry:6000+8192+1024,prewrite_evidence:6000,list_section:8192+1024,list_retry:8192+1024,list_review:1024}[label] || 1;
+      const nextOutput={quality_meta_description:400,quality_free_completion:4600+4600,paa_answers_fill:2000+6000,language_repair:8192,evidence_quality_recovery:4600+6000,prewrite_evidence_retry:6000+8192+1024,prewrite_evidence:6000,list_section:8192+1024,list_retry:8192+1024,list_review:1024}[label] || 1;
       if(_pwbBudget.max_input_tokens-_pwbUsage.input_tokens<=reserve ||
           outputLeft<editorialOutput+nextOutput)return 'editorial_reserve';
       return '';
@@ -64016,6 +64017,19 @@ ${sourceText}`;
     if(publicBrief&&!publicBrief.growthContext)require('./prewrite-free-completion.cjs').completeMetadata(brief,keyword,language);
     // A stale year and a cut-off meta description are repaired, not only flagged (owner 2026-11-29).
     _pwbQuality.repairMetadata(brief.meta_package,keyword,new Date().getUTCFullYear());
+    // Still cut off ("…"): one short call writes a complete description from the direct answer (owner 2026-12-29, Peru).
+    if(publicBrief&&!publicBrief.growthContext&&geminiKey&&!_pwbSkipForBudget('quality_meta_description')){
+      try{await require('./prewrite-free-completion.cjs').repairDescription(brief,{language,ask:async function(prompt){
+        const input=_langPrefix(language)+_pwbLanguage.contract(language)+prompt;
+        const t=Date.now(),r=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:input}]}],
+          generationConfig:{temperature:0,maxOutputTokens:400,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}},_pwbBriefPrimary,_pwbBriefFallback,1,false);
+        if(!r?.ok)return null;
+        _pwbRecordUsage('quality_meta_description',r.modelUsed||_pwbBriefPrimary,r.data,{prompt_chars:input.length,max_output_tokens:400,elapsed_ms:Date.now()-t});
+        const c=r.data?.candidates?.[0];
+        if(c?.finishReason&&c.finishReason!=='STOP')return null;
+        return extractJsonFromText((c?.content?.parts||[]).map(p=>p.text||'').join(''));
+      }});}catch(_mde){console.warn('[prewrite-brief] meta description repair error:',String(_mde&&_mde.message||_mde).slice(0,200));}
+    }
     brief.metadata_review={issues:_pwbQuality.metadataIssues(brief.meta_package,keyword,new Date().getUTCFullYear())};
     let _pwbOwnerTarget=null;
     if(brief.slug_source==='owner'&&_finalTreatment==='CREATE_NEW_PAGE'){

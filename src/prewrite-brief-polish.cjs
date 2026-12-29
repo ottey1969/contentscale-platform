@@ -206,6 +206,7 @@ const FILLER_TEXT = {
   nl: c => c ? 'Leg dit onderwerp helder uit en behandel: ' + c + '.' : 'Leg dit onderwerp helder uit en geef de lezer de praktische context die nodig is.',
   es: c => c ? 'Explique este tema con claridad y trate: ' + c + '.' : 'Explique este tema con claridad y dé al lector el contexto práctico necesario.'
 };
+const STANDARD = /^(?:Leg dit onderwerp helder uit|Explain this topic clearly|Explique este tema con claridad)/i;
 const weight = x => (Array.isArray(x.cover) ? x.cover.length : 0) * 2 + (String(x.citation_hook || '').trim() ? 1 : 0) + (FILLER.test(String(x.purpose || '').trim()) ? 0 : 1);
 function mergeOutline(b) {
   const fill = FILLER_TEXT[langOf(b)];
@@ -220,7 +221,13 @@ function mergeOutline(b) {
       if (weight(x) > weight(prev)) out[i] = x;
     }
     if (fill) for (const x of out) { const m = x && String(x.purpose || '').trim().match(FILLER); if (m) x.purpose = fill(m[1] || ''); }
-    b[k] = out;
+    // A section with nothing to cover, no sentence for AI systems and only the standard instruction gives the writer
+    // nothing to write (owner 2026-12-29, Peru: three such H2s next to full ones on the same subjects). It goes, as long as
+    // three sections stay.
+    const empty = x => x && typeof x === 'object' && !(Array.isArray(x.cover) && x.cover.some(c => String(c && (c.text || c) || '').trim()))
+      && !String(x.citation_hook || '').trim() && (!String(x.purpose || '').trim() || FILLER.test(String(x.purpose).trim()) || STANDARD.test(String(x.purpose).trim()));
+    const kept = out.filter(x => !empty(x));
+    b[k] = kept.length >= 3 ? kept : out;
   }
 }
 
