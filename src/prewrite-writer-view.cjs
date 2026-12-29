@@ -544,10 +544,13 @@ function build(brief, options = {}) {
 // weet ik niet welke dat zijn, wellicht de card lichtrood maken"). Each value is the reason in the reader's language.
 const REVIEW_T = {
   nl: { title: 'Eindcontrole', reasons: { certainty: 'te stellig', unsupported: 'onvoldoende bewijs in de bronnen', conflict: 'tegenstrijdige informatie', outdated: 'verouderde informatie', scope: 'betekenis of reikwijdte wijkt af', source: 'bron ondersteunt de tekst niet', action: 'advies onvoldoende concreet' },
+    all: 'De eindcontrole kon § onderdelen niet met de gelezen bronnen bevestigen: te weinig bronpagina’s. Behandel de hele brief als concept en controleer elke bewering met een officiële bron voordat u publiceert.',
     note: '§ onderdelen zijn in de eindcontrole afgekeurd en lichtrood gemarkeerd. Controleer of herschrijf ze met een bron voordat u publiceert.', cover: 'Behandelen', write: 'Wat schrijven', quote: 'Zin voor AI-systemen' },
   en: { title: 'Final check', reasons: { certainty: 'too certain', unsupported: 'not enough evidence in the sources', conflict: 'conflicting information', outdated: 'outdated information', scope: 'meaning or scope differs', source: 'the source does not support the text', action: 'advice not concrete enough' },
+    all: 'The final check could not confirm § parts with the pages it read: too few source pages. Treat the whole brief as a draft and check every claim against an official source before you publish.',
     note: '§ parts were rejected by the final check and are marked light red. Check or rewrite them with a source before you publish.', cover: 'Cover', write: 'What to write', quote: 'Sentence for AI systems' },
   es: { title: 'Control final', reasons: { certainty: 'demasiado categórico', unsupported: 'pruebas insuficientes en las fuentes', conflict: 'información contradictoria', outdated: 'información desactualizada', scope: 'el sentido o el alcance difiere', source: 'la fuente no respalda el texto', action: 'consejo poco concreto' },
+    all: 'El control final no pudo confirmar § partes con las páginas leídas: demasiado pocas fuentes. Trate todo el brief como borrador y verifique cada afirmación con una fuente oficial antes de publicar.',
     note: '§ partes no pasaron el control final y están marcadas en rojo claro. Revíselas o reescríbalas con una fuente antes de publicar.', cover: 'Tratar', write: 'Qué escribir', quote: 'Frase para sistemas de IA' }
 };
 function reviewMarks(list, parts, lang) {
@@ -571,6 +574,9 @@ function reviewMarks(list, parts, lang) {
     if (placed) out.count++;
   }
   if (!out.count) return null;
+  // When the check rejects nearly everything, the cause is too few source pages, not each part: one clear line instead of a
+  // page full of red cards (live 2026-12-29, burn-out: 51 of 51 parts).
+  if (out.count >= 15) return { meta: {}, answer: '', tldr: {}, sections: {}, faq: {}, count: out.count, labels: out.labels, all: true, note: T.all.replace('§', out.count) };
   out.note = T.note.replace('§', out.count);
   return out;
 }

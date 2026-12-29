@@ -64204,10 +64204,11 @@ ${sourceText}`;
         try{
           const _edL=require('./ai-writer-lab.cjs'),_edSeen=new Set(_edPages.map(p=>p&&p.url));
           const _edTop=(typeof top10!=='undefined'?top10:[]).map((r,i)=>({url:r&&r.url,text:String((typeof compScrapes!=='undefined'&&compScrapes[i]&&compScrapes[i].text)||'')}))
-            .filter(p=>typeof p.url==='string'&&(_edL.isOfficialLink(p.url)||(Array.isArray(brief.list_top_sources)&&brief.list_top_sources.includes(p.url)))&&!_edSeen.has(p.url)&&p.text.trim().length>=200).slice(0,3);
+            .filter(p=>typeof p.url==='string'&&(_edL.isOfficialLink(p.url)||(Array.isArray(brief.list_top_sources)&&brief.list_top_sources.includes(p.url)))&&!_edSeen.has(p.url)&&p.text.trim().length>=200).slice(0,5);
           _edPages=[..._edPages,..._edTop];
         }catch(_edte){}
-        if(_edPages.length<4){
+        // Live 2026-12-29 (burn-out): with 4 pages all 51 text parts had no evidence. Read up to 8 readable pages.
+        if(_edPages.length<8){
           try{
             const _edLab=require('./ai-writer-lab.cjs'),_edFit=require('./prewrite-writer-view.cjs').marketFit;
             const _edRivals=new Set((brief.link_rivals&&brief.link_rivals.competitors)||[]),_edOk=!!(brief.link_rivals&&brief.link_rivals.ok);
@@ -64218,8 +64219,8 @@ ${sourceText}`;
             const _edCited=(_pwbAiResearch?.observations||[]).flatMap(o=>o&&o.source_urls||[]);
             const _edList=[...new Set([..._edOfficial,..._edCited])].filter(u=>typeof u==='string'&&/^https:\/\//i.test(u)&&!_edHave.has(u)
               &&!_edLab.isForum(u)&&!_edLab.isDocument(u)&&(_edLab.isOfficialLink(u)||(_edOk&&!_edRival(u))))
-              .map((u,i)=>[u,i]).sort((a,b)=>Number(_edLab.isOfficialLink(b[0]))-Number(_edLab.isOfficialLink(a[0]))||_edFit(a[0],brief.search_scope?.country)-_edFit(b[0],brief.search_scope?.country)||a[1]-b[1]).map(x=>x[0]).slice(0,6);
-            const _edRead=(await Promise.all(_edList.map(async u=>{try{const sc=await readResearchPage(u,8000);return {url:u,text:String(sc&&sc.text||'')}}catch(_e){return null}}))).filter(p=>p&&p.text.trim().length>=200).slice(0,4);
+              .map((u,i)=>[u,i]).sort((a,b)=>Number(_edLab.isOfficialLink(b[0]))-Number(_edLab.isOfficialLink(a[0]))||_edFit(a[0],brief.search_scope?.country)-_edFit(b[0],brief.search_scope?.country)||a[1]-b[1]).map(x=>x[0]).slice(0,10);
+            const _edRead=(await Promise.all(_edList.map(async u=>{try{const sc=await readResearchPage(u,8000);return {url:u,text:String(sc&&sc.text||'')}}catch(_e){return null}}))).filter(p=>p&&p.text.trim().length>=200).slice(0,8-_edPages.length);
             _edPages=[..._edPages,..._edRead];
           }catch(_ede){}
         }
@@ -64415,7 +64416,8 @@ async function _freeBriefGenerate(context) {
     const maxOutput=Math.max(8000,Number(process.env.PREWRITE_GEMINI_MAX_BILLABLE_OUTPUT_TOKENS||45000));
     const ask=async(label,prompt,responseSchema)=>{
       const key=process.env.GEMINI_API_KEY;
-      const limit=({list_retry:8192,list_review:1024,quality_editor:3072,quality_editor_check:2048,quality_editor_recheck:512})[label];
+      // The same room as a new brief (2026-12-29): 2048 tokens cut the final check off ("Antwoord bij de tweede controle afgebroken").
+      const limit=({list_retry:8192,list_review:1024,quality_editor:3072,quality_editor_check:4096,quality_editor_recheck:1536})[label];
       const maxOutputTokens=Math.min(limit,maxOutput-usage.billable_output_tokens);
       if(!key || !(maxOutputTokens>0) || usage.calls.length>=5 || usage.input_tokens>=maxInput)return null;
       const input=_langPrefix(language)+prompt;
