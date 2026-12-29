@@ -27,3 +27,12 @@ test('the generator is asked for in_our_plan and the field survives the rebuild 
   assert.ok(src.includes("...(typeof m.in_our_plan==='string'?{in_our_plan:m.in_our_plan.trim().slice(0,200)}:{})"));
   assert.ok(src.includes("...(typeof ins.in_our_plan==='string'?{in_our_plan:ins.in_our_plan.slice(0,200)}:{})"));
 });
+
+test('a title or H1 that is only the question is not sent to the evidence check; a claim is', () => {
+  const E = require('../src/prewrite-editorial.cjs');
+  const kinds = b => E.collect(b).fields.map(f => f.kind);
+  const q = kinds({ meta_package: { seo_title: 'Hoe herstelt u van een burn-out?', h1: 'Hoe herstelt u van een burn-out?', meta_description: 'Herstel kost tijd en rust.' } });
+  assert.deepStrictEqual(q, ['meta_description']);
+  const c = kinds({ meta_package: { seo_title: 'Burn-out herstel in 3 maanden?', h1: 'Burn-out herstel: stappenplan en tips', meta_description: 'Herstel kost tijd.' } });
+  assert.deepStrictEqual(c, ['seo_title', 'h1', 'meta_description']);
+});
