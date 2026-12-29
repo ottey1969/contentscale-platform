@@ -178,7 +178,23 @@ function formalVerbs(text) {
 // on a page that says "u" everywhere else). Only the subject after the verb at the start or after a question word, and
 // "jouw"; a "je" elsewhere ("als je …") is left alone, because it cannot be told from a possessive without parsing.
 const QWORD = '(?:[Hh]oe|[Ww]at|[Ww]anneer|[Ww]aarom|[Ww]aar|[Ww]elke?|[Hh]oeveel|[Ww]aarmee|[Ww]aarvoor)';
-function formalAddress(text) {
+// Spanish (owner 2026-12-29, Peru: "recomiende tu empresa", "ayudarte" on a page that says "su empresa"): tú → usted.
+const ES_VERBS = { puedes: 'puede', tienes: 'tiene', necesitas: 'necesita', quieres: 'quiere', debes: 'debe', sabes: 'sabe', eres: 'es',
+  estás: 'está', haces: 'hace', buscas: 'busca', conoces: 'conoce', ofreces: 'ofrece', vendes: 'vende', deseas: 'desea',
+  prefieres: 'prefiere', inviertes: 'invierte', eliges: 'elige', consigues: 'consigue', logras: 'logra', ves: 've', vas: 'va' };
+const ES_NOT_ENCLITIC = new Set(['parte', 'aparte', 'comparte', 'reparte', 'contraparte', 'arte', 'baluarte', 'estandarte', 'descarte',
+  'suerte', 'fuerte', 'muerte', 'inerte', 'marte', 'esparte']);
+function formalAddressEs(text) {
+  const keepCase = (from, to) => from[0] !== from[0].toLowerCase() ? to[0].toUpperCase() + to.slice(1) : to;
+  return String(text || '')
+    .replace(/(?<![\p{L}])(\p{L}{3,}(?:ar|er|ir|ándo|iéndo|yéndo))te(?![\p{L}])/giu, (m, stem) =>
+      ES_NOT_ENCLITIC.has(m.toLowerCase()) ? m : stem + 'le')
+    .replace(/(?<![\p{L}])(tus|tu|tú|ti|te|contigo)(?![\p{L}])/giu, m => keepCase(m,
+      ({ tus: 'sus', tu: 'su', 'tú': 'usted', ti: 'usted', te: 'le', contigo: 'con usted' })[m.toLowerCase()]))
+    .replace(/(?<![\p{L}])(\p{L}+)(?![\p{L}])/gu, m => ES_VERBS[m.toLowerCase()] ? keepCase(m, ES_VERBS[m.toLowerCase()]) : m);
+}
+function formalAddress(text, language) {
+  if (codeOf(language || 'nl') === 'es') return formalAddressEs(text);
   return formalVerbs(String(text || '')
     .replace(new RegExp('(^|[.?!]\\s+|\\b' + QWORD + '\\s+)([A-Za-zÀ-ÿ]+)\\s+(?:je|jij)(?![\\p{L}])(\\s+je(?=\\s+\\p{L}))?', 'gu'),
       (m, pre, verb, own) => /^(?:hoe|wat|wanneer|waarom|waar|welke?|hoeveel|als|dat|of|en)$/i.test(verb) ? m : pre + verb + ' u' + (own ? ' uw' : ''))

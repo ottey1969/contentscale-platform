@@ -103,4 +103,31 @@ function completeMetadata(b,keyword,language){
   if(b.seo_package_contract)Object.assign(b.seo_package_contract,{seo_title:m.seo_title||'',h1:m.h1||'',meta_description:m.meta_description||'',title_length:String(m.seo_title||'').length,meta_description_length:String(m.meta_description||'').length});
   return m;
 }
-module.exports={recoverDraft,fields,metaMissing,completeMetadata,completeDescription,TEASER};
+// A meta description that is still cut off at the end ("…") gets one short model call (owner 2026-12-29, Peru: no sentence of
+// the direct answer fits in 160 characters). Accepted only when it is complete, 55-160 characters, adds no number and says
+// what the direct answer and title say: most of its words come from them. Otherwise the description stays as it was.
+const stems=t=>(String(t||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').match(/[a-z]{5,}/g)||[]).map(w=>w.slice(0,5));
+function descriptionFits(desc,answer,title,keyword){
+  const d=String(desc||'').trim();
+  if(d.length<55||d.length>160||!/[.!?]$/.test(d)||/(?:…|\.\.\.)$/.test(d))return false;
+  const source=[answer,title,keyword].join(' ');
+  if((d.match(/\d+(?:[.,]\d+)?/g)||[]).some(n=>!source.includes(n)))return false;
+  if(Q.metadataIssues({seo_title:String(title||'x'),meta_description:d},String(keyword||''),new Date().getUTCFullYear()).includes('meta_description_incomplete'))return false;
+  const known=new Set(stems(source)),words=stems(d);
+  return words.length>0&&words.filter(w=>known.has(w)).length/words.length>=0.6;
+}
+async function repairDescription(b,{language,ask}){
+  const m=b&&b.meta_package&&typeof b.meta_package==='object'?b.meta_package:null;
+  if(!m||typeof ask!=='function')return false;
+  const issues=Q.metadataIssues(m,String(b.keyword||''),new Date().getUTCFullYear());
+  if(!issues.includes('meta_description_incomplete'))return false;
+  const answer=String(b.opening_passage?.direct_answer||b.ai_answer?.direct_answer||'').trim();
+  if(!answer)return false;
+  const prompt='Write ONE meta description in '+language+' of 140 to 160 characters (never more than 160), one or two complete sentences ending with a full stop, question mark or exclamation mark, never with "…". Say only what this direct answer says; add no number, price, promise or claim of your own; use the same form of address. Return JSON {"meta_description":"..."}.\nTITLE: '+String(m.seo_title||'')+'\nDIRECT ANSWER: '+answer;
+  let out=null;try{out=await ask(prompt);}catch{return false;}
+  const d=out&&typeof out==='object'?String(out.meta_description||'').trim():'';
+  if(!descriptionFits(d,answer,m.seo_title,b.keyword))return false;
+  m.meta_description=d;
+  return true;
+}
+module.exports={repairDescription,descriptionFits,recoverDraft,fields,metaMissing,completeMetadata,completeDescription,TEASER};
