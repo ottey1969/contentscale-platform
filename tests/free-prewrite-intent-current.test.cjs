@@ -29,7 +29,13 @@ test('result page: Step 1, Steps 2-4, then the optional correction, which says t
  const browser=await chromium.launch();
  try{
   const page=await open(browser,base,'en',RESULT);
-  const top=async sel=>(await page.locator(sel).boundingBox()).y;
+  const top=async sel=>{
+   const locator=page.locator(sel);
+   await locator.waitFor({state:'visible'});
+   const box=await locator.boundingBox();
+   assert.ok(box,sel+' must have a visible bounding box');
+   return box.y;
+  };
   const [handoff,implementation,correct]=[await top('#handoff'),await top('#implementation'),await top('#intent-adjust')];
   assert.ok(handoff<implementation&&implementation<correct,'Step 1 < Steps 2-4 < Optional');
   const now=await page.locator('#intent-current').textContent();

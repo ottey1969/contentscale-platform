@@ -61652,6 +61652,7 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
   publicBrief = publicBrief?.site || publicBrief?.researchOnly ? publicBrief : null;
   const _pwbResearchOnly = !!(publicBrief && publicBrief.researchOnly && !publicBrief.site);
   let _pwbStage='start';
+  let _pwbCapturedUsage=null;
   // Free Pre-Write waiting page (owner 2026-11-28): the real research step is saved, so the visitor sees it moving.
   const _pwbReport=()=>{try{if(publicBrief&&typeof publicBrief.stage==='function')Promise.resolve(publicBrief.stage(_pwbStage)).catch(()=>{})}catch(e){}};
   const _pwbStartedAt=Date.now();
@@ -62431,6 +62432,7 @@ Return ONLY valid JSON, no markdown, no preamble.
     };
     const _pwbUsage={calls:[],input_tokens:0,output_tokens:0,thinking_tokens:0,billable_output_tokens:0,total_tokens:0,cached_input_tokens:0,attempted_calls:0};
     const _pwbUsageSnapshot=function(){return {provider:'gemini',calls:_pwbUsage.calls.slice(),input_tokens:_pwbUsage.input_tokens,output_tokens:_pwbUsage.output_tokens,thinking_tokens:_pwbUsage.thinking_tokens,billable_output_tokens:_pwbUsage.billable_output_tokens,total_tokens:_pwbUsage.total_tokens,cached_input_tokens:_pwbUsage.cached_input_tokens,attempted_calls:_pwbUsage.attempted_calls,cost_guard:{max_calls:_pwbBudget.max_calls,max_input_tokens:_pwbBudget.max_input_tokens,max_billable_output_tokens:_pwbBudget.max_billable_output_tokens,skipped_calls:_pwbBudget.skipped_calls.slice()},note:'Partial provider usage captured before this Prewrite stopped.'};};
+    _pwbCapturedUsage=_pwbUsageSnapshot;
     const _pwbRecordUsage=function(label,model,data,meta){
       try{
         const m=meta&&typeof meta==='object'?meta:{};
@@ -62451,7 +62453,13 @@ Return ONLY valid JSON, no markdown, no preamble.
       if(!_pwbOptionalGeminiCall(label) && !(free && extra.test(label)))return '';
       // Once the editor has run, its check and one recheck always run (owner 2026-12-29, mediation: "Hercontrole overgeslagen
       // wegens de interne limiet" left 12 parts unchecked). Bounded: at most one call over the cap, and 4096 + 1536 output tokens.
-      if(label==='quality_editor_check'||label==='quality_editor_recheck')return '';
+      if(label==='quality_editor_check'||label==='quality_editor_recheck'){
+        const done=_pwbUsage.calls.map(c=>c.label);
+        if(done.includes(label))return 'max_calls';
+        if(done.includes('quality_editor')&&(label==='quality_editor_check'||done.includes('quality_editor_check'))){
+          return _pwbUsage.calls.length<=_pwbBudget.max_calls?'':'max_calls';
+        }
+      }
       if(_pwbUsage.calls.length>=_pwbBudget.max_calls)return 'max_calls';
       if(_pwbUsage.input_tokens>=_pwbBudget.max_input_tokens)return 'max_input_tokens';
       if(_pwbUsage.billable_output_tokens>=_pwbBudget.max_billable_output_tokens)return 'max_billable_output_tokens';
@@ -62471,7 +62479,7 @@ Return ONLY valid JSON, no markdown, no preamble.
       const beforeEvidence=/^(?:opening_evidence|plain_opening|quality_)|_json_repair$/.test(label);
       const needed={
         evidence_quality_recovery:4, // retry, answer comparison and editorial pair
-        prewrite_evidence_retry:5, // preserve a checked list and the editorial pair
+        prewrite_evidence_retry:6, // retry, classification, checked list and editorial pair
         prewrite_evidence:3, // permit evidence collection even if the list won't fit
         ai_merge_text:6,
         list_section:4,
@@ -64045,7 +64053,8 @@ ${sourceText}`;
       brief.ai_answer_merge=mergeGuide.resolve(_evMerge,_pwbAiResearch?.observations,_sbOutline);
       // Owner 2026-12-18 (five AI answers): the combined text was dropped (a copied run or too long). One retry asks for that
       // text alone, in own words, covering the points that were found; it is checked the same way.
-      if(brief.ai_answer_merge.points.length&&!brief.ai_answer_merge.merged&&geminiKey&&!_pwbSkipForBudget('ai_merge_text')){
+      // Free Pre-Write renders the checked list rather than the merged passage.
+      if(!freeComparison&&brief.ai_answer_merge.points.length&&!brief.ai_answer_merge.merged&&geminiKey&&!_pwbSkipForBudget('ai_merge_text')){
         try{
           const _mtPrompt=_langPrefix(language)+'Write one passage in language "'+language+'" that combines every point below for a reader, in your own words: never copy a run of ten words from any AI answer; 60-160 words; no numbers, prices or names that are not in the points. Return JSON {"merged_text":"...","place":"direct_answer or one of the H2s"}.\nPOINTS: '+JSON.stringify(brief.ai_answer_merge.points.map(p=>p.point))+'\nH2s: '+JSON.stringify(_sbOutline.map(x=>x&&x.h2).filter(Boolean));
           const _mt0=Date.now(),_mtRes=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:_mtPrompt}]}],generationConfig:{temperature:0.3,maxOutputTokens:700,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
@@ -64275,6 +64284,7 @@ ${sourceText}`;
     if(publicBrief && !publicBrief.growthContext)Object.assign(brief.generation_usage,_pwbUsageSnapshot());
     delete brief.click_review;
     if(clickReview) brief.click_review=clickReview.report(_schemaTarget?.url,brief);
+    if(publicBrief&&!publicBrief.growthContext)brief.ai_quality_check=_pwbReadiness(brief,keyword);
     if(!brief.ai_quality_check.ready_for_generation){
       const _missingFinal=Array.isArray(brief.ai_quality_check.missing)?brief.ai_quality_check.missing:[];
       const _outlineWhy=brief.ai_quality_check&&brief.ai_quality_check.details&&brief.ai_quality_check.details.definitive_outline;
@@ -64356,6 +64366,14 @@ ${sourceText}`;
     res.json({ success: true, brief, brief_id: savedBriefId, competitors_scraped: top10.length, region: glParam, briefs_used: committedBriefsUsed, briefs_allowed: briefsAllowed, search_intent: brief.search_intent });
   } catch (e) {
     console.error('[prewrite-brief] error at stage',_pwbStage+':', e.message,'elapsed='+(Date.now()-_pwbStartedAt)+'ms');
+    // Retain only a private usage trace and the exception category. The free
+    // response adapter continues to expose only the fixed public failure code.
+    if(publicBrief&&!publicBrief.growthContext){
+      const usage={...(_pwbCapturedUsage?_pwbCapturedUsage():{}),failure_kind:['TypeError','ReferenceError','RangeError','SyntaxError','AbortError'].includes(e?.name)?e.name:'Error'};
+      await pool.query(`UPDATE prewrite_briefs SET brief_json=COALESCE(brief_json,'{}'::jsonb)||jsonb_build_object('generation_usage',$2::jsonb)
+        WHERE id=$1 AND client_id IS NULL AND status='generating' AND public_access_hash IS NOT NULL`,
+        [publicBrief.id,JSON.stringify(usage)]).catch(()=>{});
+    }
     res.status(502).json({ success:false,stage:_pwbStage||'unknown',retryable:true,error:e.message||'Prewrite failed',diagnostic:{name:e&&e.name||'Error',elapsed_ms:Date.now()-_pwbStartedAt,network_placement:_pwbNetworkPlacementId||null,network_authorized:!!_pwbNetworkAuthorized,synthetic_network_tracker:!!_pwbSyntheticNetworkTracker,network_fast_lane:!!_pwbNetworkFastLane} });
   }
 }

@@ -711,6 +711,21 @@ function publicBriefData(brief) {
     /(?:^|_)(?:generation_usage|api_key|prompt|access_token)(?:_|$)/i.test(key) ? undefined : value);
 }
 
+// The authenticated owner-id route can diagnose a failed or incomplete brief.
+// Deliberately never return counters tied to content, prompts, models, pages,
+// snapshots, tokens, keys, or arbitrary provider strings.
+function ownerDiagnostics(brief) {
+  const usage=brief?.generation_usage;
+  if(!usage || typeof usage!=='object')return undefined;
+  const label=v=>typeof v==='string'&&/^(?:part[123]_[a-z_]+|quality_[a-z_]+|evidence_quality_[a-z0-9_]+|opening_evidence|plain_opening|brief_review|paa_answers_(?:fill|retry)|prewrite_evidence(?:_retry)?|ai_merge_text|link_rivals|list_(?:section|review|retry))(?:_json_repair)?$/.test(v)&&v.length<=80;
+  const reasons=new Set(['max_calls','max_input_tokens','max_billable_output_tokens','editorial_reserve']);
+  const calls=(Array.isArray(usage.calls)?usage.calls:[]).filter(c=>label(c?.label)).map(c=>c.label);
+  const skipped=(Array.isArray(usage.cost_guard?.skipped_calls)?usage.cost_guard.skipped_calls:[])
+    .filter(c=>label(c?.label)&&reasons.has(c?.reason)&&Number.isSafeInteger(c.after_calls))
+    .map(c=>({label:c.label,reason:c.reason,after_calls:c.after_calls}));
+  return {calls,skipped,...(['Error','TypeError','ReferenceError','RangeError','SyntaxError','AbortError'].includes(usage.failure_kind)?{failure_kind:usage.failure_kind}:{})};
+}
+
 const defaultDiscover = site => discoverSite(site, { homeReader: require('./growth-free-firecrawl-reader.cjs').createFallbackReader({ module:'FREE_PREWRITE' }) });
 
 // The running step of a free brief, for the waiting page. Its own small table, so prewrite_briefs is not changed.
@@ -1103,7 +1118,7 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
         url: handoff.url, query: handoff.query, lang: row.language, language: row.language,
         market: String(row.region || '').toUpperCase().replace(/^UK$/, 'GB')
       }) : null;
-      res.json({ success: true, ...result, ...(growth_handoff_url ? {growth_handoff_url} : {}), ...(progress ? { progress } : {}), ...(shared ? { shared_view: true } : {}), ...(ownerId ? { owner_view: true, owner_edit: require('./prewrite-owner-edit.cjs').describe(row) } : {}) });
+      res.json({ success: true, ...result, ...(growth_handoff_url ? {growth_handoff_url} : {}), ...(progress ? { progress } : {}), ...(shared ? { shared_view: true } : {}), ...(ownerId ? { owner_view: true, owner_edit: require('./prewrite-owner-edit.cjs').describe(row), owner_diagnostics: ownerDiagnostics(row.brief_json) } : {}) });
     } catch {
       res.status(503).json({ success: false });
     }
