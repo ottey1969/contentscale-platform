@@ -358,7 +358,9 @@ function build(brief, options = {}) {
     const url = clean(c.exact_url || c.url);
     // The generator says which H2 of its own plan covers the page's topic, judged by meaning (owner 2026-12-29: "Google #1
     // missing" while the plan covered it in other words). It counts only when that H2 is still in the plan; else the word check.
-    const named = clean(c.in_our_plan), byAi = !!named && planned.some(p => same(clean(p.h2), named) || (overlap(p.h2, named) >= 0.8 && overlap(named, p.h2) >= 0.8));
+    // The generator may judge against its proposed plan, whose headings are renamed later (live brief 199: "Zelfzorg en
+    // preventie" became "Terugval preventie en duurzaam herstel"): half of the named heading's words in one final H2 counts.
+    const named = clean(c.in_our_plan), byAi = !!named && planned.some(p => same(clean(p.h2), named) || (overlap(p.h2, named) >= 0.8 && overlap(named, p.h2) >= 0.8) || (stems(named).length >= 2 && overlap(p.h2, named) >= 0.5));
     return { rank: Number(c.rank) || 0, has: plain(c.what_they_have), inPlan: byAi || coverIn(c.what_they_have, planned, b.coverage_version === 2), gap: plain(c.the_gap), add: plain(c.what_to_add),
       url: /^https?:\/\//i.test(url) ? url : '', research: true };
   });
