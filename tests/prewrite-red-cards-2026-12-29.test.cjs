@@ -93,7 +93,7 @@ test('headings use "u" and the casing of the brief; a bare title fails', () => {
       meta_description: 'Herstellen van een burn-out is een proces dat tijd, rust en geduld vereist.' } }, { language: 'nl' });
   assert.strictEqual(v.meta.h1, 'Hoe herstelt u van een burn-out?');
   assert.strictEqual(v.meta.title, 'Herstel van een burn-out: stappenplan & tips voor Google', 'a name the text capitalises stays');
-  assert.ok(v.meta.description.startsWith('Herstellen van een burn-out is een proces dat tijd, rust en geduld vereist. Het begint met'), v.meta.description);
+  assert.equal(v.meta.description,'Herstellen van een burn-out is een proces dat tijd, rust en geduld vereist.','the second sentence does not fit; never cut it in half');
   assert.ok(v.meta.description.length <= 155);
   const m = V.build(mediation(), { language: 'nl' });
   const row = m.ready.find(x => /Titel en beschrijving/.test(x.check));
@@ -119,7 +119,16 @@ test('the final check gets room to finish and its recheck always runs', () => {
   const src = fs.readFileSync(path.join(ROOT, 'src/index.js'), 'utf8');
   assert.ok(src.includes("const limit=phase==='editor'?3072:phase==='check'?4096:1536;"));
   assert.ok(src.includes("const maxOutputTokens=phase==='editor'?Math.min(limit,room):limit;"));
-  assert.ok(src.includes("if(label==='quality_editor_check'||label==='quality_editor_recheck')return '';"));
+  const start=src.indexOf('const _pwbOptionalGeminiCall=');
+  const usage={calls:Array.from({length:9},()=>({label:'core'})).concat({label:'quality_editor'}),input_tokens:120000,billable_output_tokens:45000};
+  const guard=Function('publicBrief','_pwbUsage','_pwbBudget',src.slice(start,src.indexOf('const _pwbSkipForBudget=',start))+'return _pwbBudgetReason')({},usage,{max_calls:10,max_input_tokens:120000,max_billable_output_tokens:45000});
+  assert.equal(guard('quality_editor_check'),'','a started editor gets its independent check even at its budget');
+  usage.calls.push({label:'quality_editor_check'});
+  assert.equal(guard('quality_editor_recheck'),'max_calls','never more than the approved one extra call');
+  usage.calls.shift();
+  assert.equal(guard('quality_editor_recheck'),'','a single recheck gets the last available slot');
+  usage.calls.push({label:'quality_editor_recheck'});
+  assert.equal(guard('quality_editor_recheck'),'max_calls','do not repeat a completed recheck');
   // "Herschrijf afgekeurde onderdelen met opgeslagen onderzoek" uses the same room.
   assert.ok(src.includes('quality_editor_check:4096,quality_editor_recheck:1536'));
   assert.ok(!src.includes('quality_editor_check:2048'));

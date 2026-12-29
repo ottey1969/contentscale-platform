@@ -36,7 +36,9 @@ test('the description gives the answer: the first sentence of the direct answer 
   assert.equal(view.build(good, { language: 'en' }).meta.description, good.meta_package.meta_description, 'a description that answers stays');
   const long = { ...b, opening_passage: { direct_answer: 'In New Jersey, it is generally recommended to get a professional roof inspection at least once a year, with many experts advising twice-yearly checks in spring and fall. More.' } };
   const d = view.build(long, { language: 'en' }).meta.description;
-  assert.ok(d.length <= 155 && d.endsWith('…') && !/\s…$/.test(d), d);
+  assert.equal(d,b.meta_package.meta_description,'no complete answer sentence fits; retain the original draft, not a clipped claim');
+  assert.ok(d.length <= 155 && !d.endsWith('…'), d);
+  assert.equal(view.build(long,{language:'en'}).ready.find(x=>/Title and description/.test(x.check)).status,'fix');
 });
 
 // Live 2026-12-29 (nl.contentscale.site, "Hoe verbeter ik mijn CTR in Google Search Console?"): the fallback chose three

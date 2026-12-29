@@ -290,3 +290,26 @@ test('JavaScript-rendered visible text can verify the exact page without upgradi
   assert.equal(await verify(live, { ...rendered, status: 403 }), null);
   assert.equal(await verify(live, { ...rendered, visible_text: '' }), null);
 });
+
+test('a live-read own ranking page outside the discovery list is a verified existing target, never a guessed or foreign URL', () => {
+  const { verifiedExistingTarget } = require('../src/prewrite-implementation.cjs');
+  const b={content_decision:{recommended_treatment:'EXPAND_EXISTING_PAGE',closest_existing_url:'https://example.com/'}};
+  const target=resolveTarget(b,'https://example.com/');
+  const discovered=['https://example.com/another/'];
+  const read={url:'https://example.com/',text:'The existing homepage contains a readable explanation of the research question. '.repeat(3)};
+  assert.equal(verifiedExistingTarget(target,'https://example.com/',discovered,[read]),true);
+  assert.equal(verifiedExistingTarget(target,'https://example.com/',discovered,[]),false);
+  assert.equal(verifiedExistingTarget(target,'https://example.com/',discovered,[{...read,text:''}]),false);
+  assert.equal(verifiedExistingTarget({...target,url:'https://other.example/'},'https://example.com/',['https://other.example/'],[read]),false);
+  assert.equal(verifiedExistingTarget({...target,url:'https://example.com/guessed/'},'https://example.com/',discovered,[read]),false);
+  assert.equal(verifiedExistingTarget(target,'https://example.com/',['https://example.com'],[]),true);
+});
+
+test('the generator captures the real own Google ranking page, then uses the verified existing-page gate',()=>{
+  const src=require('node:fs').readFileSync(require.resolve('../src/index.js'),'utf8');
+  const afterSerp=src.slice(src.indexOf("    _pwbStage='serp';_pwbReport();",src.indexOf('async function _handlePrewriteBriefGeneration')),src.indexOf('// ── AUTO EXTERNAL LINK RESEARCH',src.indexOf('async function _handlePrewriteBriefGeneration')));
+  assert.match(afterSerp,/ownRanking\(serpUrls,_pwbOwnOrigin,\{region\}\)/);
+  assert.match(afterSerp,/_pwbReadOwnPages\(\[ranked\.url\]\)/);
+  assert.match(src,/verifiedExistingTarget\(target,publicBrief\.site,publicBrief\.urls,_pwbOwnPages\)/);
+  assert.match(src,/code: 'UNVERIFIED_EXISTING_PAGE'/);
+});

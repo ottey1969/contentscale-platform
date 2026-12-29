@@ -116,3 +116,99 @@ test('the exception to the cap applies only to the one check/recheck of an edito
   usage.calls.push({label:'quality_editor_recheck'});
   assert.equal(check('quality_editor_recheck'),'max_calls');
 });
+
+test('early list-read fallback tries unused eligible pages before the first draft, without reading a failed page twice',async()=>{
+  const first='https://example.org/first', second='https://example.net/second', third='https://example.edu/third';
+  const points=[{point:'Topic',links:[first,second,third].map(url=>({url}))}];
+  const requested=[first,second],pages=[{url:first,text:'Readable source passage. '.repeat(15)}];
+  const read=[];
+  await LS.fillReadablePages({points,pages,requested,read:async url=>{read.push(url);return {text:'Another readable source passage. '.repeat(15)}}});
+  assert.deepEqual(read,[third]);
+  assert.deepEqual(pages.map(p=>p.url),[first,third]);
+  assert.deepEqual(requested,[first,second,third]);
+});
+
+test('a description derived from a complete answer never ends halfway through a word or sentence',()=>{
+  const answer='Herstellen van een burn-out is een proces dat tijd, geduld en een bewuste aanpak vereist. Het omvat het erkennen en accepteren van uw situatie, het verminderen van prikkels, het inschakelen van professionele hulp en het aanpakken van oorzaken.';
+  const b={keyword:'Hoe herstel je van een burn-out?',language:'nl',meta_package:{
+    seo_title:'Burn-out herstel: stappenplan, oorzaken en professionele',
+    h1:'Hoe herstelt u van een burn-out?',meta_description:'Ontdek hoe u kunt herstellen van een burn-out.'},opening_passage:{direct_answer:answer}};
+  const v=V.build(b,{language:'nl'});
+  assert.equal(v.meta.description,answer.split('. ')[0]+'.');
+  assert.doesNotMatch(v.meta.description,/…|\.\.\.$/);
+  assert.equal(v.ready.find(x=>/Titel en beschrijving/.test(x.check)).status,'fix','the visibly incomplete title fails readiness');
+});
+
+test('one free draft completion request independently repairs missing required sections, preserving good metadata and target',async()=>{
+  const C=require('../src/prewrite-free-completion.cjs');
+  const b={keyword:'¿Cómo se forma el arcoíris?',language:'es',meta_package:{seo_title:'',h1:'',meta_description:'Explicación de la formación del arcoíris en la atmósfera.',url_slug:'/original/'},
+    content_decision:{recommended_treatment:'CREATE_NEW_PAGE'},
+    recommended_structure:{must_have_h2s:['Luz','Gotas','Colores','Observación','Preguntas']},
+    definitive_outline:[{h2:'Luz',purpose:'Explicar la luz.'}],use_cases:[]};
+  const validOutline=b.recommended_structure.must_have_h2s.map(h2=>({h2,purpose:'Explicar '+h2+'.',cover:[h2]}));
+  const readiness=x=>({missing:[...(!x.meta_package.seo_title?['meta_package']:[]),...(x.definitive_outline.length<5?['definitive_outline']:[]),...(x.use_cases.length<2?['use_cases']:[])]});
+  const calls=[];
+  const result=await C.recoverDraft(b,{language:'es',readiness,ask:async prompt=>{
+    calls.push(prompt);
+    return {meta_package:{seo_title:'¿Cómo se forma el arcoíris?',h1:'¿Cómo se forma el arcoíris?',meta_description:'REPLACED',url_slug:'/wrong/'},definitive_outline:validOutline,use_cases:[],content_decision:{recommended_treatment:'EXPAND_EXISTING_PAGE'}};
+  },research:'Observed source passage about light and water droplets.'});
+  assert.equal(calls.length,1);
+  assert.match(calls[0],/use_cases/);
+  assert.deepEqual(result.applied,['meta_package','definitive_outline']);
+  assert.deepEqual(result.remaining,['use_cases']);
+  assert.equal(b.meta_package.meta_description,'Explicación de la formación del arcoíris en la atmósfera.');
+  assert.equal(b.meta_package.url_slug,'/original/');
+  assert.equal(b.content_decision.recommended_treatment,'CREATE_NEW_PAGE');
+  assert.deepEqual(b.page_blueprint,validOutline);
+});
+test('mandatory PAA completion has a slot before the checked list and editorial pairs, even on an otherwise incomplete draft',()=>{
+  const src=require('node:fs').readFileSync(require.resolve('../src/index.js'),'utf8');
+  const start=src.indexOf('const _pwbOptionalGeminiCall=');
+  const guard=Function('publicBrief','_pwbUsage','_pwbBudget',src.slice(start,src.indexOf('const _pwbSkipForBudget=',start))+'return _pwbBudgetReason');
+  const usage={calls:Array.from({length:4},()=>({})),input_tokens:0,billable_output_tokens:0};
+  const check=guard({},usage,{max_calls:10,max_input_tokens:120000,max_billable_output_tokens:45000});
+  assert.equal(check('paa_answers_fill'),'');
+  assert.ok(check('brief_review'));
+  usage.calls.push({label:'paa_answers_fill'});
+  assert.ok(check('paa_answers_retry'));
+  for(const label of ['prewrite_evidence','list_section','list_review','quality_editor','quality_editor_check']){
+    assert.equal(check(label),'',label);
+    usage.calls.push({label});
+  }
+  assert.equal(usage.calls.length,10);
+});
+test('free draft completion is reserved and is run before fact safety, no fake readiness or global retry',()=>{
+  const src=require('node:fs').readFileSync(require.resolve('../src/index.js'),'utf8');
+  const start=src.indexOf('const _pwbOptionalGeminiCall=');
+  const guard=Function('publicBrief','_pwbUsage','_pwbBudget',src.slice(start,src.indexOf('const _pwbSkipForBudget=',start))+'return _pwbBudgetReason');
+  const usage={calls:[{label:'full_brief'}],input_tokens:0,billable_output_tokens:0};
+  const check=guard({},usage,{max_calls:10,max_input_tokens:120000,max_billable_output_tokens:45000});
+  assert.equal(check('quality_free_completion'),'');
+  usage.calls.push({label:'language_repair'},{label:'opening_evidence'});
+  assert.ok(check('quality_free_completion'),'reserve evidence, classification and both validation pairs');
+  const at=src.indexOf('.recoverDraft(brief,');
+  assert.ok(at>start&&at<src.indexOf('// ── EVIDENCE QUALITY LADDER',at));
+});
+
+test('final metadata recovery uses complete existing text, never extrapolates or changes a URL',()=>{
+  const C=require('../src/prewrite-free-completion.cjs');
+  const question='¿Cómo se forma el arcoíris?';
+  const b={keyword:question,language:'es',meta_package:{seo_title:'El arcoíris: cómo se forma y',h1:question,meta_description:'La luz se refracta en las gotas de lluvia y…',url_slug:'/original/'},
+    opening_passage:{direct_answer:'El arcoíris se forma cuando la luz interactúa con las gotas de agua. La observación depende de la posición de la luz.'}};
+  C.completeMetadata(b,question,'es');
+  assert.equal(b.meta_package.seo_title,question);
+  assert.equal(b.meta_package.meta_description,'El arcoíris se forma cuando la luz interactúa con las gotas de agua.');
+  assert.equal(b.meta_package.url_slug,'/original/');
+  const noEvidence={keyword:'A detailed question',meta_package:{seo_title:'',meta_description:'',h1:''}};
+  C.completeMetadata(noEvidence,noEvidence.keyword,'en');
+  assert.equal(noEvidence.meta_package.meta_description,'');
+});
+
+test('the draft metadata reviewed by the editor is already an answer, not a teaser, when a full sentence is available',()=>{
+  const C=require('../src/prewrite-free-completion.cjs');
+  const answer='Condens op ramen vermindert door vochtige lucht af te voeren en de luchtvochtigheid te beperken.';
+  const b={keyword:'Hoe voorkomt u condens op ramen?',meta_package:{h1:'Hoe voorkomt u condens op ramen?',seo_title:'Hoe voorkomt u condens op ramen?',meta_description:'Ontdek hoe u condens op ramen voorkomt en welke praktische stappen u thuis kunt toepassen.'},opening_passage:{direct_answer:answer}};
+  C.completeMetadata(b,b.keyword,'Dutch');
+  assert.equal(b.meta_package.meta_description,answer);
+  assert.equal(C.completeDescription(answer,'nonsense language'),answer);
+});

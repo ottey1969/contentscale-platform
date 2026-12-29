@@ -470,9 +470,11 @@ const dangling = new Set(['a','an','the','for','and','or','of','to','in','on','a
   'un','una','el','la','los','las','de','del','y','o','para','con','por','en','tu','su','al','que']);
 function cutOff(text) {
   const clean = String(text || '').trim().replace(/[.!?]+$/, '');
-  const parts = words(clean);
+  const parts = fold(clean).match(/[\p{L}\p{N}]+/gu)||[];
   const last = parts[parts.length - 1] || '';
   if (dangling.has(last)) return true;
+  // Dutch adjective at the end of the live #207 title: a noun is missing.
+  if(last==='professionele')return true;
   // "… Direct & Verbeter": one word after "&" at the length where models get cut off (a short "Prijzen & Tarieven" is fine).
   if (clean.length >= 50 && /&\s*[\p{L}]+$/u.test(clean)) return true;
   const previous = parts[parts.length - 2] || '';
