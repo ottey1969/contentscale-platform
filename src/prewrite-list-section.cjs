@@ -602,4 +602,16 @@ async function retryMissing(reviewed, options, judge, generate) {
   }
 }
 
-module.exports = { withOfficial, mergeFeedback, extendPages, passageIndex,validCopy,rankingClaim,words,draftSchema, reviewSchema, retryMissing, grounded, review, scopeRule, MAX_PAGES, pagesToRead, prompt, verify, markdown, copies, supported };
+// Top-10 pages that may be a source: official pages, and pages the classification calls neutral (no competitor, no forum,
+// no document). The page that ranks first for the question is the first source (owner 2026-12-29: Thuisarts.nl, burn-out).
+function topSources(urls, rivals) {
+  const lab = require('./ai-writer-lab.cjs');
+  const ok = !!(rivals && rivals.ok), comp = ok ? (Array.isArray(rivals.competitors) ? rivals.competitors : []) : [];
+  const neutral = u => {
+    let h = ''; try { h = new URL(u).hostname.toLowerCase().replace(/^www\./, ''); } catch (_e) { return false; }
+    return ok && !!h && !comp.some(r => h === r || h.endsWith('.' + r)) && !lab.isForum(u) && !lab.isDocument(u);
+  };
+  return (Array.isArray(urls) ? urls : []).filter(u => typeof u === 'string' && /^https:\/\//i.test(u) && (lab.isOfficialLink(u) || neutral(u)));
+}
+
+module.exports = { topSources, withOfficial, mergeFeedback, extendPages, passageIndex,validCopy,rankingClaim,words,draftSchema, reviewSchema, retryMissing, grounded, review, scopeRule, MAX_PAGES, pagesToRead, prompt, verify, markdown, copies, supported };

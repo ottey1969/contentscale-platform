@@ -92,11 +92,15 @@ Plain language: never use hollow words such as ${HOLLOW.en.slice(0, 16).join(', 
 // A title whose hollow words sit in a tail after a colon, dash or pipe loses that tail (owner 2026-12-29: the brief
 // proposed "Get Your Website Cited in AI Answers: The Ultimate Guide" and its own check then called it hollow). Hollow
 // words in the main part stay, so the check still marks them; the tail is only dropped when the rest is 3 words or more.
+// A question ends a title or H1 (live 2026-12-29: "…conflict? stappenplan", "Hoe herstelt u van een burn-out? een gids voor
+// duurzaam herstel"). A short question with a real subtitle stays ("Wat is GEO? Uitleg en voorbeelden").
+function endAtQuestion(text) {
+  const t = String(text || '').trim(), q = t.match(/^(.{12,}?\?)\s+[^?]+$/);
+  return q ? q[1] : t;
+}
 const TAIL_SMALL = new Set('the a an your our to for and of in de het een je jouw en van voor el la los las un una tu su y para del'.split(' '));
 function plainTitle(title, language) {
-  // A question ends the title (live 2026-12-29: "Hoe kiest u voor verzoening in een conflict? stappenplan").
-  const q = String(title || '').trim().match(/^(.{12,}?\?)\s+[^?]+$/);
-  if (q) title = q[1];
+  title = endAtQuestion(title);
   const t = String(title || '').trim(), m = t.match(/^(.*?\S)\s*(?::|\s[-–—|]\s)\s*(.+)$/);
   if (!m || !hollow(m[2], language).length || hollow(m[1], language).length) return t;
   // Only a tail with nothing else in it ("The Ultimate Guide"); "guía definitiva y precios" keeps its "precios".
@@ -130,4 +134,4 @@ function dropRepeats(text, similar) {
 // A reason that only says the addition helps tells the reader nothing ("This suggestion helps by emphasizing …").
 const FILLER_WHY = /^\s*(?:this|the)\s+(?:suggestion|answer|addition|change|text|insight)\s+(?:helps|is better|improves|adds value|works)\b|^\s*(?:deze|dit)\s+(?:suggestie|toevoeging|antwoord)\s+(?:helpt|is beter)\b|^\s*(?:esta|este)\s+(?:sugerencia|respuesta|adición)\s+(?:ayuda|es mejor|mejora)\b/i;
 const fillerWhy = text => FILLER_WHY.test(String(text || ''));
-module.exports = { plainTitle, dropRepeats, fillerWhy, HOLLOW, hollow, rewritePrompt, acceptRewrite, genericStep, instructions };
+module.exports = { endAtQuestion, plainTitle, dropRepeats, fillerWhy, HOLLOW, hollow, rewritePrompt, acceptRewrite, genericStep, instructions };

@@ -18,7 +18,9 @@ test('a point without links gets the official pages of the brief search; never a
   assert.equal(LS.withOfficial(pts, [{ exact_url: 'https://summitcrestroofing.com/' }], ok), pts, 'nothing official found: unchanged');
   const src = require('fs').readFileSync(require.resolve('../src/index.js'), 'utf8');
   // Since 2026-12-29 (mediation) official top-10 pages come first and go to every point.
-  assert.match(src, /const _lsTopOfficial=\(typeof top10!=='undefined'\?top10:\[\]\)\.map\(r=>r&&r\.url\)\.filter\(u=>typeof u==='string'&&_lsLab\.isOfficialLink\(u\)\);/);
+  // Since 2026-12-29 (burn-out, owner approved) also top-10 pages the classification calls neutral; official pages always.
+  assert.match(src, /const _lsTopOfficial=_lsMod\.topSources\(\(typeof top10!=='undefined'\?top10:\[\]\)\.map\(r=>r&&r\.url\),brief\.link_rivals\);/);
+  assert.deepEqual(LS.topSources(['https://www.fema.gov/roof-inspection', 'https://summitcrestroofing.com/blog'], { ok: false }), ['https://www.fema.gov/roof-inspection']);
   assert.match(src, /_lsMod\.withOfficial\(\(require\('\.\/prewrite-writer-view\.cjs'\)\.build\(brief,\{language\}\)\.ai\|\|\{\}\)\.points\|\|\[\],\s*\[\.\.\._lsTopOfficial\.map/);
 });
 
