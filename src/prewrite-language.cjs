@@ -164,7 +164,7 @@ function officialSearchWords(language) { return OFFICIAL_WORDS[codeOf(language)]
 
 // Dutch formal questions put the verb before "u" and give it a -t (owner 2026-12-29: the brief proposed "Hoe kies u voor
 // verzoening in een conflict?"). Only at the start of a sentence or after a question word, so "zodat u kiest" is untouched.
-const U_IRREGULAR = { kan: 'kunt', wil: 'wilt', ben: 'bent', heb: 'hebt', zal: 'zult', mag: 'mag', hoef: 'hoeft' };
+const U_IRREGULAR = { kan: 'kunt', kun: 'kunt', wil: 'wilt', ben: 'bent', heb: 'hebt', zal: 'zult', zou: 'zou', mag: 'mag', hoef: 'hoeft' };
 function formalVerbs(text) {
   return String(text || '').replace(/(^|[.?!]\s+|\b(?:[Hh]oe|[Ww]at|[Ww]anneer|[Ww]aarom|[Ww]aar|[Ww]elke?|[Hh]oeveel|[Ww]aarmee|[Ww]aarvoor)\s+)([A-Za-zÀ-ÿ]+)(\s+u\b)/g, (m, pre, verb, rest) => {
     const low = verb.toLowerCase(), cap = verb[0] !== low[0];
@@ -174,4 +174,14 @@ function formalVerbs(text) {
     return pre + (cap ? out[0].toUpperCase() + out.slice(1) : out) + rest;
   });
 }
-module.exports = { formalVerbs, officialSearchWords, languageName, codeOf, looksEnglish, englishLeftovers, informalLeftovers, addressRule, repairLanguage, contract };
+// The informal question form in a heading becomes the formal one (owner 2026-12-29: the H1 "Hoe herstel je van een burn-out?"
+// on a page that says "u" everywhere else). Only the subject after the verb at the start or after a question word, and
+// "jouw"; a "je" elsewhere ("als je …") is left alone, because it cannot be told from a possessive without parsing.
+const QWORD = '(?:[Hh]oe|[Ww]at|[Ww]anneer|[Ww]aarom|[Ww]aar|[Ww]elke?|[Hh]oeveel|[Ww]aarmee|[Ww]aarvoor)';
+function formalAddress(text) {
+  return formalVerbs(String(text || '')
+    .replace(new RegExp('(^|[.?!]\\s+|\\b' + QWORD + '\\s+)([A-Za-zÀ-ÿ]+)\\s+(?:je|jij)(?![\\p{L}])(\\s+je(?=\\s+\\p{L}))?', 'gu'),
+      (m, pre, verb, own) => /^(?:hoe|wat|wanneer|waarom|waar|welke?|hoeveel|als|dat|of|en)$/i.test(verb) ? m : pre + verb + ' u' + (own ? ' uw' : ''))
+    .replace(/(?<![\p{L}])([Jj])ouw(?![\p{L}])/gu, (m, j) => j === 'J' ? 'Uw' : 'uw'));
+}
+module.exports = { formalAddress, formalVerbs, officialSearchWords, languageName, codeOf, looksEnglish, englishLeftovers, informalLeftovers, addressRule, repairLanguage, contract };

@@ -1089,7 +1089,9 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
       if (result.brief && (result.editor_brief || result.target) && !result.growth_url && result.status !== 'generating') {
         const wv = require('./prewrite-writer-view.cjs');
         // The check details per sentence are for the owner; a customer sees one plain reason per point (owner 2026-12-29).
-        result.writer = wv.build(result.brief, { language: row.language, researchOnly: !!result.research_only, targetUrl: result.target?.url, technical: ownerSessionValid(req) });
+        // The parts the final check rejected are marked on their card, for owner and customer (owner 2026-12-29).
+        const review = require('./prewrite-editorial.cjs').marks(row.brief_json);
+        result.writer = wv.build(result.brief, { language: row.language, researchOnly: !!result.research_only, targetUrl: result.target?.url, technical: ownerSessionValid(req), review });
         result.writer_text = wv.text(result.writer);
       }
       if (!shared && ownerSessionValid(req) && row.status === 'open') {

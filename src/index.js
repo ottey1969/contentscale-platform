@@ -62448,6 +62448,9 @@ Return ONLY valid JSON, no markdown, no preamble.
       const free=!!publicBrief && !publicBrief.growthContext;
       const extra=/^(?:opening_evidence|plain_opening|brief_review|paa_answers_fill|paa_answers_retry|prewrite_evidence(?:_retry)?|ai_merge_text|evidence_quality_(?:pass1|recovery))$/;
       if(!_pwbOptionalGeminiCall(label) && !(free && extra.test(label)))return '';
+      // Once the editor has run, its check and one recheck always run (owner 2026-12-29, mediation: "Hercontrole overgeslagen
+      // wegens de interne limiet" left 12 parts unchecked). Bounded: at most one call over the cap, and 4096 + 1536 output tokens.
+      if(label==='quality_editor_check'||label==='quality_editor_recheck')return '';
       if(_pwbUsage.calls.length>=_pwbBudget.max_calls)return 'max_calls';
       if(_pwbUsage.input_tokens>=_pwbBudget.max_input_tokens)return 'max_input_tokens';
       if(_pwbUsage.billable_output_tokens>=_pwbBudget.max_billable_output_tokens)return 'max_billable_output_tokens';
@@ -64070,7 +64073,7 @@ ${sourceText}`;
             if(_lrRes&&_lrRes.ok){
               _pwbRecordUsage('link_rivals',_lrRes.modelUsed||GEMINI_MODEL,_lrRes.data,{prompt_chars:_lrPrompt.length,max_output_tokens:900,elapsed_ms:Date.now()-_lr0});
               const _lrOut=_lr.classifyOf((_lrRes.data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join(''),_lrHosts);
-              brief.link_rivals={ok:_lrOut.ok,competitors:_lrOut.competitors,checked:_lrHosts.length};
+              brief.link_rivals={ok:_lrOut.ok,competitors:_lrOut.competitors,checked:_lrHosts.length,neutral:_lrOut.ok?_lrHosts.filter(h=>!_lrOut.competitors.includes(h)).slice(0,40):[]};
             }else brief.link_rivals={ok:false,competitors:[],checked:_lrHosts.length};
           }
         }catch(_lre){brief.link_rivals={ok:false,competitors:[],checked:0};}
@@ -64227,8 +64230,10 @@ ${sourceText}`;
           const start=Date.now();
           const usage=_pwbUsageSnapshot();
           const room=(usage.cost_guard?.max_billable_output_tokens??Infinity)-(usage.billable_output_tokens||0);
-          const limit=phase==='editor'?3072:phase==='check'?2048:512;
-          const maxOutputTokens=Math.min(limit,room);
+          // The check names each rejected part with a corrected text: 2048 tokens cut it off (owner 2026-12-29, burn-out:
+          // "Antwoord bij de tweede controle afgebroken"). The check and the recheck get their full size, see the cost guard.
+          const limit=phase==='editor'?3072:phase==='check'?4096:1536;
+          const maxOutputTokens=phase==='editor'?Math.min(limit,room):limit;
           if(maxOutputTokens<1){failure=phase+'_budget';return null;}
           const response=await callGeminiWithFallback(geminiKey,{
             contents:[{parts:[{text:prompt}]}],
