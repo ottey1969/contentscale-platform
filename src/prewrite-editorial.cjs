@@ -147,7 +147,10 @@ async function finish(b,language,pages,call,used=[],trace=[],prior=[]) {
       for(const {id,reason} of issues){
         const kind=fields[id]?.kind||'locked';
         const number=fields.slice(0,id+1).filter(f=>f.kind===kind).length;
-        trace.push({kind,number,reason,attempt});
+        // Which text it is, so the page can mark that card (owner 2026-12-29: "Inleiding 1 – onvoldoende bewijs" said
+        // nothing about which part). The question, the H2 or the text itself; never a prompt or usage.
+        const f=fields[id], ref=String(f?.context||f?.text||'').replace(/\s+/g,' ').trim().slice(0,200);
+        trace.push({kind,number,reason,attempt,...(ref?{ref}:{})});
       }
       if(retryIds||issues.some(x=>x.id===-1||!x.text||x.text===fields[x.id].text))return 'rejected';
       if(editable && issues.some(x=>!editable.includes(x.id)))return 'rejected';
@@ -237,4 +240,26 @@ function diagnosis(b){
   }
   return 'Oorzaak onbekend. Dit rapport bevat geen specifieke afwijsreden.';
 }
-module.exports={finish,diagnosis,schemas};
+// The parts the final check rejected, for the page to mark (owner 2026-12-29: "de card lichtrood maken"). Fixed kinds and
+// reason codes only, with the text from the brief that identifies the part. Without a stored ref (older briefs) the part is
+// found again by its kind and number in the same order the check used.
+function marks(b){
+  if(b?.editorial_status!=='review_needed')return [];
+  const out=[], seen=new Set();
+  let fields=null;
+  for(const x of array(b.generation_usage?.editorial_issues)){
+    if(!x || !Object.hasOwn(kinds,x.kind) || x.kind==='locked' || !Object.hasOwn(reasons,x.reason) || !Number.isSafeInteger(x.number) || x.number<1)continue;
+    const key=x.kind+'|'+x.number;
+    if(seen.has(key))continue;
+    seen.add(key);
+    let ref=typeof x.ref==='string'?x.ref.trim():'';
+    if(!ref){
+      fields=fields||collect(b).fields;
+      const f=fields.filter(y=>y.kind===x.kind)[x.number-1];
+      ref=String(f?.context||f?.text||'').replace(/\s+/g,' ').trim().slice(0,200);
+    }
+    out.push({kind:x.kind,number:x.number,reason:x.reason,ref});
+  }
+  return out;
+}
+module.exports={finish,diagnosis,marks,collect,schemas};

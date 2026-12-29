@@ -75,19 +75,19 @@ const AI_T = {
     point: 'What they show', shownBy: 'Shown by', place: 'Place in', direct: 'Direct answer', checked: '§ of 5 AI systems checked.',
     write: 'How to write it', merged: 'Combined text: place it in', covered: 'Covers § of # points.', missing: 'Not yet in the combined text',
     style: { list: 'Use a list of # items (§ answer with a list).', who: 'Name who said it: author, expert or organisation (§).', cite: 'Link the original sources (§ cite sources).', all: 'Cover every point below: no system shows all of them.' }, perSystem: 'Per AI system', all: 'all',
-    here: 'AI systems show here', noCite: '§ cited no source pages in this answer.', noLinks: '§ cited # pages, but their links were not saved in this report. Run the brief again to see them.', onlyRanking: '§ cited only competing pages from the Google ranking: no link to copy.', linkTo: 'Link to', citedBy: 'cited by §', says: 'What each AI system says' },
+    unconfirmedRow: 'Not confirmed by the source pages yet', here: 'AI systems show here', noCite: '§ cited no source pages in this answer.', noLinks: '§ cited # pages, but their links were not saved in this report. Run the brief again to see them.', onlyRanking: '§ cited only competing pages from the Google ranking: no link to copy.', linkTo: 'Link to', citedBy: 'cited by §', says: 'What each AI system says' },
   nl: { title: 'AI-systemen: wat ze tonen en de tekst die alles samenvoegt', system: 'Systeem', form: 'Vorm', words: 'Woorden', sources: 'Bronnen', who: 'Noemt wie het zegt',
     notChecked: 'Niet gecontroleerd', shapes: { steps: 'Genummerde lijst van #', list: 'Opsomming van #', table: 'Tabel', prose: 'Lopende tekst' },
     point: 'Wat ze tonen', shownBy: 'Getoond door', place: 'Plaatsen in', direct: 'Direct antwoord', checked: '§ van 5 AI-systemen gecontroleerd.',
     write: 'Zo schrijf je het', merged: 'Samengevoegde tekst: plaats in', covered: 'Dekt § van # punten.', missing: 'Nog niet in de samengevoegde tekst',
     style: { list: 'Gebruik een lijst van # punten (§ antwoorden met een lijst).', who: 'Noem wie het zegt: auteur, expert of organisatie (§).', cite: 'Link naar de oorspronkelijke bronnen (§ noemen bronnen).', all: 'Behandel elk punt hieronder: geen enkel systeem toont ze allemaal.' }, perSystem: 'Per AI-systeem', all: 'alle',
-    here: 'AI-systemen tonen hier', noCite: '§ noemde in dit antwoord geen bronpagina\'s.', noLinks: '§ noemde # pagina\'s, maar de links zijn niet bewaard in dit rapport. Maak de brief opnieuw om ze te zien.', onlyRanking: '§ noemde alleen concurrerende pagina\'s uit de Google-ranking: geen link om over te nemen.', linkTo: 'Link naar', citedBy: 'genoemd door §', says: 'Wat elk AI-systeem zegt' },
+    unconfirmedRow: 'Nog niet bevestigd door de bronpagina’s', here: 'AI-systemen tonen hier', noCite: '§ noemde in dit antwoord geen bronpagina\'s.', noLinks: '§ noemde # pagina\'s, maar de links zijn niet bewaard in dit rapport. Maak de brief opnieuw om ze te zien.', onlyRanking: '§ noemde alleen concurrerende pagina\'s uit de Google-ranking: geen link om over te nemen.', linkTo: 'Link naar', citedBy: 'genoemd door §', says: 'Wat elk AI-systeem zegt' },
   es: { title: 'Sistemas de IA: qué muestran y el texto que lo combina', system: 'Sistema', form: 'Forma', words: 'Palabras', sources: 'Fuentes', who: 'Dice quién lo afirma',
     notChecked: 'No comprobado', shapes: { steps: 'Lista numerada de #', list: 'Lista de #', table: 'Tabla', prose: 'Texto corrido' },
     point: 'Qué muestran', shownBy: 'Lo muestran', place: 'Colocar en', direct: 'Respuesta directa', checked: '§ de 5 sistemas de IA comprobados.',
     write: 'Cómo escribirlo', merged: 'Texto combinado: colocar en', covered: 'Cubre § de # puntos.', missing: 'Aún no está en el texto combinado',
     style: { list: 'Usa una lista de # elementos (§ responden con una lista).', who: 'Di quién lo afirma: autor, experto u organización (§).', cite: 'Enlaza las fuentes originales (§ citan fuentes).', all: 'Cubre cada punto de abajo: ningún sistema los muestra todos.' }, perSystem: 'Por sistema de IA', all: 'todos',
-    here: 'Los sistemas de IA muestran aquí', noCite: '§ no citó páginas de origen en esta respuesta.', noLinks: '§ citó # páginas, pero sus enlaces no se guardaron en este informe. Vuelve a crear el brief para verlos.', onlyRanking: '§ solo citó páginas competidoras del ranking de Google: ningún enlace que copiar.', linkTo: 'Enlaza a', citedBy: 'citado por §', says: 'Qué dice cada sistema de IA' }
+    unconfirmedRow: 'Aún no confirmado por las páginas fuente', here: 'Los sistemas de IA muestran aquí', noCite: '§ no citó páginas de origen en esta respuesta.', noLinks: '§ citó # páginas, pero sus enlaces no se guardaron en este informe. Vuelve a crear el brief para verlos.', onlyRanking: '§ solo citó páginas competidoras del ranking de Google: ningún enlace que copiar.', linkTo: 'Enlaza a', citedBy: 'citado por §', says: 'Qué dice cada sistema de IA' }
 };
 // Ready for the five AI systems (owner 2026-12-18): reachable, answer up front, snippet, author and date.
 const READY_T = {
@@ -98,7 +98,7 @@ const READY_T = {
     reachUnread: 'robots.txt could not be read (HTTP #): check that § are allowed.',
     reachBlocked: 'Blocked: §. Allow it in robots.txt, or that system cannot read the page.', viaBrave: 'Claude searches through Brave, which follows Googlebot',
     words: '# words', wordsLong: '# words: keep the direct answer within 60.', confirms: 'the first sentence names the question', notConfirms: 'The first sentence misses the question\'s words: §.',
-    titleOk: 'the title names the question', titleFix: 'Put § in the SEO title.', descOk: 'the description already gives the answer', descFix: 'Give the answer itself in the meta description, not only the topic.',
+    titleBare: 'The SEO title is too short: say what the page answers for § (30 to 60 characters).', titleOk: 'the title names the question', titleFix: 'Put § in the SEO title.', descOk: 'the description already gives the answer', descFix: 'Give the answer itself in the meta description, not only the topic.',
     author: 'Author: §', noAuthor: 'No author found on the page: add a named author with role or expertise.', date: 'updated §', noDate: 'No date found: show "Updated on" with the date.',
     newPage: 'Add a named author with role or expertise and a visible "Updated on" date.', schema: 'In the theme\'s or Rank Math\'s Article schema: author (Person) and dateModified. No second Article.' },
   nl: { title: 'Klaar voor de vijf AI-systemen', ok: 'OK', fix: 'Aanpassen', check: 'Controleren bij publicatie',
@@ -108,7 +108,7 @@ const READY_T = {
     reachUnread: 'robots.txt kon niet gelezen worden (HTTP #): controleer of § toegestaan zijn.',
     reachBlocked: 'Geblokkeerd: §. Sta het toe in robots.txt, anders kan dat systeem de pagina niet lezen.', viaBrave: 'Claude zoekt via Brave, en Brave volgt Googlebot',
     words: '# woorden', wordsLong: '# woorden: houd het directe antwoord binnen 60.', confirms: 'de eerste zin noemt de vraag', notConfirms: 'De eerste zin mist woorden uit de vraag: §.',
-    titleOk: 'de titel noemt de vraag', titleFix: 'Zet § in de SEO-titel.', descOk: 'de beschrijving geeft het antwoord al', descFix: 'Geef in de metabeschrijving het antwoord zelf, niet alleen het onderwerp.',
+    titleBare: 'De SEO-titel is te kaal: zeg wat de pagina beantwoordt voor § (30 tot 60 tekens).', titleOk: 'de titel noemt de vraag', titleFix: 'Zet § in de SEO-titel.', descOk: 'de beschrijving geeft het antwoord al', descFix: 'Geef in de metabeschrijving het antwoord zelf, niet alleen het onderwerp.',
     author: 'Auteur: §', noAuthor: 'Geen auteur gevonden op de pagina: voeg een auteur met naam en functie of expertise toe.', date: 'bijgewerkt §', noDate: 'Geen datum gevonden: toon "Bijgewerkt op" met de datum.',
     newPage: 'Voeg een auteur met naam en functie of expertise toe, en een zichtbare datum "Bijgewerkt op".', schema: 'In het Article-schema van het thema of Rank Math: author (Person) en dateModified. Geen tweede Article.' },
   es: { title: 'Lista para los cinco sistemas de IA', ok: 'OK', fix: 'Corregir', check: 'Comprobar al publicar',
@@ -118,7 +118,7 @@ const READY_T = {
     reachUnread: 'No se pudo leer robots.txt (HTTP #): comprueba que § estén permitidos.',
     reachBlocked: 'Bloqueado: §. Permítelo en robots.txt, o ese sistema no puede leer la página.', viaBrave: 'Claude busca a través de Brave, que sigue a Googlebot',
     words: '# palabras', wordsLong: '# palabras: mantén la respuesta directa en 60.', confirms: 'la primera frase nombra la pregunta', notConfirms: 'A la primera frase le faltan palabras de la pregunta: §.',
-    titleOk: 'el título nombra la pregunta', titleFix: 'Pon § en el título SEO.', descOk: 'la descripción ya da la respuesta', descFix: 'Da la respuesta misma en la meta descripción, no solo el tema.',
+    titleBare: 'El título SEO es demasiado escueto: diga qué responde la página para § (30 a 60 caracteres).', titleOk: 'el título nombra la pregunta', titleFix: 'Pon § en el título SEO.', descOk: 'la descripción ya da la respuesta', descFix: 'Da la respuesta misma en la meta descripción, no solo el tema.',
     author: 'Autor: §', noAuthor: 'No se encontró autor en la página: añade un autor con nombre y cargo o experiencia.', date: 'actualizado §', noDate: 'No se encontró fecha: muestra "Actualizado el" con la fecha.',
     newPage: 'Añade un autor con nombre y cargo o experiencia, y una fecha visible "Actualizado el".', schema: 'En el schema Article del tema o de Rank Math: author (Person) y dateModified. Sin un segundo Article.' }
 };
@@ -261,9 +261,17 @@ function build(brief, options = {}) {
   const lead = rows.find(r => Number(r.rank) === 1);
   const common = arr(b.click_review?.patterns).filter(p => arr(p.ranks).length >= 3).map(p => p.key + ' (' + p.ranks.length + '/' + rows.length + ')').slice(0, 3);
   // Dutch: "Hoe kies u" → "Hoe kiest u" (owner 2026-12-29).
-  const fv = t => lang === 'nl' ? require('./prewrite-language.cjs').formalVerbs(t) : t;
+  // "Hoe herstel je" → "Hoe herstelt u" (owner 2026-12-29: the H1 said "je", the rest of the page "u").
+  const fv = t => lang === 'nl' ? require('./prewrite-language.cjs').formalAddress(t) : t;
+  // A heading does not capitalise a word in the middle that the brief's own text writes in lower case ("Burn-out" while the
+  // answer says "burn-out"); a name the text capitalises ("Google") stays.
+  const body = [clean(b.opening_passage?.direct_answer), clean(b.ai_answer?.direct_answer), ...arr(b.ai_answer?.key_takeaways).map(textOf)].join(' ');
+  const lowerUse = w => { const low = (body.match(new RegExp('(?<![\\p{L}])' + w.toLowerCase() + '(?![\\p{L}])', 'gu')) || []).length;
+    const cap = (body.match(new RegExp('(?<=[\\p{L},;:]\\s)' + w + '(?![\\p{L}])', 'gu')) || []).length; return low > 0 && cap === 0; };
+  // Only where headings use sentence case (Dutch, Spanish); English Title Case stays as written.
+  const heading = t => lang === 'en' ? fv(t) : fv(String(t || '').replace(/(?<=[\p{L}\p{N},:;)]\s+)(\p{Lu}[\p{Ll}\p{N}-]+)/gu, w => lowerUse(w) ? w.toLowerCase() : w));
   const meta = {
-    title: fv(PLAIN.plainTitle(clean(m.seo_title), lang)), description: fv(clean(m.meta_description)), h1: fv(PLAIN.endAtQuestion(clean(m.h1 || b.recommended_title_h1))), slug: clean(m.url_slug),
+    title: heading(PLAIN.plainTitle(clean(m.seo_title), lang)), description: fv(clean(m.meta_description)), h1: heading(PLAIN.endAtQuestion(clean(m.h1 || b.recommended_title_h1))), slug: clean(m.url_slug),
     leader: lead ? { title: clean(lead.html?.title || lead.title), url: lead.url || '', research: true } : null,
     common
   };
@@ -287,7 +295,7 @@ function build(brief, options = {}) {
   const sectionBasis = new Map(arr(b.section_basis).map(x => [clean(x.h2), x]));
   const entityNames = ['primary', 'secondary', 'supporting'].flatMap(k => arr(b.entity_strategy?.[k]).map(textOf)).map(clean).filter(Boolean);
   const sections = outline.map(x => {
-    const h2 = fv(clean(x?.h2)), sb = sectionBasis.get(clean(x?.h2));
+    const h2 = heading(clean(x?.h2)), sb = sectionBasis.get(clean(x?.h2));
     const cover = arr(x?.cover).map(c => plain(textOf(c))).filter(Boolean).slice(0, 6);
     const all = [h2, x?.purpose, ...cover].join(' ').toLowerCase();
     return {
@@ -297,6 +305,14 @@ function build(brief, options = {}) {
       opportunity: '', convert: '', ai: []
     };
   }).filter(s => s.h2);
+  // A section with only the standard instruction ("Leg dit onderwerp helder uit…"), nothing to cover and no sentence for AI
+  // systems, next to a section on the same subject with content, is the same section twice (owner 2026-12-29, mediation:
+  // "Hoe werkt een mediationtraject" next to "Hoe verloopt een mediationtraject", "De rol van de mediator" twice).
+  for (let i = sections.length - 1; i >= 0; i--) {
+    const x = sections[i];
+    if (x.cover.length || x.quote || (x.write && !FILLER_WRITE.test(x.write))) continue;
+    if (sections.some((y, j) => j !== i && (y.cover.length || y.quote) && overlap(y.h2, x.h2) >= 0.6)) sections.splice(i, 1);
+  }
   for (const o of opportunities) { const s = sections.find(x => x.h2 === plain(o.h2)); if (s && !s.opportunity) s.opportunity = plain(o.add); }
   // The sales step goes in the one section that fits the verified offer best; without a verified offer, nowhere.
   if (offer && sections.length) {
@@ -353,14 +369,25 @@ function build(brief, options = {}) {
   const isRival = url => !!competitorUrl(url) || rivalBrands.has(brandOf(url)) || lab.isForum(url) || lab.isDocument(url)
     || (lr ? (lr.ok === false ? !lab.isOfficialLink(url) : hostIn(url, labRival)) : false);
   // 6. Researched facts and quotes: only with a source page; the place where they belong.
+  // A quote or fact is "verified" only from an official page or a site the classification called neutral (owner 2026-12-29,
+  // burn-out: a quote from a burn-out coaching platform that was never classified). Briefs without the neutral list keep
+  // the old rule.
+  const lrv = b.link_rivals && typeof b.link_rivals === 'object' ? b.link_rivals : null;
+  const neutralHosts = lrv && lrv.ok && Array.isArray(lrv.neutral) ? new Set(lrv.neutral.map(h => String(h).toLowerCase().replace(/^www\./, ''))) : null;
+  const factSource = url => {
+    if (isRival(url)) return false;
+    if (!neutralHosts) return true;
+    const h = hostOf(url);
+    return require('./prewrite-competitor-links.cjs').isOfficial(url) || [...neutralHosts].some(n => h === n || h.endsWith('.' + n));
+  };
   const facts = [];
   for (const x of arr(b.evidence?.expert_quotes)) {
     // A quote from a competitor (a coach on a page about burn-out) is no researched quote (owner 2026-12-29).
-    if (!x || !clean(x.quote) || !clean(x.person) || !https(x.source_url) || isRival(x.source_url)) continue;
+    if (!x || !clean(x.quote) || !clean(x.person) || !https(x.source_url) || !factSource(x.source_url)) continue;
     facts.push({ text: '“' + clean(x.quote) + '” — ' + clean(x.person) + (clean(x.role) ? ', ' + clean(x.role) : ''), url: x.source_url, source: clean(x.source_title) || hostOf(x.source_url), status: 'verified', quote: true });
   }
   for (const [value, url] of [...arr(b.measurement_facts).map(x => [x?.measurement, x?.source_url]), ...arr(b.price_facts).map(x => [x?.amount, x?.source_url])]) {
-    if (!clean(String(value ?? '')) || !https(url) || isRival(url)) continue;
+    if (!clean(String(value ?? '')) || !https(url) || !factSource(url)) continue;
     if (facts.some(f => f.text.includes(clean(String(value))))) continue;
     facts.push({ text: clean(String(value)), url, source: hostOf(url), status: 'verified' });
   }
@@ -369,7 +396,7 @@ function build(brief, options = {}) {
     if (!value) continue;
     const text = label ? label + ': ' + value : value;
     if (facts.some(x => overlap(x.text, value) >= 0.8)) continue;
-    const src = https(f?.source_url) && !isRival(f.source_url) ? f.source_url : '';
+    const src = https(f?.source_url) && factSource(f.source_url) ? f.source_url : '';
     // Researched facts are facts with a source page (live brief 2026-12-20: the model's own summaries were listed as
     // "Nog controleren"). Without one it is not a researched fact and is left out.
     if (!src) continue;
@@ -455,7 +482,14 @@ function build(brief, options = {}) {
   // the direct answer, within 155 characters at a word boundary. The check reads the description that is shown.
   if (answer && meta.description) { const sn = READY.snippet({ seo_title: meta.title, meta_description: meta.description }, answer.text, clean(b.keyword));
     // A teaser ("Leer hoe…", "Ontdek…", "Discover…") names the topic, even with the answer's words in it (live 2026-12-29).
-    if (sn && (!sn.answers || TEASER.test(meta.description))) { const d = answerDescription(answer.text); if (d) meta.description = d; } }
+    if (sn && (!sn.answers || TEASER.test(meta.description))) { const d = answerDescription(answer.text); if (d) meta.description = d; }
+    // A short description that is only the answer's opening line ("…is een proces dat tijd, rust en geduld vereist.",
+    // live 2026-12-29) takes the next sentence too, with the first step, within 155 characters.
+    const sents = answer.text.match(/[^.!?]+[.!?]+/g) || [];
+    if (meta.description.length < 90 && sents.length > 1 && overlap(sents[0], meta.description) >= 0.8 && overlap(meta.description, sents[0]) >= 0.8) {
+      const two = (meta.description.replace(/\s+$/, '') + ' ' + sents[1].trim()).trim();
+      meta.description = two.length <= 155 ? two : two.slice(0, 154).replace(/\s+\S*$/, '').replace(/[,;:]$/, '') + '…';
+    } }
   const ready = readiness({ ...b, meta_package: { ...(b.meta_package || {}), seo_title: meta.title, meta_description: meta.description } }, READY_T[lang], answer ? answer.text : '');
   // Hollow words in the H2s, the SEO title, the meta description or the H1 (owner 2026-12-18: "Immerse Yourself in Mindelo's
   // Music Scene"; "Master content at scale with our comprehensive blueprint").
@@ -491,12 +525,49 @@ function build(brief, options = {}) {
   const answered = arr(b.answered_on_page).map(a => ({ q: clean(a?.q), where: clean(a?.where), cited: arr(a?.cited_by).map(clean).filter(Boolean),
     notCited: arr(a?.not_cited_by).map(clean).filter(Boolean) })).filter(a => a.q);
   for (let i = faq.length - 1; i >= 0; i--) if (answered.some(a => same(a.q, faq[i].q))) faq.splice(i, 1);
-  const view = { language: lang, labels: t, aiLabels: AI_T[lang], readyLabels: READY_T[lang], pageLabels: pt, page, compete, answered, needs, needsNone, ready, decision, meta, answer, tldr, sections, facts, entities: ents, faq, optionalQuestions, schema, coverage, coverageGaps, opportunities: opps, ai };
+  const review = reviewMarks(options.review, { meta, answer, tldr, sections, faq }, lang);
+  const view = { language: lang, labels: t, aiLabels: AI_T[lang], readyLabels: READY_T[lang], pageLabels: pt, page, compete, answered, needs, needsNone, ready, decision, meta, answer, tldr, sections, facts, entities: ents, faq, optionalQuestions, schema, coverage, coverageGaps, opportunities: opps, ai, review };
   // Free Growth keeps its rule: a ranking page is research only and never a link, not even a research link.
   if (options.growth) (function strip(x) { if (Array.isArray(x)) return x.forEach(strip); if (!x || typeof x !== 'object') return; if (x.research === true) x.url = ''; Object.values(x).forEach(strip); })(view);
   return view;
 }
 
+// The parts the final check rejected, placed on the card they belong to (owner 2026-12-29: "wanneer er een fout staat
+// weet ik niet welke dat zijn, wellicht de card lichtrood maken"). Each value is the reason in the reader's language.
+const REVIEW_T = {
+  nl: { title: 'Eindcontrole', reasons: { certainty: 'te stellig', unsupported: 'onvoldoende bewijs in de bronnen', conflict: 'tegenstrijdige informatie', outdated: 'verouderde informatie', scope: 'betekenis of reikwijdte wijkt af', source: 'bron ondersteunt de tekst niet', action: 'advies onvoldoende concreet' },
+    note: '§ onderdelen zijn in de eindcontrole afgekeurd en lichtrood gemarkeerd. Controleer of herschrijf ze met een bron voordat u publiceert.', cover: 'Behandelen', write: 'Wat schrijven', quote: 'Zin voor AI-systemen' },
+  en: { title: 'Final check', reasons: { certainty: 'too certain', unsupported: 'not enough evidence in the sources', conflict: 'conflicting information', outdated: 'outdated information', scope: 'meaning or scope differs', source: 'the source does not support the text', action: 'advice not concrete enough' },
+    note: '§ parts were rejected by the final check and are marked light red. Check or rewrite them with a source before you publish.', cover: 'Cover', write: 'What to write', quote: 'Sentence for AI systems' },
+  es: { title: 'Control final', reasons: { certainty: 'demasiado categórico', unsupported: 'pruebas insuficientes en las fuentes', conflict: 'información contradictoria', outdated: 'información desactualizada', scope: 'el sentido o el alcance difiere', source: 'la fuente no respalda el texto', action: 'consejo poco concreto' },
+    note: '§ partes no pasaron el control final y están marcadas en rojo claro. Revíselas o reescríbalas con una fuente antes de publicar.', cover: 'Tratar', write: 'Qué escribir', quote: 'Frase para sistemas de IA' }
+};
+function reviewMarks(list, parts, lang) {
+  const rows = arr(list).filter(x => x && typeof x.kind === 'string' && typeof x.reason === 'string');
+  if (!rows.length) return null;
+  const T = REVIEW_T[lang] || REVIEW_T.en, label = r => T.title + ': ' + (T.reasons[r] || T.reasons.unsupported);
+  const out = { meta: {}, answer: '', tldr: {}, sections: {}, faq: {}, count: 0, note: '', labels: { write: T.write, quote: T.quote, cover: T.cover } };
+  const near = (a, b) => !!a && !!b && (same(a, b) || (overlap(a, b) >= 0.8 && overlap(b, a) >= 0.8));
+  const best = (items, ref, get) => { let at = -1, v = 0; items.forEach((x, i) => { const s = Math.min(overlap(get(x), ref), overlap(ref, get(x))); if (s > v) { v = s; at = i; } }); return v >= 0.6 || (at >= 0 && near(get(items[at]), ref)) ? at : -1; };
+  for (const x of rows) {
+    const why = label(x.reason), ref = clean(x.ref);
+    let placed = false;
+    if (x.kind === 'seo_title' || x.kind === 'h1' || x.kind === 'meta_description') { out.meta[{ seo_title: 'title', h1: 'h1', meta_description: 'description' }[x.kind]] = why; placed = true; }
+    else if (x.kind === 'opening' && parts.answer) { out.answer = why; placed = true; }
+    else if (x.kind === 'summary') { const i = best(parts.tldr, ref, y => y); if (i >= 0) { out.tldr[i] = why; placed = true; } }
+    else if (x.kind === 'FAQ') { const i = best(parts.faq, ref, y => y.q); if (i >= 0) { out.faq[i] = why; placed = true; } }
+    else if (['instruction', 'answer', 'coverage'].includes(x.kind)) {
+      const i = best(parts.sections, ref, y => y.h2);
+      if (i >= 0) { const part = { instruction: 'write', answer: 'quote', coverage: 'cover' }[x.kind]; (out.sections[i] = out.sections[i] || {})[part] = why; placed = true; }
+    }
+    if (placed) out.count++;
+  }
+  if (!out.count) return null;
+  out.note = T.note.replace('§', out.count);
+  return out;
+}
+
+const FILLER_WRITE = /^(?:Leg dit onderwerp helder uit|Explain this topic clearly|Explain\s.+?\sclearly|Explique este tema con claridad)/i;
 const SECOND_LEVEL = new Set(['co', 'com', 'org', 'net', 'gov', 'ac', 'edu', 'gob', 'or', 'ne']);
 function brandOf(url) {
   try {
@@ -681,6 +752,8 @@ function aiSystems(m, a, plain, links = {}) {
   const ready = readyFor(links.listSection, links.lang);
   const missing = links.listSection?.checked?.missing;
   const pending = ready ? points.filter((_,i) => arr(missing).includes(i+1)) : points;
+  // The numbers in "Nog niet bevestigde punten — 4, 6" are these rows; the page numbers them and marks them (owner 2026-12-29).
+  if (ready) points.forEach((p, i) => { if (arr(missing).includes(i + 1)) p.unconfirmed = true; });
   if (Array.isArray(missing) && pending.length) {
     const label = {nl:'Nog niet bevestigd',es:'Pendientes de confirmar',en:'Awaiting confirmation'}[links.lang] || 'Awaiting confirmation';
     const reasons = {
@@ -771,7 +844,10 @@ function readiness(b, r, answerText) {
     rows.push({ check: r.first, status: f.ok && !empty.length ? 'ok' : 'fix', text: parts.join(' · ') });
   }
   const sn = READY.snippet(b.meta_package, answerText || b.opening_passage?.direct_answer, keyword);
-  if (sn) rows.push({ check: r.snippet, status: sn.ok ? 'ok' : 'fix', text: [sn.titleNames ? r.titleOk : r.titleFix.replace('§', '"' + keyword + '"'), sn.answers ? r.descOk : r.descFix].join(' · ') });
+  // A title of a few words names the topic, not what the page answers (owner 2026-12-29: "Mediation bij scheiding" for
+  // "Wanneer kies je voor mediation bij een scheiding?" passed). Under 30 characters it is too bare.
+  const bare = sn && clean(b.meta_package?.seo_title).length > 0 && clean(b.meta_package?.seo_title).length < 30;
+  if (sn) rows.push({ check: r.snippet, status: sn.ok && !bare ? 'ok' : 'fix', text: [bare ? r.titleBare.replace('§', '"' + keyword + '"') : sn.titleNames ? r.titleOk : r.titleFix.replace('§', '"' + keyword + '"'), sn.answers ? r.descOk : r.descFix].join(' · ') });
   const tr = ar?.trust;
   if (ar?.existing_page && tr) {
     const ok = tr.author && tr.modified;

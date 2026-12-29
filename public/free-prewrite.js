@@ -359,6 +359,19 @@
       }
       parent.append(d);
     };
+    // The parts the final check rejected: a light red card with the reason (owner 2026-12-29: "wanneer er een fout staat
+    // weet ik niet welke dat zijn, wellicht de card lichtrood maken"). Inline styles, so Free Growth shows it too.
+    const rv = v.review || null;
+    const flag = (el, why) => {
+      if (!el || !why) return el;
+      el.classList.add('wb-flag');
+      Object.assign(el.style, { background: '#fef2f2', borderInlineStart: '3px solid #f87171', paddingInlineStart: '8px', borderRadius: '4px' });
+      const n = document.createElement('small'); n.className = 'wb-flag-note'; n.textContent = ' ⚠ ' + why;
+      Object.assign(n.style, { display: 'block', color: '#b91c1c', fontWeight: '600' });
+      el.append(n);
+      return el;
+    };
+    if (rv && rv.note) { const p = addText(box, 'p', '⚠ ' + rv.note); Object.assign(p.style, { background: '#fef2f2', border: '1px solid #fca5a5', color: '#991b1b', padding: '8px 10px', borderRadius: '6px' }); p.className = 'wb-flag-summary'; }
     head(t.decision);
     pairs([[v.decision.action, v.decision.url]]);
     const ul = document.createElement('ul');
@@ -411,18 +424,22 @@
       }
     }
     head(t.meta);
-    pairs([[t.title, v.meta.title], [t.description, v.meta.description], [t.h1, v.meta.h1], [t.slug, v.meta.slug],
+    const metaDl = pairs([[t.title, v.meta.title], [t.description, v.meta.description], [t.h1, v.meta.h1], [t.slug, v.meta.slug],
       [t.leader, v.meta.leader?.title || ''], [t.common, v.meta.common.join(', ')]]);
+    if (rv) for (const [key, label] of [['title', t.title], ['description', t.description], ['h1', t.h1]]) {
+      const dt = [...metaDl.querySelectorAll('dt')].find(x => x.textContent === label);
+      if (dt && rv.meta[key]) flag(dt.nextElementSibling, rv.meta[key]);
+    }
     if (v.answer) {
       head(t.answer);
-      addText(box, 'p', v.answer.text);
+      flag(addText(box, 'p', v.answer.text), rv && rv.answer);
       if (v.answer.basis) {
         if (v.answer.basis.why) { const p = addText(box, 'p', ''); addText(p, 'strong', t.why + ': '); p.append(v.answer.basis.why + ' (' + t.kinds[v.answer.basis.kind] + ')'); }
         evidence(box, v.answer.basis.sources, t.source);
       }
       if (v.answer.check) addText(box, 'p', t.check).className = 'note';
     }
-    if (v.tldr.length) { head(t.tldr); const l = document.createElement('ul'); for (const x of v.tldr) addText(l, 'li', x); box.append(l); }
+    if (v.tldr.length) { head(t.tldr); const l = document.createElement('ul'); v.tldr.forEach((x, i) => flag(addText(l, 'li', x), rv && rv.tldr[i])); box.append(l); }
     if (v.needs && v.needs.length) {
       // What each AI system needs to cite this page, once per need (owner 2026-12-18).
       head(v.pageLabels.needs);
@@ -499,8 +516,11 @@
         cell.append(d);
       };
       if (v.ai.points.length) {
-        const tb = grid([a.point, a.shownBy, a.place], v.ai.points.map(p => row => {
-          const c = addText(row, 'td', p.point); pointSources(c, p);
+        // Numbered, so "Nog niet bevestigde punten — 4, 6" points at rows 4 and 6, which are marked (owner 2026-12-29).
+        const tb = grid([a.point, a.shownBy, a.place], v.ai.points.map((p, i) => row => {
+          const c = addText(row, 'td', (i + 1) + '. ' + p.point);
+          if (p.unconfirmed) flag(c, a.unconfirmedRow || 'Not confirmed by the source pages yet');
+          pointSources(c, p);
           addText(row, 'td', p.count + '/' + v.ai.checked + (p.systems.length ? ' · ' + p.systems.join(', ') : ''));
           addText(row, 'td', p.place || a.direct);
         }));
@@ -539,10 +559,12 @@
       head(t.plan);
       v.sections.forEach((s, i) => {
         const div = document.createElement('div'); div.className = 'wb-section';
+        const sr = rv && rv.sections[i];
         addText(div, 'h4', (i + 1) + '. ' + s.h2);
-        if (s.write) { const p = addText(div, 'p', ''); addText(p, 'strong', t.write + ': '); p.append(s.write); }
-        if (s.cover.length) { addText(div, 'strong', t.cover); const l = document.createElement('ul'); for (const c of s.cover) addText(l, 'li', c); div.append(l); }
-        if (s.quote) { addText(div, 'strong', t.quote); addText(div, 'blockquote', s.quote).className = 'wb-quote'; }
+        if (s.write) { const p = addText(div, 'p', ''); addText(p, 'strong', t.write + ': '); p.append(s.write); flag(p, sr && sr.write); }
+        if (s.cover.length) { addText(div, 'strong', t.cover); const l = document.createElement('ul'); for (const c of s.cover) addText(l, 'li', c); div.append(l); flag(l, sr && sr.cover); }
+        if (s.quote) { addText(div, 'strong', t.quote); const q = addText(div, 'blockquote', s.quote); q.className = 'wb-quote'; flag(q, sr && sr.quote); }
+        if (sr) Object.assign(div.style, { outline: '1px solid #fca5a5', borderRadius: '6px' });
         if (s.entities.length) { const p = addText(div, 'p', ''); addText(p, 'strong', t.entities + ': '); p.append(s.entities.join(', ')); }
         if (s.basis) { const p = addText(div, 'p', ''); addText(p, 'strong', t.basis + ': '); p.append(s.basis.why); badge(p, s.basis.status); evidence(div, s.basis.sources, t.source); }
         if (s.opportunity) { const p = addText(div, 'p', ''); addText(p, 'strong', t.add + ': '); p.append(s.opportunity); }
@@ -593,11 +615,13 @@
     if (e.core.length || e.secondary.length || e.supporting.length) { head(t.ents); pairs([[t.core, e.core.join(', ')], [t.second, e.secondary.join(', ')], [t.support, e.supporting.join(', ')]]); }
     if (v.faq.length || arr(v.optionalQuestions).length) {
       head(t.faq);
-      for (const q of v.faq) {
+      v.faq.forEach((q, i) => {
         const h = addText(box, 'h4', q.q); addText(h, 'small', ' · ' + q.origin); badge(h, q.status);
-        addText(box, 'p', q.a);
+        const why = rv && rv.faq[i];
+        if (why) Object.assign(h.style, { background: '#fef2f2', borderInlineStart: '3px solid #f87171', paddingInlineStart: '8px' });
+        flag(addText(box, 'p', q.a), why);
         if (q.url) evidence(box, [{ label: (q.research ? 'Google' : (new URL(q.url).hostname.replace(/^www\./, ''))), url: q.url, excerpt: q.excerpt, research: q.research }], t.source);
-      }
+      });
       if (arr(v.optionalQuestions).length) {
         addText(box, 'h4', t.optional);
         const l = document.createElement('ul'); for (const q of v.optionalQuestions) addText(l, 'li', q); box.append(l);
@@ -1175,7 +1199,8 @@
     for (const code of missing) {
       const label = np.names?.[code] || np.other;
       if (code === 'list_section' && b.list_section?.checked?.missing?.length) {
-        messages.add(tr('Unverified points', 'Nog niet bevestigde punten', 'Puntos sin verificar') + ' — ' + b.list_section.checked.missing.join(', '));
+        messages.add(tr('Unverified points', 'Nog niet bevestigde punten', 'Puntos sin verificar') + ' — ' + b.list_section.checked.missing.join(', ')
+          + tr(' (marked light red in the table of AI points)', ' (lichtrood gemarkeerd in de tabel met AI-punten)', ' (marcados en rojo claro en la tabla de puntos de IA)'));
         continue;
       }
       if (code === 'evidence_quality' && missing.includes('evidence_research')) continue;
