@@ -23,7 +23,10 @@ function collect(b) {
     add(row,'citation_hook','answer',row?.h2);
     array(row?.cover).forEach((_,i)=>add(row.cover,i,'coverage',row.h2));
   }
-  for(const key of ['seo_title','h1','meta_description'])add(b.meta_package,key,key);
+  // A title or H1 that is only the question makes no claim, so there is nothing to prove (live 2026-12-29, burn-out: "Hoe
+  // herstelt u van een burn-out?" rejected for lack of evidence). A number in it still is a claim.
+  const question=t=>{const x=String(t||'').trim();return /\?$/.test(x)&&x.length<=90&&!/\d/.test(x)&&!/[?].+[?]/.test(x);};
+  for(const key of ['seo_title','h1','meta_description'])if(!(key!=='meta_description'&&question(b.meta_package?.[key])))add(b.meta_package,key,key);
   return {fields,targets};
 }
 
