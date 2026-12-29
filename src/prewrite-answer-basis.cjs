@@ -13,6 +13,8 @@ Use actual rank(s), up to two. Optionally include {"engine":"claude","excerpt":"
 function resolve(input,answer,pages,scrapes,observations=[]) {
   const clean = s => typeof s==='string' ? s.replace(/\s+/g,' ').trim() : '';
   const addition=clean(input?.addition), why=clean(input?.why);
+  // An instruction to the writer is no addition to the answer (live 2026-12-29, burn-out).
+  if (require('./prewrite-plain-language.cjs').isInstruction(addition)) return null;
   if (!['potential','synthesis'].includes(input?.kind) || addition.length<10 ||
       !clean(answer).includes(addition) || !why || why.length>320 || /https?:/i.test(why) ||
       !Array.isArray(input.sources)) return null;

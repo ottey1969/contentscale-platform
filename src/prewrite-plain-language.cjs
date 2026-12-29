@@ -134,4 +134,13 @@ function dropRepeats(text, similar) {
 // A reason that only says the addition helps tells the reader nothing ("This suggestion helps by emphasizing …").
 const FILLER_WHY = /^\s*(?:this|the)\s+(?:suggestion|answer|addition|change|text|insight)\s+(?:helps|is better|improves|adds value|works)\b|^\s*(?:deze|dit)\s+(?:suggestie|toevoeging|antwoord)\s+(?:helpt|is beter)\b|^\s*(?:esta|este)\s+(?:sugerencia|respuesta|adición)\s+(?:ayuda|es mejor|mejora)\b/i;
 const fillerWhy = text => FILLER_WHY.test(String(text || ''));
-module.exports = { endAtQuestion, plainTitle, dropRepeats, fillerWhy, HOLLOW, hollow, rewritePrompt, acceptRewrite, genericStep, instructions };
+// A sentence that tells the writer what to do is no answer (live 2026-12-29, burn-out: the direct answer ended with
+// "Overweeg om de ondersteunende werking van medicijnen bij het herstel toe te lichten, zoals genoemd in een van de bronnen.").
+const INSTRUCTION = /^(?:overweeg|voeg\b|licht\b|beschrijf|leg\s+uit|benoem|vermeld|noem\b|consider|add\b|explain|describe|mention|include|considere|añada|explique|describa|mencione|incluya)|\b(?:toe\s+te\s+lichten|uit\s+te\s+leggen|te\s+vermelden|te\s+benoemen|zoals\s+genoemd\s+in\s+(?:een\s+van\s+)?de\s+bron(?:nen)?|as\s+mentioned\s+in\s+(?:one\s+of\s+)?the\s+sources?|como\s+se\s+menciona\s+en\s+(?:una\s+de\s+)?las\s+fuentes?)\b/i;
+const isInstruction = sentence => INSTRUCTION.test(String(sentence || '').trim());
+function dropInstructions(text) {
+  const parts = String(text || '').match(/[^.!?]+[.!?]*\s*/g) || [];
+  const kept = parts.filter(x => !isInstruction(x));
+  return kept.length ? kept.join('').trim() : String(text || '').trim();
+}
+module.exports = { isInstruction, dropInstructions, endAtQuestion, plainTitle, dropRepeats, fillerWhy, HOLLOW, hollow, rewritePrompt, acceptRewrite, genericStep, instructions };

@@ -242,11 +242,17 @@ function build(brief, options = {}) {
   const primary = b.search_intent?.primary || (typeof b.search_intent === 'string' ? b.search_intent : '');
   const secondaryIntent = arr(b.search_intent?.secondary_intents).find(x => x !== primary) || (b.search_intent?.secondary !== primary ? b.search_intent?.secondary : '');
   const offer = arr(b.first_party_offers).find(o => o?.verification === 'page_observed' && o.url === b.intent_plan?.primary_action?.url);
-  const opportunities = arr(b.opportunities);
+  // Health (owner 2026-12-29, burn-out: "herbal alternatives such as passion flower", "adrenal glands disrupted by stress"
+  // as our added value, from supplement pages and "own insight"): what we add on a health topic needs an official source.
+  const health = arr(b.schema_advice?.add).concat(arr(b.schema_advice?.existing)).some(x => /^Medical/.test(String(x)))
+    || HEALTH.test(clean(b.keyword));
+  const officialRef = o => arr(o?.sources).some(s => s && https(s.url) && require('./prewrite-competitor-links.cjs').isOfficial(s.url));
+  const opportunities = arr(b.opportunities).filter(o => !health || officialRef(o));
+  const basisAddition = clean(b.answer_basis?.addition) && (!health || officialRef(b.answer_basis)) && !PLAIN.isInstruction(b.answer_basis.addition) ? b.answer_basis : null;
   const conclusions = [
     primary ? { label: t.intent, text: (intents[primary] || primary) + (secondaryIntent ? ' · ' + t.secondary + ': ' + (intents[secondaryIntent] || secondaryIntent) : '') } : null,
     clean(b.ai_answer?.who_is_it_for) || clean(b.search_intent?.user_goal) ? { label: t.reader, text: plain(b.search_intent?.user_goal || b.ai_answer?.who_is_it_for) } : null,
-    opportunities[0] ? { label: t.differ, text: plain(opportunities[0].add), status: statusOf(opportunities[0]) } : (clean(b.answer_basis?.addition) ? { label: t.differ, text: plain(b.answer_basis.addition), status: 'recommended' } : null),
+    opportunities[0] ? { label: t.differ, text: plain(opportunities[0].add), status: statusOf(opportunities[0]) } : (basisAddition ? { label: t.differ, text: plain(basisAddition.addition), status: 'recommended' } : null),
     { label: t.convert, text: offer ? plain(offer.heading || offer.url) : (options.researchOnly ? '' : t.noOffer), url: offer?.url || '' }
   ].filter(x => x && x.text).slice(0, 4);
   const decision = {
@@ -269,7 +275,9 @@ function build(brief, options = {}) {
   const lowerUse = w => { const low = (body.match(new RegExp('(?<![\\p{L}])' + w.toLowerCase() + '(?![\\p{L}])', 'gu')) || []).length;
     const cap = (body.match(new RegExp('(?<=[\\p{L},;:]\\s)' + w + '(?![\\p{L}])', 'gu')) || []).length; return low > 0 && cap === 0; };
   // Only where headings use sentence case (Dutch, Spanish); English Title Case stays as written.
-  const heading = t => lang === 'en' ? fv(t) : fv(String(t || '').replace(/(?<=[\p{L}\p{N},:;)]\s+)(\p{Lu}[\p{Ll}\p{N}-]+)/gu, w => lowerUse(w) ? w.toLowerCase() : w));
+  // After a question mark inside a heading a new sentence starts with a capital ("…minder geschikt? De grenzen", live).
+  const capAfterQ = t => String(t || '').replace(/([?!]\s+)(\p{Ll})/gu, (m, p, c) => p + c.toUpperCase());
+  const heading = t => lang === 'en' ? capAfterQ(fv(t)) : capAfterQ(fv(String(t || '').replace(/(?<=[\p{L}\p{N},:;)]\s+)(\p{Lu}[\p{Ll}\p{N}-]+)/gu, w => lowerUse(w) ? w.toLowerCase() : w)));
   const meta = {
     title: heading(PLAIN.plainTitle(clean(m.seo_title), lang)), description: fv(clean(m.meta_description)), h1: heading(PLAIN.endAtQuestion(clean(m.h1 || b.recommended_title_h1))), slug: clean(m.url_slug),
     leader: lead ? { title: clean(lead.html?.title || lead.title), url: lead.url || '', research: true } : null,
@@ -278,12 +286,12 @@ function build(brief, options = {}) {
 
   // 3. Direct answer and its basis.
   const opening = clean(b.opening_passage?.direct_answer) || clean(b.ai_answer?.direct_answer);
-  const basis = b.answer_basis && clean(b.answer_basis.addition) ? {
+  const basis = basisAddition ? {
     addition: plain(b.answer_basis.addition), why: PLAIN.fillerWhy(b.answer_basis.why) ? '' : plain(b.answer_basis.why),
     kind: b.answer_basis.kind === 'synthesis' ? 'original' : 'potential', sources: refs(b.answer_basis.sources, competitorUrl)
   } : null;
   // One thing said once (owner 2026-12-29): a sentence that repeats an earlier one goes, with the same test as elsewhere.
-  const answerText = opening ? fv(PLAIN.dropRepeats(plain(opening), (x, y) => overlap(x, y) >= 0.6 || overlap(y, x) >= 0.6)) : '';
+  const answerText = opening ? fv(PLAIN.dropRepeats(plain(PLAIN.dropInstructions(opening)), (x, y) => overlap(x, y) >= 0.6 || overlap(y, x) >= 0.6)) : '';
   const answer = opening ? { text: answerText, basis, check: !basis && !!b.opening_review_needed } : null;
 
   // 4. TL;DR: four to six distinct takeaways that do not repeat the opening.
@@ -567,6 +575,7 @@ function reviewMarks(list, parts, lang) {
   return out;
 }
 
+const HEALTH = /\b(?:burn-?out|overspannen\w*|depress\w*|angst\w*|stress\w*|ziekte\w*|klachten|symptom\w*|behandel\w*|medicij\w*|medicatie|therapie|diabetes|kanker|pijn\w*|zwanger\w*|dementie|adhd|autisme|migraine|allergie\w*|health|illness|disease|symptoms?|treatment|medication|therapy|pregnan\w*|anxiety|cancer|salud|enfermedad\w*|síntomas?|tratamiento\w*|medicamento\w*|ansiedad|depresión|embarazo)\b/i;
 const FILLER_WRITE = /^(?:Leg dit onderwerp helder uit|Explain this topic clearly|Explain\s.+?\sclearly|Explique este tema con claridad)/i;
 const SECOND_LEVEL = new Set(['co', 'com', 'org', 'net', 'gov', 'ac', 'edu', 'gob', 'or', 'ne']);
 function brandOf(url) {
