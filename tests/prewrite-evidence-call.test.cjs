@@ -43,7 +43,7 @@ test('the generator makes the evidence call and no longer asks the full brief fo
 test('free comparison can carry the rival classification without approving an unclassified host',()=>{
   const rivals={question:'How do rain gardens work?',business:'New site',hosts:['example.org','example.net'],language:'en'};
   const p=ev.buildPrompt({...input,rivals});
-  assert.match(p,/link_rivals/);
+  assert.match(p,/^Return the evidence for this content brief as JSON with exactly four top-level keys: section_basis, opportunities, ai_answer_merge, link_rivals/);
   assert.match(p,/example\.org, example\.net/);
   const obj={section_basis:[],opportunities:[],ai_answer_merge:{points:[]},link_rivals:{neutral:['example.org']}};
   const result=ev.complete(JSON.stringify(obj),'STOP',rivals.hosts);
