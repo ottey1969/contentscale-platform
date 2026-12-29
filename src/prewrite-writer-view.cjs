@@ -364,8 +364,9 @@ function build(brief, options = {}) {
     // missing" while the plan covered it in other words). It counts only when that H2 is still in the plan; else the word check.
     // The generator may judge against its proposed plan, whose headings are renamed later (live brief 199: "Zelfzorg en
     // preventie" became "Terugval preventie en duurzaam herstel"): half of the named heading's words in one final H2 counts.
-    const named = clean(c.in_our_plan), byAi = !!named && planned.some(p => same(clean(p.h2), named) || (overlap(p.h2, named) >= 0.8 && overlap(named, p.h2) >= 0.8) || (stems(named).length >= 2 && overlap(p.h2, named) >= 0.5));
-    return { rank: Number(c.rank) || 0, has: plain(c.what_they_have), inPlan: byAi || coverIn(c.what_they_have, planned, b.coverage_version === 2), gap: plain(c.the_gap), add: plain(c.what_to_add),
+    const named = clean(c.in_our_plan);
+    const matched = named && (planned.find(p => same(clean(p.h2), named)) || planned.filter(p => (overlap(p.h2, named) >= 0.8 && overlap(named, p.h2) >= 0.8) || (stems(named).length >= 2 && overlap(p.h2, named) >= 0.5)).sort((a,b)=>overlap(b.h2,named)-overlap(a.h2,named))[0]);
+    return { rank: Number(c.rank) || 0, has: plain(c.what_they_have), inPlan: matched?.h2 || coverIn(c.what_they_have, planned, b.coverage_version === 2), gap: plain(c.the_gap), add: plain(c.what_to_add),
       url: /^https?:\/\//i.test(url) ? url : '', research: true };
   });
 
