@@ -63986,6 +63986,8 @@ ${sourceText}`;
      note:'This is the location requested from Serper, not independent proof of rankings across an entire state.'};
     Object.assign(brief.generation_usage,_pwbUsageSnapshot());
     if(answerGuide){
+      // A sentence telling the writer what to do leaves the answer (live 2026-12-29: "Overweeg om … toe te lichten").
+      try{const _pl=require('./prewrite-plain-language.cjs');if(brief.opening_passage&&typeof brief.opening_passage.direct_answer==='string'){const _da=_pl.dropInstructions(brief.opening_passage.direct_answer);if(_da!==brief.opening_passage.direct_answer){brief.opening_passage.direct_answer=_da;if(brief.ai_answer&&typeof brief.ai_answer.direct_answer==='string')brief.ai_answer.direct_answer=_pl.dropInstructions(brief.ai_answer.direct_answer);}}}catch(_ie){}
       const basis=answerGuide.resolve(proposedBasis,brief.opening_passage?.direct_answer,top10,compScrapes,_pwbAiResearch?.observations);
       if(basis) brief.answer_basis=basis;
       else {
