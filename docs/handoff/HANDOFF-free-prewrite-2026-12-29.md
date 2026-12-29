@@ -128,7 +128,7 @@ When done, write under "Codex results" below:
 
 ### First remediation pass, 2026-12-29
 
-Branch: `fix/free-prewrite-editorial-stability`. This is a reviewable **partial fix**, not an end-to-end acceptance. The owner authenticated in the browser, which explicitly permits owner-mode tests without the public daily limit. No production deployment or merge was performed.
+PR: [#931](https://github.com/ottey1969/contentscale-platform/pull/931). Branch: `fix/free-prewrite-editorial-stability`. This is a reviewable **partial fix**, not an end-to-end acceptance. The owner authenticated in the browser, which explicitly permits owner-mode tests without the public daily limit. No production deployment or merge was performed.
 
 Changes (regressions written and reproduced before the respective fixes):
 - A mixed editorial repair batch now validates corrections individually, independently rechecks the valid replacements, restores original text for unresolved fields and saves partial improvements only after readiness passes. The brief remains `review_needed`; unresolved card marks remain. Failed/malformed rechecks and readiness failures cannot release the partial changes. Same behavior in initial generation and replay; trace references use original text rather than unapproved proposals.
