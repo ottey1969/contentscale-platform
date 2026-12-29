@@ -76,11 +76,18 @@ async function rewrite(previous,{ask,language,keyword,readiness,usage={}}){
  if(b.editorial_status==='review_needed'){
    const candidate=structuredClone(b);
    const reason=await editor.finish(candidate,language,[...s.pages,...s.own],ask,s.citations,trace,prior);
-   if(['checked','revised'].includes(candidate.editorial_status)){
+   if(['checked','revised'].includes(candidate.editorial_status)||reason==='partial_repair'){
      candidate.ai_quality_check=readiness(candidate,keyword);
-     if(candidate.ai_quality_check.ready_for_generation)return finalize(candidate);
-   }
-   b.generation_usage.editorial_reason=reason||'readiness';
+     if(candidate.ai_quality_check.ready_for_generation){
+       if(reason==='partial_repair'){
+         candidate.generation_usage.editorial_issues=trace.filter(x=>!x.resolved);
+         candidate.generation_usage.editorial_reason=reason;
+       }
+       return finalize(candidate);
+     }
+     for(const issue of trace)delete issue.resolved;
+     b.generation_usage.editorial_reason='readiness';
+   }else b.generation_usage.editorial_reason=reason||'readiness';
    if(!trace.length)b.generation_usage.editorial_issues=prior;
  }
  if(readiness)b.ai_quality_check=readiness(b,keyword);

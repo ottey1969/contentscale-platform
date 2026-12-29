@@ -48,31 +48,45 @@ const VIDEO = /^https?:\/\/(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be|vimeo\.com
 const HELP = /(^|\.)support\.google\.com$|(^|\.)support\.[a-z0-9-]+\.[a-z.]+$|(^|\.)help\.[a-z0-9-]+\.[a-z.]+$/i;
 const DOCS = /(^|\.)(developers\.google\.com|web\.dev|blog\.google|learn\.microsoft\.com|platform\.openai\.com)$/i;
 const arr0 = v => Array.isArray(v) ? v : [];
-function withOfficial(points, candidates, allowed, max = 5, country = '', always = []) {
+// Use only explicit URL language signals; an unmarked URL is unknown, not
+// proof of a page's language. Never exclude potentially useful evidence.
+function languageFit(url, language) {
+  const wanted=String(language||'').toLowerCase().split(/[-_]/)[0];
+  if(!['nl','en','es'].includes(wanted))return 1;
+  try{
+    const u=new URL(url);
+    const marker=u.searchParams.get('hl')||u.searchParams.get('lang')||u.searchParams.get('language')||u.pathname.split('/')[1];
+    const found=String(marker||'').toLowerCase().match(/^(nl|en|es)(?:[-_][a-z]{2})?$/)?.[1];
+    return found?Number(found!==wanted)*2:1;
+  }catch{return 1;}
+}
+function withOfficial(points, candidates, allowed, max = 5, country = '', always = [], language = '') {
   const hostOf = u => { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } };
   const all = [...new Set((Array.isArray(candidates) ? candidates : []).map(c => c && (c.exact_url || c.url)).filter(u => typeof u === 'string' && /^https?:\/\//i.test(u) && allowed(u)))];
   // Within each kind, the search country first (owner 2026-12-29).
   const fit = u => require('./prewrite-writer-view.cjs').marketFit(u, country);
   const rank = u => (DOCS.test(hostOf(u)) ? 0 : HELP.test(hostOf(u)) ? 6 : 3) + fit(u);
   let help = 0;
-  const urls = all.map((u, i) => [u, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0])
+  const urls = all.map((u, i) => [u, i]).sort((a, b) => languageFit(a[0],language)-languageFit(b[0],language) || rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0])
     .filter(u => !HELP.test(hostOf(u)) || help++ < 1).slice(0, max);
   if (!urls.length) return points;
   const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
   const add = list => list.map(url => ({ url, host: host(url), by: ['official search'], official: true }));
   // A point whose pages are all outside the search country (live 2026-12-29: four Dutch points on smallbiztrends.com) also
   // gets the official pages of that country, after its own; never pages of yet another country.
-  const home = country ? urls.filter(u => fit(u) === 0) : [];
+  const home = country ? urls.filter(u => fit(u) === 0 && languageFit(u,language)!==2) : [];
   // An official page that ranks for this very question (live 2026-12-29: Rijksoverheid.nl was Google #1 for mediation bij
   // scheiding) belongs to every point, before the rest, up to two.
-  const top = [...new Set((Array.isArray(always) ? always : []).filter(u => typeof u === 'string' && /^https?:\/\//i.test(u) && allowed(u)))].slice(0, 2);
+  const top = [...new Set((Array.isArray(always) ? always : []).filter(u => typeof u === 'string' && /^https?:\/\//i.test(u) && allowed(u)))].sort((a,b)=>languageFit(a,language)-languageFit(b,language)).slice(0, 2);
   const withTop = p => top.length ? { ...p, links: [...add(top.filter(u => !arr0(p.links).some(l => l && l.url === u))), ...arr0(p.links)] } : p;
   return (Array.isArray(points) ? points : []).map(p => {
     if (!p) return p;
+    const foreignOnly=arr0(p.links).length>0&&arr0(p.links).every(l=>languageFit(l?.url,language)===2);
     p = withTop(p);
     if (!Array.isArray(p.links) || !p.links.length) return { ...p, links: add(urls) };
-    if (home.length && !p.links.some(l => l && fit(l.url) === 0)) return { ...p, links: [...p.links, ...add(home.filter(u => !p.links.some(l => l && l.url === u)))] };
-    return p;
+    if (home.length && (foreignOnly || !p.links.some(l => l && fit(l.url) === 0 && languageFit(l.url,language)!==2)))
+      p={ ...p, links: [...p.links, ...add(home.filter(u => !p.links.some(l => l && l.url === u)))] };
+    return language ? {...p,links:[...p.links].sort((a,b)=>languageFit(a?.url,language)-languageFit(b?.url,language))} : p;
   });
 }
 function pagesToRead(points, exclude=[]) {
@@ -614,4 +628,4 @@ function topSources(urls, rivals) {
   return (Array.isArray(urls) ? urls : []).filter(u => typeof u === 'string' && /^https:\/\//i.test(u) && (lab.isOfficialLink(u) || neutral(u)));
 }
 
-module.exports = { topSources, withOfficial, mergeFeedback, extendPages, passageIndex,validCopy,rankingClaim,words,draftSchema, reviewSchema, retryMissing, grounded, review, scopeRule, MAX_PAGES, pagesToRead, prompt, verify, markdown, copies, supported };
+module.exports = { languageFit, topSources, withOfficial, mergeFeedback, extendPages, passageIndex,validCopy,rankingClaim,words,draftSchema, reviewSchema, retryMissing, grounded, review, scopeRule, MAX_PAGES, pagesToRead, prompt, verify, markdown, copies, supported };

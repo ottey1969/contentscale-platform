@@ -35,6 +35,7 @@ async function finish(b,language,pages,call,used=[],trace=[],prior=[]) {
   try {
     const {competitorUrl,anonymize}=writerFilter(b);
     const {fields,targets}=collect(b);
+    const originalTexts=fields.map(f=>f.text);
     const editable=prior.length ? fields.filter(f=>prior.some(issue=>issue.kind===f.kind &&
       issue.number===fields.slice(0,f.id+1).filter(x=>x.kind===f.kind).length)).map(f=>f.id) : null;
     const evidence=[];
@@ -123,9 +124,10 @@ async function finish(b,language,pages,call,used=[],trace=[],prior=[]) {
     }
     if(blocked && blocked!=='term' && !seen.size)return blocked;
 
-    // The reviewer can only suggest replacements for named failures. Keep the
-    // first-pass approvals private until all corrections have passed review.
-    let retryIds=null;
+    // Hold each correction until it passes the independent recheck. A field
+    // with no safe replacement remains in its original state and stays marked.
+    let retryIds=null, partial=false;
+    const resolvedTrace=[];
     for(let attempt=1;attempt<=2;attempt++){
       const scope=retryIds
         ? 'Recheck only the replacement fields '+JSON.stringify(retryIds)+'. All other fields are locked context. Do not propose more edits.'
@@ -152,14 +154,32 @@ async function finish(b,language,pages,call,used=[],trace=[],prior=[]) {
         const number=fields.slice(0,id+1).filter(f=>f.kind===kind).length;
         // Which text it is, so the page can mark that card (owner 2026-12-29: "Inleiding 1 – onvoldoende bewijs" said
         // nothing about which part). The question, the H2 or the text itself; never a prompt or usage.
-        const f=fields[id], ref=String(f?.context||f?.text||'').replace(/\s+/g,' ').trim().slice(0,200);
+        const f=fields[id], ref=String(f?.context||originalTexts[id]||'').replace(/\s+/g,' ').trim().slice(0,200);
         trace.push({kind,number,reason,attempt,...(ref?{ref}:{})});
       }
-      if(retryIds||issues.some(x=>x.id===-1||!x.text||x.text===fields[x.id].text))return 'rejected';
+      if(retryIds||issues.some(x=>x.id===-1))return 'rejected';
       if(editable && issues.some(x=>!editable.includes(x.id)))return 'rejected';
-      const problem=applyEdits(issues);
-      if(problem)return problem;
-      retryIds=[...failed];
+      const valid=[], unresolved=[];
+      let problem;
+      for(const [index,issue] of issues.entries()){
+        const id=issue.id;
+        const failure=!issue.text||issue.text===fields[id].text?'rejected':applyEdits([issue]);
+        if(!failure){
+          valid.push(id);
+          resolvedTrace.push(trace[trace.length-issues.length+index]);
+          continue;
+        }
+        problem ||= failure;
+        unresolved.push(id);
+        // Never keep a rejected initial proposal if its replacement fails.
+        fields[id].text=originalTexts[id];
+        delete fields[id].source;
+        delete fields[id].reviewOriginal;
+        seen.delete(id);
+      }
+      if(!valid.length)return problem||'rejected';
+      partial=unresolved.length>0;
+      retryIds=valid;
     }
     for(const id of seen){
       const {obj,key}=targets[id];
@@ -175,6 +195,12 @@ async function finish(b,language,pages,call,used=[],trace=[],prior=[]) {
       }
     }
     if(array(b.paa_questions).length!==cleanPaa(b.paa_questions).length)return 'faq';
+    if(partial){
+      // The caller must still run readiness before saving this candidate.
+      // Keep the original trace until that gate passes.
+      for(const issue of resolvedTrace)issue.resolved=true;
+      return 'partial_repair';
+    }
     b.editorial_status=seen.size?'revised':'checked';
   } catch { return 'internal'; }
 }
@@ -217,13 +243,14 @@ const messages={
   copied:'Te veel tekst letterlijk overgenomen.',quantity_scope:'Getal, eenheid of verplichting onvoldoende onderbouwd.',
   term:'Naam of term onvoldoende onderbouwd.',invalid_verdict:'Ongeldig antwoord bij de tweede controle.',
   rejected:'De tweede controle keurde de voorgestelde tekst af.',faq:'De vragen en antwoorden voldoen niet aan de controle.',
+  partial_repair:'Onderbouwde correcties zijn verwerkt; de gemarkeerde onderdelen vereisen nog controle.',
   readiness:'De aangepaste brief doorstond de laatste kwaliteitscontrole niet.',internal:'Technische fout tijdens de eindcontrole.'
 };
 function diagnosis(b){
   if(b?.editorial_status!=='review_needed')return null;
   const usage=b.generation_usage||{};
   if(Object.hasOwn(messages,usage.editorial_reason)){
-    const details=array(usage.editorial_issues).filter(x=>x && Object.hasOwn(kinds,x.kind) &&
+    const details=array(usage.editorial_issues).filter(x=>x && !x.resolved && Object.hasOwn(kinds,x.kind) &&
       Object.hasOwn(reasons,x.reason) && Number.isSafeInteger(x.number) && x.number>=0 &&
       [1,2].includes(x.attempt)).map(x=>kinds[x.kind]+(x.number?' '+x.number:'')+
         (x.attempt===2?' (hercontrole)':'')+' – '+reasons[x.reason]);
@@ -251,7 +278,7 @@ function marks(b){
   const out=[], seen=new Set();
   let fields=null;
   for(const x of array(b.generation_usage?.editorial_issues)){
-    if(!x || !Object.hasOwn(kinds,x.kind) || x.kind==='locked' || !Object.hasOwn(reasons,x.reason) || !Number.isSafeInteger(x.number) || x.number<1)continue;
+    if(!x || x.resolved || !Object.hasOwn(kinds,x.kind) || x.kind==='locked' || !Object.hasOwn(reasons,x.reason) || !Number.isSafeInteger(x.number) || x.number<1)continue;
     const key=x.kind+'|'+x.number;
     if(seen.has(key))continue;
     seen.add(key);

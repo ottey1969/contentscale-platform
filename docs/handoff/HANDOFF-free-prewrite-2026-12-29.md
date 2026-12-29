@@ -126,4 +126,38 @@ When done, write under "Codex results" below:
 
 ## Codex results
 
-(to be filled in by Codex)
+### First remediation pass, 2026-12-29
+
+Branch: `fix/free-prewrite-editorial-stability`. This is a reviewable **partial fix**, not an end-to-end acceptance. The owner authenticated in the browser, which explicitly permits owner-mode tests without the public daily limit. No production deployment or merge was performed.
+
+Changes (regressions written and reproduced before the respective fixes):
+- A mixed editorial repair batch now validates corrections individually, independently rechecks the valid replacements, restores original text for unresolved fields and saves partial improvements only after readiness passes. The brief remains `review_needed`; unresolved card marks remain. Failed/malformed rechecks and readiness failures cannot release the partial changes. Same behavior in initial generation and replay; trace references use original text rather than unapproved proposals.
+- Prefer explicit query/path language markers from the requested language when choosing official sources; an unmarked URL is treated as unknown, and foreign sources remain possible fallbacks. Do not turn a URL hint into proof of language or evidence.
+- Health-section rationales require a captured official-source passage; an official URL alone is not evidence. Non-health rationales remain unchanged.
+- Explicit missing AI-point IDs are marked even if the entire checked list is absent; preserve the previous behavior for completed or older list reports.
+- Apply the existing formal Dutch address conversion to FAQ questions, maintaining source matching.
+- New regression suites are included in npm test and the Pre-Write CI workflow.
+
+#### Test evidence
+
+- Current main baseline, same broad focused test set without the nine new tests: 153 tests, 144 passed, 8 failed, 1 skipped. Current branch: 162 tests, 154 passed, 7 failed, 1 skipped. Every remaining failure also occurred on main: three legacy budget expectations, four-page editorial-evidence source test, trace-shape expectation, official top-source ordering expectation, and short meta-description expectation. The rejected-proposal trace regression now passes. No existing test was deleted, skipped or changed. The golden owner suite is green (8/8); the nine new regressions pass. Two temporary writer-view regressions discovered by the broader pass were fixed and rerun.
+- Real local Postgres integration and local Playwright browser suites could not be completed: Postgres tools are absent and the installed Chromium launcher has no executable binary. The known flaky intent test was not changed without a runnable reproduction. CI must still run; do not consider the branch green merely on the basis of these local tests.
+- Five real owner-mode live production baseline briefs created on 2026-12-29; these exercise deployed code, **not** the unmerged branch. The four readable briefs were inspected across decision, metadata, direct answer, TL;DR, AI needs/systems, list, readiness, outline, coverage, facts/quotes, FAQ, schema and opportunities (absent sections recorded as absent). The fifth failed before any result could be inspected.
+
+| ID | Input / market | Observed live outcome |
+| --- | --- | --- |
+| 201 | Burn-out; NL, no website | Research decision, clean formal H1, short SEO title rejected in final check and recheck. Six H2s, 7/8 coverage after #929 (one actionable tips gap); five of six checked list items, point 2 unconfirmed. Facts/quote, FAQ and schema rendered. Not passed. |
+| 202 | Mediation; NL, no website | Decision, title, H1, answer, seven H2s, 8/9 coverage, FAQ and schema present. Only two TL;DR items, no facts/quotes section, all seven list points unconfirmed, no usable list section and no red point flags despite the warning. The owner result showed editorial status revised, not list completion. Not passed. |
+| 203 | FNMT digital certificate renewal; ES, no website | Research decision, title/H1/direct answer absent, only meta description. Three of seven list items unconfirmed; four items all from one official site. Nine H2s, 5/6 text coverage, FAQ/schema/opportunities rendered, facts/quotes absent. Not passed. |
+| 204 | How does a heat pump work? EN, no website | Decision/opening/TL;DR present; title and H1 identical/short, seven of nine list items, two unconfirmed, nine H2s, 6/7 coverage (one irrelevant snippet treated as a gap), PAA questions unanswered, FAQ/facts/schema sections absent. Not passed. |
+| 205 | AI Overview optimisation; NL, with nl.contentscale.site | Production failed HTTP 502 at step 5 (facts, links and quality); no completed brief exists to inspect. |
+
+All four readable briefs had 2/5 AI engines checked. NL, ES and EN missing-point labels were observed in the live DOM; the NL report screenshot showed the top warning and the metadata warning had a light-red computed background. Full visual validation of every rejected card type, the 15+ summary mode, and Free Growth remains outstanding. The owner-specific result endpoint confirms list status and editorial status, but strips raw generation usage, including for owner view; the exact budget call sequence cannot be verified via that endpoint. No private report URL, personal data, raw prompt, provider output or usage snapshot is included here.
+
+#### Still open
+
+- No live proof of the new patches until deployed with owner approval; no claim of publication readiness.
+- Diagnose live missing list items and unavailable list review/budget sequence using authorised server-side diagnostics, without increasing the approved cap or weakening evidence. One-site dependence remains where only one site was successfully read.
+- Investigate Spanish missing title/H1/opening and English unanswered PAA/absent required sections; distinguish irrelevant SERP excerpts from true coverage gaps. Verify every named coverage mapping, not just totals.
+- Diagnose HTTP 502 for with-website generation and rerun the full case. Confirm medical content with captured official evidence, not only the domain filter. Check remaining Dutch pronouns and other languages.
+- Run full CI, server + Postgres, visual browser regression including all red-card types and Free Growth, then re-run all five live cases on the approved deployment. No merge without green CI and explicit owner squash approval.

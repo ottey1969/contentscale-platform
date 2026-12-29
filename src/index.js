@@ -64090,7 +64090,7 @@ ${sourceText}`;
         brief.list_top_sources=_lsTopOfficial.slice(0,5);
         const _lsPoints=_lsMod.withOfficial((require('./prewrite-writer-view.cjs').build(brief,{language}).ai||{}).points||[],
           [..._lsTopOfficial.map(exact_url=>({exact_url,source_type:'official_top10'})),...(typeof _pwbExternalCandidates!=='undefined'?_pwbExternalCandidates:[]).filter(x=>x&&x.source_type==='official_search')],
-          u=>!_lsLab.isForum(u)&&!_lsLab.isDocument(u)&&(_lsLab.isOfficialLink(u)||_lsTopOfficial.includes(u)),5,brief.search_scope?.country||'',_lsTopOfficial);
+          u=>!_lsLab.isForum(u)&&!_lsLab.isDocument(u)&&(_lsLab.isOfficialLink(u)||_lsTopOfficial.includes(u)),5,brief.search_scope?.country||'',_lsTopOfficial,language);
         brief.list_official_fallback=_lsPoints.filter(p=>p&&arr0(p.links).some(l=>l&&l.official)).length;
         snapshotPoints=_lsPoints;
         const _lsUrls=_lsMod.pagesToRead(_lsPoints);
@@ -64211,7 +64211,7 @@ ${sourceText}`;
         // Live 2026-12-29 (burn-out): with 4 pages all 51 text parts had no evidence. Read up to 8 readable pages.
         if(_edPages.length<8){
           try{
-            const _edLab=require('./ai-writer-lab.cjs'),_edFit=require('./prewrite-writer-view.cjs').marketFit;
+            const _edLab=require('./ai-writer-lab.cjs'),_edFit=require('./prewrite-writer-view.cjs').marketFit,_edLangFit=require('./prewrite-list-section.cjs').languageFit;
             const _edRivals=new Set((brief.link_rivals&&brief.link_rivals.competitors)||[]),_edOk=!!(brief.link_rivals&&brief.link_rivals.ok);
             const _edHost=u=>{try{return new URL(u).hostname.toLowerCase().replace(/^www\./,'')}catch{return ''}};
             const _edRival=u=>{const h=_edHost(u);return [..._edRivals].some(r=>h===r||h.endsWith('.'+r));};
@@ -64220,7 +64220,7 @@ ${sourceText}`;
             const _edCited=(_pwbAiResearch?.observations||[]).flatMap(o=>o&&o.source_urls||[]);
             const _edList=[...new Set([..._edOfficial,..._edCited])].filter(u=>typeof u==='string'&&/^https:\/\//i.test(u)&&!_edHave.has(u)
               &&!_edLab.isForum(u)&&!_edLab.isDocument(u)&&(_edLab.isOfficialLink(u)||(_edOk&&!_edRival(u))))
-              .map((u,i)=>[u,i]).sort((a,b)=>Number(_edLab.isOfficialLink(b[0]))-Number(_edLab.isOfficialLink(a[0]))||_edFit(a[0],brief.search_scope?.country)-_edFit(b[0],brief.search_scope?.country)||a[1]-b[1]).map(x=>x[0]).slice(0,10);
+              .map((u,i)=>[u,i]).sort((a,b)=>Number(_edLab.isOfficialLink(b[0]))-Number(_edLab.isOfficialLink(a[0]))||_edLangFit(a[0],language)-_edLangFit(b[0],language)||_edFit(a[0],brief.search_scope?.country)-_edFit(b[0],brief.search_scope?.country)||a[1]-b[1]).map(x=>x[0]).slice(0,10);
             const _edRead=(await Promise.all(_edList.map(async u=>{try{const sc=await readResearchPage(u,8000);return {url:u,text:String(sc&&sc.text||'')}}catch(_e){return null}}))).filter(p=>p&&p.text.trim().length>=200).slice(0,8-_edPages.length);
             _edPages=[..._edPages,..._edRead];
           }catch(_ede){}
@@ -64254,12 +64254,15 @@ ${sourceText}`;
           if(parsed!=null)failure=null;
           return parsed;
         },editorialCitations,editorialIssues);
-        if(candidate.editorial_status==='revised'){
-          reason='readiness';
+        if(candidate.editorial_status==='revised'||reason==='partial_repair'){
           candidate.ai_quality_check=_pwbReadiness(candidate,keyword);
           if(candidate.ai_quality_check.ready_for_generation){
             Object.assign(brief,candidate);
             if(!candidate.answer_basis)delete brief.answer_basis;
+            if(reason==='partial_repair')editorialIssues.splice(0,editorialIssues.length,...editorialIssues.filter(x=>!x.resolved));
+          }else{
+            reason='readiness';
+            for(const issue of editorialIssues)delete issue.resolved;
           }
         }else brief.editorial_status=candidate.editorial_status;
       }catch{console.warn('[prewrite-brief] final editorial check unavailable');}
