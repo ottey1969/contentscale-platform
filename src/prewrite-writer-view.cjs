@@ -273,7 +273,8 @@ function build(brief, options = {}) {
   // A heading does not capitalise a word in the middle that the brief's own text writes in lower case ("Burn-out" while the
   // answer says "burn-out"); a name the text capitalises ("Google") stays.
   const body = [clean(b.opening_passage?.direct_answer), clean(b.ai_answer?.direct_answer), ...arr(b.ai_answer?.key_takeaways).map(textOf)].join(' ');
-  const lowerUse = w => { const low = (body.match(new RegExp('(?<![\\p{L}])' + w.toLowerCase() + '(?![\\p{L}])', 'gu')) || []).length;
+  const countryWords = require('./prewrite-brief-polish.cjs').countryWords();
+  const lowerUse = w => { if (countryWords.has(w.toLowerCase())) return false; const low = (body.match(new RegExp('(?<![\\p{L}])' + w.toLowerCase() + '(?![\\p{L}])', 'gu')) || []).length;
     const cap = (body.match(new RegExp('(?<=[\\p{L},;:]\\s)' + w + '(?![\\p{L}])', 'gu')) || []).length; return low > 0 && cap === 0; };
   // Only where headings use sentence case (Dutch, Spanish); English Title Case stays as written.
   // After a question mark inside a heading a new sentence starts with a capital ("…minder geschikt? De grenzen", live).
