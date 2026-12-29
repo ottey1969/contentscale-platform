@@ -120,4 +120,18 @@ test('the final check gets room to finish and its recheck always runs', () => {
   assert.ok(src.includes("const limit=phase==='editor'?3072:phase==='check'?4096:1536;"));
   assert.ok(src.includes("const maxOutputTokens=phase==='editor'?Math.min(limit,room):limit;"));
   assert.ok(src.includes("if(label==='quality_editor_check'||label==='quality_editor_recheck')return '';"));
+  // "Herschrijf afgekeurde onderdelen met opgeslagen onderzoek" uses the same room.
+  assert.ok(src.includes('quality_editor_check:4096,quality_editor_recheck:1536'));
+  assert.ok(!src.includes('quality_editor_check:2048'));
+});
+
+test('when nearly every part is rejected, one line names the cause instead of red cards everywhere; the editor reads more pages', () => {
+  const b = mediation();
+  const many = Array.from({ length: 20 }, (_, i) => ({ kind: 'coverage', number: i + 1, reason: 'unsupported', ref: 'Wat is mediation bij een scheiding?' }));
+  const v = V.build(b, { language: 'nl', review: [...many, { kind: 'opening', number: 1, reason: 'unsupported', ref: 'x' }] });
+  assert.ok(v.review.all);
+  assert.match(v.review.note, /te weinig bronpagina’s/);
+  assert.deepStrictEqual(v.review.sections, {});
+  const src = fs.readFileSync(path.join(ROOT, 'src/index.js'), 'utf8');
+  assert.ok(src.includes('if(_edPages.length<8){') && src.includes('.slice(0,8-_edPages.length);'));
 });
