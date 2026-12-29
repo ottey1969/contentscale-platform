@@ -473,6 +473,8 @@ function cutOff(text) {
   const parts = fold(clean).match(/[\p{L}\p{N}]+/gu)||[];
   const last = parts[parts.length - 1] || '';
   if (dangling.has(last)) return true;
+  // A Spanish question or exclamation that opens and never closes (owner 2026-12-29: "…: ¿quién ayuda a que ChatGPT recomiende").
+  if (/¿[^?]*$/.test(String(text || '')) || /¡[^!]*$/.test(String(text || ''))) return true;
   // Dutch adjective at the end of the live #207 title: a noun is missing.
   if(last==='professionele')return true;
   // "… Direct & Verbeter": one word after "&" at the length where models get cut off (a short "Prijzen & Tarieven" is fine).

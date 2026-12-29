@@ -29,6 +29,31 @@ function dropUnknownSources(text, corpus) {
   }).replace(/\s+([.,;:!?])/g, '$1').replace(/\s{2,}/g, ' ').trim();
 }
 
+// The capitalised words of country names in the languages the briefs are written in (Intl region data, every country alike).
+let COUNTRY_WORDS = null;
+const COUNTRY_FULL = [];
+function countryWords() {
+  if (COUNTRY_WORDS) return COUNTRY_WORDS;
+  const out = new Set();
+  for (const lang of ['en', 'es', 'nl', 'fr', 'it', 'pt']) {
+    let d = null; try { d = new Intl.DisplayNames([lang], { type: 'region', fallback: 'none' }); } catch (_e) { continue; }
+    for (let a = 65; a <= 90; a++) for (let c = 65; c <= 90; c++) {
+      let n = null; try { n = d.of(String.fromCharCode(a, c)); } catch (_e) { n = null; }
+      if (n && n.length > 2) for (const w of n.split(/[\s()-]+/)) if (/^\p{Lu}\p{Ll}{2,}$/u.test(w)) out.add(w.toLowerCase());
+      if (n && /\s/.test(n) && !/[()]/.test(n)) COUNTRY_FULL.push(n);
+    }
+  }
+  // Ordinary words inside country names ("Central African Republic", "Corea del Norte") are no names on their own.
+  for (const w of ['central', 'republic', 'república', 'republiek', 'république', 'repubblica', 'democratic', 'democrática', 'federal',
+    'state', 'states', 'estados', 'united', 'unidos', 'unido', 'new', 'nueva', 'nuevo', 'nieuw', 'saint', 'santa', 'san', 'sint',
+    'north', 'south', 'east', 'west', 'norte', 'sur', 'este', 'oeste', 'noord', 'zuid', 'oost', 'west', 'island', 'islands', 'isla',
+    'islas', 'eiland', 'eilanden', 'îles', 'isole', 'ilhas', 'kingdom', 'reino', 'koninkrijk', 'países', 'bajos', 'city', 'ciudad',
+    'territory', 'territorio', 'outlying', 'minor', 'and', 'the', 'del', 'las', 'los'])
+    out.delete(w);
+  COUNTRY_WORDS = out;
+  return out;
+}
+
 // Every later word that starts with a capital is lowered, unless the brief writes it with a capital in the middle of a
 // sentence of its own text (a name: "En España", "bij Praxis"). The proof comes from the body of the brief, not from its titles or links (owner
 // 2026-12-14: "uw complete Keuzegids", "Waar Let U Op Bij de Aankoop?", "Onderhoud en Levensduur"). Acronyms ("PVC",
@@ -40,16 +65,27 @@ function sentenceCase(title, body) {
   const plain = String(body || '').replace(/https?:\/\/\S+|[\w.-]+\.(?:com|nl|es|be|de|fr|eu|org|net|site)\b\S*/gi, ' ');
   const esc = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   let first = true;
-  return head.split(/(\s+)/).map(part => {
+  countryWords();
+  const out = head.split(/(\s+)/).map(part => {
     if (!/\p{L}/u.test(part)) return part;
     if (first) { first = false; return part; }
     const m = part.match(/^([^\p{L}]*)(\p{Lu}\p{Ll}*)([^\p{L}]*)$/u);
     if (!m) return part;
     const lower = m[2].toLowerCase();
-    if (new RegExp('(?<![\\p{L}])' + esc(lower) + '(?![\\p{L}])', 'u').test(plain)) return m[1] + lower + m[3];
+    // A country name keeps its capital (owner 2026-12-29: "Expertos en perú").
+    if (countryWords().has(lower)) return part;
+    // A capital in the middle of a sentence proves a name, even when a search query in the brief wrote it in lower case
+    // ("…empresa perú" next to "su empresa en Perú").
     if (new RegExp('\\p{Ll}[,;:)]?\\s+' + esc(m[2]) + '(?![\\p{L}])', 'u').test(plain)) return part;
+    if (new RegExp('(?<![\\p{L}])' + esc(lower) + '(?![\\p{L}])', 'u').test(plain)) return m[1] + lower + m[3];
     return m[1] + lower + m[3];
-  }).join('') + tail;
+  }).join('');
+  // A country name of several words keeps all its capitals ("Estados Unidos", "Países Bajos").
+  const named = /\p{Lu}/u.test(head) ? COUNTRY_FULL.reduce((t, n) => {
+    const i = head.indexOf(n); if (i < 0) return t;
+    return t.slice(0, i) + n + t.slice(i + n.length);
+  }, out) : out;
+  return named + tail;
 }
 
 // The text of the brief without its titles, headings and action plan: where a name shows how it is written.
@@ -247,6 +283,22 @@ function topUpActionPlan(b) {
   b.action_plan = b.action_plan.map((a, i) => a && typeof a === 'object' ? Object.assign({}, a, { step: i + 1 }) : a);
 }
 
+// AGENTS.md: no invented data and no competitors (owner 2026-12-29, Peru brief: "Crear un caso de estudio hipotético",
+// "Investigar y listar agencias y consultores"). An instruction to make up a case, example, client or testimonial, or to list
+// or name competing agencies and consultants, leaves the brief; the page sells the client's own service.
+const INVENTED = /(?<![\p{L}])(?:hipot[eé]tic\p{L}*|hypothetic\p{L}*|hypothetisch\p{L}*|fictici\p{L}*|fictie\p{L}*|fictief\p{L}*|fictional|fictitious|imaginari\p{L}*|inventad\p{L}*|verzonnen|made[- ]up)(?![\p{L}])/iu;
+const RIVAL_LIST = /(?<![\p{L}])(?:list\p{L}*|enumer\p{L}*|nombr\p{L}*|noem\p{L}*|overzicht|opsom\p{L}*|ranking|directori\p{L}*)(?![\p{L}])[^.]{0,60}?(?<![\p{L}])(?:agenc\p{L}*|bureau\p{L}*|consultor\p{L}*|consultant\p{L}*|consultora\p{L}*|proveedor\p{L}*|provider\p{L}*|aanbieder\p{L}*|competidor\p{L}*|competitor\p{L}*|concurrent\p{L}*)/iu;
+const forbiddenAsk = v => { const t = typeof v === 'string' ? v : v && typeof v === 'object' ? Object.values(v).filter(x => typeof x === 'string').join(' ') : '';
+  return INVENTED.test(t) || RIVAL_LIST.test(t); };
+function dropForbiddenAsks(b) {
+  const keep = list => Array.isArray(list) ? list.filter(x => !forbiddenAsk(x)) : list;
+  if (Array.isArray(b.action_plan)) b.action_plan = keep(b.action_plan);
+  if (Array.isArray(b.beat_number1_instructions)) b.beat_number1_instructions = keep(b.beat_number1_instructions);
+  for (const k of ['page_blueprint', 'definitive_outline']) if (Array.isArray(b[k])) b[k].forEach(x => { if (x && Array.isArray(x.cover)) x.cover = keep(x.cover); });
+  const sys = b.ai_systems_analysis;
+  if (sys && typeof sys === 'object') for (const k of Object.keys(sys)) if (sys[k] && Array.isArray(sys[k].citation_needs)) sys[k].citation_needs = keep(sys[k].citation_needs);
+}
+
 function polishBrief(b) {
   if (!b || typeof b !== 'object') return b;
   const corpus = evidenceText(b);
@@ -262,6 +314,7 @@ function polishBrief(b) {
     }
     for (const k of ['page_blueprint', 'definitive_outline']) if (Array.isArray(b[k])) b[k].forEach(x => { if (x && typeof x.h2 === 'string') x.h2 = sentenceCase(x.h2, all); });
   }
+  dropForbiddenAsks(b);
   readableActionPlan(b);
   mergeOutline(b);
   // The heading list mirrors the outline.
@@ -274,4 +327,4 @@ function polishBrief(b) {
   return b;
 }
 
-module.exports = { polishBrief, dropUnknownSources, sentenceCase, ensureChoiceSection, bodyText, readableActionPlan, topUpActionPlan, dropPlaceholders };
+module.exports = { countryWords, dropForbiddenAsks, polishBrief, dropUnknownSources, sentenceCase, ensureChoiceSection, bodyText, readableActionPlan, topUpActionPlan, dropPlaceholders };

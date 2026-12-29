@@ -191,7 +191,7 @@ test('the country is a list of named countries, with the search language explain
     assert.match(select[1], new RegExp('<option value="SA">' + sa.replace(/[()]/g, '\\$&') + '</option>'), lang);
     assert.match(select[1], new RegExp('<option value="AR">' + ar.replace(/[()]/g, '\\$&') + '</option>'), lang);
     assert.match(select[1], new RegExp('<option value="' + chosen + '" selected>'), lang + ' default');
-    assert.equal((select[1].match(/<option /g) || []).length, 48, lang + ' the Pre-Write country list');
+    assert.equal((select[1].match(/<option /g) || []).length, 62, lang + ' the Pre-Write country list (owner 2026-12-29: Peru and the other Spanish-speaking Latin American countries)');
     assert.match(page, new RegExp('<option value="">' + same + '</option>'));
     assert.match(page, /<p class="note search-language-note">/);
   }
