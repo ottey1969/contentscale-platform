@@ -23,6 +23,12 @@ const OFFICIAL = [
   // guide cited by ChatGPT and Perplexity was not an official source).
   /(^|\.)aepd\.es$/, /(^|\.)euskadi\.eus$/, /(^|\.)gencat\.cat$/, /(^|\.)juntadeandalucia\.es$/, /(^|\.)comunidad\.madrid$/, /(^|\.)gva\.es$/, /(^|\.)xunta\.gal$/,
   /(^|\.)autoriteitpersoonsgegevens\.nl$/, /(^|\.)ico\.org\.uk$/, /(^|\.)cnil\.fr$/, /(^|\.)gouv\.fr$/, /(^|\.)bund\.de$/, /(^|\.)gv\.at$/, /(^|\.)admin\.ch$/,
+  // Public institutions that are the reference for health, work, tax and law (owner 2026-12-29: Thuisarts.nl was Google #1
+  // for "Hoe herstel je van een burn-out?" and no source). Not commercial; their pages are the source a reader trusts.
+  /(^|\.)thuisarts\.nl$/, /(^|\.)rivm\.nl$/, /(^|\.)nhg\.org$/, /(^|\.)ggd\.nl$/, /(^|\.)ggdghor\.nl$/, /(^|\.)uwv\.nl$/, /(^|\.)kvk\.nl$/,
+  /(^|\.)belastingdienst\.nl$/, /(^|\.)cbs\.nl$/, /(^|\.)juridischloket\.nl$/, /(^|\.)rechtspraak\.nl$/, /(^|\.)zorginstituutnederland\.nl$/,
+  /(^|\.)nza\.nl$/, /(^|\.)government\.nl$/, /(^|\.)svb\.nl$/, /(^|\.)duo\.nl$/, /(^|\.)acm\.nl$/, /(^|\.)afm\.nl$/, /(^|\.)dnb\.nl$/,
+  /(^|\.)nhs\.uk$/, /(^|\.)who\.int$/, /(^|\.)oecd\.org$/, /(^|\.)un\.org$/, /(^|\.)gezondheidenwetenschap\.be$/, /(^|\.)sanidad\.gob\.es$/,
   /(^|\.)belgium\.be$/, /(^|\.)gegevensbeschermingsautoriteit\.be$/, /(^|\.)garanteprivacy\.it$/, /(^|\.)cnpd\.pt$/, /(^|\.)datatilsynet\.(?:no|dk)$/, /(^|\.)imy\.se$/, /(^|\.)govt\.nz$/,
 ];
 const isOfficial = u => { const h = host(u); return !!h && OFFICIAL.some(re => re.test(h)); };

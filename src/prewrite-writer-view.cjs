@@ -156,7 +156,10 @@ const SCHEMA_WHY = {
   nl: { Article: 'auteur, datum en uitgever van de gids', BlogPosting: 'auteur, datum en uitgever van het bericht', FAQPage: 'de FAQ op de pagina, in dezelfde woorden', HowTo: 'alleen echte, genummerde stappen', BreadcrumbList: 'waar de pagina op de site staat', Organization: 'wie achter de pagina zit', LocalBusiness: 'naam, adres en telefoon, gelijk aan het Google-bedrijfsprofiel', Service: 'de eigen dienst op deze pagina', Product: 'het eigen product op deze pagina', Offer: 'het gecontroleerde eigen aanbod', WebApplication: 'de tool op deze pagina', SoftwareApplication: 'de applicatie op deze pagina', Event: 'een echt evenement met datum en plaats' },
   es: { Article: 'autor, fecha y editor de la guía', BlogPosting: 'autor, fecha y editor de la entrada', FAQPage: 'las FAQ de la página, con las mismas palabras', HowTo: 'solo pasos reales y numerados', BreadcrumbList: 'dónde está la página en el sitio', Organization: 'quién está detrás de la página', LocalBusiness: 'nombre, dirección y teléfono, iguales que en Google Business Profile', Service: 'el servicio propio de esta página', Product: 'el producto propio de esta página', Offer: 'la oferta propia verificada', WebApplication: 'la herramienta de esta página', SoftwareApplication: 'la aplicación de esta página', Event: 'un evento real con fecha y lugar' }
 };
-const clean = s => typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : '';
+// Entities from page titles read as text (live 2026-12-29: "Dossier re-integratie … &#8211; STRESSED OUT").
+const ENT = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ', ndash: '–', mdash: '—', hellip: '…', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“' };
+const entities = s => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => e[0] === '#' ? (n => n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m)(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : (ENT[e.toLowerCase()] ?? m));
+const clean = s => typeof s === 'string' ? entities(s).replace(/\s+/g, ' ').trim() : '';
 const arr = v => Array.isArray(v) ? v.filter(x => x !== null && x !== undefined && x !== '') : [];
 const textOf = x => typeof x === 'string' ? x : clean(x && (x.name || x.text || x.value || x.title || x.entity || ''));
 const stems = s => [...new Set(clean(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{5,}/g) || [])];
@@ -260,7 +263,7 @@ function build(brief, options = {}) {
   // Dutch: "Hoe kies u" → "Hoe kiest u" (owner 2026-12-29).
   const fv = t => lang === 'nl' ? require('./prewrite-language.cjs').formalVerbs(t) : t;
   const meta = {
-    title: fv(PLAIN.plainTitle(clean(m.seo_title), lang)), description: fv(clean(m.meta_description)), h1: fv(clean(m.h1 || b.recommended_title_h1)), slug: clean(m.url_slug),
+    title: fv(PLAIN.plainTitle(clean(m.seo_title), lang)), description: fv(clean(m.meta_description)), h1: fv(PLAIN.endAtQuestion(clean(m.h1 || b.recommended_title_h1))), slug: clean(m.url_slug),
     leader: lead ? { title: clean(lead.html?.title || lead.title), url: lead.url || '', research: true } : null,
     common
   };
@@ -338,14 +341,26 @@ function build(brief, options = {}) {
   for (const c of coverage) if (c.add && !coverageGaps.some(g => same(g.add, c.add))) coverageGaps.push({ gap: c.gap, add: c.add, ranks: coverage.filter(x => x.add && same(x.add, c.add)).map(x => x.rank) });
   coverageGaps.splice(3);
 
+  const rivalBrands = new Set(arr(b.competitor_table).flatMap(c => [c?.domain ? 'https://' + c.domain : '', c?.exact_url]).map(brandOf).filter(x => x && x.length >= 4));
+  // Owner 2026-12-29 (free Pre-Write end to end: primesolutionmedia.com and pushrank.io in the ready list section): who
+  // sells what this site sells is a competitor whether it ranks or not. The brief holds one classification of the cited
+  // sites (link_rivals, as in the AI writer lab, with or without a website); forums, social posts and documents are never a
+  // source either. When the classification failed, only official sites are linked.
+  const lab = require('./ai-writer-lab.cjs');
+  const lr = b.link_rivals && typeof b.link_rivals === 'object' ? b.link_rivals : null;
+  const labRival = new Set(arr(lr && lr.competitors).map(h => String(h).toLowerCase().replace(/^www\./, '')));
+  const hostIn = (u, set) => { const h = (() => { try { return new URL(u).hostname.toLowerCase().replace(/^www\./, ''); } catch (e) { return ''; } })(); return !!h && [...set].some(r => h === r || h.endsWith('.' + r)); };
+  const isRival = url => !!competitorUrl(url) || rivalBrands.has(brandOf(url)) || lab.isForum(url) || lab.isDocument(url)
+    || (lr ? (lr.ok === false ? !lab.isOfficialLink(url) : hostIn(url, labRival)) : false);
   // 6. Researched facts and quotes: only with a source page; the place where they belong.
   const facts = [];
   for (const x of arr(b.evidence?.expert_quotes)) {
-    if (!x || !clean(x.quote) || !clean(x.person) || !https(x.source_url) || competitorUrl(x.source_url)) continue;
+    // A quote from a competitor (a coach on a page about burn-out) is no researched quote (owner 2026-12-29).
+    if (!x || !clean(x.quote) || !clean(x.person) || !https(x.source_url) || isRival(x.source_url)) continue;
     facts.push({ text: '“' + clean(x.quote) + '” — ' + clean(x.person) + (clean(x.role) ? ', ' + clean(x.role) : ''), url: x.source_url, source: clean(x.source_title) || hostOf(x.source_url), status: 'verified', quote: true });
   }
   for (const [value, url] of [...arr(b.measurement_facts).map(x => [x?.measurement, x?.source_url]), ...arr(b.price_facts).map(x => [x?.amount, x?.source_url])]) {
-    if (!clean(String(value ?? '')) || !https(url) || competitorUrl(url)) continue;
+    if (!clean(String(value ?? '')) || !https(url) || isRival(url)) continue;
     if (facts.some(f => f.text.includes(clean(String(value))))) continue;
     facts.push({ text: clean(String(value)), url, source: hostOf(url), status: 'verified' });
   }
@@ -354,7 +369,7 @@ function build(brief, options = {}) {
     if (!value) continue;
     const text = label ? label + ': ' + value : value;
     if (facts.some(x => overlap(x.text, value) >= 0.8)) continue;
-    const src = https(f?.source_url) && !competitorUrl(f.source_url) ? f.source_url : '';
+    const src = https(f?.source_url) && !isRival(f.source_url) ? f.source_url : '';
     // Researched facts are facts with a source page (live brief 2026-12-20: the model's own summaries were listed as
     // "Nog controleren"). Without one it is not a researched fact and is left out.
     if (!src) continue;
@@ -379,6 +394,9 @@ function build(brief, options = {}) {
     // The page's own question, answered with the direct answer again, adds nothing (owner 2026-12-29: the first FAQ of the
     // mediation brief repeated the direct answer word for word).
     if (opening && overlap(opening, a) >= 0.8 && overlap(a, opening) >= 0.8) return;
+    // The page's own question as a FAQ is answered by the direct answer above it (live 2026-12-29, burn-out: "Hoe herstelt u
+    // van een burn-out?" with the same answer in other words).
+    if (opening && ownQuestion(q, b.keyword)) return;
     const src = paaSource.get(q.toLowerCase());
     const url = src && /^https?:\/\//i.test(src.url || '') ? src.url : '';
     faq.push({ q, a, origin, url, excerpt: clean(src?.excerpt), research: url ? competitorUrl(url) : false,
@@ -407,17 +425,6 @@ function build(brief, options = {}) {
   const savedObs = arr(b.prewrite_ai_answer_research?.observations).filter(o => o && o.checked);
   // A ranking competitor in another country domain is still a competitor (owner 2026-12-19: tripadvisor.in passed because
   // the top 10 had tripadvisor.com). Matched on the brand, the name before the ending; brands under 4 letters never match.
-  const rivalBrands = new Set(arr(b.competitor_table).flatMap(c => [c?.domain ? 'https://' + c.domain : '', c?.exact_url]).map(brandOf).filter(x => x && x.length >= 4));
-  // Owner 2026-12-29 (free Pre-Write end to end: primesolutionmedia.com and pushrank.io in the ready list section): who
-  // sells what this site sells is a competitor whether it ranks or not. The brief holds one classification of the cited
-  // sites (link_rivals, as in the AI writer lab, with or without a website); forums, social posts and documents are never a
-  // source either. When the classification failed, only official sites are linked.
-  const lab = require('./ai-writer-lab.cjs');
-  const lr = b.link_rivals && typeof b.link_rivals === 'object' ? b.link_rivals : null;
-  const labRival = new Set(arr(lr && lr.competitors).map(h => String(h).toLowerCase().replace(/^www\./, '')));
-  const hostIn = (u, set) => { const h = (() => { try { return new URL(u).hostname.toLowerCase().replace(/^www\./, ''); } catch (e) { return ''; } })(); return !!h && [...set].some(r => h === r || h.endsWith('.' + r)); };
-  const isRival = url => !!competitorUrl(url) || rivalBrands.has(brandOf(url)) || lab.isForum(url) || lab.isDocument(url)
-    || (lr ? (lr.ok === false ? !lab.isOfficialLink(url) : hostIn(url, labRival)) : false);
   const ai = aiSystems(b.ai_answer_merge, AI_T[lang], plain, { competitorUrl: isRival, keyword: clean(b.keyword), lang, listSection: b.list_section, market: clean(b.search_scope?.country), technical: options.technical !== false,
     saved: id => require('./prewrite-ai-merge.cjs').cited(savedObs.find(o => o.engine === id)) });
   if (ai) for (const p of ai.points) { const sec = sections.find(x => x.h2 === p.place || x.h2 === fv(p.place)); if (sec) sec.ai.push(p.point + ' (' + p.count + '/' + ai.checked + ')'); }
@@ -607,6 +614,12 @@ function marketFit(url, country) {
   const tld = h.split('.').pop();
   if (tld === cc) return 0;
   return tld.length === 2 && !GENERIC_CC.has(tld) ? 2 : 1;
+}
+const OWNQ_SMALL = new Set('hoe wat waarom wanneer welke voor zijn een het van met bij how what why when which the for are with from does como que por para una los las del'.split(' '));
+function ownQuestion(q, keyword) {
+  const st = t => new Set((String(t || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{3,}/g) || []).filter(w => !OWNQ_SMALL.has(w) && !/^(?:je|jij|jou|jouw|uw|you|your)$/.test(w)).map(w => w.slice(0, 5)));
+  const a = st(q), k = st(keyword);
+  return a.size >= 1 && k.size >= 1 && [...a].every(w => k.has(w)) && [...k].every(w => a.has(w));
 }
 function aiSystems(m, a, plain, links = {}) {
   if (!m || !Array.isArray(m.engines) || !m.checked) return null;

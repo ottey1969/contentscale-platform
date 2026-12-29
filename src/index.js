@@ -64080,10 +64080,11 @@ ${sourceText}`;
       try{
         const _lsMod=require('./prewrite-list-section.cjs');
         const _lsLab=require('./ai-writer-lab.cjs');
-        const _lsTopOfficial=(typeof top10!=='undefined'?top10:[]).map(r=>r&&r.url).filter(u=>typeof u==='string'&&_lsLab.isOfficialLink(u));
+        const _lsTopOfficial=_lsMod.topSources((typeof top10!=='undefined'?top10:[]).map(r=>r&&r.url),brief.link_rivals);
+        brief.list_top_sources=_lsTopOfficial.slice(0,5);
         const _lsPoints=_lsMod.withOfficial((require('./prewrite-writer-view.cjs').build(brief,{language}).ai||{}).points||[],
           [..._lsTopOfficial.map(exact_url=>({exact_url,source_type:'official_top10'})),...(typeof _pwbExternalCandidates!=='undefined'?_pwbExternalCandidates:[]).filter(x=>x&&x.source_type==='official_search')],
-          u=>_lsLab.isOfficialLink(u)&&!_lsLab.isForum(u)&&!_lsLab.isDocument(u),5,brief.search_scope?.country||'',_lsTopOfficial);
+          u=>!_lsLab.isForum(u)&&!_lsLab.isDocument(u)&&(_lsLab.isOfficialLink(u)||_lsTopOfficial.includes(u)),5,brief.search_scope?.country||'',_lsTopOfficial);
         brief.list_official_fallback=_lsPoints.filter(p=>p&&arr0(p.links).some(l=>l&&l.official)).length;
         snapshotPoints=_lsPoints;
         const _lsUrls=_lsMod.pagesToRead(_lsPoints);
@@ -64198,7 +64199,7 @@ ${sourceText}`;
         try{
           const _edL=require('./ai-writer-lab.cjs'),_edSeen=new Set(_edPages.map(p=>p&&p.url));
           const _edTop=(typeof top10!=='undefined'?top10:[]).map((r,i)=>({url:r&&r.url,text:String((typeof compScrapes!=='undefined'&&compScrapes[i]&&compScrapes[i].text)||'')}))
-            .filter(p=>typeof p.url==='string'&&_edL.isOfficialLink(p.url)&&!_edSeen.has(p.url)&&p.text.trim().length>=200).slice(0,3);
+            .filter(p=>typeof p.url==='string'&&(_edL.isOfficialLink(p.url)||(Array.isArray(brief.list_top_sources)&&brief.list_top_sources.includes(p.url)))&&!_edSeen.has(p.url)&&p.text.trim().length>=200).slice(0,3);
           _edPages=[..._edPages,..._edTop];
         }catch(_edte){}
         if(_edPages.length<4){
