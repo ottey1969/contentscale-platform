@@ -36,3 +36,11 @@ test('a title or H1 that is only the question is not sent to the evidence check;
   const c = kinds({ meta_package: { seo_title: 'Burn-out herstel in 3 maanden?', h1: 'Burn-out herstel: stappenplan en tips', meta_description: 'Herstel kost tijd.' } });
   assert.deepStrictEqual(c, ['seo_title', 'h1', 'meta_description']);
 });
+
+test('a heading named from the proposed plan still counts when the final plan renamed it (live brief 199)', () => {
+  const final = ['Wat is een burn-out?', 'De fasen van burn-out herstel', 'Praktische stappen voor herstel', 'De rol van professionele hulp', 'Terugval preventie en duurzaam herstel'].map(h2 => ({ h2, cover: ['x'] }));
+  const names = ['Stappenplan voor herstel', 'Praktische tips en adviezen', 'Zelfzorg en preventie', 'Leren anders denken en handelen', 'Stap 7: therapie'];
+  const b = { keyword: 'Hoe herstel je van een burn-out?', definitive_outline: final,
+    competitor_table: names.map((n, i) => ({ rank: i + 1, domain: 'p' + i + '.nl', exact_url: 'https://p' + i + '.nl/a', what_they_have: 'Iets over cognitieve gedragstherapie en mindfulness.', in_our_plan: n })) };
+  assert.deepStrictEqual(V.build(b, { language: 'nl' }).coverage.map(x => !!x.inPlan), [true, true, true, false, false]);
+});
