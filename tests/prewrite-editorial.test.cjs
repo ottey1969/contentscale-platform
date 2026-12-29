@@ -153,7 +153,7 @@ test('targeted revision keeps accepted edits and independently checks only the r
   assert.equal(b.ai_answer.direct_answer,change.text);
   assert.equal(b.ai_answer.key_takeaways[0],problem.text);
   assert.equal(b.faq_questions[0].a,'Altijd.');
-  assert.deepEqual(trace,[{kind:'summary',number:1,reason:'certainty',attempt:1}]);
+  assert.deepEqual(trace,[{kind:'summary',number:1,reason:'certainty',attempt:1,ref:'Geen reservering nodig.'}]);
 });
 test('ambiguous, unsafe or repeatedly rejected repairs never reach copy',async()=>{
   for(const issues of [[problem,problem],[{...problem,id:100}],[{...problem,source:20}],

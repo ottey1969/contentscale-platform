@@ -301,6 +301,9 @@ function build(brief, options = {}) {
   // 5. The H2 plan: what to write, what to cover, the sentence for AI systems and why the section is there.
   const outline = arr(b.definitive_outline).length ? arr(b.definitive_outline) : arr(b.page_blueprint);
   const sectionBasis = new Map(arr(b.section_basis).map(x => [clean(x.h2), x]));
+  // section_basis is resolved against captured passages; a bare official URL
+  // or an AI excerpt alone is not enough for a health-topic rationale.
+  const healthSectionRef = sb => arr(sb?.sources).some(s => s && clean(s.excerpt) && officialRef({sources:[s]}));
   const entityNames = ['primary', 'secondary', 'supporting'].flatMap(k => arr(b.entity_strategy?.[k]).map(textOf)).map(clean).filter(Boolean);
   const sections = outline.map(x => {
     const h2 = heading(clean(x?.h2)), sb = sectionBasis.get(clean(x?.h2));
@@ -309,7 +312,7 @@ function build(brief, options = {}) {
     return {
       h2: plain(h2), write: plain(x?.purpose), cover, quote: plain(x?.citation_hook),
       entities: entityNames.filter(e => e.length > 2 && all.includes(e.toLowerCase())).slice(0, 5),
-      basis: sb ? { why: plain(sb.why), kind: sb.kind, sources: refs(sb.sources, competitorUrl), status: statusOf(sb) } : null,
+      basis: sb && (!health || healthSectionRef(sb)) ? { why: plain(sb.why), kind: sb.kind, sources: refs(sb.sources, competitorUrl), status: statusOf(sb) } : null,
       opportunity: '', convert: '', ai: []
     };
   }).filter(s => s.h2);
@@ -430,7 +433,7 @@ function build(brief, options = {}) {
   const faq = [];
   const addQ = (q, a, origin) => {
     q = clean(q); a = plain(a);
-    if (!q || !a || faq.some(x => same(x.q, q))) return;
+    if (!q || !a || faq.some(x => same(x.q, fv(q)))) return;
     // The page's own question, answered with the direct answer again, adds nothing (owner 2026-12-29: the first FAQ of the
     // mediation brief repeated the direct answer word for word).
     if (opening && overlap(opening, a) >= 0.8 && overlap(a, opening) >= 0.8) return;
@@ -439,7 +442,7 @@ function build(brief, options = {}) {
     if (opening && ownQuestion(q, b.keyword)) return;
     const src = paaSource.get(q.toLowerCase());
     const url = src && /^https?:\/\//i.test(src.url || '') ? src.url : '';
-    faq.push({ q, a, origin, url, excerpt: clean(src?.excerpt), research: url ? competitorUrl(url) : false,
+    faq.push({ q: fv(q), a, origin, url, excerpt: clean(src?.excerpt), research: url ? competitorUrl(url) : false,
       status: url && !competitorUrl(url) ? 'verified' : url ? 'observed' : 'needs_verification' });
   };
   for (const x of arr(b.paa_questions)) addQ(x?.q || x?.question, x?.a || x?.answer, t.paa);
@@ -773,7 +776,7 @@ function aiSystems(m, a, plain, links = {}) {
   const missing = links.listSection?.checked?.missing;
   const pending = ready ? points.filter((_,i) => arr(missing).includes(i+1)) : points;
   // The numbers in "Nog niet bevestigde punten — 4, 6" are these rows; the page numbers them and marks them (owner 2026-12-29).
-  if (ready) points.forEach((p, i) => { if (arr(missing).includes(i + 1)) p.unconfirmed = true; });
+  if (Array.isArray(missing)) points.forEach((p, i) => { if (missing.includes(i + 1)) p.unconfirmed = true; });
   if (Array.isArray(missing) && pending.length) {
     const label = {nl:'Nog niet bevestigd',es:'Pendientes de confirmar',en:'Awaiting confirmation'}[links.lang] || 'Awaiting confirmation';
     const reasons = {

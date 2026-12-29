@@ -32,6 +32,7 @@ const pool = { query: async (sql, params = []) => {
   if (/FROM prewrite_briefs/.test(sql) && /ORDER BY created_at DESC/.test(sql)) return { rows: ROWS };
   if (/^\s*DELETE FROM prewrite_briefs/.test(sql)) return { rows: [], rowCount: params[0] === 7 ? 1 : 0 };
   if (/FROM prewrite_briefs/.test(sql) && /WHERE id=\$1/.test(sql) && /public_access_hash IS NOT NULL/.test(sql)) return { rows: params[0] === 7 ? [RESULT_ROW] : [] };
+  if (/FROM prewrite_briefs WHERE client_id IS NULL AND public_access_hash=\$1/.test(sql)) return {rows:[RESULT_ROW]};
   return { rows: [] };
 } };
 function app() {
@@ -167,4 +168,25 @@ test('owner sees incomplete lists on research and website briefs',async()=>{
  registerFreePrewrite(a,{query:async()=>({rows:ROWS.slice(1).map(row=>({...row,list_check:{missing:[1,3]}}))})});
  const {body}=await request(a).get('/api/free-pre-write/owner/briefs').set('Cookie',cookie()).expect(200);
  assert.deepEqual(body.briefs.map(row=>row.state),['not-passed','not-passed']);
+});
+
+test('owner-only result diagnostics show call sequence and budget skips, never raw prompts or captured pages', async () => {
+  const original=RESULT_ROW.brief_json;
+  RESULT_ROW.brief_json={...original,generation_usage:{
+    calls:[{label:'part1_decision_strategy',input_tokens:123,model:'private-model',prompt:'PRIVATE_PROMPT'}],
+    cost_guard:{max_calls:10,skipped_calls:[{label:'list_retry',reason:'editorial_reserve',after_calls:8}]},
+    snapshot:{pages:[{url:'https://example.org',text:'PRIVATE_CAPTURED_PAGE'}]}
+  }};
+  try {
+    const a=app(),response=(await request(a).get('/api/free-pre-write/result?owner_id=7').set('Cookie',cookie()).expect(200)).body;
+    assert.deepEqual(response.owner_diagnostics.calls,['part1_decision_strategy']);
+    assert.deepEqual(response.owner_diagnostics.skipped,[{label:'list_retry',reason:'editorial_reserve',after_calls:8}]);
+    assert.doesNotMatch(JSON.stringify(response),/PRIVATE_PROMPT|PRIVATE_CAPTURED_PAGE|private-model|generation_usage/);
+    const customer=(await request(a).get('/api/free-pre-write/result?owner_id=7')
+      .set('Authorization','Bearer '+'a'.repeat(64)).expect(200)).body;
+    assert.equal(customer.owner_diagnostics,undefined);
+    assert.doesNotMatch(JSON.stringify(customer),/PRIVATE_PROMPT|PRIVATE_CAPTURED_PAGE|private-model|generation_usage/);
+
+    await request(a).get('/api/free-pre-write/result?owner_id=7').expect(404);
+  } finally {RESULT_ROW.brief_json=original;}
 });
