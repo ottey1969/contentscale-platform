@@ -57,3 +57,16 @@ test('a cut-off meta description is rewritten once, and only an answer-bound com
   assert.strictEqual(await completion.repairDescription(b, { language: 'es', ask: async () => { calls++; return null; } }), false);
   assert.strictEqual(calls, 0, 'a complete description is not sent to the model');
 });
+
+test('the writer view makes Spanish headings formal only when the direct answer is formal', () => {
+  const view = require('../src/prewrite-writer-view.cjs');
+  const brief = answer => ({ language: 'es', keyword: 'chatgpt perú', opening_passage: { direct_answer: answer },
+    meta_package: { h1: '¿Quién puede ayudar a que ChatGPT recomiende mi empresa en Perú?', seo_title: '¿Quién ayuda a que ChatGPT recomiende su empresa en Perú?' },
+    definitive_outline: [{ h2: '¿Por qué es importante que ChatGPT recomiende tu empresa en Perú?', purpose: 'Explicar el valor.', cover: ['a', 'b'] },
+      { h2: '¿Quiénes pueden ayudarte a aparecer en ChatGPT en Perú?', purpose: 'Describir perfiles.', cover: ['c'] }] });
+  const formal = view.text(view.build(brief('Para que ChatGPT recomiende su empresa en Perú, necesita especialistas que optimicen su presencia.'), { language: 'es', targetUrl: 'https://es.contentscale.site/' }));
+  assert.ok(formal.includes('recomiende su empresa en Perú?') && formal.includes('ayudarle a aparecer'), formal);
+  assert.ok(!/recomiende tu empresa|ayudarte/.test(formal));
+  const informal = view.text(view.build(brief('Para que ChatGPT recomiende tu empresa en Perú, necesitas especialistas.'), { language: 'es', targetUrl: 'https://es.contentscale.site/' }));
+  assert.ok(informal.includes('recomiende tu empresa en Perú?') && informal.includes('Para que ChatGPT recomiende tu empresa en Perú, necesitas especialistas.'), informal);
+});

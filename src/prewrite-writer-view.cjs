@@ -269,7 +269,12 @@ function build(brief, options = {}) {
   const common = arr(b.click_review?.patterns).filter(p => arr(p.ranks).length >= 3).map(p => p.key + ' (' + p.ranks.length + '/' + rows.length + ')').slice(0, 3);
   // Dutch: "Hoe kies u" → "Hoe kiest u" (owner 2026-12-29).
   // "Hoe herstel je" → "Hoe herstelt u" (owner 2026-12-29: the H1 said "je", the rest of the page "u").
-  const fv = t => lang === 'nl' || lang === 'es' ? require('./prewrite-language.cjs').formalAddress(t, lang) : t;
+  const fv = t => lang === 'nl' ? require('./prewrite-language.cjs').formalAddress(t) : t;
+  // Spanish headings follow the page (owner 2026-12-29, Peru: "recomiende tu empresa" above an answer that says "su
+  // empresa"): only when the direct answer itself says usted/su and never tú/tu. The text itself stays as written.
+  const answerOwn = clean(b.opening_passage?.direct_answer) || clean(b.ai_answer?.direct_answer);
+  const esFormal = lang === 'es' && /(?<![\p{L}])(?:usted|ustedes|su|sus|le)(?![\p{L}])/iu.test(answerOwn) && !/(?<![\p{L}])(?:tú|tu|tus|ti|contigo)(?![\p{L}])/iu.test(answerOwn);
+  const fh = t => esFormal ? require('./prewrite-language.cjs').formalAddress(t, 'es') : fv(t);
   // A heading does not capitalise a word in the middle that the brief's own text writes in lower case ("Burn-out" while the
   // answer says "burn-out"); a name the text capitalises ("Google") stays.
   const body = [clean(b.opening_passage?.direct_answer), clean(b.ai_answer?.direct_answer), ...arr(b.ai_answer?.key_takeaways).map(textOf)].join(' ');
@@ -279,7 +284,7 @@ function build(brief, options = {}) {
   // Only where headings use sentence case (Dutch, Spanish); English Title Case stays as written.
   // After a question mark inside a heading a new sentence starts with a capital ("…minder geschikt? De grenzen", live).
   const capAfterQ = t => String(t || '').replace(/([?!]\s+)(\p{Ll})/gu, (m, p, c) => p + c.toUpperCase());
-  const heading = t => lang === 'en' ? capAfterQ(fv(t)) : capAfterQ(fv(String(t || '').replace(/(?<=[\p{L}\p{N},:;)]\s+)(\p{Lu}[\p{Ll}\p{N}-]+)/gu, w => lowerUse(w) ? w.toLowerCase() : w)));
+  const heading = t => lang === 'en' ? capAfterQ(fv(t)) : capAfterQ(fh(String(t || '').replace(/(?<=[\p{L}\p{N},:;)]\s+)(\p{Lu}[\p{Ll}\p{N}-]+)/gu, w => lowerUse(w) ? w.toLowerCase() : w)));
   const meta = {
     title: heading(PLAIN.plainTitle(clean(m.seo_title), lang)), description: fv(clean(m.meta_description)), h1: heading(PLAIN.endAtQuestion(clean(m.h1 || b.recommended_title_h1))), slug: clean(m.url_slug),
     leader: lead ? { title: clean(lead.html?.title || lead.title), url: lead.url || '', research: true } : null,
