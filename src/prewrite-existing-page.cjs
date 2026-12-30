@@ -83,7 +83,14 @@ function findSameIntentPages(keyword, urls, { region } = {}) {
 function proposedIsExisting(brief, urls) {
   const slug = String(brief && brief.meta_package && brief.meta_package.url_slug || '').trim();
   if (!slug) return '';
-  return (Array.isArray(urls) ? urls : []).find(u => { try { const x = new URL(u); return sameUrl(x.href, new URL(/^https?:\/\//i.test(slug) ? slug : '/' + slug.replace(/^\/+/, ''), x.origin).href); } catch (e) { return false; } }) || '';
+  // The same words in the same order, each the same up to its ending (live brief #222: /…-recomendar-… next to the
+  // existing /…-recomiende-…): a word of five letters or more matches on its first five, a shorter word exactly.
+  const near = (a, b) => { const x = pathWords(a), y = pathWords(b); return x.length >= 3 && x.length === y.length &&
+    x.every((w, i) => w === y[i] || (w.length >= 5 && y[i].length >= 5 && w.slice(0, 5) === y[i].slice(0, 5))); };
+  const list = Array.isArray(urls) ? urls : [];
+  const target = u => new URL(/^https?:\/\//i.test(slug) ? slug : '/' + slug.replace(/^\/+/, ''), new URL(u).origin).href;
+  return list.find(u => { try { return sameUrl(u, target(u)); } catch (e) { return false; } })
+    || list.find(u => { try { return new URL(u).origin === new URL(target(u)).origin && near(u, target(u)); } catch (e) { return false; } }) || '';
 }
 
 function applyExistingPageDecision(brief, candidates, siteUrls = []) {

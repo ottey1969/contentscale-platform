@@ -20,7 +20,29 @@ function withOwnPage(pages, facts) { const own = lab.ownPage(facts); return own 
 // The code check, then the judge: is every approved item about its point, does a sentence say more than its source,
 // do two items say the same? An approved item needs a verdict whenever a judge is configured: when the call fails (or
 // the cost guard refuses it), the item is not approved ("not_reviewed") and goes back to the writer.
+// Naming the source is mechanical (live brief #222, 2026-12-30: one write, three competitor points rejected unnamed): an
+// item that rests on a competitor page and does not name it gets "Según <site>," before its first sentence. A sentence in
+// the first person on such a page is never repaired this way; the check sends it back.
+const ATTR = require('./competitor-attribution.cjs');
+const LEAD = { es: s => 'Según ' + s + ', ', nl: s => 'Volgens ' + s + ': ', en: s => 'According to ' + s + ', ' };
+const siteOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+function attribute(drafts, ctx) {
+  const lang = lab.langOf(ctx.language), lead = LEAD[lang] || LEAD.en;
+  const kinds = u => arr(ctx.points).some(p => p && p.kinds && p.kinds[u] === 'competitor');
+  const text = u => (arr(ctx.pages).find(p => p.url === u) || {}).text || '';
+  return arr(drafts).map(d => !d || !Array.isArray(d.items) ? d : Object.assign({}, d, { items: d.items.map(it => {
+    if (ATTR.itemIssue(it, kinds) !== 'competitor_not_attributed') return it;
+    const ss = arr(it.sentences), first = ss[0] || {}, site = siteOf(first.source_url);
+    if (!site || !kinds(first.source_url) || !first.text) return it;
+    // A first word the page also writes in lower case loses its capital ("Las agencias" → "las agencias"); a name keeps it.
+    const w = (String(first.text).match(/^\S+/) || [''])[0], page = ' ' + text(first.source_url).toLowerCase() + ' ';
+    const body = w && page.includes(' ' + w.toLowerCase() + ' ') && w !== w.toUpperCase() ? w.charAt(0).toLowerCase() + String(first.text).slice(1) : String(first.text);
+    return Object.assign({}, it, { sentences: [Object.assign({}, first, { text: lead(site) + body })].concat(ss.slice(1)) });
+  }) }));
+}
+
 async function judgedCheck(drafts, ctx, call) {
+  drafts = attribute(drafts, ctx);
   let r = lab.check(drafts, ctx), judged = {};
   if (!call) return r;
   const unreviewed = new Set();
@@ -68,14 +90,33 @@ async function judgedCheck(drafts, ctx, call) {
 // Write a section: the first round writes every point (or, with a pool, only the open ones), then up to two repair
 // rounds for the points still open, each with the reason it was rejected. `call(prompt, {label})` is the model;
 // `morePages(draft)` may read pages a writer named (Perplexity). Returns the check result and what was written.
-async function write({ question, language, points, checked, pages, facts = [], business, nameCompetitors = true, voice = 'i', call, judge = call, pool = [], by = 'Gemini', readPages = true, morePages = null, rounds = 3 }) {
+// A long page in the prompt: the sentences about the points that link to it, in page order, up to `max` characters (the
+// start of the page first when nothing matches). The check still reads the whole page.
+const fold = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const wordsOf = t => new Set(fold(t).split(/[^a-z0-9]+/).filter(w => w.length >= 4).map(w => w.slice(0, 6)));
+function focus(pages, points, max) {
+  if (!max) return pages;
+  return arr(pages).map(p => {
+    const text = String(p && p.text || '');
+    if (p.url === lab.OWN_URL || text.length <= max) return p;
+    const want = wordsOf(arr(points).filter(q => arr(q.links).includes(p.url)).map(q => q.point + ' ' + arr(q.said).map(x => x.excerpt).join(' ')).join(' ') || arr(points).map(q => q.point).join(' '));
+    const parts = text.split(/(?<=[.!?])\s+/);
+    const scored = parts.map((t, i) => { let n = 0; for (const w of wordsOf(t)) if (want.has(w)) n++; return { i, n, t }; }).filter(x => x.n > 0).sort((a, b) => b.n - a.n || a.i - b.i);
+    const keep = new Set(); let len = 0;
+    for (const x of scored) { if (len + x.t.length + 1 > max) continue; keep.add(x.i); len += x.t.length + 1; }
+    if (!keep.size) return Object.assign({}, p, { text: text.slice(0, max) });
+    return Object.assign({}, p, { text: parts.filter((_, i) => keep.has(i)).join(' ') });
+  });
+}
+
+async function write({ question, language, points, checked, pages, facts = [], business, nameCompetitors = true, voice = 'i', call, judge = call, pool = [], by = 'Gemini', readPages = true, morePages = null, rounds = 3, promptPageChars = 0 }) {
   const parse = x => Object.assign(lab.parseWritten(x.text), { by: x.by });
   const drafts = arr(pool).map(parse), added = [];
   let all = withOwnPage(pages, facts);
   const ctx = () => ({ pages: all, points, question, language, checked, business, nameCompetitors });
   let result = drafts.length ? await judgedCheck(drafts, ctx(), judge) : null, repairs = 0;
   for (let round = 0; round < rounds; round++) {
-    const opts = { question, language, points, checked, pages: readPages ? all : null, voice, facts, business, nameCompetitors };
+    const opts = { question, language, points, checked, pages: readPages ? focus(all, points, promptPageChars) : null, voice, facts, business, nameCompetitors };
     const prompt = !result ? lab.writePrompt(opts) : lab.repairPrompt(Object.assign({ result }, opts));
     if (!prompt) break;
     let raw;

@@ -64199,7 +64199,7 @@ ${sourceText}`;
             };
             const _lsBusiness=_lsLab.businessOf('',_pwbOwnOrigin?'The website '+_pwbOwnOrigin:'The business that publishes the page');
             const out=await _lsEngine.write({question:keyword,language,points:_lsPts,checked:Number(brief.ai_answer_merge?.checked)||5,pages:_lsPages,facts:_lsFacts,
-              business:_lsBusiness,nameCompetitors:brief.competitor_mode==='name',voice:'general',call});
+              business:_lsBusiness,nameCompetitors:brief.competitor_mode==='name',voice:'general',call,promptPageChars:7000});
             _lsStage='review';
             snapshotLab={points:_lsPts,facts:_lsFacts,business:_lsBusiness,named:brief.competitor_mode==='name',checked:Number(brief.ai_answer_merge?.checked)||5};
             brief.list_section=_lsEngine.toBrief(out.result,_lsPts);
