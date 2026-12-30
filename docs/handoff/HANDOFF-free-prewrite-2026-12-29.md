@@ -210,3 +210,26 @@ After green CI and owner-authorised squash merge, repeat live acceptance on genu
 ### PR #932 CI follow-up
 
 The first PR run had seven successful workflows, including the broad test and Free Growth. The Pre-Write research/browser job passed; the isolated server + PostgreSQL job failed 1 of 5 tests because the combined four-key evidence prompt changed the identifying phrase used by the Gemini test stub. The existing server assertion that a separate evidence call occurred correctly caught this. Kept the same evidence-call phrase for both the three-key and four-key requests, without changing the requested schema, budget, or evidence rules. Added a reproducing four-key prompt regression; it failed before the fix and passed afterwards. Focused evidence, regional/health, editorial and golden owner tests: 36/36 passed locally. The server CI must pass again. PR #932 remains open, not merged or live-tested on the new version.
+
+### PR #932 post-merge live acceptance (29 December 2026 UTC)
+
+All eight PR workflows (11 jobs) passed. Owner authorised squash merge; deployed version confirmed at `7f1edbc2504da80dc473be6d04d66c47d8928036`. Four fresh questions entered through the normal production form, with empty manual AI fields, and reviewed through the owner session; no publication or approval was performed.
+
+| Brief | Question / market / site | Result |
+| --- | --- | --- |
+| 212 | Hoe verwijdert u mos van terrastegels zonder de tegels te beschadigen? NL/NL, no site | Not passed. 6/6 top-10 coverage, 3/6 checked list points, 33 rejected text fields, clean direct answer, 6 H2s, 4 FAQ. One coverage cell literally displayed true. All-mode warning correctly displayed. |
+| 213 | ¿Cómo solicitar un certificado de empadronamiento en España? ES/ES, no site | Not passed. 8/8 coverage, 1/5 checked list points, 3 editorial rejections (title, description, answer), 6 H2s, 5 FAQ. Red card background confirmed visually/DOM. España was lowercased in title/H1. |
+| 214 | How do you choose the right dehumidifier for a small apartment? EN/US, no site | Not passed: required PAA answers missing (0/4), 5/7 checked list points, 5/5 coverage, 7 H2s; FAQ/schema withheld; editorial not run. |
+| 215 | Wat is het verschil tussen SEO en GEO voor AI-zoekmachines? NL/NL, nl.contentscale.site | Not passed despite dashboard Ready to approve: one SEO-title rejected, 4/4 list points all from one site, 7/8 coverage, 8 H2s, 5 FAQ flagged to check, schema and opportunities shown. |
+
+All four had 2/5 AI systems checked; external provider balance/credentials remain unresolved. Zero verified explicit facts/quotes in the reviewed results is not evidence of successful fact verification. Every accessible section was checked, including readiness, plan, coverage, opportunities, and owner verdict. No claim of full acceptance. Repeated original burnout/mediation and visual Free Growth acceptance still outstanding.
+
+### Follow-up branch: evidence selection, list completion and truthful readiness
+
+- Test-first: map positive coverage signals to an actual final H2 (never display boolean true); preserve real gaps.
+- Prioritise relevant exact source passages for each editorial item within existing caps (rather than losing relevant sentences behind the first 18 of each page); distinguish claim-free labels/questions/instructions from factual assertions without exempting any factual statement from evidence.
+- Reuse unused eligible same-market/language links for sparse list-page reads; bounded by the existing 12-page cap. No competitor links or fabricated evidence. Reserve list retry by deferring optional opening polish after language repair.
+- Track missing PAA ids even when absent in the model output; request an explicit result per id, retry only missing ids when budget permits. Keep the same total cost limit and editorial check reserve.
+- Owner list must report Made – not passed when the final editorial status is review_needed, even if the structural readiness and list checks passed; tested for site and research-only results, plus positive checked/revised controls.
+- Local tests: 174/174 targeted tests green (including golden owner cases), owner-list suite 10 passed, one Playwright-dependent test skipped. All new regressions failed before their fix. Syntax and diff checks passed. No local PostgreSQL/browser environment for the full server suite; CI and post-merge live tests still required.
+- Remaining: these changes have not been deployed or live-tested. Verify on brand-new questions again; do not declare fully working. Spanish proper-name casing needs separate repair if reproduced. A complete multi-source list, consistent editorial results, provider coverage, and the original handoff's remaining tests are not guaranteed by these tests.

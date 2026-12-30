@@ -212,3 +212,73 @@ test('the draft metadata reviewed by the editor is already an answer, not a teas
   assert.equal(b.meta_package.meta_description,answer);
   assert.equal(C.completeDescription(answer,'nonsense language'),answer);
 });
+
+test('coverage displays the actual matched final heading, never boolean true, and keeps unmatched topics missing',()=>{
+  const V=require('../src/prewrite-writer-view.cjs');
+  const headings=['Waarom ontstaat mos op terrastegels?','Preventie met afwatering en zonlicht'];
+  const b={keyword:'Hoe verwijdert u mos van terrastegels?',definitive_outline:headings.map(h2=>({h2,cover:['Terrastegels']})),competitor_table:[
+    {rank:1,what_they_have:'Regenwater en schaduw in de tuin',in_our_plan:headings[1]},
+    {rank:2,what_they_have:'Behandeling van een zeldzame plantenziekte',in_our_plan:'Andere plantenziekten'},
+  ]};
+  const view=V.build(b,{language:'nl'});
+  assert.equal(view.coverage[0].inPlan,headings[1]);
+  assert.equal(view.coverage[1].inPlan,'');
+  assert.doesNotMatch(V.text(view),/→ true|"inPlan":true/);
+});
+
+test('when existing point links leave too few readable pages, unused eligible same-market research pages can fill the gap',async()=>{
+  const LS=require('../src/prewrite-list-section.cjs');
+  const own='https://neutral.example.nl/initial';
+  const good=['https://www.rijksoverheid.nl/a','https://www.rivm.nl/b','https://www.kvk.nl/c'];
+  const rival='https://competitor.example.nl/a';
+  const cands=[...good,rival].map(exact_url=>({exact_url}));
+  const points=LS.withOfficial([{point:'Voorbeeld',links:[{url:own}]}],cands,url=>good.includes(url),5,'NL',[],'nl');
+  assert.deepEqual(points[0].links.map(l=>l.url),[own],'initial source order is preserved');
+  const pages=[{url:own,text:'Readable passage. '.repeat(20)}],requested=[own],attempted=[];
+  await LS.fillReadablePages({points,pages,requested,read:async url=>{attempted.push(url);return {text:'Readable eligible passage. '.repeat(20)}}});
+  assert.ok(attempted.some(url=>good.includes(url)));
+  assert.ok(!attempted.includes(rival)&&!attempted.includes(own));
+  assert.ok(pages.every(p=>p.url===own||good.includes(p.url)));
+});
+
+test('every omitted PAA answer is recorded as no_answer, and a scoped retry never claims unrequested IDs were omitted',()=>{
+  const recovery=require('../src/prewrite-recovery.cjs');
+  const questions=['How does a dehumidifier collect water?','What size suits an apartment?','Where should it go?','How loud is it?'];
+  const rejected=[];
+  assert.deepEqual(recovery.mergeAnswers([],questions,[],'',{},'en',rejected),[]);
+  assert.deepEqual(rejected,questions.map(q=>({q,reason:'no_answer'})));
+  const retryRejected=[];
+  assert.deepEqual(recovery.mergeAnswers([],questions,[],'',{},'en',retryRejected,[2,4]),[]);
+  assert.deepEqual(retryRejected,[2,4].map(i=>({q:questions[i-1],reason:'no_answer'})));
+});
+
+test('a PAA omission can use the bounded retry when six calls remain, but cannot consume a required pair',()=>{
+  const src=require('node:fs').readFileSync(require.resolve('../src/index.js'),'utf8');
+  const start=src.indexOf('const _pwbOptionalGeminiCall=');
+  const guard=Function('publicBrief','_pwbUsage','_pwbBudget',src.slice(start,src.indexOf('const _pwbSkipForBudget=',start))+'return _pwbBudgetReason');
+  const usage={calls:Array.from({length:4},()=>({})),input_tokens:0,billable_output_tokens:0};
+  const check=guard({},usage,{max_calls:10,max_input_tokens:120000,max_billable_output_tokens:45000});
+  assert.equal(check('paa_answers_retry'),'');
+  usage.calls.push({label:'paa_answers_retry'});
+  assert.ok(check('paa_answers_retry'));
+  for(const label of ['prewrite_evidence','list_section','list_review','quality_editor','quality_editor_check']){
+    assert.equal(check(label),'',label);
+    usage.calls.push({label});
+  }
+  assert.equal(usage.calls.length,10);
+});
+
+test('after language repair optional opening polish leaves room for a missing-list retry and its independent check',()=>{
+  const src=require('node:fs').readFileSync(require.resolve('../src/index.js'),'utf8');
+  const start=src.indexOf('const _pwbOptionalGeminiCall=');
+  const guard=Function('publicBrief','_pwbUsage','_pwbBudget',src.slice(start,src.indexOf('const _pwbSkipForBudget=',start))+'return _pwbBudgetReason');
+  const usage={calls:[{label:'full_brief'},{label:'language_repair'}],input_tokens:0,billable_output_tokens:0};
+  const check=guard({},usage,{max_calls:10,max_input_tokens:120000,max_billable_output_tokens:45000});
+  assert.ok(check('opening_evidence'),'leave time for checked list repair, not standalone opening polish');
+  for(const label of ['evidence_quality_pass1','prewrite_evidence','list_section','list_review','list_retry','list_review','quality_editor','quality_editor_check']){
+    assert.equal(check(label),'',label);
+    usage.calls.push({label});
+  }
+  assert.equal(usage.calls.length,10);
+  assert.equal(check('quality_editor_recheck'),'');
+});

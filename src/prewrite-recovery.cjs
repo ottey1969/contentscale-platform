@@ -20,15 +20,17 @@ function coverage(meta, candidates, checked, limit, verified) {
 }
 
 // IDs belong to the submitted questions. Never let a generated rewrite replace a question or an earlier answer.
-function mergeAnswers(existing, questions, rows, context, sources = {}, lang = "en", rejected = null) {
+function mergeAnswers(existing, questions, rows, context, sources = {}, lang = "en", rejected = null, requestedIds = null) {
   const result = Array.isArray(existing) ? existing.slice() : [];
-  const used = new Set();
+  const used = new Set(), returned=new Set();
+  const requested = new Set(Array.isArray(requestedIds)?requestedIds:questions.map((_,i)=>i+1));
   const numbers = s => s.match(/\d+(?:[.,]\d+)*%?/g) || [];
   // Owner 2026-12-18: the reason each answer was dropped, when the caller asks for it.
   const drop = (id, reason) => { if (Array.isArray(rejected) && questions[id-1]) rejected.push({ q: questions[id-1], reason }); };
   for (const row of Array.isArray(rows) ? rows : []) {
     const id = row?.id;
-    if (!Number.isInteger(id) || !questions[id-1] || used.has(id)) continue;
+    if (!Number.isInteger(id) || !questions[id-1] || !requested.has(id) || used.has(id)) continue;
+    returned.add(id);
     if (preference(questions[id-1])) {
       const pair = comparison(questions[id-1],row.choices,sources[id-1],lang);
       if (pair) { result.push(pair); used.add(id); } else drop(id, 'no_supported_comparison');
@@ -53,6 +55,7 @@ function mergeAnswers(existing, questions, rows, context, sources = {}, lang = "
     result.push({q:questions[id-1],a,...(fromPage ? {source_url:source.url,source_excerpt:support} : {})});
     used.add(id);
   }
+  for(const id of requested)if(!returned.has(id))drop(id,'no_answer');
   return result;
 }
 module.exports = { retrySearch, recoverExtraction, coverage, mergeAnswers };

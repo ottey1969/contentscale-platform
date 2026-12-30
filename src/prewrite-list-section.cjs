@@ -95,7 +95,11 @@ function withOfficial(points, candidates, allowed, max = 5, country = '', always
     if (!Array.isArray(p.links) || !p.links.length) return { ...p, links: add(urls) };
     if (home.length && (foreignOnly || !p.links.some(l => l && fit(l.url) === 0 && languageFit(l.url,language)!==2)))
       p={ ...p, links: [...p.links, ...add(home.filter(u => !p.links.some(l => l && l.url === u)))] };
-    return language ? {...p,links:[...p.links].sort((a,b)=>languageFit(a?.url,language)-languageFit(b?.url,language))} : p;
+    // Preserve the initial point links and keep unused eligible research
+    // URLs for the sparse-evidence / missing-point retry only. They are leads,
+    // not confirmed point sources, and must pass the same passage checks.
+    const fallback=urls.filter(u=>languageFit(u,language)!==2&&fit(u)!==2&&!p.links.some(l=>l?.url===u));
+    return language ? {...p,links:[...p.links].sort((a,b)=>languageFit(a?.url,language)-languageFit(b?.url,language)),...(fallback.length?{fallback_links:add(fallback)}:{})} : p;
   });
 }
 function pagesToRead(points, exclude=[]) {
@@ -115,7 +119,7 @@ function pagesToRead(points, exclude=[]) {
 // Append pages so existing passage references and approvals stay stable.
 async function extendPages({points,pages,requested,read},ids) {
   if (!read || requested.length >= MAX_PAGES) return;
-  const extra = pagesToRead(points.filter((_,i)=>ids.includes(i+1)),requested)
+  const extra = pagesToRead(points.filter((_,i)=>ids.includes(i+1)).map(p=>({...p,links:[...arr0(p?.links),...arr0(p?.fallback_links)]})),requested)
     .slice(0,MAX_PAGES-requested.length);
   requested.push(...extra);
   const rows = await Promise.all(extra.map(async url=>{
@@ -131,8 +135,11 @@ async function extendPages({points,pages,requested,read},ids) {
 // candidates. Share the same existing request cap, never retry a blocked URL,
 // and do not buy another model call to compensate for the missing pages.
 async function fillReadablePages(options) {
-  if(options.pages.length>=4)return;
-  await extendPages(options,options.points.map((_,i)=>i+1));
+  while(options.pages.length<4&&options.requested.length<MAX_PAGES){
+    const before=options.requested.length;
+    await extendPages(options,options.points.map((_,i)=>i+1));
+    if(options.requested.length===before)break;
+  }
 }
 
 // Reserve space for the opening, then share the remaining text budget across points.

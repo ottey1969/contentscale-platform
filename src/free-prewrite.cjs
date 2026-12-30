@@ -472,6 +472,7 @@ function researchQuestions(row) {
     paa_answers:required.length===0,ready_for_generation:!missing.length,...(!missing.length?{readiness_score:100}:{})};
 }
 function ownerStatus(row) {
+  if (['open','failed'].includes(row.status) && row.editorial_status==='review_needed') return ['not-passed', 'Made – not passed'];
   if(researchQuestions(row)?.ready_for_generation)return ['done','Done'];
   if (row.status === 'generating') return ['running', 'Running'];
   if (row.status === 'open' && (row.list_check?.missing?.length || row.list_check?.issue==='unavailable'))
@@ -1030,6 +1031,7 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
   async function ownerBriefs() {
     const { rows } = await pool.query(`SELECT id,created_at,keyword,language,region,public_site,status,published_url,
       CASE WHEN status='open' THEN brief_json#>'{list_section,checked}' END AS list_check,
+      CASE WHEN status IN ('open','failed') THEN brief_json->>'editorial_status' END AS editorial_status,
       CASE WHEN status='failed' THEN brief_json->'ai_quality_check' END AS ai_quality_check,
       CASE WHEN status='failed' THEN brief_json->'customer_question' END AS customer_question,
       CASE WHEN status='failed' THEN brief_json#>>'{prewrite_ai_answer_research,ai_question,text}' END AS ai_question_text,
