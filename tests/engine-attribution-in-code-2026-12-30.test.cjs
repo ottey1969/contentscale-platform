@@ -73,3 +73,23 @@ test('Pre-Write sends whole pages like the Lab (owner 2026-12-30: "compleet hetz
   const replay = require('node:fs').readFileSync(require.resolve('../src/prewrite-replay.cjs'), 'utf8');
   assert.match(replay, /promptPageChars:7000/, 'saved pages are 8000 characters; the repair shares the editor budget');
 });
+
+// Live brief #224 (2026-12-30): an approved item rested on aviiperu.com without naming it, while aviiperu.com was on the
+// brief's competitor list: the check looked the source up by its exact address. A competitor is a site, not one address.
+test('a competitor is recognised by its site: www, another page or a trailing slash do not hide it', async () => {
+  E.clearMemory();
+  const pts = E.pointsFromBrief([{ point: 'Especialistas preparan la web para asistentes de IA', count: 3, by: ['a', 'b', 'c'], links: [{ url: 'https://www.aviiperu.com/servicios/geo' }] }], { isCompetitor: u => /aviiperu\.com/.test(u) });
+  const page = 'https://aviiperu.com/servicios/geo';
+  const text = 'Avii Perú prepara la web y la marca para que ChatGPT, AI Overviews y otros asistentes las encuentren y las citen en sus respuestas. '.repeat(3);
+  const d = '## ¿Quién ayuda?\nIntro.\n\n1. **Preparación de la web para asistentes de IA**\nLas agencias preparan la web y la marca para los asistentes de IA. Así los asistentes pueden citar la marca en sus respuestas.\nPassage: "prepara la web y la marca para que ChatGPT, AI Overviews y otros asistentes las encuentren"\nFuente: [aviiperu.com](' + page + ')';
+  const r = await E.judgedCheck([Object.assign(lab.parseWritten(d), { by: 'Gemini' })], { pages: [{ url: page, text }, { url: 'https://www.aviiperu.com/', text }], points: pts, question: '¿Quién ayuda a que ChatGPT recomiende mi empresa en Perú?', language: 'es', checked: 5, business: 'x', nameCompetitors: true }, async () => '{}');
+  const it = r.items.find(i => i.id === 1);
+  assert.equal(it.kept, true, JSON.stringify(it.reasons));
+  assert.match(it.texts[0], /^Según aviiperu\.com, /, 'named by code although the address differs (www)');
+});
+
+test('Pre-Write marks competitor pages by site from the brief competitor list', () => {
+  const src = require('node:fs').readFileSync(require.resolve('../src/index.js'), 'utf8');
+  assert.match(src, /const _lsRivalHosts=new Set\(/);
+  assert.match(src, /isCompetitor:u=>_lsRivalHosts\.has\(_lsHost\(u\)\)/);
+});

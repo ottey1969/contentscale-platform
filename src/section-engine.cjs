@@ -26,9 +26,12 @@ function withOwnPage(pages, facts) { const own = lab.ownPage(facts); return own 
 const ATTR = require('./competitor-attribution.cjs');
 const LEAD = { es: s => 'Según ' + s + ', ', nl: s => 'Volgens ' + s + ': ', en: s => 'According to ' + s + ', ' };
 const siteOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+// A competitor is a site, not one address (live brief #224: www, another page or a slash hid aviiperu.com).
+const competitorSite = points => { const hosts = new Set(arr(points).flatMap(p => Object.entries(p && p.kinds || {}).filter(([, k]) => k === 'competitor').map(([u]) => siteOf(u))).filter(Boolean));
+  return u => hosts.has(siteOf(u)); };
 function attribute(drafts, ctx) {
   const lang = lab.langOf(ctx.language), lead = LEAD[lang] || LEAD.en;
-  const kinds = u => arr(ctx.points).some(p => p && p.kinds && p.kinds[u] === 'competitor');
+  const kinds = competitorSite(ctx.points);
   const text = u => (arr(ctx.pages).find(p => p.url === u) || {}).text || '';
   return arr(drafts).map(d => !d || !Array.isArray(d.items) ? d : Object.assign({}, d, { items: d.items.map(it => {
     if (ATTR.itemIssue(it, kinds) !== 'competitor_not_attributed') return it;
@@ -167,4 +170,4 @@ function pointsFromBrief(list, { isCompetitor = () => false } = {}) {
 // Tests start from a clean memory.
 const clearMemory = () => { JUDGED.clear(); DEDUPED.clear(); };
 
-module.exports = { clearMemory, write, judgedCheck, toBrief, pointsFromBrief, withOwnPage, PAGE_CHARS: lab.PAGE_CHARS };
+module.exports = { competitorSite, clearMemory, write, judgedCheck, toBrief, pointsFromBrief, withOwnPage, PAGE_CHARS: lab.PAGE_CHARS };
