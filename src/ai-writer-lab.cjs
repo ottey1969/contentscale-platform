@@ -378,9 +378,12 @@ function judgeAll(text, ids = null) {
       const sa = Number(a.same_as); if (Number.isInteger(sa) && sa !== id && (!ids || ids.includes(sa))) same[id] = sa; } } catch (e) { /* none */ }
   return { off, drop, same };
 }
+// A verdict belongs to one written version: point, heading and sentences (2026-12-30: a repair with the same heading but
+// new sentences was rejected again by the verdict on the earlier version).
+const judgedKey = d => d.point_id + '|' + d.heading + '|' + arr(d.sentences).map(x => x && x.text).join(' ');
 const judgedKeys = (result, offIds, prev = {}, drop = {}, same = {}) => Object.assign({}, prev,
   Object.fromEntries(arr(result && result.items).filter(i => i.kept && (arr(offIds).includes(i.id) || drop[i.id] || same[i.id]))
-    .map(i => { const k = i.id + '|' + i.heading, was = prev[k] && typeof prev[k] === 'object' ? prev[k] : {};
+    .map(i => { const k = i.key || i.id + '|' + i.heading, was = prev[k] && typeof prev[k] === 'object' ? prev[k] : {};
       return [k, arr(offIds).includes(i.id) ? false : { drop: drop[i.id] || was.drop || [], same: same[i.id] || was.same || 0 }]; })));
 // Form only, never content (owner 2026-12-25: "Monitorizar", "Cumplir", "Asimismo, …"): a Spanish infinitive heading
 // becomes the tú imperative, filler at the start of a sentence goes.
@@ -443,6 +446,7 @@ const FIX = {
   meta: 'a sentence says what "the page" or "the article" says; state the fact itself',
   competitor_not_attributed: 'the page belongs to a competitor; name that company or its site in the item ("según <company>…", "<company> indica que…") or use another page',
   competitor_first_person: 'the page belongs to a competitor; never write its claims as your own practice (no I, my, we, our); attribute them to that company',
+  not_reviewed: 'the item could not be reviewed; write it again from the listed pages',
   own_fact: 'the Passage is not one of the OWN FACTS word for word; copy one own fact exactly',
   short: 'the item is too short; write 2 or 3 full sentences', too_few: 'the item is too short; write 2 or 3 full sentences',
   length: 'a sentence is too long; split it', copy_format: 'a sentence holds a link or markup; plain sentences only', sentence_count: 'write one sentence per sentence',
@@ -487,7 +491,8 @@ function sourceOfQuote(d, p, pages, points) {
 // One item on its own: kept, and if not, why.
 function itemCheck(d, { pages, points, question, judged }) {
   const p = arr(points).find(x => x.id === d.point_id), u = (d.sentences[0] || {}).source_url || '';
-  const jv = judged && judged[d.point_id + '|' + d.heading];
+  // A verdict on one version; a verdict given for point and heading (older keys) holds for every version.
+  const jv = judged && (Object.hasOwn(judged, judgedKey(d)) ? judged[judgedKey(d)] : judged[d.point_id + '|' + d.heading]);
   if (jv === false) return { d, kept: false, reasons: ['off_point'] };
   // Sentences the judge found to say more than the source go; too little left (or the first one) and the item goes.
   if (jv && arr(jv.drop).includes(0)) return { d, kept: false, reasons: ['heading_overclaim'] };
@@ -531,21 +536,21 @@ function check(drafts, { pages, points, question, language, checked = 0, judged 
   const ids = arr(points).length ? arr(points).map(p => p.id) : [...new Set(list.flatMap(d => d.items.map(i => i.point_id)))];
   const chosen = [], items = [], used = new Set();
   for (const id of ids) {
-    const cands = list.flatMap((d, ix) => d.items.filter(i => i.point_id === id).map(i => ({ i, by: d.by || '', ix }))).map(c => Object.assign({ by: c.by, ix: c.ix }, itemCheck(c.i, ctx)));
+    const cands = list.flatMap((d, ix) => d.items.filter(i => i.point_id === id).map(i => ({ i, by: d.by || '', ix }))).map(c => Object.assign({ by: c.by, ix: c.ix, key: judgedKey(c.i) }, itemCheck(c.i, ctx)));
     if (!cands.length) continue;
     // Of the approved versions the best one; of equals the first (an approved item is never replaced by a worse one).
     const ok = cands.filter(c => c.kept);
     const pick = ok.length ? ok.reduce((a, b) => quality(b.d, language) > quality(a.d, language) ? b : a) : cands[cands.length - 1];
     if (pick.kept) { pick.d = tidyItem(pick.d, language); chosen.push(pick.d); used.add(pick.ix); }
     const u = (pick.d.sentences[0] || {}).source_url || '';
-    items.push({ id, own: ((pick.d.sentences[0] || {}).source_url || '') === OWN_URL, by: pick.by, versions: ok.length, heading: pick.d.heading, texts: pick.d.sentences.map(x => x.text), passage: (pick.d.sentences[0] || {}).evidence || '', kept: pick.kept, source: u, read: arr(pages).some(p => p.url === u), reasons: pick.reasons });
+    items.push({ key: pick.key, id, own: ((pick.d.sentences[0] || {}).source_url || '') === OWN_URL, by: pick.by, versions: ok.length, heading: pick.d.heading, texts: pick.d.sentences.map(x => x.text), passage: (pick.d.sentences[0] || {}).evidence || '', kept: pick.kept, source: u, read: arr(pages).some(p => p.url === u), reasons: pick.reasons });
   }
   // Two approved items that say the same (owner 2026-12-25: points 2 and 3 both about Search Console): the better one
   // stays, the other point is covered by it.
   const duplicates = [], sim = (a, b) => { const x = words([a.heading, ...a.sentences.map(t => t.text)].join(' ')), y = words([b.heading, ...b.sentences.map(t => t.text)].join(' '));
     let n = 0; for (const w of x) if (y.has(w)) n++; return n / Math.max(1, Math.min(x.size, y.size)); };
   for (let a = 0; a < chosen.length; a++) for (let b = a + 1; b < chosen.length; b++) {
-    const jsame = (x, y) => { const v = judged && judged[x.point_id + '|' + x.heading]; return v && v.same === y.point_id; };
+    const jsame = (x, y) => { const pre = x.point_id + '|' + x.heading; return !!judged && Object.entries(judged).some(([k, v]) => (k === pre || k.startsWith(pre + '|')) && v && v.same === y.point_id); };
     if (!chosen[a] || !chosen[b] || (sim(chosen[a], chosen[b]) < 0.7 && !jsame(chosen[a], chosen[b]) && !jsame(chosen[b], chosen[a]))) continue;
     const [keepI, dropI] = quality(chosen[b], language) > quality(chosen[a], language) ? [b, a] : [a, b];
     const gone = items.find(i => i.kept && i.heading === chosen[dropI].heading && i.id === chosen[dropI].point_id), stay = chosen[keepI];
@@ -588,7 +593,7 @@ function check(drafts, { pages, points, question, language, checked = 0, judged 
   const markdown = section.items.length ? LS.markdown(section, langOf(language)).replace(/ · \[own\.facts\]\(https:\/\/own\.facts\/\)/g, '').replace(ownLine, '') : '';
   const parts = markdown.split(/\n(?=\d+\.\s+\*\*)/), headMd = (parts.shift() || '').trim();
   const blocks = parts.map((md, i) => ({ id: (section.items[i] || {}).point_id || (chosen[i] || {}).point_id, md: md.trim() }));
-  return { section, markdown, head: headMd, blocks, items, missing, reasons, core, core_missing, no_official, duplicates, ready, used: [...used].sort((a, b) => a - b) };
+  return { section, markdown, head: headMd, blocks, items, missing, reasons, core, core_missing, no_official, duplicates, ready, chosen: chosen.map(d => ({ point_id: d.point_id, heading: d.heading, sentences: d.sentences })), used: [...used].sort((a, b) => a - b) };
 }
 // The prompt for only the rejected items, each with its reason. Empty when nothing is left to fix.
 function repairPrompt({ question, language, points, checked, result, pages = null, voice = 'i', facts = [], business = '', nameCompetitors = false }) {

@@ -77,9 +77,30 @@ function findSameIntentPages(keyword, urls, { region } = {}) {
 
 // After generation: a CREATE_NEW_PAGE decision is replaced when a full same-intent page exists. The previous decision and
 // the evidence are kept on the Brief, so the change is visible and can be reviewed.
-function applyExistingPageDecision(brief, candidates) {
+// The address the Brief proposes for a new page, when the site already has a page at exactly that address (live brief #221,
+// 2026-12-30: "Crear una página nueva" at /quien-ayuda-chatgpt-recomiende-empresa-peru/, published the same day; its address
+// lacked two words of the question, so the word match missed it).
+function proposedIsExisting(brief, urls) {
+  const slug = String(brief && brief.meta_package && brief.meta_package.url_slug || '').trim();
+  if (!slug) return '';
+  return (Array.isArray(urls) ? urls : []).find(u => { try { const x = new URL(u); return sameUrl(x.href, new URL(/^https?:\/\//i.test(slug) ? slug : '/' + slug.replace(/^\/+/, ''), x.origin).href); } catch (e) { return false; } }) || '';
+}
+
+function applyExistingPageDecision(brief, candidates, siteUrls = []) {
   if (!brief || typeof brief !== 'object') return brief;
   const list = Array.isArray(candidates) ? candidates : [];
+  const same = proposedIsExisting(brief, [...list.map(x => x && x.url), ...(Array.isArray(siteUrls) ? siteUrls : [])].filter(Boolean));
+  const t0 = String(brief.content_decision && brief.content_decision.recommended_treatment || '').toUpperCase();
+  if (same && (t0 === 'CREATE_NEW_PAGE' || !t0)) {
+    const cd = brief.content_decision && typeof brief.content_decision === 'object' ? brief.content_decision : {};
+    brief.same_intent_candidates = list.map(x => ({ url: x.url, score: x.score, full_match: x.full, market_match: x.market_match, url_only_match: true }));
+    brief.content_decision = Object.assign({}, cd, { recommended_treatment: 'EXPAND_EXISTING_PAGE', cannibalization_risk: 'high', closest_existing_url: same,
+      previous_recommendation: t0 || 'none', reason: 'This site already has a page at the proposed address ' + same + '. Expand that page instead of creating it again.',
+      existing_page_check: { method: 'proposed_address_is_existing_page', url: same } });
+    if (brief.meta_package && typeof brief.meta_package === 'object') { try { brief.meta_package.proposed_new_slug = brief.meta_package.url_slug || null; brief.meta_package.url_slug = new URL(same).pathname; } catch (e) {} }
+    delete brief.hub_spoke_plan;
+    return brief;
+  }
   brief.same_intent_candidates = list.map(x => ({ url: x.url, score: x.score, full_match: x.full, market_match: x.market_match, url_only_match: true }));
   // Keyword words in a URL are *not* verified same intent. In particular, an English page cannot
   // veto a Spanish new page merely because their slugs share the same words.
@@ -130,4 +151,20 @@ function briefFindingsForGrowth(brief) {
     note: 'Reference from the Pre-Write Brief. Growth reads the live page and the ranking pages itself; use these points to check what the page still misses. Nothing here is verified evidence.' };
 }
 
-module.exports = { marketOf, coreWords, findSameIntentPages, applyExistingPageDecision, briefFindingsForGrowth, sameUrl, normUrl };
+// The reason of the decision is shown to the reader: in the brief's language. A model reason in English in another brief
+// (live brief #221: "…will avoid cannibalization…" in Spanish) gives way to a plain sentence that says what was decided.
+const REASONS = {
+  create: { nl: 'Deze site heeft nog geen pagina voor deze vraag in deze markt: maak een nieuwe pagina.', es: 'Este sitio aún no tiene una página para esta pregunta en este mercado: cree una página nueva.' },
+  expand: { nl: 'Deze site heeft al een pagina voor deze vraag: breid die pagina uit in plaats van een nieuwe te maken.', es: 'Este sitio ya tiene una página para esta pregunta: amplíe esa página en lugar de crear una nueva.' }
+};
+function reasonInLanguage(brief, language) {
+  const cd = brief && brief.content_decision, lang = String(language || '').slice(0, 2).toLowerCase();
+  if (!cd || typeof cd !== 'object' || !cd.reason || !REASONS.create[lang]) return brief;
+  if (!require('./prewrite-language.cjs').looksEnglish(String(cd.reason), lang)) return brief;
+  const expand = /^(EXPAND|OPTIMI[SZ]E)_EXISTING_PAGE$/i.test(String(cd.recommended_treatment || ''));
+  cd.reason_model = cd.reason;
+  cd.reason = REASONS[expand ? 'expand' : 'create'][lang];
+  return brief;
+}
+
+module.exports = { reasonInLanguage, proposedIsExisting, marketOf, coreWords, findSameIntentPages, applyExistingPageDecision, briefFindingsForGrowth, sameUrl, normUrl };

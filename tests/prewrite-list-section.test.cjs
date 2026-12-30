@@ -76,8 +76,9 @@ test('Generator: the list section reads the "Link to" pages with the brief reade
   assert.ok(at > 0, 'the generator builds the list section');
   const part = SRC.slice(at, at + 3600); // 2026-12-29: the official fallback adds a few lines before the read
   assert.match(part, /pagesToRead\(_lsPoints\)/, 'only the Link to pages (no competitors)');
-  assert.match(part, /readResearchPage\(u,8000\)/, 'the brief reader: normal reader first, Firecrawl only within the cap');
-  assert.match(part, /brief\.list_section=_lsMod\.verify\(/, 'nothing reaches the brief without the code check');
+  assert.match(part, /readResearchPage\(u,_lsEngine\.PAGE_CHARS\)/, 'the brief reader: normal reader first, Firecrawl only within the cap; as long as the Lab reads');
+  // 2026-12-30: written by the engine shared with the AI Writer Lab; its check (lab.check → verify) decides what stays.
+  assert.match(SRC.slice(at, at + 9000), /brief\.list_section=_lsEngine\.toBrief\(/, 'nothing reaches the brief without the code check');
   assert.ok(SRC.indexOf("require('./prewrite-list-section.cjs')") > SRC.indexOf('brief.ai_answer_merge=mergeGuide.resolve('), 'after the AI points are known');
 });
 
@@ -175,52 +176,50 @@ test('Audit: never use a different number elsewhere on the page or cut a digit o
 });
 
 test('FREE generator to writer view: check the second call, cost guard and failure fallback', async () => {
+  // 2026-12-30: the list section is written by the engine shared with the AI Writer Lab (write, judge, up to two repairs).
   const src = require('node:fs').readFileSync(require.resolve('../src/index.js'),'utf8');
   const start = src.indexOf("let _lsStage='points'");
   assert.ok(start>0);
   const block = src.slice(start,src.indexOf('// Owner',start));
   const url='https://example.org/seo', evidence='De pagina heeft een duidelijke titel en goed leesbare tekst.';
-  const draft={items:[{point_id:1,heading:'Controleer de duidelijke titel',sentences:[
-    'Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'
-  ].map(text=>({text,evidence,source_url:url}))}]};
+  const written = passage => '## Titel\nEen titel helpt.\n\n1. **Controleer de duidelijke titel van de pagina**\nGeef de pagina een duidelijke titel voor elke bezoeker. Zorg er ook voor dat de tekst goed leesbaar blijft.\nPassage: "'+passage+'"\nBron: [example.org]('+url+')';
+  const GOOD = written(evidence), BAD = written('Deze zin staat helemaal niet op de pagina van example.org.');
   for(const scenario of ['approved','retry','invalid','budget','offline','rejected','unreadable','transient']){
-    const calls=[], logs=[], schemas=[];
+    require('../src/section-engine.cjs').clearMemory();
+    const calls=[], logs=[], bodies=[];
     const brief={keyword:'Titel', language:'nl',ai_answer_merge:{checked:1,
       engines:[{engine:'google',checked:true,urls:[url]}],
       points:[{point:'Titel',engines:['google'],sources:[{engine:'google',excerpt:evidence}]}]}};
-    const deps={editorialPages:[],editorialCitations:[],brief,language:'nl',keyword:brief.keyword,geminiKey:'test',GEMINI_MODEL:'test',
+    const deps={editorialPages:[],editorialCitations:[],brief,language:'nl',keyword:brief.keyword,geminiKey:'test',GEMINI_MODEL:'test',_pwbOwnOrigin:'',
       require:require('node:module').createRequire(require.resolve('../src/index.js')),
       console:{warn:(...args)=>logs.push(args)},_langPrefix:()=>'',extractJsonFromText:JSON.parse,
-      _pwbRecordUsage:label=>calls.push(label),_pwbSkipForBudget:label=>scenario==='budget'&&label==='list_review',
-      readResearchPage:async()=>({text:scenario==='unreadable'?'':evidence.repeat(5)}),
+      _pwbRecordUsage:label=>calls.push(label),_pwbSkipForBudget:label=>scenario==='budget'&&label==='list_review'?'reserve':'',
+      readResearchPage:async()=>({text:scenario==='unreadable'?'':(evidence+' ').repeat(5)}),
       callGeminiWithFallback:async(key,body)=>{
-        schemas.push(body.generationConfig.responseSchema);
-        if(scenario==='invalid') return {ok:true,data:{candidates:[{content:{parts:[{text:'null'}]}}]}};
-        if(scenario==='transient' && schemas.length===2)return {ok:false};
-        if(calls.length && scenario==='offline') throw Error('offline');
-        if(scenario==='retry' && calls.length===2) assert.equal(calls[1],'list_review');
-        const answer=scenario==='retry' ? [draft,{approved:[]},draft,{approved:[1]}][calls.length] : calls.length ? {approved:['approved','transient'].includes(scenario)?[1]:[]} : draft;
-        return {ok:true,data:{candidates:[{content:{parts:[{text:JSON.stringify(answer)}]}}]}};
+        bodies.push(body);
+        const json=body.generationConfig.responseMimeType==='application/json';
+        if(scenario==='transient' && bodies.length===2)return {ok:false};
+        if(bodies.length>1 && scenario==='offline') throw Error('offline');
+        const text = json ? (scenario==='rejected' ? JSON.stringify({answers:[{id:1,unsupported:['h']}]}) : '{}')
+          : scenario==='invalid' ? 'null' : scenario==='retry' && bodies.length===1 ? BAD : GOOD;
+        return {ok:true,data:{candidates:[{content:{parts:[{text}]}}]}};
       }};
     await new (async()=>{}).constructor(...Object.keys(deps),block)(...Object.values(deps));
     const ai=require('../src/prewrite-writer-view.cjs').build(brief,{language:'nl'}).ai;
-    if(scenario==='retry'){
-      assert.equal(calls.length,4);
-      assert.deepEqual(schemas.map(s=>s.properties.items?.items.properties.point_id.type || s.properties.approved.items.type),Array(4).fill('INTEGER'));
-      assert.ok(ai.ready.markdown.includes('Bron: [example.org]'));
-    }else if(['approved','transient'].includes(scenario)){
-      assert.deepEqual(calls,['list_section','list_review']);
-      assert.ok(ai.ready.markdown.includes('Bron: [example.org]'));
-      assert.equal(ai.recipe,null);
+    assert.ok(bodies.every(b=>b.generationConfig.maxOutputTokens>0),scenario);
+    if(['approved','retry','transient'].includes(scenario)){
+      assert.ok(ai.ready && ai.ready.markdown.includes('Bron: [example.org]'),scenario+': '+JSON.stringify(brief.list_section.checked));
+      assert.equal(ai.recipe,null,scenario);
+      if(scenario==='approved') assert.deepEqual(calls,['list_section','list_review']);
+      if(scenario==='retry') assert.deepEqual(calls,['list_section','list_retry','list_review']);
+      if(scenario==='transient') assert.ok(calls.includes('list_retry'),'the unreviewed item went back: '+calls);
     }else{
       assert.ok(!ai.ready && ai.recipe && logs.length,scenario);
-      if(scenario==='invalid') assert.match(ai.style.join(' '),/ongeldig antwoordformaat/);
       if(scenario==='rejected') assert.match(ai.style.join(' '),/bronpassages bevestigen/);
       if(scenario==='unreadable') assert.match(ai.style.join(' '),/Geen bruikbare brontekst/);
-      if(scenario==='budget') assert.deepEqual(calls,['list_section']);
-      if(scenario==='budget') assert.equal(brief.list_section.checked.gaps[1],'review_deferred');
-      if(scenario==='offline') assert.equal(brief.list_section.checked.gaps[1],'review_service');
-      if(scenario==='offline') assert.equal(schemas.length,3,'at most two attempts to obtain a verdict');
+      if(scenario==='budget'){ assert.ok(!calls.includes('list_review'),'the guard refused every review: '+calls); assert.equal(brief.list_section.checked.gaps[1],'review_unavailable'); }
+      if(scenario==='offline') assert.equal(brief.list_section.checked.gaps[1],'review_unavailable');
+      if(scenario==='invalid') assert.equal(calls.filter(c=>c==='list_retry').length,2,'two repair rounds, then it stops');
     }
   }
 });

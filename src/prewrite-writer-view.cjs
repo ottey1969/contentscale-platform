@@ -837,7 +837,17 @@ function aiSystems(m, a, plain, links = {}) {
       insufficient_evidence:['onvoldoende bewijs','insufficient evidence','pruebas insuficientes'],
       off_topic:['sluit niet aan op het onderwerp','off topic','fuera del tema'],
       vague_action:['onduidelijke actie','unclear action','acción poco clara'],
-      heading_support:['kop onvoldoende onderbouwd','unsupported heading','título sin respaldo']
+      heading_support:['kop onvoldoende onderbouwd','unsupported heading','título sin respaldo'],
+      // The checks of the engine shared with the AI Writer Lab (owner 2026-12-30).
+      competitor_not_attributed:['bron is een concurrent maar wordt niet genoemd','competitor source not named','fuente de un competidor sin nombrarlo'],
+      competitor_first_person:['ik-zin op de pagina van een concurrent','first person on a competitor page','primera persona sobre la página de un competidor'],
+      not_reviewed:['inhoudelijke controle niet afgerond','review not completed','revisión no completada'],
+      off_point:['gaat over een ander punt','about another point','trata de otro punto'],
+      heading_overclaim:['kop zegt meer dan de bron','heading says more than the source','el título dice más que la fuente'],
+      overclaim:['zin zegt meer dan de bron','sentence says more than the source','la frase dice más que la fuente'],
+      not_a_listed_page:['bron hoort niet bij dit punt','source not listed for this point','fuente no listada para este punto'],
+      own_fact:['citaat is niet woordelijk een eigen feit','quote is not one of the own facts','la cita no es un dato propio literal'],
+      meta:['zin over de pagina in plaats van het feit','sentence about the page, not the fact','frase sobre la página, no sobre el hecho']
     };
     style.push(label + ' (' + pending.length + '/' + points.length + '): ' + pending.map(p=>{
       const id = points.indexOf(p)+1;
