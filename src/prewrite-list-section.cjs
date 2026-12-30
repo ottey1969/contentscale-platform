@@ -430,7 +430,15 @@ async function review(draft, options, judge, requested) {
   for (const item of items) gaps[item.point_id] = 'unconfirmed';
   const issues = Array.isArray(verdict.issues) ? verdict.issues : [];
   const disputed = new Set(issues.map(issue=>draftId(issue?.point_id)));
-  const approved = items.filter(x=>(verdict.approved.includes(x.point_id) || alternate.includes(x.point_id)) && !disputed.has(x.point_id)).sort((a,b)=>a.point_id-b.point_id);
+  let approved = items.filter(x=>(verdict.approved.includes(x.point_id) || alternate.includes(x.point_id)) && !disputed.has(x.point_id)).sort((a,b)=>a.point_id-b.point_id);
+  // A sentence on a competitor page names that company and never speaks as us (owner 2026-12-30): the judge approved
+  // unnamed and first-person items in a live run, so code decides. The point is retried with the reason.
+  const attributionFeedback = [];
+  approved = attributionCheck({items:approved}, options.competitorUrls, (rule,item)=>{
+    gaps[item.point_id] = rule;
+    attributionFeedback.push({point_id:item.point_id,sentence:1,rule,claim:(item.sentences[0]||{}).text||item.heading});
+    failures.push({point:item.point_id,attempt:requested ? 2 : 1,sentence:1,rule});
+  }).items;
   for (const item of approved) {
     if (alternate.includes(item.point_id)) item.heading=alternatives.get(item.point_id);
     if (options.semanticHeadings) checkedCopy.set(item,JSON.stringify(item));
@@ -449,6 +457,7 @@ async function review(draft, options, judge, requested) {
     feedback.push({point_id,sentence,rule,claim});
     failures.push({point:point_id,attempt:requested ? 2 : 1,sentence,rule});
   }
+  feedback.push(...attributionFeedback);
   const result = {
     feedback, failures, gaps, dropped,
     h2:verdict.heading_ok === true ? h2 : '',
@@ -462,7 +471,10 @@ async function review(draft, options, judge, requested) {
   return result;
 }
 
-function supported(text, pageText, known) {
+function supported(text, pageText, known, url) {
+  // The company of the source page may be named by the name in its domain ("Avii Perú" for aviiperu.com, owner
+  // 2026-12-30: competitors are named, their claims attributed), also where the page writes it otherwise.
+  const ownName = url ? require('./competitor-attribution.cjs').nameWord(url) : () => false;
   const page = ' ' + words(pageText).join(' ') + ' ';
   if (!exactNumbers(text,pageText)) return false;
   const tokens = clean(text).replace(/[’']s\b/g, '').split(/\s+/);
@@ -483,7 +495,7 @@ function supported(text, pageText, known) {
     // abbreviation, not a business: it is enough that the abbreviation is on the page or in the points.
     const abbr = /^(\p{Lu}{2,})-\p{Ll}/u.exec(raw);
     if (abbr && (page.includes(' ' + fold(abbr[1]) + ' ') || known.has(fold(abbr[1])))) continue;
-    if (!page.includes(' ' + w + ' ') && !known.has(w)) return false;
+    if (!page.includes(' ' + w + ' ') && !known.has(w) && !ownName(raw)) return false;
   }
   return true;
 }
@@ -511,7 +523,7 @@ function sentenceIssue({text,url,evidence}, read, known, publication) {
   if (!completeQuote(page,evidence)) return 'quote';
   if (!exactNumbers(text,evidence)) return 'quantity';
   if (!grounded(text,evidence)) return 'necessity';
-  if (!supported(text,page,known)) return 'term';
+  if (!supported(text,page,known,url)) return 'term';
   if (copies(text,page)) return 'copied';
   if (/https?:/i.test(text)) return 'copy_format';
   return null;
@@ -669,4 +681,12 @@ function competitorPages(pages, brief, top10) {
   return (Array.isArray(pages) ? pages : []).map(p => p && p.url).filter(u => { const h = host(u); return h && !lab.isOfficialLink(u) && known.some(r => h === r || h.endsWith('.' + r)); });
 }
 
-module.exports = { competitorPages, languageFit, topSources, withOfficial, mergeFeedback, extendPages, fillReadablePages, passageIndex,validCopy,rankingClaim,words,draftSchema, reviewSchema, retryMissing, grounded, review, scopeRule, MAX_PAGES, pagesToRead, prompt, verify, markdown, copies, supported };
+// The items of a list section without the ones that rest on a competitor page unnamed or in the first person.
+function attributionCheck(section, competitorUrls, record = () => {}) {
+  const urls = Array.isArray(competitorUrls) ? competitorUrls : [];
+  if (!urls.length) return section;
+  const A = require('./competitor-attribution.cjs');
+  return {...section, items:A.filterItems(section && section.items, A.sameHost(urls), record)};
+}
+
+module.exports = { attributionCheck, competitorPages, languageFit, topSources, withOfficial, mergeFeedback, extendPages, fillReadablePages, passageIndex,validCopy,rankingClaim,words,draftSchema, reviewSchema, retryMissing, grounded, review, scopeRule, MAX_PAGES, pagesToRead, prompt, verify, markdown, copies, supported };

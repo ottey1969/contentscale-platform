@@ -64176,11 +64176,11 @@ ${sourceText}`;
         if(_lsStage==='read'||skipList==='editorial_reserve'){
           const _lsPages=(await Promise.all(_lsUrls.map(async u=>{try{const sc=await readResearchPage(u,8000);return {url:u,text:String(sc&&sc.text||'')}}catch(_e){return {url:u,text:''}}}))).filter(p=>p.text.trim().length>=200);
           await _lsMod.fillReadablePages({points:_lsPoints,pages:_lsPages,requested:_lsUrls,read:readResearchPage});
-          editorialPages=_lsPages;
+          editorialPages=_lsPages;const _lsR=_lsMod.competitorPages(_lsPages,brief,typeof top10!=='undefined'?top10:[]);
           if(_lsPages.length && !skipList){
             _lsStage='generation';
             const generate=async (label,retryIds,locked,feedback)=>{
-              const prompt=_langPrefix(language)+_lsMod.prompt({keyword,language,points:_lsPoints,pages:_lsPages,retryIds,locked,feedback,competitorUrls:_lsMod.competitorPages(_lsPages,brief,typeof top10!=='undefined'?top10:[])});
+              const prompt=_langPrefix(language)+_lsMod.prompt({keyword,language,points:_lsPoints,pages:_lsPages,retryIds,locked,feedback,competitorUrls:_lsR});
               const start=Date.now();
               const _lsRes=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.2,maxOutputTokens:8192,responseMimeType:'application/json',responseSchema:_lsMod.draftSchema,thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
               if(!_lsRes?.ok)return null;
@@ -64190,7 +64190,7 @@ ${sourceText}`;
             const _lsObj=await generate('list_section');
             if(_lsObj!=null){
               _lsStage='review';
-              const options={publication:true,semanticHeadings:true,pages:_lsPages,points:_lsPoints,keyword};
+              const options={publication:true,semanticHeadings:true,pages:_lsPages,points:_lsPoints,keyword,competitorUrls:_lsR};
               let reviewFailure;
               const reviewed=await _lsMod.review(_lsObj,options,judge);
               await _lsMod.retryMissing(reviewed,options,judge,async(ids,locked,feedback)=>{
