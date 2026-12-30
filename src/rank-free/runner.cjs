@@ -104,7 +104,7 @@ async function sendDigests({ store, send, baseUrl, growthUrl = 'https://app.cont
     const tracked = new Set(rows.map(r => r.keyword)), suggestions = [];
     for (const r of rows) for (const x of (r.curr && Array.isArray(r.curr.suggestions) ? r.curr.suggestions : [])) if (!tracked.has(x) && !suggestions.includes(x) && suggestions.length < 5) suggestions.push(x);
     const mail = digestEmail(p.lang, { host: p.host, countryLabel: countryName(String(p.gl).toUpperCase()) + (p.search_location ? ' · ' + p.search_location : ''), rows, suggestions, best,
-      dashboard: baseUrl + '/rank-tracker/d/' + token, stop: baseUrl + '/rank-tracker/stop/' + token });
+      dashboard: baseUrl + '/rank-tracker/d/' + token, stop: baseUrl + '/rank-tracker/stop/' + token, rating: { ref: 'rank-' + p.id, base: baseUrl } });
     if (store.claimDigest && !await store.claimDigest(p.id, now)) continue;
     const outcome = await Promise.resolve().then(() =>
       send({ to: [p.email], subject: mail.subject, html: mail.html })).catch(() => 'unknown');
