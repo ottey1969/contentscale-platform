@@ -733,7 +733,9 @@ function ownerDiagnostics(brief) {
   const skipped=(Array.isArray(usage.cost_guard?.skipped_calls)?usage.cost_guard.skipped_calls:[])
     .filter(c=>label(c?.label)&&reasons.has(c?.reason)&&Number.isSafeInteger(c.after_calls))
     .map(c=>({label:c.label,reason:c.reason,after_calls:c.after_calls}));
-  return {calls,skipped,...(['Error','TypeError','ReferenceError','RangeError','SyntaxError','AbortError'].includes(usage.failure_kind)?{failure_kind:usage.failure_kind}:{})};
+  // The list's own budget (owner 2026-12-30): its calls apart.
+  const list_calls=(Array.isArray(usage.list?.calls)?usage.list.calls:[]).filter(c=>/^list_(?:section|review|retry)$/.test(c?.label||'')).map(c=>c.label);
+  return {calls,skipped,...(list_calls.length?{list_calls}:{}),...(['Error','TypeError','ReferenceError','RangeError','SyntaxError','AbortError'].includes(usage.failure_kind)?{failure_kind:usage.failure_kind}:{})};
 }
 
 const defaultDiscover = site => discoverSite(site, { homeReader: require('./growth-free-firecrawl-reader.cjs').createFallbackReader({ module:'FREE_PREWRITE' }) });
@@ -1347,4 +1349,4 @@ function readableEmbed(lang) {
     ';window.prewriteReadable=' + JSON.stringify(readableTexts[l]) + ';window.prewriteFailures=' + JSON.stringify(failureTexts[l]) + ';window.prewriteSteps=' + JSON.stringify(stepTexts[l]) + ';window.prewriteIntentTexts=' + JSON.stringify({ ...currentIntentTexts[l], labels: Object.fromEntries(intents.slice(1).map((value, index) => [value, intentLabels[l][index + 2]])) }) +
     ';</script><script src="/free-prewrite.js?v=' + assetVersion('free-prewrite.js') + '" defer></script>';
 }
-module.exports = { growthSourceAnswers, __test: { view, reportTexts: readableTexts, aiFieldsHtml: lang => aiFields(lang) }, aiChecked, briefLanguageOf, withPerplexityAnswer, withGoogleAnswer, withClaudeAnswer, withAutomaticAnswers, cleanTopic, prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug, generatorResponse, startGrowthBrief, growthBriefResult, readableEmbed };
+module.exports = { growthSourceAnswers, __test: { view, ownerDiagnostics, reportTexts: readableTexts, aiFieldsHtml: lang => aiFields(lang) }, aiChecked, briefLanguageOf, withPerplexityAnswer, withGoogleAnswer, withClaudeAnswer, withAutomaticAnswers, cleanTopic, prefillOf, marketOf, registerFreePrewrite, resolveGrowthSource, resolveOwnerGrowthHandoff, sourceForGrowth, metadataForWordPressPreview, recordWordPressApproval, discoverSite, normalizeSlug, generatorResponse, startGrowthBrief, growthBriefResult, readableEmbed };

@@ -175,8 +175,9 @@ test('Audit: never use a different number elsewhere on the page or cut a digit o
   }
 });
 
-test('FREE generator to writer view: check the second call, cost guard and failure fallback', async () => {
-  // 2026-12-30: the list section is written by the engine shared with the AI Writer Lab (write, judge, up to two repairs).
+test('FREE generator to writer view: check the second call, own list budget and failure fallback', async () => {
+  // 2026-12-30: the list section is written by the engine shared with the AI Writer Lab (write, judge, up to two repairs),
+  // with its own budget as in the Lab (owner: "compleet hetzelfde"): the brief's cost guard no longer decides list calls.
   const src = require('node:fs').readFileSync(require.resolve('../src/index.js'),'utf8');
   const start = src.indexOf("let _lsStage='points'");
   assert.ok(start>0);
@@ -184,16 +185,16 @@ test('FREE generator to writer view: check the second call, cost guard and failu
   const url='https://example.org/seo', evidence='De pagina heeft een duidelijke titel en goed leesbare tekst.';
   const written = passage => '## Titel\nEen titel helpt.\n\n1. **Controleer de duidelijke titel van de pagina**\nGeef de pagina een duidelijke titel voor elke bezoeker. Zorg er ook voor dat de tekst goed leesbaar blijft.\nPassage: "'+passage+'"\nBron: [example.org]('+url+')';
   const GOOD = written(evidence), BAD = written('Deze zin staat helemaal niet op de pagina van example.org.');
-  for(const scenario of ['approved','retry','invalid','budget','offline','rejected','unreadable','transient']){
+  for(const scenario of ['approved','retry','invalid','guard','offline','rejected','unreadable','transient']){
     require('../src/section-engine.cjs').clearMemory();
-    const calls=[], logs=[], bodies=[];
-    const brief={keyword:'Titel', language:'nl',ai_answer_merge:{checked:1,
+    const logs=[], bodies=[], guard=[];
+    const brief={generation_usage:{calls:[]},keyword:'Titel', language:'nl',ai_answer_merge:{checked:1,
       engines:[{engine:'google',checked:true,urls:[url]}],
       points:[{point:'Titel',engines:['google'],sources:[{engine:'google',excerpt:evidence}]}]}};
     const deps={editorialPages:[],editorialCitations:[],brief,language:'nl',keyword:brief.keyword,geminiKey:'test',GEMINI_MODEL:'test',_pwbOwnOrigin:'',
       require:require('node:module').createRequire(require.resolve('../src/index.js')),
       console:{warn:(...args)=>logs.push(args)},_langPrefix:()=>'',extractJsonFromText:JSON.parse,
-      _pwbRecordUsage:label=>calls.push(label),_pwbSkipForBudget:label=>scenario==='budget'&&label==='list_review'?'reserve':'',
+      _pwbRecordUsage:label=>guard.push(label),_pwbSkipForBudget:label=>{guard.push(label);return scenario==='guard'?'editorial_reserve':''},
       readResearchPage:async()=>({text:scenario==='unreadable'?'':(evidence+' ').repeat(5)}),
       callGeminiWithFallback:async(key,body)=>{
         bodies.push(body);
@@ -205,19 +206,20 @@ test('FREE generator to writer view: check the second call, cost guard and failu
         return {ok:true,data:{candidates:[{content:{parts:[{text}]}}]}};
       }};
     await new (async()=>{}).constructor(...Object.keys(deps),block)(...Object.values(deps));
+    const calls=(brief.generation_usage.list?.calls||[]).map(c=>c.label);
+    assert.ok(!guard.some(l=>/^list_/.test(l)),'list calls are not counted or refused by the brief guard: '+guard);
     const ai=require('../src/prewrite-writer-view.cjs').build(brief,{language:'nl'}).ai;
     assert.ok(bodies.every(b=>b.generationConfig.maxOutputTokens>0),scenario);
-    if(['approved','retry','transient'].includes(scenario)){
+    if(['approved','retry','transient','guard'].includes(scenario)){
       assert.ok(ai.ready && ai.ready.markdown.includes('Bron: [example.org]'),scenario+': '+JSON.stringify(brief.list_section.checked));
       assert.equal(ai.recipe,null,scenario);
-      if(scenario==='approved') assert.deepEqual(calls,['list_section','list_review']);
+      if(scenario==='approved'||scenario==='guard') assert.deepEqual(calls,['list_section','list_review'],'the brief guard refusing does not stop the list');
       if(scenario==='retry') assert.deepEqual(calls,['list_section','list_retry','list_review']);
       if(scenario==='transient') assert.ok(calls.includes('list_retry'),'the unreviewed item went back: '+calls);
     }else{
       assert.ok(!ai.ready && ai.recipe && logs.length,scenario);
       if(scenario==='rejected') assert.match(ai.style.join(' '),/bronpassages bevestigen/);
       if(scenario==='unreadable') assert.match(ai.style.join(' '),/Geen bruikbare brontekst/);
-      if(scenario==='budget'){ assert.ok(!calls.includes('list_review'),'the guard refused every review: '+calls); assert.equal(brief.list_section.checked.gaps[1],'review_unavailable'); }
       if(scenario==='offline') assert.equal(brief.list_section.checked.gaps[1],'review_unavailable');
       if(scenario==='invalid') assert.equal(calls.filter(c=>c==='list_retry').length,2,'two repair rounds, then it stops');
     }

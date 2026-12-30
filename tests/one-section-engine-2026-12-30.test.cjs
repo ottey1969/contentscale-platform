@@ -59,14 +59,14 @@ test('a judge that cannot answer approves nothing: the item is not reviewed and 
   assert.deepEqual(it.reasons, ['not_reviewed']);
 });
 
-test('Pre-Write writes its list section with the same engine as the Lab, within its cost guard', () => {
+test('Pre-Write writes its list section with the same engine as the Lab, with the Lab budget', () => {
   const SRC = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.js'), 'utf8');
   const at = SRC.indexOf("require('./section-engine.cjs')");
   assert.ok(at > 0, 'Pre-Write uses the section engine');
   const part = SRC.slice(at, at + 6000);
   assert.match(part, /_lsEngine\.write\(/);
   assert.match(part, /brief\.list_section=_lsEngine\.toBrief\(/, 'the brief gets what the code check approved');
-  assert.match(part, /_pwbSkipForBudget\(/, 'every model call keeps to the cost guard');
+  assert.match(part, /_lsBudget=\{max_calls:12,max_input_tokens:600000\}/, 'the list has its own bounded budget, as in the Lab (owner 2026-12-30)');
   assert.match(part, /brief\.expert_input/, 'the practice knowledge of the brief is the own facts');
   assert.match(part, /_lsEngine\.PAGE_CHARS/, 'pages read as long as in the Lab');
   const routes = fs.readFileSync(path.join(__dirname, '..', 'src', 'ai-writer-lab-routes.cjs'), 'utf8');

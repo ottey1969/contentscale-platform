@@ -64231,7 +64231,8 @@ ${sourceText}`;
         brief.list_official_fallback=_lsPoints.filter(p=>p&&arr0(p.links).some(l=>l&&l.official)).length;
         snapshotPoints=_lsPoints;
         const _lsUrls=_lsMod.pagesToRead(_lsPoints);
-        const skipList=_lsUrls.length && geminiKey && _pwbSkipForBudget('list_section');
+        // The list has its own budget, as in the Lab (owner 2026-12-30): the brief's guard does not skip it.
+        const skipList='';
         _lsStage=!_lsPoints.length?'no_points':!_lsUrls.length?'no_sources':!geminiKey?'unavailable':skipList?'budget':'read';
         // The editor still needs the captured pages when only the list pair was deferred.
         if(_lsStage==='read'||skipList==='editorial_reserve'){
@@ -64247,18 +64248,25 @@ ${sourceText}`;
             const _lsFacts=_lsLab.factsOf([_lsX.practice,_lsX.mistakes].filter(Boolean).join('\n'));
             const _lsPts=_lsLab.withOwn(_lsEngine.pointsFromBrief(_lsPoints,{isCompetitor:u=>_lsRivals.has(u)}),_lsFacts);
             const _lsLabels={write:'list_section',repair:'list_retry',judge:'list_review'};
+            // The Lab's room (owner 2026-12-30: "compleet hetzelfde"): the list has its own budget, outside the brief's calls,
+            // so up to three writes with their judges run and the editor keeps its reserve. A hard cap keeps the cost bounded.
+            const _lsBudget={max_calls:12,max_input_tokens:600000};
+            const _lsUsage={budget:'own',calls:[],input_tokens:0,output_tokens:0,billable_output_tokens:0,total_tokens:0};
+            if(brief.generation_usage&&typeof brief.generation_usage==='object')brief.generation_usage.list=_lsUsage;
             const call=async(prompt,o={})=>{
               const label=_lsLabels[o.label]||'list_review';
-              if(_pwbSkipForBudget(label)){if(label==='list_review')_lsStage='review_budget';throw new Error('budget');}
+              if(_lsUsage.calls.length>=_lsBudget.max_calls||_lsUsage.input_tokens>=_lsBudget.max_input_tokens)throw new Error('list budget');
               const start=Date.now(),max=o.maxTokens||8192;
               const r=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:o.json?0:0.2,maxOutputTokens:max,...(o.json?{responseMimeType:'application/json'}:{}),thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
               if(!r?.ok)throw new Error('gemini');
-              _pwbRecordUsage(label,r.modelUsed||GEMINI_MODEL,r.data,{prompt_chars:prompt.length,max_output_tokens:max,elapsed_ms:Date.now()-start});
+              const u=require('./prewrite-quality.cjs').geminiUsage(r.modelUsed||GEMINI_MODEL,r.data);
+              _lsUsage.calls.push({label,...u,prompt_chars:prompt.length,max_output_tokens:max,elapsed_ms:Date.now()-start});
+              for(const k of ['input_tokens','output_tokens','billable_output_tokens','total_tokens'])_lsUsage[k]+=Number(u[k])||0;
               return (r.data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
             };
             const _lsBusiness=_lsLab.businessOf('',_pwbOwnOrigin?'The website '+_pwbOwnOrigin:'The business that publishes the page');
             const out=await _lsEngine.write({question:keyword,language,points:_lsPts,checked:Number(brief.ai_answer_merge?.checked)||5,pages:_lsPages,facts:_lsFacts,
-              business:_lsBusiness,nameCompetitors:brief.competitor_mode==='name',voice:'general',call,promptPageChars:7000});
+              business:_lsBusiness,nameCompetitors:brief.competitor_mode==='name',voice:'general',call});
             _lsStage='review';
             snapshotLab={points:_lsPts,facts:_lsFacts,business:_lsBusiness,named:brief.competitor_mode==='name',checked:Number(brief.ai_answer_merge?.checked)||5};
             brief.list_section=_lsEngine.toBrief(out.result,_lsPts);
@@ -64274,7 +64282,7 @@ ${sourceText}`;
           brief.list_section={items:[],checked:{issue:['read','no_sources'].includes(_lsStage)?_lsStage:'unavailable',pages_requested:_lsUrls.length,missing:_lsPoints.map((_,i)=>i+1)}};
         }
       }catch(_lse){
-        console.warn('[prewrite-brief] list section failed at',_lsStage);
+        console.warn('[prewrite-brief] list section failed at',_lsStage,String(_lse&&_lse.message||'').slice(0,160));
         brief.list_section={items:[],checked:{missing:[],issue:'unavailable'}};
       }
       // Owner 2026-12-18: how many passages the model quoted and how many were found, so an empty evidence column can be
