@@ -63765,7 +63765,7 @@ ${sourceText}`;
     // address check below, which then keeps the page Google ranks.
     require('./prewrite-ranking-owner.cjs').applyRankingOwner(brief,{organic:serpUrls,ownOrigin:_pwbOwnOrigin,region,sameIntent:_pwbSameIntent,
       fixedTarget:publicBrief&&publicBrief.targetUrl&&publicBrief.growthContext?publicBrief.targetUrl:null,researchOnly:!!_pwbResearchOnly});
-    _prewriteExistingPage.applyExistingPageDecision(brief,_pwbSameIntent);
+    _prewriteExistingPage.applyExistingPageDecision(brief,_pwbSameIntent,clientSitemapUrls);
     const _finalTreatment=String(brief.content_decision.recommended_treatment||'').toUpperCase();
     brief.intent_plan=_pwbQuality.intentPlan(_chosenIntent,_observedFormats,_pwbOwnOffers,_finalTreatment);
     // Buying intent or shops in Google: the buying guide goes on the category page first (owner 2026-12-14, "Koopgids-advies",
@@ -63792,6 +63792,8 @@ ${sourceText}`;
       if(!Array.isArray(brief.surgical_changes)||!brief.surgical_changes.length)brief.surgical_changes=[{where:(_recSafe&&_recSafe.target)||brief.content_decision.closest_existing_url||'Existing target page',change:(_recSafe&&_recSafe.action)||'Apply only the focused evidence-backed optimization from Intelligence.',why:(_recSafe&&_recSafe.evidence)||brief.content_decision.reason,complete_when:'The focused change is published, live-verified and recorded in the next page scan.'}];
     }
 
+    // The reason of the decision in the brief's language (live brief #221: an English model reason in a Spanish brief).
+    _prewriteExistingPage.reasonInLanguage(brief,language);
     _pwbStage='finalize';_pwbReport();
     const _pwbManualAiStatus={
       google_aio:!!_manualAi.google_aio,chatgpt:!!_manualAi.chatgpt,perplexity:!!_manualAi.perplexity,claude:!!_manualAi.claude,copilot:!!_manualAi.copilot
@@ -64063,7 +64065,7 @@ ${sourceText}`;
       }
     }
     if(publicBrief && !publicBrief.growthContext)brief.coverage_version=2;
-    let editorialPages=[], editorialCitations=[], snapshotPoints=[], listFeedback=[];
+    let editorialPages=[], editorialCitations=[], snapshotPoints=[], listFeedback=[], snapshotLab=null;
     if(sectionGuide){
       const _sbOutline=Array.isArray(brief.definitive_outline)&&brief.definitive_outline.length?brief.definitive_outline:(brief.page_blueprint||[]);
       // Owner 2026-12-18: the evidence comes from one small call of its own (src/prewrite-evidence-call.cjs); as extra keys of
@@ -64174,59 +64176,38 @@ ${sourceText}`;
         _lsStage=!_lsPoints.length?'no_points':!_lsUrls.length?'no_sources':!geminiKey?'unavailable':skipList?'budget':'read';
         // The editor still needs the captured pages when only the list pair was deferred.
         if(_lsStage==='read'||skipList==='editorial_reserve'){
-          const _lsPages=(await Promise.all(_lsUrls.map(async u=>{try{const sc=await readResearchPage(u,8000);return {url:u,text:String(sc&&sc.text||'')}}catch(_e){return {url:u,text:''}}}))).filter(p=>p.text.trim().length>=200);
+          // One engine with the AI Writer Lab (owner 2026-12-30): pages read as long as there, same prompt, check, judge, repairs.
+          const _lsEngine=require('./section-engine.cjs');
+          const _lsPages=(await Promise.all(_lsUrls.map(async u=>{try{const sc=await readResearchPage(u,_lsEngine.PAGE_CHARS);return {url:u,text:String(sc&&sc.text||'')}}catch(_e){return {url:u,text:''}}}))).filter(p=>p.text.trim().length>=200);
           await _lsMod.fillReadablePages({points:_lsPoints,pages:_lsPages,requested:_lsUrls,read:readResearchPage});
-          editorialPages=_lsPages;const _lsR=_lsMod.competitorPages(_lsPages,brief,typeof top10!=='undefined'?top10:[]);
+          editorialPages=_lsPages.map(p=>({url:p.url,text:p.text.slice(0,8000)}));
           if(_lsPages.length && !skipList){
             _lsStage='generation';
-            const generate=async (label,retryIds,locked,feedback)=>{
-              const prompt=_langPrefix(language)+_lsMod.prompt({keyword,language,points:_lsPoints,pages:_lsPages,retryIds,locked,feedback,competitorUrls:_lsR});
-              const start=Date.now();
-              const _lsRes=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.2,maxOutputTokens:8192,responseMimeType:'application/json',responseSchema:_lsMod.draftSchema,thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
-              if(!_lsRes?.ok)return null;
-              _pwbRecordUsage(label,_lsRes.modelUsed||GEMINI_MODEL,_lsRes.data,{prompt_chars:prompt.length,max_output_tokens:8192,elapsed_ms:Date.now()-start});
-              return extractJsonFromText((_lsRes.data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('')) ?? {};
+            const _lsRivals=new Set(_lsMod.competitorPages(_lsPoints.flatMap(p=>arr0(p&&p.links)).map(l=>({url:typeof l==='string'?l:l&&l.url})),brief,typeof top10!=='undefined'?top10:[]));
+            const _lsX=brief.expert_input||{};
+            const _lsFacts=_lsLab.factsOf([_lsX.practice,_lsX.mistakes].filter(Boolean).join('\n'));
+            const _lsPts=_lsLab.withOwn(_lsEngine.pointsFromBrief(_lsPoints,{isCompetitor:u=>_lsRivals.has(u)}),_lsFacts);
+            const _lsLabels={write:'list_section',repair:'list_retry',judge:'list_review'};
+            const call=async(prompt,o={})=>{
+              const label=_lsLabels[o.label]||'list_review';
+              if(_pwbSkipForBudget(label)){if(label==='list_review')_lsStage='review_budget';throw new Error('budget');}
+              const start=Date.now(),max=o.maxTokens||8192;
+              const r=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:o.json?0:0.2,maxOutputTokens:max,...(o.json?{responseMimeType:'application/json'}:{}),thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
+              if(!r?.ok)throw new Error('gemini');
+              _pwbRecordUsage(label,r.modelUsed||GEMINI_MODEL,r.data,{prompt_chars:prompt.length,max_output_tokens:max,elapsed_ms:Date.now()-start});
+              return (r.data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
             };
-            const _lsObj=await generate('list_section');
-            if(_lsObj!=null){
-              _lsStage='review';
-              const options={publication:true,semanticHeadings:true,pages:_lsPages,points:_lsPoints,keyword,competitorUrls:_lsR};
-              let reviewFailure;
-              const reviewed=await _lsMod.review(_lsObj,options,judge);
-              await _lsMod.retryMissing(reviewed,options,judge,async(ids,locked,feedback)=>{
-                if(_pwbSkipForBudget('list_retry'))return null;
-                await _lsMod.extendPages({...options,requested:_lsUrls,read:readResearchPage},ids);
-                return generate('list_retry',ids,locked,feedback);
-              });
-              brief.list_section=_lsMod.verify(reviewed,options);
-              listFeedback=reviewed.feedback||[];
-              editorialCitations=reviewed.items.flatMap(item=>item.sentences);
-              async function judge(prompt){
-                // Retry only an unavailable verdict. Never override a negative decision.
-                const first=await judgeOnce(prompt).catch(()=>null);
-                if(first!=null || _lsStage==='review_budget')return first;
-                return judgeOnce(prompt).catch(()=>null);
-              }
-              async function judgeOnce(prompt){
-                if(_pwbSkipForBudget('list_review')){_lsStage='review_budget';reviewFailure='review_deferred';return null;}
-                reviewFailure='review_service';
-                const start=Date.now();
-                const response=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0,maxOutputTokens:1024,responseMimeType:'application/json',responseSchema:_lsMod.reviewSchema,thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',1,false);
-                if(!response?.ok)return null;
-                _pwbRecordUsage('list_review',response.modelUsed||GEMINI_MODEL,response.data,{prompt_chars:prompt.length,max_output_tokens:1024,elapsed_ms:Date.now()-start});
-                reviewFailure='invalid_output';
-                return extractJsonFromText((response.data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('')) ?? null;
-              }
-              if(reviewFailure && reviewed.reason==='review_unavailable'){
-                for(const [id,gap] of Object.entries(reviewed.gaps)){
-                  if(gap==='review_unavailable')brief.list_section.checked.gaps[id]=reviewFailure;
-                }
-              }
-              brief.list_section.checked.pages_requested=_lsUrls.length;
-              if(reviewed.failures.length) console.warn('[prewrite-brief] list validation',JSON.stringify(reviewed.failures));
-              if(brief.list_section.checked.missing.length)
-                console.warn('[prewrite-brief] list gaps',_lsStage,reviewed.gaps);
-            }
+            const _lsBusiness=_lsLab.businessOf('',_pwbOwnOrigin?'The website '+_pwbOwnOrigin:'The business that publishes the page');
+            const out=await _lsEngine.write({question:keyword,language,points:_lsPts,checked:Number(brief.ai_answer_merge?.checked)||5,pages:_lsPages,facts:_lsFacts,
+              business:_lsBusiness,nameCompetitors:brief.competitor_mode==='name',voice:'general',call});
+            _lsStage='review';
+            snapshotLab={points:_lsPts,facts:_lsFacts,business:_lsBusiness,named:brief.competitor_mode==='name',checked:Number(brief.ai_answer_merge?.checked)||5};
+            brief.list_section=_lsEngine.toBrief(out.result,_lsPts);
+            brief.list_section.checked.pages_requested=_lsUrls.length;
+            const _lsOpen=arr0(out.result&&out.result.items).filter(i=>!i.kept&&!i.covered_by);
+            listFeedback=_lsOpen.map(i=>({point_id:i.id,sentence:0,rule:arr0(i.reasons)[0]||'validation',claim:i.heading||''}));
+            editorialCitations=arr0(out.result&&out.result.chosen).flatMap(c=>arr0(c.sentences)).filter(x=>x&&x.source_url!==_lsLab.OWN_URL);
+            if(brief.list_section.checked.missing.length)console.warn('[prewrite-brief] list gaps',_lsStage,brief.list_section.checked.gaps);
           }
         }
         if(!brief.list_section&&_lsPoints.length){
@@ -64397,7 +64378,7 @@ ${sourceText}`;
         brief.generation_usage.snapshot={
           version:1,captured_at:new Date().toISOString(),urls,workingTitle:workingTitle||"",
           competitors:top10.map(({url,rank,title,snippet},i)=>({url,rank,title,snippet,text:compScrapes[i]?.text||''})),
-          points:snapshotPoints,listFeedback,pages:editorialPages,citations:editorialCitations,
+          points:snapshotPoints,listFeedback,pages:editorialPages,citations:editorialCitations,lab:snapshotLab,
           own:_pwbOwnPages.map(({url,text})=>({url,text})),
           reads:_pwbFallbackReader.stats.pages
         };
@@ -64519,16 +64500,19 @@ async function _freeBriefGenerate(context) {
       const limit=({list_retry:8192,list_review:1024,quality_editor:3072,quality_editor_check:4096,quality_editor_recheck:1536})[label];
       const maxOutputTokens=Math.min(limit,maxOutput-usage.billable_output_tokens);
       if(!key || !(maxOutputTokens>0) || usage.calls.length>=5 || usage.input_tokens>=maxInput)return null;
-      const input=_langPrefix(language)+prompt;
+      // 'text': the section engine writes plain text (the Lab format) and parses it itself.
+      const text=responseSchema==='text';
+      const input=(text?'':_langPrefix(language))+prompt;
       const response=await callGeminiWithFallback(key,{contents:[{parts:[{text:input}]}],
-        generationConfig:{temperature:0,maxOutputTokens,responseMimeType:'application/json',responseSchema,thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',1,false);
+        generationConfig:{temperature:0,maxOutputTokens,...(text?{}:{responseMimeType:'application/json',...(responseSchema?{responseSchema}:{})}),thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',1,false);
       if(!response?.ok)return null;
       const tokens=require('./prewrite-quality.cjs').geminiUsage(response.modelUsed||GEMINI_MODEL,response.data);
       usage.calls.push({label,...tokens});
       for(const k of ['input_tokens','billable_output_tokens','total_tokens','output_tokens','thinking_tokens'])usage[k]+=tokens[k];
       const choice=response.data?.candidates?.[0];
       if(choice?.finishReason && choice.finishReason!=='STOP')return null;
-      return extractJsonFromText((choice?.content?.parts||[]).map(p=>p.text||'').join(''));
+      const raw=(choice?.content?.parts||[]).map(p=>p.text||'').join('');
+      return text?raw:extractJsonFromText(raw);
     };
     const previous=context.replay;
     const brief=await require('./prewrite-replay.cjs').rewrite(previous.brief_json,{ask,language,keyword,readiness:_pwbReadiness});

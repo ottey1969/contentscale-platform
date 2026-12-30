@@ -1,5 +1,4 @@
 'use strict';
-const list=require('./prewrite-list-section.cjs');
 const editor=require('./prewrite-editorial.cjs');
 
 // Apply after editorial review so a partial draft remains editable and retryable.
@@ -34,43 +33,38 @@ async function rewrite(previous,{ask,language,keyword,readiness,usage={}}){
  const trace=[];
  b.generation_usage={...usage,snapshot:s,editorial_issues:trace};
  if(missing.length && s.pages.length){
-   const options={publication:true,semanticHeadings:true,pages:s.pages,points:s.points,keyword,feedback:s.listFeedback||[]};
-   const draft=await ask('list_retry',list.prompt({...options,keyword,language,retryIds:missing}),list.draftSchema);
-   if(!draft){
-     old.checked.gaps=Object.fromEntries(missing.map(id=>[id,'review_unavailable']));
-     old.checked.reason='review_unavailable';
-     delete old.checked.failures;
-   }else{
-     const judge=p=>ask('list_review',p,list.reviewSchema);
-     const review=await list.review(draft,options,judge,missing);
-     // Reserve the remaining calls for editorial review when it is pending.
-     if(review.feedback?.length && b.editorial_status!=='review_needed'){
-       for(const id of Object.keys(review.gaps))if(!missing.includes(Number(id)))delete review.gaps[id];
-       await list.retryMissing(review,options,judge,(retryIds,locked,feedback)=>
-         ask('list_retry',list.prompt({...options,language,retryIds,locked,feedback}),list.draftSchema));
+   // The same engine as a new brief and the AI Writer Lab (owner 2026-12-30), for Pre-Write and Free Growth alike:
+   // only the open points, written, checked, judged and repaired; approved items stay as they are.
+   const E=require('./section-engine.cjs');
+   const lab=s.lab||{};
+   const points=(Array.isArray(lab.points)&&lab.points.length?lab.points:E.pointsFromBrief(s.points)).filter(p=>missing.includes(p.id));
+   const call=async(prompt,o={})=>{
+     const r=await ask(o.json?'list_review':'list_retry',prompt,o.json?undefined:'text');
+     if(r==null)throw new Error('unavailable');
+     return typeof r==='string'?r:JSON.stringify(r);
+   };
+   const out=points.length?await E.write({question:keyword,language,points,checked:lab.checked||5,pages:s.pages,facts:lab.facts||[],business:lab.business||'The business that publishes the page',
+     nameCompetitors:lab.named!==false,voice:'general',call,rounds:b.editorial_status==='review_needed'?1:2}):{result:null};
+   const added=E.toBrief(out.result,points);
+   const open=(out.result?.items||[]).filter(i=>!i.kept&&!i.covered_by);
+   s.listFeedback=open.map(i=>({point_id:i.id,sentence:0,rule:(i.reasons||[])[0]||'validation',claim:i.heading||''}));
+   old.checked.gaps=Object.fromEntries(missing.map(id=>[id,out.result?(added.checked.gaps||{})[id]||'validation':'review_unavailable']));
+   old.checked.reason=out.result?'validation':'review_unavailable';
+   if(added.checked.failures?.length)old.checked.failures=added.checked.failures;else delete old.checked.failures;
+   if(added.items.length){
+     old.items.push(...added.items);
+     old.items.sort((a,b)=>a.point_id-b.point_id);
+     old.formatVersion=2;
+     old.h2 ||= added.h2;
+     old.checked.kept=(old.checked.kept||0)+(added.checked.kept||0);
+     old.checked.missing=missing.filter(id=>!added.items.some(row=>row.point_id===id));
+     for(const row of added.items)if(old.checked.gaps)delete old.checked.gaps[row.point_id];
+     if(!old.checked.missing.length){
+       delete old.checked.issue;
+       delete old.checked.reason;
+       delete old.checked.failures;
      }
-     review.items=review.items.filter(row=>missing.includes(row.point_id));
-     const added=list.verify(review,options);
-     s.listFeedback=list.mergeFeedback(added.checked.missing,review.feedback,options.feedback);
-     old.checked.gaps=Object.fromEntries(missing.map(id=>[id,
-       review.gaps[id] || 'validation']));
-     old.checked.reason=review.reason;
-     old.checked.failures=review.failures.filter(f=>missing.includes(f.point) && !added.items.some(x=>x.point_id===f.point));
-     if(added.items.length){
-       old.items.push(...added.items);
-       old.items.sort((a,b)=>a.point_id-b.point_id);
-       old.formatVersion=2;
-       old.h2 ||= added.h2;
-       old.checked.kept=(old.checked.kept||0)+added.checked.kept;
-       old.checked.missing=missing.filter(id=>!added.items.some(row=>row.point_id===id));
-       for(const row of added.items)if(old.checked.gaps)delete old.checked.gaps[row.point_id];
-       if(!old.checked.missing.length){
-         delete old.checked.issue;
-         delete old.checked.reason;
-         delete old.checked.failures;
-       }
-       s.citations.push(...review.items.filter(row=>added.items.some(x=>x.point_id===row.point_id)).flatMap(row=>row.sentences));
-     }
+     s.citations.push(...(out.result?.chosen||[]).flatMap(c=>c.sentences||[]).filter(x=>x&&x.source_url!=='https://own.facts/'));
    }
  }
  if(b.editorial_status==='review_needed'){

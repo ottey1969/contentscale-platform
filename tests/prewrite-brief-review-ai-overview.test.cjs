@@ -155,7 +155,11 @@ test('10. Google on a country domain is the official vendor, never a competitor 
 
 test('11. the list section has room for every item: enough output tokens for 8 items with passages', () => {
   const src = require('node:fs').readFileSync(require.resolve('../src/index.js'), 'utf8');
-  const call = src.slice(src.indexOf('_lsRes=await callGeminiWithFallback'), src.indexOf('_lsRes=await callGeminiWithFallback') + 400);
-  const n = Number((/maxOutputTokens:(\d+)/.exec(call) || [])[1]);
+  // 2026-12-30: the engine shared with the AI Writer Lab asks 8192 tokens for every write; Pre-Write passes them on.
+  const at = src.indexOf("require('./section-engine.cjs')"), part = src.slice(at, at + 6000);
+  assert.match(part, /max=o\.maxTokens\|\|8192/);
+  assert.match(part, /maxOutputTokens:max/);
+  const engine = require('node:fs').readFileSync(require.resolve('../src/section-engine.cjs'), 'utf8');
+  const n = Number((/call\(prompt, \{ maxTokens: (\d+)/.exec(engine) || [])[1]);
   assert.ok(n >= 8000, 'maxOutputTokens ' + n);
 });

@@ -125,40 +125,9 @@ function registerAiWriterLab(app, deps = {}) {
   // external, repairs) comes along; per point the first approved item counts, and only the open points are written.
   const poolIn = list => arr(list).slice(-40).map(x => ({ by: str(x && x.by, 40) || 'Eerder', text: str(x && x.text, MAX_PASTE) })).filter(x => x.text.trim());
   const parse = x => Object.assign(lab.parseWritten(x.text), { by: x.by });
-  // The check with a judge: is every approved item about its point? (owner 2026-12-25). Judgments are remembered.
-  const DEDUPED = new Map(), JUDGED = new Map(), jkey = (points, i) => { const p = points.find(x => x.id === i.id) || {}; return p.point + '|' + i.heading + '|' + arr(i.texts).join(' '); };
-  async function judgedCheck(drafts, ctx) {
-    let r = lab.check(drafts, ctx), judged = {};
-    if (!deps.gemini) return r;
-    for (let round = 0; round < 3; round++) {
-      const kept = r.items.filter(i => i.kept), open = kept.filter(i => !JUDGED.has(jkey(ctx.points, i)));
-      if (open.length) {
-        const prompt = lab.judgePrompt({ points: ctx.points, result: Object.assign({}, r, { items: open }), language: ctx.language, business: ctx.business, nameCompetitors: ctx.nameCompetitors !== false });
-        let j = { off: [], drop: {}, same: {} };
-        try { j = lab.judgeAll(await deps.gemini(prompt, { json: true, maxTokens: 1200 }), ctx.points.map(p => p.id)); } catch (e) { /* keep */ }
-        for (const i of open) JUDGED.set(jkey(ctx.points, i), { off: j.off.includes(i.id), drop: j.drop[i.id] || [], same: j.same[i.id] || 0 });
-      }
-      const off = [], drop = {}, same = {};
-      for (const i of kept) { const v = JUDGED.get(jkey(ctx.points, i)) || {}; if (v.off) off.push(i.id); else { if (arr(v.drop).length) drop[i.id] = v.drop; if (v.same && kept.some(k => k.id === v.same)) same[i.id] = v.same; } }
-      if (!off.length && !Object.keys(drop).length && !Object.keys(same).length) break;
-      judged = lab.judgedKeys(r, off, judged, drop, same);
-      r = lab.check(drafts, Object.assign({}, ctx, { judged }));
-    }
-    // Then every approved item side by side, once per set of approved items (remembered): the best of each group stays.
-    for (let round = 0; round < 2; round++) {
-      const kept = r.items.filter(i => i.kept), sig = kept.map(i => i.id + '|' + i.heading).sort().join('\n');
-      if (kept.length < 2) break;
-      if (!DEDUPED.has(sig)) { let g = []; try { g = lab.dedupeOf(await deps.gemini(lab.dedupePrompt({ result: r, language: ctx.language }), { json: true, maxTokens: 400 }), kept.map(i => i.id)); } catch (e) { g = []; } DEDUPED.set(sig, g); }
-      const groups = DEDUPED.get(sig), same = {};
-      const score = i => lab.quality({ heading: i.heading, sentences: arr(i.texts).map(t => ({ text: t })) }, ctx.language);
-      for (const g of groups) { const items = g.map(id => kept.find(i => i.id === id)).filter(Boolean); if (items.length < 2) continue;
-        const best = items.reduce((a, b) => score(b) > score(a) ? b : a); for (const i of items) if (i !== best) same[i.id] = best.id; }
-      if (!Object.keys(same).length) break;
-      judged = lab.judgedKeys(r, [], judged, {}, same);
-      r = lab.check(drafts, Object.assign({}, ctx, { judged }));
-    }
-    return r;
-  }
+  // The check with a judge, and the write and repair rounds: one engine with Pre-Write (owner 2026-12-30).
+  const engine = require('./section-engine.cjs');
+  const judgedCheck = (drafts, ctx) => engine.judgedCheck(drafts, ctx, deps.gemini);
   // The pool keeps only the answers that supplied an approved item, and the newest one (owner 2026-12-25: 18 answers,
   // only the last 12 were checked, so approved points fell out).
   const keepPool = (all, r) => all.filter((x, i) => arr(r.used).includes(i) || i === all.length - 1).map(x => ({ by: x.by, text: x.text }));
@@ -170,24 +139,13 @@ function registerAiWriterLab(app, deps = {}) {
     if (!question || !points.length) return res.status(400).json({ success: false, error: 'Analyse the answers first.' });
     if (writer === 'perplexity' && !deps.perplexity) return res.status(400).json({ success: false, error: 'No Perplexity API key.' });
     try {
-      const pool = poolIn(req.body && req.body.pool), drafts = pool.map(parse), added = [];
-      let pages = withOwnPage(await readAll([...new Set([...(writer === 'gemini' ? lab.pagesFor(points) : []), ...drafts.flatMap(d => lab.namedPages(d))])]), facts);
-      if (writer === 'gemini' && !pages.length) return res.json({ success: false, error: 'None of the cited pages could be read.' });
-      const label = writer === 'gemini' ? 'Gemini' : 'Perplexity', ctx = () => ({ pages, points, question, language, checked, business, nameCompetitors: nameOf(req.body) });
-      let result = drafts.length ? await judgedCheck(drafts, ctx()) : null, rounds = 0;
-      // The first round writes every point (or only the open ones when there is a pool); then up to two repair rounds.
-      for (let round = 0; round < 3; round++) {
-        const voice = voiceOf(req.body);
-        const prompt = !result ? lab.writePrompt({ question, language, points, checked, pages: writer === 'gemini' ? pages : null, voice, facts, business, nameCompetitors: nameOf(req.body) })
-          : lab.repairPrompt({ question, language, points, checked, result, pages: writer === 'gemini' ? pages : null, voice, facts, business, nameCompetitors: nameOf(req.body) });
-        if (!prompt) break;
-        const raw = writer === 'gemini' ? await deps.gemini(prompt, { maxTokens: 8192 }) : await deps.perplexity(prompt);
-        const by = label + (round ? ' herstel ' + round : '');
-        added.push({ by, text: str(raw, MAX_PASTE) }); drafts.push(parse({ by, text: raw }));
-        if (round) rounds++;
-        if (writer === 'perplexity') { const more = lab.namedPages(drafts[drafts.length - 1]).filter(u => !pages.some(p => p.url === u)); pages = pages.concat(await readAll(more)); }
-        result = await judgedCheck(drafts, ctx());
-      }
+      const pool = poolIn(req.body && req.body.pool), drafts = pool.map(parse);
+      const pages0 = await readAll([...new Set([...(writer === 'gemini' ? lab.pagesFor(points) : []), ...drafts.flatMap(d => lab.namedPages(d))])]);
+      if (writer === 'gemini' && !withOwnPage(pages0, facts).length) return res.json({ success: false, error: 'None of the cited pages could be read.' });
+      const out = await engine.write({ question, language, points, checked, pages: pages0, facts, business, nameCompetitors: nameOf(req.body), voice: voiceOf(req.body),
+        call: writer === 'gemini' ? deps.gemini : prompt => deps.perplexity(prompt), judge: deps.gemini, pool, by: writer === 'gemini' ? 'Gemini' : 'Perplexity', readPages: writer === 'gemini',
+        morePages: writer === 'perplexity' ? (d, have) => readAll(lab.namedPages(d).filter(u => !have.some(p => p.url === u))) : null });
+      const result = out.result, added = out.added, rounds = out.rounds, pages = out.pages;
       res.json({ success: true, writer, rounds, added, keep_pool: result ? keepPool(pool.concat(added), result) : pool, raw: str(added.map(x => '--- ' + x.by + ' ---\n' + x.text).join('\n\n'), 30000), pages_read: pages.map(p => p.url),
         ...result, repair_prompt: lab.repairPrompt({ question, language, points, checked, result, voice: voiceOf(req.body), facts, business, nameCompetitors: nameOf(req.body) }) });
     } catch (e) { fail(res, e); }

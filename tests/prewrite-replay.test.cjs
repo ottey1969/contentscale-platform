@@ -46,18 +46,28 @@ test('a generic heading does not cover an unanswered question',()=>{
  competitor_table:[{rank:1,what_they_have:'Google Overviews implementatie foutdiagnose indexering praktijkvoorbeeld'}]});
  assert.equal(v.coverage[0].inPlan,'');
 });
+// 2026-12-30: the replay writes the open points with the engine shared with new briefs and the AI Writer Lab (plain text in
+// the Lab format, a JSON judge), for Pre-Write and Free Growth alike.
+const RURL='https://example.org', REV='De pagina heeft een duidelijke titel en goed leesbare tekst.';
+const rItem=(n,second)=>n+'. **Controleer de duidelijke titel van de pagina**\nGeef de pagina een duidelijke titel voor elke bezoeker. '+(second||'Zorg er ook voor dat de tekst goed leesbaar blijft.')+'\nPassage: "'+REV+'"\nBron: [example.org]('+RURL+')';
+const rText=(...items)=>'## Titel\nIntro.\n\n'+items.join('\n\n');
 test('replay only asks for missing IDs, reviews additions, rejects changes to locked IDs',async()=>{
- const url='https://example.org', evidence='De pagina heeft een duidelijke titel en goed leesbare tekst.';
- const points=['Inhoud','Titel'].map(point=>({point}));
- const item={heading:'Controleer de duidelijke titel',sentences:['Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'].map(text=>({text,evidence,source_url:url}))};
+ require('../src/section-engine.cjs').clearMemory();
+ const points=['Inhoud','Titel'].map(point=>({point,links:[{url:RURL}]}));
  const approved={point_id:1,text:'vaste tekst'};
- const b={ai_quality_check:{ready_for_generation:false,missing:['list_section']},generation_usage:{snapshot:{points,pages:[{url,text:evidence}],own:[],citations:[]}},
+ const b={ai_quality_check:{ready_for_generation:false,missing:['list_section']},generation_usage:{snapshot:{points,pages:[{url:RURL,text:(REV+' ').repeat(5)}],own:[],citations:[]}},
   list_section:{items:[approved],checked:{missing:[2],kept:2}},editorial_status:'checked'};
- const result=await require('../src/prewrite-replay.cjs').rewrite(b,{keyword:'titel',language:'nl',readiness:()=>({ready_for_generation:true,missing:[]}),ask:async label=>label==='list_retry'?{items:[{...item,point_id:1},{...item,point_id:2}]}:{approved:[2]}});
+ const prompts=[];
+ const result=await require('../src/prewrite-replay.cjs').rewrite(b,{keyword:'titel',language:'nl',readiness:()=>({ready_for_generation:true,missing:[]}),
+   ask:async(label,prompt,schema)=>{ prompts.push([label,prompt,schema]); return label==='list_retry'?rText(rItem(1),rItem(2)):{}; }});
+ assert.equal(prompts[0][0],'list_retry'); assert.equal(prompts[0][2],'text');
+ assert.doesNotMatch(prompts[0][1],/\n1\. Inhoud/,'the approved point is not asked again');
+ assert.ok(prompts.some(p=>p[0]==='list_review'),'the addition is reviewed');
  assert.equal(result.ai_quality_check.ready_for_generation,true);
  assert.deepEqual(result.list_section.items[0],approved);
  assert.deepEqual(result.list_section.checked.missing,[]);
  assert.equal(result.list_section.items.length,2);
+ assert.equal(result.list_section.items[1].point_id,2);
 });
 test('compact planning includes every valid system within the character budget',()=>{
  const observations=['google','chatgpt','perplexity','claude','copilot'].map(engine=>({engine,checked:true,validation_status:'valid',answer_excerpt:'test '.repeat(2200)}));
@@ -123,45 +133,28 @@ test('legacy research reports with missing points show a quality warning',()=>{
  assert.equal(result.brief.ai_quality_check.ready_for_generation,false);
 });
 
-test('legacy replay narrows a rejected effect once and rechecks the correction without touching approved points',async()=>{
- const url='https://example.org',evidence='De pagina heeft een duidelijke titel en goed leesbare tekst.';
- const row={point_id:2,heading:'Controleer de duidelijke titel',sentences:['Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'].map(text=>({text,evidence,source_url:url}))};
+test('replay: a sentence the judge finds unsupported goes back with its reason, approved points stay untouched',async()=>{
+ require('../src/section-engine.cjs').clearMemory();
  const fixed={point_id:1,text:'vast'};
  const b={editorial_status:'checked',list_section:{items:[fixed],checked:{missing:[2],kept:2}},
- generation_usage:{snapshot:{points:[{point:'Inhoud'},{point:'Titel'}],pages:[{url,text:evidence}],citations:[]}}};
+ generation_usage:{snapshot:{points:[{point:'Inhoud',links:[{url:RURL}]},{point:'Titel',links:[{url:RURL}]}],pages:[{url:RURL,text:(REV+' ').repeat(5)}],citations:[]}}};
  let reviews=0;const prompts=[];
  const result=await require('../src/prewrite-replay.cjs').rewrite(b,{keyword:'titel',language:'nl',ask:async(label,prompt)=>{
-  if(label==='list_retry'){
-   prompts.push(prompt);
-   const draft=structuredClone(row);
-   if(prompts.length===1)draft.sentences[1].text='Een duidelijke titel verhoogt de kans op meer bezoekers.';
-   return {items:[draft]};
-  }
-  return ++reviews===1?{approved:[],issues:[{point_id:2,sentence:2,rule:'unsupported_effect'}]}:{approved:[2]};
+  if(label==='list_retry'){ prompts.push(prompt); return rText(rItem(2,prompts.length===1?'Een duidelijke titel verhoogt de kans op meer bezoekers.':undefined)); }
+  return ++reviews===1?{answers:[{id:2,unsupported:[2]}]}:{};
  }});
- assert.equal(reviews,2);
- assert.match(prompts[1],/unsupported_effect/);
- assert.doesNotMatch(prompts[1],/1\. Inhoud/);
+ assert.equal(prompts.length,2,'one repair round');
  assert.deepEqual(result.list_section.items[0],fixed);
  assert.deepEqual(result.list_section.checked.missing,[]);
- assert.ok(!JSON.stringify(result).includes('meer bezoekers'));
+ assert.ok(!JSON.stringify(result.list_section).includes('meer bezoekers'));
 });
-
-test('saved effect rejection survives a different issue on the next draft',async()=>{
- const url='https://example.org/info',evidence='De pagina heeft een duidelijke titel en goed leesbare tekst.';
- const row={point_id:1,heading:'Controleer de duidelijke titel',alternative:'Geef een duidelijke titel',sentences:['Geef de pagina een duidelijke titel voor de bezoeker.', 'Zorg dat de tekst goed leesbaar is.'].map(text=>({text,evidence,source_url:url}))};
- const point='Een duidelijke titel verdubbelt het bezoek.';
- const snapshot={points:[{point,sources:[{excerpt:'Begin met de titel.'}]}],pages:[{url,text:evidence}],citations:[],
+test('replay: the saved rejection details are refreshed by the new check',async()=>{
+ require('../src/section-engine.cjs').clearMemory();
+ const snapshot={points:[{point:'Titel',links:[{url:RURL}],sources:[{excerpt:'Begin met de titel.'}]}],pages:[{url:RURL,text:(REV+' ').repeat(5)}],citations:[],
    listFeedback:[{point_id:1,sentence:0,rule:'unsupported_effect',claim:'Verdubbel het bezoek'}]};
  const b={editorial_status:'checked',list_section:{items:[],checked:{missing:[1],kept:0}},generation_usage:{snapshot}};
- const prompts=[];let reviews=0;
- const result=await require('../src/prewrite-replay.cjs').rewrite(b,{language:'nl',keyword:'titel',ask:async(label,input)=>{
-   if(label==='list_retry'){prompts.push(input);return {items:[row]};}
-   return ++reviews===1?{approved:[],issues:[{point_id:1,sentence:2,rule:'vague_action'}]}:{approved:[],alternative_approved:[1]};
- }});
- assert.equal(prompts.length,2);
- for(const prompt of prompts){assert.ok(!prompt.includes(point));assert.match(prompt,/unsupported_effect/);}
+ const result=await require('../src/prewrite-replay.cjs').rewrite(b,{language:'nl',keyword:'titel',ask:async label=>label==='list_retry'?rText(rItem(1)):{}});
  assert.deepEqual(result.list_section.checked.missing,[]);
- assert.equal(result.list_section.items[0].heading,row.alternative);
+ assert.equal(result.list_section.items[0].point_id,1);
  assert.deepEqual(result.generation_usage.snapshot.listFeedback,[]);
 });

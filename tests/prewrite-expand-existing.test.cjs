@@ -75,7 +75,7 @@ test('src/index.js: the check runs on the site URLs, the page is always shown to
   assert.match(SRC, /const _prewriteExistingPage = require\('\.\/prewrite-existing-page\.cjs'\);/);
   assert.match(SRC, /const _pwbSameIntent=_prewriteExistingPage\.findSameIntentPages\(keyword,clientSitemapUrls,\{region\}\);\n    const _sitemapSample = Array\.from\(new Set\(_pwbSameIntent\.map\(x=>x\.url\)\.concat\(clientSitemapUrls\)\)\)\.slice\(0,100\);/);
   assert.match(SRC, /SAME-INTENT PAGE ALREADY ON THIS SITE \(its address contains every word of the keyword\)/);
-  assert.match(SRC, /_prewriteExistingPage\.applyExistingPageDecision\(brief,_pwbSameIntent\);\n    const _finalTreatment=/);
+  assert.match(SRC, /_prewriteExistingPage\.applyExistingPageDecision\(brief,_pwbSameIntent,clientSitemapUrls\);\n    const _finalTreatment=/);
   assert.match(SRC, /id="pwbExpandInGrowth" onclick="pwbOpenGrowthFromBrief\(\)"/);
   assert.match(SRC, /window\.location\.href='\/track\/'\+encodeURIComponent\(TOKEN\)\+'\/growth\/from-brief\?'\+\(id\?'brief_id='/);
 });
