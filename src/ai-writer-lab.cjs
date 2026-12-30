@@ -125,6 +125,10 @@ const TOOLISH = /\b(tools?|software|apps?|platform\w*|plugins?|beste|best|top ?\
 // can write there, and a post is no fact. They are never a link, like a competitor.
 const FORUM = /(^|\.)(reddit\.com|redd\.it|quora\.com|facebook\.com|fb\.com|x\.com|twitter\.com|linkedin\.com|instagram\.com|tiktok\.com|pinterest\.com|youtube\.com|youtu\.be|threads\.net|discord\.com|tripadvisor\.[a-z.]+)$|(^|\.)(forum|forums|community|discuss|discussion)\./i;
 const isForum = u => FORUM.test(hostOf(u) || '');
+// Employer rankings and job ads answer "which company to work for", not "which company to hire" (live 2026-12-30: Glassdoor
+// and "Best Workplaces 2026" offered as sources for "¿Quién ayuda a que ChatGPT recomiende mi empresa en Perú?").
+const EMPLOYER = /(^|\.)(glassdoor\.[a-z.]+|indeed\.[a-z.]+|computrabajo\.[a-z.]+|bumeran\.[a-z.]+|greatplacetowork\.[a-z.]+)$|best-?workplaces|mejores-(?:lugares|empresas)-para-trabajar|top-companies|empleos?\b|bolsa-de-trabajo/i;
+const isEmployerRanking = u => { try { const x = new URL(u); return EMPLOYER.test(x.hostname.replace(/^www\./, '')) || EMPLOYER.test(x.pathname); } catch (e) { return false; } };
 // A document (PDF, Word, …) is never read (it costs a credit per page), so a sentence on it can never be checked: no
 // link (live 2026-12-27: four points on a WSU PDF all came back "page not read").
 const isDocument = u => { try { return /\.(pdf|docx?|pptx?|xlsx?|odt|ods|odp|rtf|epub)$/i.test(new URL(u).pathname); } catch (e) { return false; } };
@@ -141,7 +145,7 @@ function rivalShare(observations, competitors, { facts = [] } = {}) {
 }
 // The cited hosts that are not official: the ones the classification decides on.
 const citedHosts = observations => [...new Set(arr(observations).flatMap(o => arr(o.source_urls)).filter(u => !isOfficial(u) && !isForum(u) && !isDocument(u)).map(hostOf).filter(Boolean))].slice(0, 40);
-function pointsOf(proposed, observations, rankingHosts = [], { officialOnly = false, competitors = null } = {}) {
+function pointsOf(proposed, observations, rankingHosts = [], { officialOnly = false, competitors = null, nameCompetitors = false } = {}) {
   const m = merge.resolve(proposed, observations, []);
   const urlsOf = id => (observations.find(o => o.engine === id) || {}).source_urls || [];
   const ranking = new Set(arr(rankingHosts).map(h => String(h).replace(/^www\./, '').toLowerCase()));
@@ -151,7 +155,10 @@ function pointsOf(proposed, observations, rankingHosts = [], { officialOnly = fa
   // question is still a competitor (consultoresia.com for a Spanish GEO question).
   // A site that sells what this business sells is a competitor too (owner 2026-12-26): never a source.
   const rival = new Set(arr(competitors));
-  const allowed = u => { const h = hostOf(u); return h && !isDocument(u) && (isOfficial(u) || (!officialOnly && !isForum(u) && ![...ranking].some(r => h === r || h.endsWith('.' + r)) && ![...rival].some(r => h === r || h.endsWith('.' + r)))); };
+  // Owner decision 2026-12-30: competitors may be named and linked when it helps the reader; a claim that rests on their
+  // page is attributed to them. With nameCompetitors a competitor page is a source, marked "competitor".
+  const isRivalHost = u => { const h = hostOf(u); return !!h && ([...ranking].some(r => h === r || h.endsWith('.' + r)) || [...rival].some(r => h === r || h.endsWith('.' + r))); };
+  const allowed = u => { const h = hostOf(u); return h && !isDocument(u) && !isEmployerRanking(u) && (isOfficial(u) || (!officialOnly && !isForum(u) && (nameCompetitors || !isRivalHost(u)))); };
   // Points that say the same are one point (owner 2026-12-25: two points both about Search Console).
   const merged = [];
   for (const p of m.points) {
@@ -165,7 +172,7 @@ function pointsOf(proposed, observations, rankingHosts = [], { officialOnly = fa
     const count = new Map();
     for (const e of p.engines) for (const u of urlsOf(e)) if (allowed(u)) count.set(u, (count.get(u) || 0) + 1);
     const links = [...count].sort((a, b) => b[1] - a[1]).slice(0, LINKS_PER_POINT).map(([url]) => url);
-    return { id: i + 1, point: p.point, count: p.engines.length, kinds: Object.fromEntries(links.map(u => [u, isOfficial(u) ? 'official' : 'neutral'])), systems: p.engines.map(e => (SYSTEMS.find(s => s.merge === e) || {}).label || e),
+    return { id: i + 1, point: p.point, count: p.engines.length, kinds: Object.fromEntries(links.map(u => [u, isOfficial(u) ? 'official' : isRivalHost(u) ? 'competitor' : 'neutral'])), systems: p.engines.map(e => (SYSTEMS.find(s => s.merge === e) || {}).label || e),
       said: p.sources.map(s => ({ system: (SYSTEMS.find(x => x.merge === s.engine) || {}).label || s.engine, excerpt: clean(s.excerpt, 220) })), links };
   });
 }
@@ -187,12 +194,12 @@ const VOICE = {
 // name the step or factor (live 2026-12-27: "Convert queries into numerical vector embeddings" for "How do LLMs select…").
 const DO_Q = /(^|[^\p{L}])(i|my|we|our|ik|mijn|we|wij|onze|ons|yo|mi|mis|nuestr[oa]s?)([^\p{L}]|$)|^\s*¿?(how to|hoe kun je|hoe zorg je|hoe maak je|cómo (puedo|hacer|consigo|conseguir))\b/iu;
 const isDoQuestion = q => DO_Q.test(String(q || ''));
-function writePrompt({ question, language, points, checked, pages = null, repair = null, voice = 'i', facts = [], business = '' }) {
+function writePrompt({ question, language, points, checked, pages = null, repair = null, voice = 'i', facts = [], business = '', nameCompetitors = false }) {
   const doQ = isDoQuestion(question);
   const lang = langOf(language), L = LANGS[lang], src = SOURCE[lang];
   const list = arr(points).map(p => [p.id + '. ' + p.point + ' — given by ' + p.count + ' of ' + checked + ' AI systems (' + p.systems.join(', ') + ')',
     ...arr(p.said).map(s => '   ' + s.system + ' said: "' + s.excerpt + '"'),
-    '   Pages you may use: ' + (p.links.length ? p.links.join(' , ') : 'none (write NOT CONFIRMED for this point)'),
+    '   Pages you may use: ' + (p.links.length ? p.links.map(u => p.kinds && p.kinds[u] === 'competitor' ? u + ' (competitor page)' : u).join(' , ') : 'none (write NOT CONFIRMED for this point)'),
     ...(repair && repair[p.id] ? ['   ' + repair[p.id]] : [])].join('\n'));
   const how = pages
     ? ['- The text of each page, between PAGE and END PAGE below. Use only these texts; do not use anything you know or find elsewhere.']
@@ -224,7 +231,9 @@ function writePrompt({ question, language, points, checked, pages = null, repair
     '9. NOT CONFIRMED only when you read every listed page and none supports the point. When you could not open a listed page and no page you could read supports it, write SOURCE UNAVAILABLE. Never invent a passage or claim to have read a page you could not open.',
     '10. Answer with the section in the format below and then the CHECK block. Nothing before it, nothing after it, no explanation.',
     '11. Before you answer, check every item: number kept; heading of 3 to 8 words' + (doQ ? ' starting with the imperative' : ' that names the step or factor') + '; 2 or 3 sentences; every claim on the source page; passage exact and continuous; source from the list; the earlier reason fixed. Fix an item before you reject it.',
-    '12. Never name a company, agency, tool or product that sells what this business sells' + (business ? ' (' + clean(business, 200) + ')' : '') + ', even when the page names it. Never write that "the page", "the article" or "the source" says something: state the fact itself; name the organisation only when it is official (Google, a government, a standards body).',
+    (nameCompetitors
+      ? '12. You may name a company, agency, tool or product that sells what this business sells' + (business ? ' (' + clean(business, 200) + ')' : '') + ' when it helps the reader. A fact from a "(competitor page)" is that company\'s own statement: attribute it to the company by name ("<company> indica que…", "según <company>…"), never present it as a general fact. Never rank companies or call one the best, and never put this business first. A link to a competitor page gets rel="nofollow". Never write'
+      : '12. Never name a company, agency, tool or product that sells what this business sells' + (business ? ' (' + clean(business, 200) + ')' : '') + ', even when the page names it. Never write') + ' that "the page", "the article" or "the source" says something: state the fact itself; name the organisation only when it is official (Google, a government, a standards body).',
     '',
     'FORMAT (copy it exactly; replace each part between < and >)',
     '## <the question as a searcher asks it>',
@@ -334,7 +343,7 @@ function realign(draft, points) {
 
 // A judge (owner 2026-12-25: an item about a unique point of view was approved for the brand point; word overlap is too
 // weak). One question per approved item: is it about its point?
-function judgePrompt({ points, result, language, business = '' }) {
+function judgePrompt({ points, result, language, business = '', nameCompetitors = false }) {
   const kept = arr(result && result.items).filter(i => i.kept), sec = arr(result && result.section && result.section.items);
   if (!kept.length) return '';
   // The judge sees the item's sentences (numbered) and its Passage (owner 2026-12-25: it saw only the heading).
@@ -347,7 +356,9 @@ function judgePrompt({ points, result, language, business = '' }) {
     'An item is about its point when it explains, gives the action or covers part of that point. Answer about_point false only when the item is mainly about ANOTHER point of the list below, and name that point in better_point.',
     'When an ITEM says the same as another ITEM in this list (only other words), give that other number in same_as.',
     'Also list in unsupported the numbers of sentences (and "H" for the heading) that promises a result, generalises beyond Google or contradicts the PASSAGE (for example a ranking effect, all search engines instead of Google, a guarantee, or the opposite of what it says). List a sentence not because a detail is missing from the PASSAGE: the rest of the page is checked separately.',
-    ...(business ? ['Also list in unsupported every sentence (and "H") that names a company, agency, tool or product that sells what this business sells: ' + clean(business, 200) + '.'] : []),
+    ...(business ? [nameCompetitors
+      ? 'A company that sells what this business sells (' + clean(business, 200) + ') may be named. Also list in unsupported every sentence (and "H") that states a fact from a competitor page as a general fact instead of attributing it to that company, or that ranks companies or calls one the best.'
+      : 'Also list in unsupported every sentence (and "H") that names a company, agency, tool or product that sells what this business sells: ' + clean(business, 200) + '.'] : []),
     'Return JSON only: {"answers":[{"id":1,"about_point":true,"unsupported":[]},{"id":2,"about_point":false,"better_point":5,"unsupported":[3]},{"id":3,"about_point":true,"same_as":1}]} with one answer per number.',
     '', 'ALL POINTS', ...all, '', 'PAIRS', ...lines].join('\n');
 }
@@ -573,7 +584,7 @@ function check(drafts, { pages, points, question, language, checked = 0, judged 
   return { section, markdown, head: headMd, blocks, items, missing, reasons, core, core_missing, no_official, duplicates, ready, used: [...used].sort((a, b) => a - b) };
 }
 // The prompt for only the rejected items, each with its reason. Empty when nothing is left to fix.
-function repairPrompt({ question, language, points, checked, result, pages = null, voice = 'i', facts = [], business = '' }) {
+function repairPrompt({ question, language, points, checked, result, pages = null, voice = 'i', facts = [], business = '', nameCompetitors = false }) {
   // Every point not approved yet: rejected (with the reason) or not written at all (NOT CONFIRMED, skipped), when it has a
   // listed page (owner 2026-12-25: "afgekeurde punten van allemaal").
   const items = arr(result && result.items), kept = new Set(items.filter(i => i.kept || i.covered_by).map(i => i.id));
@@ -582,7 +593,7 @@ function repairPrompt({ question, language, points, checked, result, pages = nul
   const repair = Object.fromEntries(subset.map(p => { const i = items.find(x => x.id === p.id);
     return [p.id, i ? 'REJECTED BEFORE: ' + JSON.stringify(i.heading) + ' — ' + (arr(i.reasons).map(r => r === 'no_source' ? 'the item has no ' + SOURCE[langOf(language)] + ' line; end every item with ' + SOURCE[langOf(language)] + ': [site](full URL)' : FIX[r] || r).join('; ') || 'it did not pass the check')
       : 'NOT WRITTEN BEFORE: read the listed pages again; write NOT CONFIRMED only when none of them states the point']; }));
-  return writePrompt({ question, language, points: subset, checked, pages, repair, voice, facts, business });
+  return writePrompt({ question, language, points: subset, checked, pages, repair, voice, facts, business, nameCompetitors });
 }
 // The pages a written answer names, for the check of an external or Perplexity answer.
 const namedPages = draft => [...new Set(arr(draft.items).map(i => (i.sentences[0] || {}).source_url).filter(u => /^https?:\/\//.test(u) && u !== OWN_URL))].slice(0, LS.MAX_PAGES);
@@ -644,4 +655,4 @@ function oneSite(points) {
 // A brief without a website (owner 2026-12-29): someone who starts a site on this topic. Every site that sells a product
 // or service on the topic competes with it; information sites without a sale stay neutral.
 const NEW_SITE_BUSINESS = 'A new website that will publish its own answer to this question and may later offer services on this topic. Every site that sells a product or service on this topic competes with it (practitioners, agencies, coaches, training companies, tools, shops, booking sites); official bodies, research, news, encyclopedias and information sites that sell nothing on the topic do not.';
-module.exports = { NEW_SITE_BUSINESS, isOfficialLink: u => isOfficial(u), isDocument, isForum, oneSite, isDoQuestion, canonical, TOOLISH, rivalShare, OWN_URL, factsOf, ownPage, withOwn, BUSINESSES, businessOf, classifyPrompt, classifyOf, citedHosts, META, sourceStats, dedupePrompt, dedupeOf, tidyItem, judgeAll, ownPrompt, ownOf, compose,  judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
+module.exports = { NEW_SITE_BUSINESS, isOfficialLink: u => isOfficial(u), isDocument, isForum, isEmployerRanking, oneSite, isDoQuestion, canonical, TOOLISH, rivalShare, OWN_URL, factsOf, ownPage, withOwn, BUSINESSES, businessOf, classifyPrompt, classifyOf, citedHosts, META, sourceStats, dedupePrompt, dedupeOf, tidyItem, judgeAll, ownPrompt, ownOf, compose,  judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };

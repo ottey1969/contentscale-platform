@@ -291,7 +291,7 @@
       const reportLang = /^(en|nl|es)$/.test(form.get('report-language') || '') ? form.get('report-language') : '';
       const resultPath = root + '/r?lang=' + (reportLang || lang) + (reportLang ? '&rl=1' : '') + '#' + key;
       try {
-        await call('', { website: form.get('website'), keyword: form.get('keyword'), slug: form.get('slug') || '', email: form.get('email'), region: form.get('country'), language: lang, searchLanguage: form.get('search-language') || '', pricingSource: form.get('pricing-source'), manualAiEvidence: evidence(form), expertInput: expert(form) });
+        await call('', { website: form.get('website'), keyword: form.get('keyword'), slug: form.get('slug') || '', email: form.get('email'), region: form.get('country'), language: lang, searchLanguage: form.get('search-language') || '', pricingSource: form.get('pricing-source'), manualAiEvidence: evidence(form), expertInput: expert(form), competitors: form.get('competitors') || '' });
         draft.clear();
         location.assign(resultPath);
       } catch (error) {
@@ -1012,7 +1012,8 @@
           'De koppen komen van de pagina. Het advies is gebaseerd op een tekstfragment. Controleer de hele pagina voordat je een verschil als bewezen beschouwt.',
           'Los encabezados proceden de la página. El análisis usa un extracto. Revisa la página completa antes de confirmar una carencia.')).className='note';
       }
-      addText(box, 'p', t.research).className = 'note';
+      // Owner decision 2026-12-30: a brief that may name competitors may link to them (nofollow), attributed.
+      addText(box, 'p', b.competitor_mode === 'name' ? ({ nl: 'Concurrenten mag je noemen en linken (rel="nofollow"); schrijf wat van hun pagina komt aan hen toe.', es: 'Puedes nombrar y enlazar a los competidores (rel="nofollow"); atribúyeles lo que viene de su página.' }[lang] || 'You may name and link competitors (rel="nofollow"); attribute what comes from their page to them.') : t.research).className = 'note';
       const table = document.createElement('table'), head = table.insertRow();
       for (const h of ranked?['#',tr('Source and headings','Bron en koppen','Fuente y encabezados'),tr('Observed in excerpt','In het fragment','En el extracto'),tr('Question to check','Te controleren vraag','Pregunta por verificar'),tr('Proposed change and rationale','Voorstel en reden','Propuesta y motivo')]:['#', '', t.has, t.gap, t.add]) addText(head, 'th', h);
       competitors.forEach((c, i) => {

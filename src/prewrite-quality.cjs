@@ -810,9 +810,12 @@ function writerFilter(brief) {
   // Research stays useful for the writer: the competitor's name and links are taken out, the finding stays (owner 2026-11-28).
   // In the research itself, the summaries of what each AI answered, the names stay (owner 2026-12-14: "bol.com" became "een
   // pagina uit de ranking" in the middle of an AI answer). The text the writer turns into the page stays anonymous.
+  // Owner decision 2026-12-30: a brief that may name competitors keeps their names and links in the writer text; the
+  // competitor check (competitorUrl) still knows them, so their claims can be attributed.
+  const named = brief && brief.competitor_mode === 'name';
   const anonymize = (value, keepNames) => {
-    let text = value.replace(/https?:\/\/[^\s<>()"]+/gi, url => isCompetitorLink(url.replace(/[.,;:)]+$/, ''), sites) ? '' : url);
-    if (!keepNames && (domains.length || names.length)) text = text.replace(mention, competitorPlaceholder(brief.language));
+    let text = named ? String(value) : value.replace(/https?:\/\/[^\s<>()"]+/gi, url => isCompetitorLink(url.replace(/[.,;:)]+$/, ''), sites) ? '' : url);
+    if (!named && !keepNames && (domains.length || names.length)) text = text.replace(mention, competitorPlaceholder(brief.language));
     return text.replace(/\s+([.,;:])/g, '$1').replace(/\s{2,}/g, ' ').trim();
   };
   return { sites, anonymize, competitorUrl };

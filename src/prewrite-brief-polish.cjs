@@ -295,10 +295,14 @@ function topUpActionPlan(b) {
 // or name competing agencies and consultants, leaves the brief; the page sells the client's own service.
 const INVENTED = /(?<![\p{L}])(?:hipot[eé]tic\p{L}*|hypothetic\p{L}*|hypothetisch\p{L}*|fictici\p{L}*|fictie\p{L}*|fictief\p{L}*|fictional|fictitious|imaginari\p{L}*|inventad\p{L}*|verzonnen|made[- ]up)(?![\p{L}])/iu;
 const RIVAL_LIST = /(?<![\p{L}])(?:list\p{L}*|enumer\p{L}*|nombr\p{L}*|noem\p{L}*|overzicht|opsom\p{L}*|ranking|directori\p{L}*)(?![\p{L}])[^.]{0,60}?(?<![\p{L}])(?:agenc\p{L}*|bureau\p{L}*|consultor\p{L}*|consultant\p{L}*|consultora\p{L}*|proveedor\p{L}*|provider\p{L}*|aanbieder\p{L}*|competidor\p{L}*|competitor\p{L}*|concurrent\p{L}*)/iu;
-const forbiddenAsk = v => { const t = typeof v === 'string' ? v : v && typeof v === 'object' ? Object.values(v).filter(x => typeof x === 'string').join(' ') : '';
-  return INVENTED.test(t) || RIVAL_LIST.test(t); };
+// Contacting competitors is no step of writing a page (live 2026-12-30: "Investigar y contactar a los consultores y agencias GEO/AEO").
+const CONTACT_RIVALS = /(?<![\p{L}])(?:contact\p{L}*|reach out|neem contact|ponerse en contacto)(?![\p{L}])[^.]{0,60}?(?<![\p{L}])(?:agenc\p{L}*|bureau\p{L}*|consultor\p{L}*|consultant\p{L}*|consultora\p{L}*|proveedor\p{L}*|provider\p{L}*|aanbieder\p{L}*|competidor\p{L}*|competitor\p{L}*|concurrent\p{L}*)/iu;
+const forbiddenAsk = (v, nameRivals) => { const t = typeof v === 'string' ? v : v && typeof v === 'object' ? Object.values(v).filter(x => typeof x === 'string').join(' ') : '';
+  // Owner decision 2026-12-30: a brief that may name competitors keeps a list of them; one that may not, drops it.
+  return INVENTED.test(t) || CONTACT_RIVALS.test(t) || (!nameRivals && RIVAL_LIST.test(t)); };
 function dropForbiddenAsks(b) {
-  const keep = list => Array.isArray(list) ? list.filter(x => !forbiddenAsk(x)) : list;
+  const nameRivals = b && b.competitor_mode === 'name';
+  const keep = list => Array.isArray(list) ? list.filter(x => !forbiddenAsk(x, nameRivals)) : list;
   if (Array.isArray(b.action_plan)) b.action_plan = keep(b.action_plan);
   if (Array.isArray(b.beat_number1_instructions)) b.beat_number1_instructions = keep(b.beat_number1_instructions);
   for (const k of ['page_blueprint', 'definitive_outline']) if (Array.isArray(b[k])) b[k].forEach(x => { if (x && Array.isArray(x.cover)) x.cover = keep(x.cover); });

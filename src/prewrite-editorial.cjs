@@ -39,7 +39,11 @@ async function finish(b,language,pages,call,used=[],trace=[],prior=[]) {
     const editable=prior.length ? fields.filter(f=>prior.some(issue=>issue.kind===f.kind &&
       issue.number===fields.slice(0,f.id+1).filter(x=>x.kind===f.kind).length)).map(f=>f.id) : null;
     const evidence=[];
-    const selected=array(pages).filter(p=>p?.text && /^https:\/\//i.test(p.url) && !competitorUrl(p.url))
+    // Owner decision 2026-12-30: a brief that may name competitors may rest a part on a competitor page, attributed to it.
+    const named=b.competitor_mode==='name';
+    const rivalHosts=array(b.link_rivals&&b.link_rivals.competitors).map(h=>String(h).toLowerCase().replace(/^www\./,''));
+    const isCompetitor=u=>{if(competitorUrl(u))return true;let h='';try{h=new URL(u).hostname.toLowerCase().replace(/^www\./,'');}catch{return false;}return rivalHosts.some(r=>h===r||h.endsWith('.'+r));};
+    const selected=array(pages).filter(p=>p?.text && /^https:\/\//i.test(p.url) && (named || !competitorUrl(p.url)))
       .sort((a,b)=>Number(isOfficial(b.url))-Number(isOfficial(a.url))).slice(0,12);
     const {refs}=passageIndex(selected,fields.map(f=>({point:f.text})));
     // Include the passages used by the reviewed list even when they are late on a long page.
@@ -51,7 +55,7 @@ async function finish(b,language,pages,call,used=[],trace=[],prior=[]) {
       if(unique.has(key)||(counts.get(url)||0)>=18)return;
       unique.add(key);
       counts.set(url,(counts.get(url)||0)+1);
-      evidence.push({source:evidence.length+1,url,official:isOfficial(url),quote});
+      evidence.push({source:evidence.length+1,url,official:isOfficial(url),...(named&&isCompetitor(url)?{competitor:true}:{}),quote});
     };
     for(const proof of cited)addProof(proof);
     // Select relevant, exact captured passages for each field before filling
@@ -108,7 +112,8 @@ async function finish(b,language,pages,call,used=[],trace=[],prior=[]) {
     const issueSchema=bounded.check.properties.issues.items;
     issueSchema.required.push('source');
     Object.assign(issueSchema.properties.source,bounds,{nullable:true});
-    const sourceRule=(editable?' Only edit these previously rejected field IDs: '+JSON.stringify(editable)+'. All others are locked.':'')+' Use only evidence.source IDs 1 through '+evidence.length+' for source. Never use field IDs or rival ranks as references.';
+    const sourceRule=(editable?' Only edit these previously rejected field IDs: '+JSON.stringify(editable)+'. All others are locked.':'')+' Use only evidence.source IDs 1 through '+evidence.length+' for source. Never use field IDs or rival ranks as references.'
+      +(named&&evidence.some(e=>e.competitor)?' Evidence with competitor:true is the own statement of a company that sells the same: it supports a part only when the part attributes the claim to that company or site by name ("según X", "X indica que…"); otherwise rewrite the part so it does. Never rank companies or call one the best.':'');
     const draft=await call('quality_editor',rules+sourceRule+' Rewrite only fields needing improvement in the requested language. Keep each correction concise and supported by one passage. Return JSON {"edits":[{"id":0,"text":"replacement","source":1}]}. Use an empty array if no safe edit is needed. Input: '+input,bounded.editor);
     if(draft==null)return 'editor_unavailable';
     if(!Array.isArray(draft.edits)||draft.edits.length>fields.length)return 'invalid_proposal';

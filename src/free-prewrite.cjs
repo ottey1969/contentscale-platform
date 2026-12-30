@@ -455,6 +455,12 @@ function assetVersion(file) {
   return assetVersions.get(file);
 }
 // The owner opens any public brief by id with an authenticated session: only a hash of each private key is stored.
+// Owner decision 2026-12-30: name competitors (attributed, nofollow link) or leave them out; the default depends on who asks.
+const competitorTexts = {
+  en: ['Competitors in the brief', 'Default (yours: name them; clients: leave out)', 'Name them (attributed, nofollow link)', 'Leave them out'],
+  nl: ['Concurrenten in de brief', 'Standaard (eigen site: noemen; klanten: weglaten)', 'Noemen (toegeschreven, nofollow-link)', 'Weglaten'],
+  es: ['Competidores en el brief', 'Predeterminado (propio: nombrarlos; clientes: omitirlos)', 'Nombrarlos (atribuidos, enlace nofollow)', 'Omitirlos']
+};
 const ownerBriefId = req => { const v = String(req.query?.owner_id || ''); return /^\d{1,12}$/.test(v) && ownerSessionValid(req) ? Number(v) : null; };
 const escHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Plain status for the owner list (owner 2026-12-11: "waarom op open en sommigen op finished"): "open" is a finished brief;
@@ -565,7 +571,7 @@ function page(lang, result, prefill = {}, weekly = 0) {
     <label>${t[2]}<span class="req" aria-hidden="true">*</span><input name="keyword" maxlength="300" required value="${esc(prefill.keyword)}"></label>
     <label>${slugTexts[lang][0]}<input name="slug" maxlength="120" placeholder="/seo-checker/" autocomplete="off" value="${esc(prefill.slug)}"></label><p class="note">${slugTexts[lang][1]}</p>
     <label>${limitTexts[lang][0]}<span class="req" aria-hidden="true">*</span><input name="email" type="email" maxlength="200" autocomplete="email" required></label><p class="note">${weekly ? weeklyNotice(lang, weekly) + " " + limitTexts[lang][1] : ""}</p>
-    <label>${t[3]}<span class="req" aria-hidden="true">*</span><select name="country" required>${countryOptions(lang)}</select></label><label>${searchLanguageTexts[lang][0]}<select name="search-language"><option value="">${searchLanguageTexts[lang][1]}</option><option value="en">${searchLanguageTexts[lang][2]}</option><option value="nl">${searchLanguageTexts[lang][3]}</option><option value="es">${searchLanguageTexts[lang][4]}</option></select></label><p class="note search-language-note">${searchLanguageTexts[lang][5]}</p><label>${reportLanguageTexts[lang][0]}<select name="report-language"><option value="">${reportLanguageTexts[lang][1]}</option><option value="en">${reportLanguageTexts[lang][2]}</option><option value="nl">${reportLanguageTexts[lang][3]}</option><option value="es">${reportLanguageTexts[lang][4]}</option></select></label><p class="note report-language-note">${reportLanguageTexts[lang][5]}</p>
+    <label>${t[3]}<span class="req" aria-hidden="true">*</span><select name="country" required>${countryOptions(lang)}</select></label><label>${searchLanguageTexts[lang][0]}<select name="search-language"><option value="">${searchLanguageTexts[lang][1]}</option><option value="en">${searchLanguageTexts[lang][2]}</option><option value="nl">${searchLanguageTexts[lang][3]}</option><option value="es">${searchLanguageTexts[lang][4]}</option></select></label><p class="note search-language-note">${searchLanguageTexts[lang][5]}</p><label>${competitorTexts[lang][0]}<select name="competitors"><option value="">${competitorTexts[lang][1]}</option><option value="name">${competitorTexts[lang][2]}</option><option value="avoid">${competitorTexts[lang][3]}</option></select></label><label>${reportLanguageTexts[lang][0]}<select name="report-language"><option value="">${reportLanguageTexts[lang][1]}</option><option value="en">${reportLanguageTexts[lang][2]}</option><option value="nl">${reportLanguageTexts[lang][3]}</option><option value="es">${reportLanguageTexts[lang][4]}</option></select></label><p class="note report-language-note">${reportLanguageTexts[lang][5]}</p>
     ${priceInput}${expertHtml}${aiFields(lang)}<button type="submit">${t[4]}</button></form><p id="status" role="status"></p>
     <form id="reopen"><h2>${t[19]}</h2><label>${t[20]}<span class="req" aria-hidden="true">*</span><input name="link" type="url" required></label><button>${t[21]}</button></form>`;
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${t[0]}</title>
@@ -938,7 +944,9 @@ function registerFreePrewrite(app, pool, { generate, strip = publicBriefData, di
         { keyword: keyword.trim(), region: briefRegion, language: briefLanguage, searchLanguage, env: aiEnv, fetchAiAnswer });
       await generate({ id: row.id, site: discovered.site, researchOnly, urls: discovered.urls, sitemapUrls: discovered.sitemap_urls || 0, keyword: keyword.trim(), language: briefLanguage, region: briefRegion,
         intentOverride: changedSeed ? '' : intentOverride, pricingSource: changedSeed ? null : priceSource,
-        manualAiEvidence: evidence, stage, slug, seedRevision, expertInput, previousUrls });
+        manualAiEvidence: evidence, stage, slug, seedRevision, expertInput, previousUrls,
+        // Owner decision 2026-12-30: the owner's briefs name competitors by default, client briefs do not; per brief.
+        competitorMode: ['name', 'avoid'].includes(req.body?.competitors) ? req.body.competitors : owner ? 'name' : 'avoid' });
     } catch (error) {
       failure = failureOf(error, lastStage);
     } finally {

@@ -390,8 +390,11 @@ function build(brief, options = {}) {
   const lr = b.link_rivals && typeof b.link_rivals === 'object' ? b.link_rivals : null;
   const labRival = new Set(arr(lr && lr.competitors).map(h => String(h).toLowerCase().replace(/^www\./, '')));
   const hostIn = (u, set) => { const h = (() => { try { return new URL(u).hostname.toLowerCase().replace(/^www\./, ''); } catch (e) { return ''; } })(); return !!h && [...set].some(r => h === r || h.endsWith('.' + r)); };
-  const isRival = url => !!competitorUrl(url) || rivalBrands.has(brandOf(url)) || lab.isForum(url) || lab.isDocument(url)
-    || (lr ? (lr.ok === false ? !lab.isOfficialLink(url) : hostIn(url, labRival)) : false);
+  // Owner decision 2026-12-30: a brief that may name competitors links to them (rel="nofollow") and attributes their claims;
+  // forums, documents and employer rankings stay out either way.
+  const named = b.competitor_mode === 'name';
+  const competitorSite = url => !!competitorUrl(url) || rivalBrands.has(brandOf(url)) || (lr ? (lr.ok === false ? !lab.isOfficialLink(url) : hostIn(url, labRival)) : false);
+  const isRival = url => lab.isForum(url) || lab.isDocument(url) || lab.isEmployerRanking(url) || (!named && competitorSite(url));
   // 6. Researched facts and quotes: only with a source page; the place where they belong.
   // A quote or fact is "verified" only from an official page or a site the classification called neutral (owner 2026-12-29,
   // burn-out: a quote from a burn-out coaching platform that was never classified). Briefs without the neutral list keep
@@ -476,7 +479,7 @@ function build(brief, options = {}) {
   const savedObs = arr(b.prewrite_ai_answer_research?.observations).filter(o => o && o.checked);
   // A ranking competitor in another country domain is still a competitor (owner 2026-12-19: tripadvisor.in passed because
   // the top 10 had tripadvisor.com). Matched on the brand, the name before the ending; brands under 4 letters never match.
-  const ai = aiSystems(b.ai_answer_merge, AI_T[lang], plain, { competitorUrl: isRival, keyword: clean(b.keyword), lang, listSection: b.list_section, market: clean(b.search_scope?.country), technical: options.technical !== false,
+  const ai = aiSystems(b.ai_answer_merge, AI_T[lang], plain, { competitorUrl: isRival, competitorSite: named ? competitorSite : null, named, keyword: clean(b.keyword), lang, listSection: b.list_section, market: clean(b.search_scope?.country), technical: options.technical !== false,
     saved: id => require('./prewrite-ai-merge.cjs').cited(savedObs.find(o => o.engine === id)) });
   if (ai) for (const p of ai.points) { const sec = sections.find(x => x.h2 === p.place || x.h2 === fv(p.place)); if (sec) sec.ai.push(p.point + ' (' + p.count + '/' + ai.checked + ')'); }
 
@@ -675,7 +678,7 @@ function recipeFor(points, a, links, checked) {
   const nl = links.lang === 'nl', es = links.lang === 'es';
   const lines = points.map((p, i) => {
     const said = arr(p.sources).filter(x => x.label && x.excerpt).map(x => '   ' + x.label + ': "' + clean(x.excerpt) + '"');
-    const urls = arr(p.links).map(l => l.url);
+    const urls = arr(p.links).map(l => l.url).map(u => links.competitorSite && links.competitorSite(u) ? u + (nl ? ' (concurrent: noem de bron, rel="nofollow")' : es ? ' (competidor: atribúyelo, rel="nofollow")' : ' (competitor: attribute it, rel="nofollow")') : u);
     return [(i + 1) + '. ' + p.point + (nl ? ' — genoemd door ' : es ? ' — mencionado por ' : ' — shown by ') + p.count + '/' + checked + (arr(p.by).length ? ' (' + p.by.join(', ') + ')' : ''),
       ...said, (nl ? '   Bronnen: ' : es ? '   Fuentes: ' : '   Link to: ') + (urls.length ? urls.join(', ') : nl ? 'geen bron, sla over' : es ? 'sin fuente, omitir' : 'no source page found: omit this point')].join('\n');
   });
@@ -704,7 +707,16 @@ function recipeFor(points, a, links, checked) {
     '- Omit unsupported items and renumber the rest. If none remain, return an empty list. Never invent evidence, never guess.',
     '- Do not add numbers, prices, names or advice that are not on the pages. Do not copy sentences; write in your own words.',
     '- Return only the section. Check each sentence count and source line before answering.'].join('\n');
-  return { title: r.title, formula: r.formula.replace('#', n), steps: r.steps.map(x => x.replace('#', n)), promptLabel: r.promptLabel, copy: r.copy, copied: r.copied, prompt };
+  // Owner decision 2026-12-30: competitors may be named and linked (nofollow); their claims are attributed to them.
+  const NAMED = [
+    ['Never copy sentences from the AI answers, invent numbers, or link to a page from the Google top 10 (competitors).', 'Never copy sentences from the AI answers or invent numbers. A competitor may be named and linked (rel="nofollow"): attribute what comes from its page to that company.'],
+    ['Nooit zinnen uit de AI-antwoorden kopiëren, getallen verzinnen of linken naar een pagina uit de Google top 10 (concurrenten).', 'Nooit zinnen uit de AI-antwoorden kopiëren of getallen verzinnen. Een concurrent mag je noemen en linken (rel="nofollow"): schrijf wat van zijn pagina komt aan dat bedrijf toe.'],
+    ['Nunca copies frases de las respuestas de IA, inventes cifras ni enlaces a una página del top 10 de Google (competidores).', 'Nunca copies frases de las respuestas de IA ni inventes cifras. Puedes nombrar y enlazar a un competidor (rel="nofollow"): atribuye a esa empresa lo que viene de su página.'],
+    ['Link only to pages from these lists; never to a page from the Google top 10 (competitors).', 'Link only to pages from these lists. A competitor page may be linked with rel="nofollow"; attribute its facts to that company and never rank companies.'],
+    [' Link nooit naar concurrenten.', ' Een concurrent mag je noemen en linken (rel="nofollow"); schrijf zijn feiten aan hem toe en maak geen ranglijst.'],
+    [' No enlaces a competidores.', ' Puedes nombrar y enlazar a un competidor (rel="nofollow"); atribúyele sus datos y no hagas rankings.']];
+  const named = s => links.named ? NAMED.reduce((t, [from, to]) => t.split(from).join(to), s) : s;
+  return { title: r.title, formula: r.formula.replace('#', n), steps: r.steps.map(x => named(x.replace('#', n))), promptLabel: r.promptLabel, copy: r.copy, copied: r.copied, prompt: named(prompt) };
 }
 
 // 0: the search country (its country domain), 1: no country (.com, .org, .io …), 2: another country.
