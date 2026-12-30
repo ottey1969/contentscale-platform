@@ -29,7 +29,7 @@ const pages=new Map([
  [other,{url:other,html:weak('Gutters')}]
 ]);
 function fixture(){
- const ctx={URL,JSON,Date,console:{warn(){},log(){},error(){}},process:{env:{}},
+ const ctx={_productPage:require('../src/product-page.cjs'),URL,JSON,Date,console:{warn(){},log(){},error(){}},process:{env:{}},
   _pqsCleanUrl:v=>new URL(v).href,
   _audit20SameHost:(a,b)=>new URL(a).hostname===new URL(b).hostname,
   _audit20Classify:u=>/services/.test(u)?'service':u===home?'homepage':'other',
