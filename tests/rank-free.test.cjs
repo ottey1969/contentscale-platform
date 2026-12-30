@@ -253,10 +253,12 @@ test('dashboard: trend line, top 3, Growth link filled in, and Google suggestion
   assert.deepEqual([q.get('url'), q.get('topic'), q.get('query'), q.get('market'), q.get('language')], ['https://acme.example/geo/', 'consultor geo', null, 'es — Spain', 'Spanish']);
   assert.deepEqual(links.readHandoff(q.get('rt')), { nonce: store.db.accounts[0].dashboard_nonce, keyword: 'consultor geo' });
   assert.match(d.text, /Palabras clave que sugiere Google/); assert.match(d.text, /data-k="consultor geo precio"/);
-  // The weekly e-mail names the suggestions that are not tracked yet.
+  // The weekly e-mail names the suggestions that are not tracked yet; since 2026-12-30 (owner) each one links to the dashboard,
+  // where it is added with one click.
   const mails = [];
   await sendDigests({ store, send: async m => { mails.push(m); return true; }, baseUrl: 'https://app.example', growthLinks: true, now: new Date('2026-11-11T10:05:00Z') });
-  assert.match(mails[0].html, /Google también sugiere estas búsquedas; añádelas con un clic en tu panel: consultor geo precio, qué hace un consultor geo/);
+  const dash = 'https://app.example/rank-tracker/d/' + tok;
+  assert.ok(mails[0].html.includes('Google también sugiere estas búsquedas; añádelas con un clic en tu panel: <a href="' + dash + '" style="color:#6d28d9">consultor geo precio</a>, <a href="' + dash + '" style="color:#6d28d9">qué hace un consultor geo</a>'));
   // Add one suggestion: tracked, due now; then the limit (2 here) is reached and the next is refused, not dropped silently.
   const add = await request(a).post('/api/rank-free/d/' + tok + '/keywords/add').send({ keyword: 'consultor geo precio' });
   assert.equal(add.body.success, true);

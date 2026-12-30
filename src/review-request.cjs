@@ -10,6 +10,7 @@ const APP_URL = 'https://app.contentscale.site';
 
 const TEXTS = {
   en: {
+    trackerQuestion: 'How would you rate this free rank tracker?', trackerNote: 'Your rating helps me make the rank tracker better.',
     question: 'How would you rate this free review?',
     note: 'I check every report by hand. Your rating helps me make the next one better.',
     up: '👍 Useful', down: '👎 Not useful',
@@ -25,6 +26,7 @@ const TEXTS = {
     error: 'Your message could not be sent. Please try again.'
   },
   nl: {
+    trackerQuestion: 'Hoe beoordeel je deze gratis rank tracker?', trackerNote: 'Je beoordeling helpt me de rank tracker beter te maken.',
     question: 'Hoe beoordeel je deze gratis review?',
     note: 'Ik controleer elk rapport met de hand. Je beoordeling helpt me het volgende beter te maken.',
     up: '👍 Nuttig', down: '👎 Niet nuttig',
@@ -40,6 +42,7 @@ const TEXTS = {
     error: 'Je bericht kon niet worden verstuurd. Probeer het opnieuw.'
   },
   es: {
+    trackerQuestion: '¿Cómo valoras este rastreador de posiciones gratuito?', trackerNote: 'Tu valoración me ayuda a mejorar el rastreador de posiciones.',
     question: '¿Cómo valoras esta revisión gratuita?',
     note: 'Reviso cada informe a mano. Tu valoración me ayuda a mejorar el siguiente.',
     up: '👍 Útil', down: '👎 No útil',
@@ -63,8 +66,9 @@ function cleanRef(v) { const r = String(v || '').trim(); return /^[a-z0-9_-]{1,8
 function rateUrl(ref, vote, language, base) { return (base || APP_URL) + '/rate/' + encodeURIComponent(cleanRef(ref)) + '?v=' + vote + '&lang=' + lang(language); }
 
 // Email-safe block (inline styles, table-free). The Google link is always visible.
-function ratingBlockHtml({ ref, language, base, env } = {}) {
-  const l = lang(language), t = TEXTS[l];
+// kind 'tracker' (owner 2026-12-30): the weekly rank tracker e-mail. It is automatic, so it never says "I check every report by hand".
+function ratingBlockHtml({ ref, language, base, env, kind } = {}) {
+  const l = lang(language), t0 = TEXTS[l], t = kind === 'tracker' ? { ...t0, question: t0.trackerQuestion, note: t0.trackerNote } : t0;
   const btn = 'display:inline-block;padding:11px 18px;border-radius:8px;text-decoration:none;font-weight:bold;margin:4px 8px 4px 0;';
   return '<div class="cs-rate" style="margin:28px 0 8px;padding:18px 20px;border:1px solid #d8d2c4;border-radius:12px;background:#faf8f3;font-family:Arial,sans-serif;color:#111;line-height:1.5">' +
     '<p style="margin:0 0 4px;font-weight:bold;font-size:16px">' + esc(t.question) + '</p>' +
@@ -92,6 +96,8 @@ function feedbackPageHtml({ ref, language, env } = {}) {
     '<a class="cs-google" href="' + esc(g) + '" rel="noopener" style="' + big + 'background:#0f5132;color:#fff">' + esc(t.google) + ' ↗</a>' +
     '</main><script>(function(){var f=document.getElementById("fb"),m=document.getElementById("fbmsg");f.addEventListener("submit",async function(e){e.preventDefault();var b=f.querySelector("button");b.disabled=true;try{var r=await fetch("/api/rate/"+encodeURIComponent(f.dataset.ref)+"/feedback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:f.message.value,email:f.email.value,lang:f.dataset.lang})});var d=await r.json().catch(function(){return{}});if(!r.ok||!d.success)throw 0;m.textContent=' + JSON.stringify(t.sent) + ';f.message.value="";}catch(_){m.textContent=' + JSON.stringify(t.error) + ';b.disabled=false;}});})();</script></body></html>';
 }
+
+function feedbackSubject(ref) { return /^rank-/.test(ref) ? 'Feedback on the rank tracker e-mail (' + ref + ')' : 'Feedback on a free review (' + ref + ')'; }
 
 function cleanFeedback(body) {
   const b = body || {};
@@ -133,7 +139,7 @@ function register(app, deps = {}) {
     await save(ref, 'feedback', f);
     try {
       if (deps.notify) await deps.notify({
-        subject: 'Feedback on a free review (' + ref + ')',
+        subject: feedbackSubject(ref),
         html: '<div style="font-family:Arial,sans-serif;line-height:1.6"><p><b>Report:</b> ' + esc(ref) + '<br><b>Language:</b> ' + f.language + '<br><b>Reply to:</b> ' + (f.email ? esc(f.email) : '—') + '</p><p style="white-space:pre-wrap">' + esc(f.message) + '</p></div>',
         replyTo: f.email || ''
       });
@@ -142,4 +148,4 @@ function register(app, deps = {}) {
   });
 }
 
-module.exports = { DEFAULT_GOOGLE_REVIEW_URL, TEXTS, ratingBlockHtml, feedbackPageHtml, cleanFeedback, cleanRef, rateUrl, googleUrl, register };
+module.exports = { DEFAULT_GOOGLE_REVIEW_URL, TEXTS, ratingBlockHtml, feedbackSubject, feedbackPageHtml, cleanFeedback, cleanRef, rateUrl, googleUrl, register };
