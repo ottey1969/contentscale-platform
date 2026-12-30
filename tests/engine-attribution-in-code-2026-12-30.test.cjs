@@ -65,10 +65,11 @@ test('the prompt holds the parts of a long page that are about the points; the c
   assert.equal(out.result.items.find(i => i.id === 1).kept, true, 'the check finds the quote on the whole page');
 });
 
-test('Pre-Write keeps its prompt pages small; the Lab keeps whole pages', () => {
+test('Pre-Write sends whole pages like the Lab (owner 2026-12-30: "compleet hetzelfde"); the repair of a saved brief keeps small pages', () => {
   const src = require('node:fs').readFileSync(require.resolve('../src/index.js'), 'utf8');
   const at = src.indexOf("require('./section-engine.cjs')");
-  assert.match(src.slice(at, at + 7000), /promptPageChars:7000/);
-  const routes = require('node:fs').readFileSync(require.resolve('../src/ai-writer-lab-routes.cjs'), 'utf8');
-  assert.doesNotMatch(routes, /promptPageChars/);
+  const w = src.slice(at, at + 7000);
+  assert.doesNotMatch(w.slice(w.indexOf('const out=await _lsEngine.write'), w.indexOf('const out=await _lsEngine.write') + 600), /promptPageChars/);
+  const replay = require('node:fs').readFileSync(require.resolve('../src/prewrite-replay.cjs'), 'utf8');
+  assert.match(replay, /promptPageChars:7000/, 'saved pages are 8000 characters; the repair shares the editor budget');
 });
