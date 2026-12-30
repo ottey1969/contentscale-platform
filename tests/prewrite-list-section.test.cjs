@@ -191,7 +191,8 @@ test('FREE generator to writer view: check the second call, own list budget and 
     const brief={generation_usage:{calls:[]},keyword:'Titel', language:'nl',ai_answer_merge:{checked:1,
       engines:[{engine:'google',checked:true,urls:[url]}],
       points:[{point:'Titel',engines:['google'],sources:[{engine:'google',excerpt:evidence}]}]}};
-    const deps={editorialPages:[],editorialCitations:[],brief,language:'nl',keyword:brief.keyword,geminiKey:'test',GEMINI_MODEL:'test',_pwbOwnOrigin:'',
+    // The written list is off by default since 2026-12-30 (owner); this test checks it when it is turned on.
+    const deps={process:{env:{PREWRITE_LIST_SECTION:'1'}},editorialPages:[],editorialCitations:[],brief,language:'nl',keyword:brief.keyword,geminiKey:'test',GEMINI_MODEL:'test',_pwbOwnOrigin:'',
       require:require('node:module').createRequire(require.resolve('../src/index.js')),
       console:{warn:(...args)=>logs.push(args)},_langPrefix:()=>'',extractJsonFromText:JSON.parse,
       _pwbRecordUsage:label=>guard.push(label),_pwbSkipForBudget:label=>{guard.push(label);return scenario==='guard'?'editorial_reserve':''},

@@ -72,7 +72,8 @@ test('source pages still reach the editor when the list pair cannot be funded',a
     _pwbSkipForBudget:setup(7).check,readResearchPage:async()=>({text}),console:{warn(){}}};
   const pages=await new (async()=>{}).constructor(...Object.keys(deps),code+';return editorialPages;')(...Object.values(deps));
   assert.deepEqual(pages,[{url,text}]);
-  assert.deepEqual(brief.list_section.items,[]);
+  // 2026-12-30 (owner): Pre-Write writes no list section; the source pages still reach the editor.
+  assert.equal(brief.list_section,undefined);
 });
 test('a targeted recheck can use the last slot but cannot exceed the limit',()=>{
   assert.equal(setup(9).check('quality_editor_recheck'),'');
