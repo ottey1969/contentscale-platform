@@ -67,3 +67,34 @@ test('Pre-Write review: an approved item on a competitor page unnamed goes back 
   const noRivals = await LS.review({ items: [item(['Las agencias preparan la web y la marca para los asistentes de IA.', 'Así los asistentes pueden encontrar y citar la marca.'])] }, { ...options, competitorUrls: [] }, async () => ({ approved: [1] }));
   assert.strictEqual(noRivals.items.length, 1, 'without competitor pages nothing changes');
 });
+
+// Live 2026-12-30 after #939: the lab still approved "En mis proyectos evalúo…" on aviiperu.com. The server dropped the
+// page kinds of the points the browser sends back, so no page was a competitor page for the check.
+test('lab route /check: the point kinds survive the trip through the browser, so the competitor check runs', async () => {
+  const express = require('express'), { sign, SESSION } = require('../src/owner-session.cjs'), KEY = 'test-admin-key-0123456789';
+  const URL1 = 'https://aviiperu.com/', TEXT = 'Avii Perú prepara la web y la marca para que ChatGPT, AI Overviews y otros asistentes las encuentren y las citen en sus respuestas. '.repeat(3);
+  const app = express(); app.use(express.json({ limit: '1mb' }));
+  require('../src/ai-writer-lab-routes.cjs').registerAiWriterLab(app, { adminKey: KEY, configuredEngines: () => ({}), fetchAiAnswer: async () => ({}), gemini: null, perplexity: null,
+    readPage: async url => url === URL1 ? TEXT : '', rankingHosts: async () => [] });
+  const srv = app.listen(0), base = 'http://127.0.0.1:' + srv.address().port, exp = Date.now() + 3600000;
+  const post = body => fetch(base + '/api/owner/ai-writer/check', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: SESSION + '=' + exp + '.' + sign(KEY, exp) }, body: JSON.stringify(body) }).then(r => r.json());
+  const written = first => `## ¿Quién ayuda?
+Intro.
+
+1. **Preparación de la web para asistentes de IA**
+${first} Así los asistentes pueden encontrar y citar la marca en sus respuestas.
+Passage: "prepara la web y la marca para que ChatGPT, AI Overviews y otros asistentes las encuentren"
+Fuente: [aviiperu.com](${URL1})`;
+  const points = [{ point: 'Especialistas preparan la web para asistentes de IA', count: 3, systems: ['ChatGPT Search'], said: [], links: [URL1], kinds: { [URL1]: 'competitor' } }];
+  try {
+    const body = text => ({ question: '¿Quién ayuda?', language: 'es', business: 'contentscale', points, checked: 5, text });
+    const mine = await post(body(written('En mis proyectos evalúo cómo se prepara la web y la marca para los asistentes.')));
+    assert.ok(mine.success, JSON.stringify(mine));
+    const it = mine.items.find(i => i.id === 1);
+    assert.strictEqual(it.kept, false); assert.deepStrictEqual(it.reasons, ['competitor_first_person']);
+    const unnamed = await post(body(written('Varias agencias preparan la web y la marca para los asistentes de IA.')));
+    assert.deepStrictEqual(unnamed.items.find(i => i.id === 1).reasons, ['competitor_not_attributed']);
+    const named = await post(body(written('Según Avii Perú, su equipo prepara la web y la marca para los asistentes de IA.')));
+    assert.ok(!named.items.find(i => i.id === 1).reasons.some(r => /^competitor_/.test(r)), 'named: ' + named.items.find(i => i.id === 1).reasons);
+  } finally { srv.close(); }
+});
