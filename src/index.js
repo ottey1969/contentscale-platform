@@ -15151,7 +15151,7 @@ if (analysis.hasFAQContent || _graafIsArticleLike) {
   cMax += 4;
   if (analysis.hasFAQContent) cPts += 4;
 }
-if (_graafIsLongForm) {
+if (_graafIsLongForm && !_graafIsProduct) {
   cMax += 3;
   if (analysis.hasTOC) cPts += 3;
 }
@@ -15268,7 +15268,7 @@ if ((analysis.listItemCount||0) === 0 && (analysis.wordCount||0) >= 500) {
 if (_graafIsArticleLike && !analysis.hasFAQContent) {
   add({ title: '❓ Consider an FAQ Only if It Serves Search Intent', description: 'No FAQ section was detected on this article-like page.', priority: 'low', action: 'Add an FAQ only when there are recurring, material questions not already answered clearly in the body.', learning: 'FAQ sections are useful when they resolve genuine user questions; they are not a universal SEO requirement.', target: 'FAQ content only when supported by real user/search intent' });
 }
-if (_graafIsLongForm && !analysis.hasTOC && (analysis.h2Count||0) >= 5) {
+if (!_graafIsProduct && _graafIsLongForm && !analysis.hasTOC && (analysis.h2Count||0) >= 5) {
   add({ title: '📑 Consider a Table of Contents for Long-Form Navigation', description: 'This long-form page has several sections but no Table of Contents.', priority: 'low', action: 'Consider anchor links to major sections if they would help readers navigate the page.', learning: 'A Table of Contents is a usability/navigation feature for long structured content, not a universal ranking requirement.', target: 'Use a TOC when it materially improves navigation' });
 }
 if (_graafIsArticleLike && !analysis.hasAuthorBio) {

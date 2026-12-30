@@ -117,3 +117,24 @@ test('a digital product: delivery by download counts, the Beacons price and retu
   assert.equal(s.hasShipping, true, 'a download is the delivery');
   assert.equal(s.reviewCount, 1);
 });
+
+// Live 2026-12-30 (allbirds.com, Shopify + Yotpo): the rating is a separate JSON-LD block (AggregateRating with
+// itemReviewed Product), not on the ProductGroup; the scan said "Show Customer Reviews" on a page with 4.6 stars.
+test('a rating in a separate review block counts', () => {
+  const group = { '@context': 'https://schema.org', '@type': 'ProductGroup', name: "Men's Dasher NZ", description: 'A running shoe made with natural materials for everyday runs and walks.', brand: { '@type': 'Brand', name: 'Allbirds' }, productGroupID: '1',
+    hasVariant: [{ '@type': 'Product', sku: 'A1', offers: { '@type': 'Offer', price: '135.00', priceCurrency: 'USD', availability: 'https://schema.org/InStock' } }] };
+  const rating = { aggregateRating: { '@type': 'AggregateRating', itemReviewed: { '@type': 'Product', name: "Men's Dasher NZ" }, ratingValue: '4.6', reviewCount: '312' } };
+  const html = '<script type="application/ld+json">' + JSON.stringify(group) + '</script><script type=\'application/ld+json\'>' + JSON.stringify(rating) + '</script><h1>Dasher</h1>';
+  const s = P.signals(html, 'https://www.allbirds.com/products/mens-dasher-nz-blizzard');
+  assert.equal(s.isProduct, true);
+  assert.equal(s.reviewCount, 312);
+  assert.equal(s.hasPrice, true);
+});
+
+// Live 2026-12-30 (porterandyork.com, WooCommerce): a long product page was asked for a table of contents.
+test('a long product page is never asked for a table of contents', () => {
+  const { computeScore } = loadComputeScore();
+  const product = P.signals(productHtml({ rating: 3, extra: '<p>Shipping and returns policy.</p>' }), 'https://s.example/product/steak/');
+  const r = computeScore('https://s.example/product/steak/', { ...shopPage, wordCount: 1100, h2Count: 6, hasTOC: false, product });
+  assert.doesNotMatch(r.recommendations.all.map(x => x.title).join(' | '), /Table of Contents/);
+});
