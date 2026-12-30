@@ -516,7 +516,9 @@ function itemCheck(d, { pages, points, question, judged }) {
   if (offPoint(d, points)) return { d, kept: false, reasons: ['off_point'] };
   // A competitor page is named, never written as our practice (owner 2026-12-30, live run: aviiperu.com unnamed, "En mis
   // proyectos evalúo…" on leveluperu.com).
-  const rival = ATTR.itemIssue(d, x => arr(points).some(q => q && q.kinds && q.kinds[x] === 'competitor'));
+  // By site, not by exact address (live brief #224).
+  const rivalHosts = new Set(arr(points).flatMap(q => Object.entries(q && q.kinds || {}).filter(([, k]) => k === 'competitor').map(([u]) => hostOf(u).replace(/^www\./, ''))));
+  const rival = ATTR.itemIssue(d, x => rivalHosts.has(hostOf(x).replace(/^www\./, '')));
   if (rival) return { d, kept: false, reasons: [rival] };
   const reasons = [];
   const out = LS.verify({ items: [d] }, { pages, points, keyword: question }, issue => reasons.push(issue));

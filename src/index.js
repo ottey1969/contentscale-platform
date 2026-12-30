@@ -64243,10 +64243,12 @@ ${sourceText}`;
           editorialPages=_lsPages.map(p=>({url:p.url,text:p.text.slice(0,8000)}));
           if(_lsPages.length && !skipList){
             _lsStage='generation';
-            const _lsRivals=new Set(_lsMod.competitorPages(_lsPoints.flatMap(p=>arr0(p&&p.links)).map(l=>({url:typeof l==='string'?l:l&&l.url})),brief,typeof top10!=='undefined'?top10:[]));
+            // Competitors by site (live brief #224: an exact-address match missed aviiperu.com).
+            const _lsHost=u=>{try{return new URL(u).hostname.toLowerCase().replace(/^www\./,'')}catch(_e){return ''}};
+            const _lsRivalHosts=new Set(_lsMod.competitorPages(_lsPoints.flatMap(p=>arr0(p&&p.links)).map(l=>({url:typeof l==='string'?l:l&&l.url})),brief,typeof top10!=='undefined'?top10:[]).map(_lsHost).filter(Boolean));
             const _lsX=brief.expert_input||{};
             const _lsFacts=_lsLab.factsOf([_lsX.practice,_lsX.mistakes].filter(Boolean).join('\n'));
-            const _lsPts=_lsLab.withOwn(_lsEngine.pointsFromBrief(_lsPoints,{isCompetitor:u=>_lsRivals.has(u)}),_lsFacts);
+            const _lsPts=_lsLab.withOwn(_lsEngine.pointsFromBrief(_lsPoints,{isCompetitor:u=>_lsRivalHosts.has(_lsHost(u))}),_lsFacts);
             const _lsLabels={write:'list_section',repair:'list_retry',judge:'list_review'};
             // The Lab's room (owner 2026-12-30: "compleet hetzelfde"): the list has its own budget, outside the brief's calls,
             // so up to three writes with their judges run and the editor keeps its reserve. A hard cap keeps the cost bounded.
