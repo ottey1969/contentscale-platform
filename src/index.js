@@ -64219,6 +64219,11 @@ ${sourceText}`;
         }catch(_lre){brief.link_rivals={ok:false,competitors:[],checked:0};}
       }
       let _lsStage='points';
+      // 2026-12-30, the owner: "als de pre write niet goed werkt dan wil ik dat uit pre write en growth hebben. dan hou ik lab en
+      // google apart". Live briefs #223-#225 kept 2, 2 and 0 points where the AI Writer Lab approved 5 of 6. Pre-Write and
+      // Free Growth no longer write the list section; the brief keeps the AI points with their sources and the recipe, and
+      // the list is written in the Lab. PREWRITE_LIST_SECTION=1 turns the written list back on.
+      const _lsWriteList=String(process.env.PREWRITE_LIST_SECTION||'')==='1';
       const arr0=v=>Array.isArray(v)?v:[];
       try{
         const _lsMod=require('./prewrite-list-section.cjs');
@@ -64241,7 +64246,7 @@ ${sourceText}`;
           const _lsPages=(await Promise.all(_lsUrls.map(async u=>{try{const sc=await readResearchPage(u,_lsEngine.PAGE_CHARS);return {url:u,text:String(sc&&sc.text||'')}}catch(_e){return {url:u,text:''}}}))).filter(p=>p.text.trim().length>=200);
           await _lsMod.fillReadablePages({points:_lsPoints,pages:_lsPages,requested:_lsUrls,read:readResearchPage});
           editorialPages=_lsPages.map(p=>({url:p.url,text:p.text.slice(0,8000)}));
-          if(_lsPages.length && !skipList){
+          if(_lsWriteList && _lsPages.length && !skipList){
             _lsStage='generation';
             // Competitors by site (live brief #224: an exact-address match missed aviiperu.com).
             const _lsHost=u=>{try{return new URL(u).hostname.toLowerCase().replace(/^www\./,'')}catch(_e){return ''}};
@@ -64279,13 +64284,13 @@ ${sourceText}`;
             if(brief.list_section.checked.missing.length)console.warn('[prewrite-brief] list gaps',_lsStage,brief.list_section.checked.gaps);
           }
         }
-        if(!brief.list_section&&_lsPoints.length){
+        if(_lsWriteList&&!brief.list_section&&_lsPoints.length){
           console.warn('[prewrite-brief] list unavailable',_lsStage);
           brief.list_section={items:[],checked:{issue:['read','no_sources'].includes(_lsStage)?_lsStage:'unavailable',pages_requested:_lsUrls.length,missing:_lsPoints.map((_,i)=>i+1)}};
         }
       }catch(_lse){
         console.warn('[prewrite-brief] list section failed at',_lsStage,String(_lse&&_lse.message||'').slice(0,160));
-        brief.list_section={items:[],checked:{missing:[],issue:'unavailable'}};
+        if(_lsWriteList)brief.list_section={items:[],checked:{missing:[],issue:'unavailable'}};
       }
       // Owner 2026-12-18: how many passages the model quoted and how many were found, so an empty evidence column can be
       // told apart from a model that quoted nothing.
