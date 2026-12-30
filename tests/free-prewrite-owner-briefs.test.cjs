@@ -190,3 +190,14 @@ test('owner-only result diagnostics show call sequence and budget skips, never r
     await request(a).get('/api/free-pre-write/result?owner_id=7').expect(404);
   } finally {RESULT_ROW.brief_json=original;}
 });
+
+test('live brief 215: editorial rejection prevents the owner dashboard reporting ready even when list and quality gates are complete',async()=>{
+ const a=express();
+ registerFreePrewrite(a,{query:async(sql)=>{
+   assert.match(sql,/brief_json->>'editorial_status'.*AS editorial_status/);
+   return {rows:[...ROWS.slice(1).map(row=>({...row,list_check:{missing:[]},editorial_status:'review_needed'})),
+     {...ROWS[1],id:8,editorial_status:'checked'}, {...ROWS[2],id:9,editorial_status:'revised'}]};
+ }});
+ const {body}=await request(a).get('/api/free-pre-write/owner/briefs').set('Cookie',cookie()).expect(200);
+ assert.deepEqual(body.briefs.map(row=>row.state),['not-passed','not-passed','ready','done']);
+});

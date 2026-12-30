@@ -99,3 +99,28 @@ test('editor and independent verifier explicitly require original wording and pr
   assert.equal(b.editorial_status,'checked');
   assert.equal(b.meta_package.h1,b.keyword);
 });
+
+test('the independent editor sees relevant passages late on a readable page, not only its first eighteen sentences',async()=>{
+  const late='Rain gardens benefit from permeable soil that allows water to drain.';
+  const page={url:'https://example.org/rain',text:Array.from({length:25},(_,i)=>'This introductory note concerns unrelated garden decoration number '+i+'.').join(' ')+' '+late};
+  const b={keyword:'How do rain gardens drain?',opening_passage:{direct_answer:'Rain gardens use permeable soil to drain water.'}};
+  const out=await finish(b,'en',[page],async(label,prompt)=>{
+    const ctx=JSON.parse(prompt.split(' Input: ').at(-1));
+    assert.ok(ctx.evidence.some(e=>e.url===page.url&&e.quote===late));
+    assert.ok(ctx.evidence.length<=18,'respect the existing per-page cap');
+    return label==='quality_editor'?{edits:[]}:{approved:true,issues:[]};
+  });
+  assert.equal(out,undefined);
+  assert.equal(b.editorial_status,'checked');
+});
+
+test('the editor separates a topic or research instruction from factual claims without exempting facts in those slots',async()=>{
+  const b={keyword:'Rain gardens',meta_package:{seo_title:'Rain gardens: a practical guide'},opening_passage:{direct_answer:'Rain gardens collect rainwater.'},definitive_outline:[{h2:'Soil types',purpose:'Explain what to verify about soil types.',cover:['Soil type comparison','Guaranteed drainage in 2 days']}]};
+  const out=await finish(b,'en',pages,async(label,prompt)=>{
+    assert.match(prompt,/claim-free topic labels and research instructions/i);
+    assert.match(prompt,/every factual assertion in any slot still requires numbered evidence/i);
+    return label==='quality_editor'?{edits:[]}:{approved:false,issues:[{id:3,reason:'unsupported',source:null}]};
+  });
+  assert.equal(out,'rejected');
+  assert.equal(b.editorial_status,'review_needed');
+});

@@ -10,7 +10,7 @@ function context({client=true,status='active',queries='error',pagesError=false}=
    if(sql.includes('FROM tracker_pages p')){if(pagesError)throw Error('page database offline');return {rows:pages};}
    if(sql.includes('FROM tracker_gsc_queries q')){
     if(queries==='error')throw Object.assign(Error('no GSC query relation'),{code:'42P01'});
-    return {rows:queries==='verified'?[{page_id:33,query:'find help service',impressions:185,clicks:1,position:17,imported_at:'2026-10-16T00:00:00Z',evidence_scope:'page_verified'}]:[]};
+    return {rows:queries==='verified'?[{page_id:33,query:'find help service',impressions:185,clicks:1,position:17,imported_at:new Date(Date.now()-14*864e5).toISOString(),evidence_scope:'page_verified'}]:[]};
    }
    throw Error('Unexpected SQL');
   }
