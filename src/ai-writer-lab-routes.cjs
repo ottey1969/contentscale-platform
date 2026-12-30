@@ -4,6 +4,8 @@
 // the tests run without network and the costs stay inside the existing guards.
 const lab = require('./ai-writer-lab.cjs');
 const { ownerSessionValid, adminKeyOf } = require('./owner-session.cjs');
+// Owner decision 2026-12-30: competitors may be named (attributed, nofollow) unless this request asks to avoid them.
+const nameOf = body => String(body && body.competitors || '') !== 'avoid';
 
 const headers = res => res.set('Cache-Control', 'private, no-store').set('X-Robots-Tag', 'noindex').set('Referrer-Policy', 'no-referrer').set('Content-Security-Policy', "frame-ancestors 'none'");
 const arr = x => Array.isArray(x) ? x : [];
@@ -104,7 +106,7 @@ function registerAiWriterLab(app, deps = {}) {
       // fails, every site that is not official counts as a competitor: no link rather than a wrong one.
       const hosts = lab.citedHosts(observations);
       const cls = await classify({ question, business, language }, hosts);
-      const points = lab.withOwn(lab.pointsOf(proposed, observations, ranking, cls.ok ? { competitors: cls.competitors } : { officialOnly: true }), facts);
+      const points = lab.withOwn(lab.pointsOf(proposed, observations, ranking, cls.ok ? { competitors: cls.competitors, nameCompetitors: nameOf(req.body) } : { officialOnly: true }), facts);
       // No point with a page you may use: an external AI can only answer NOT CONFIRMED ten times (owner 2026-12-26).
       const sourced = points.filter(p => p.links.length).length, no_sources = points.length > 0 && sourced === 0;
       // After the analysis the points decide: the question draws tools when fewer than half of them kept a source.
@@ -112,8 +114,8 @@ function registerAiWriterLab(app, deps = {}) {
       const share = Object.assign({}, share0, { tool_heavy: share0.rivals * 2 >= share0.sources && share0.rivals > 0 && points.filter(p => p.links.length).length * 2 < Math.max(1, points.length) });
       res.json({ success: true, report, checked: observations.length, ranking, points, sourced, no_sources, competitors: cls.ok ? cls.competitors : null,
         fits: cls.ok ? cls.fits : true, one_site: lab.oneSite(points), rivals: share.rivals, usable: share.usable, rival_sources: share.sources, tool_heavy: share.tool_heavy, questions: share.tool_heavy ? cls.questions : [],
-        brand: cls.brand, better_question: cls.better_question, followups: cls.followups, own_facts: facts.length,
-        prompt: no_sources ? '' : lab.writePrompt({ question, language, points, checked: observations.length, voice: voiceOf(req.body), facts, business }) });
+        brand: cls.brand, better_question: cls.better_question, followups: cls.followups, own_facts: facts.length, named: nameOf(req.body),
+        prompt: no_sources ? '' : lab.writePrompt({ question, language, points, checked: observations.length, voice: voiceOf(req.body), facts, business, nameCompetitors: nameOf(req.body) }) });
     } catch (e) { fail(res, e); }
   });
   // One pool (owner 2026-12-25: "afgekeurde punten van allemaal … onthouden werkt niet"): every earlier answer (Gemini,
@@ -128,7 +130,7 @@ function registerAiWriterLab(app, deps = {}) {
     for (let round = 0; round < 3; round++) {
       const kept = r.items.filter(i => i.kept), open = kept.filter(i => !JUDGED.has(jkey(ctx.points, i)));
       if (open.length) {
-        const prompt = lab.judgePrompt({ points: ctx.points, result: Object.assign({}, r, { items: open }), language: ctx.language, business: ctx.business });
+        const prompt = lab.judgePrompt({ points: ctx.points, result: Object.assign({}, r, { items: open }), language: ctx.language, business: ctx.business, nameCompetitors: ctx.nameCompetitors !== false });
         let j = { off: [], drop: {}, same: {} };
         try { j = lab.judgeAll(await deps.gemini(prompt, { json: true, maxTokens: 1200 }), ctx.points.map(p => p.id)); } catch (e) { /* keep */ }
         for (const i of open) JUDGED.set(jkey(ctx.points, i), { off: j.off.includes(i.id), drop: j.drop[i.id] || [], same: j.same[i.id] || 0 });
@@ -168,13 +170,13 @@ function registerAiWriterLab(app, deps = {}) {
       const pool = poolIn(req.body && req.body.pool), drafts = pool.map(parse), added = [];
       let pages = withOwnPage(await readAll([...new Set([...(writer === 'gemini' ? lab.pagesFor(points) : []), ...drafts.flatMap(d => lab.namedPages(d))])]), facts);
       if (writer === 'gemini' && !pages.length) return res.json({ success: false, error: 'None of the cited pages could be read.' });
-      const label = writer === 'gemini' ? 'Gemini' : 'Perplexity', ctx = () => ({ pages, points, question, language, checked, business });
+      const label = writer === 'gemini' ? 'Gemini' : 'Perplexity', ctx = () => ({ pages, points, question, language, checked, business, nameCompetitors: nameOf(req.body) });
       let result = drafts.length ? await judgedCheck(drafts, ctx()) : null, rounds = 0;
       // The first round writes every point (or only the open ones when there is a pool); then up to two repair rounds.
       for (let round = 0; round < 3; round++) {
         const voice = voiceOf(req.body);
-        const prompt = !result ? lab.writePrompt({ question, language, points, checked, pages: writer === 'gemini' ? pages : null, voice, facts, business })
-          : lab.repairPrompt({ question, language, points, checked, result, pages: writer === 'gemini' ? pages : null, voice, facts, business });
+        const prompt = !result ? lab.writePrompt({ question, language, points, checked, pages: writer === 'gemini' ? pages : null, voice, facts, business, nameCompetitors: nameOf(req.body) })
+          : lab.repairPrompt({ question, language, points, checked, result, pages: writer === 'gemini' ? pages : null, voice, facts, business, nameCompetitors: nameOf(req.body) });
         if (!prompt) break;
         const raw = writer === 'gemini' ? await deps.gemini(prompt, { maxTokens: 8192 }) : await deps.perplexity(prompt);
         const by = label + (round ? ' herstel ' + round : '');
@@ -184,7 +186,7 @@ function registerAiWriterLab(app, deps = {}) {
         result = await judgedCheck(drafts, ctx());
       }
       res.json({ success: true, writer, rounds, added, keep_pool: result ? keepPool(pool.concat(added), result) : pool, raw: str(added.map(x => '--- ' + x.by + ' ---\n' + x.text).join('\n\n'), 30000), pages_read: pages.map(p => p.url),
-        ...result, repair_prompt: lab.repairPrompt({ question, language, points, checked, result, voice: voiceOf(req.body), facts, business }) });
+        ...result, repair_prompt: lab.repairPrompt({ question, language, points, checked, result, voice: voiceOf(req.body), facts, business, nameCompetitors: nameOf(req.body) }) });
     } catch (e) { fail(res, e); }
   });
   // An answer of an external AI to the same prompt (or to the repair prompt): the same reader and the same check, together
@@ -198,8 +200,8 @@ function registerAiWriterLab(app, deps = {}) {
       const by = str(req.body && req.body.by, 40) || 'Extern';
       const all = [...poolIn(req.body && req.body.pool), { by, text }], drafts = all.map(parse);
       const pages = withOwnPage(await readAll([...new Set(drafts.flatMap(d => lab.namedPages(d)))]), facts);
-      const result = await judgedCheck(drafts, { pages, points, question, language, checked, business });
-      res.json({ success: true, writer: 'external', added: [{ by, text }], keep_pool: keepPool(all, result), pages_read: pages.map(p => p.url), ...result, repair_prompt: lab.repairPrompt({ question, language, points, checked, result, voice: voiceOf(req.body), facts, business }) });
+      const result = await judgedCheck(drafts, { pages, points, question, language, checked, business, nameCompetitors: nameOf(req.body) });
+      res.json({ success: true, writer: 'external', added: [{ by, text }], keep_pool: keepPool(all, result), pages_read: pages.map(p => p.url), ...result, repair_prompt: lab.repairPrompt({ question, language, points, checked, result, voice: voiceOf(req.body), facts, business, nameCompetitors: nameOf(req.body) }) });
     } catch (e) { fail(res, e); }
   });
   // The prompt for an external AI, again after the voice changed.
@@ -207,7 +209,7 @@ function registerAiWriterLab(app, deps = {}) {
     if (!owner(req, res)) return;
     const { question, language, facts, business } = input(req.body), points = pointsIn(req.body && req.body.points), checked = Math.max(1, Math.min(5, Number(req.body && req.body.checked) || 5));
     if (!question || !points.length) return res.status(400).json({ success: false, error: 'Analyse the answers first.' });
-    res.json({ success: true, prompt: lab.writePrompt({ question, language, points, checked, voice: voiceOf(req.body), facts, business }) });
+    res.json({ success: true, prompt: lab.writePrompt({ question, language, points, checked, voice: voiceOf(req.body), facts, business, nameCompetitors: nameOf(req.body) }) });
   });
 }
 
@@ -230,7 +232,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1326;border:1px so
 <p><button type="button" class="ghost" id="clearResults">Wis antwoorden en resultaten</button> <button type="button" class="ghost" id="resetLab">Formulier leegmaken</button><br><small class="muted"><strong>Wis antwoorden en resultaten:</strong> een schone analyse; je vraag, bedrijf, taal en eigen feiten blijven staan. <strong>Formulier leegmaken:</strong> alles weg. Alles blijft in deze browser staan, ook na herladen.</small></p>
 <div class="card"><div class="row"><div><label for="q">Vraag (of je H1)</label><input id="q" placeholder="hoe optimaliseer ik voor AI Overviews"><p id="qHelp" hidden><small>Dit is geen vraag. AI-systemen beantwoorden vragen; maak er een van.</small> <button type="button" class="ghost" id="toQuestion">Maak er een vraag van</button> <small id="qStatus" role="status"></small></p><div id="qChoices"></div><div id="qTool"></div><div id="qChanged" class="nof" hidden><strong>Je vraag is anders dan de vraag van de analyse.</strong> <small id="qWas"></small><br><button type="button" id="qHeadOnly">Alleen de kop aanpassen</button><button type="button" class="ghost" id="qRestart">Nieuwe vraag: opnieuw beginnen</button><br><small>Kop aanpassen: de antwoorden, punten en goedgekeurde tekst blijven staan, alleen de kop van de sectie verandert (zelfde betekenis, andere woorden). Opnieuw beginnen: de antwoorden van de AI-systemen en alles daarna worden gewist; taal, land en instellingen blijven.</small></div></div>
 <div><label for="lang">Taal</label><select id="lang"><option value="nl">Nederlands</option><option value="en">English</option><option value="es">Español</option></select></div>
-<div><label for="country">Land</label><select id="country"><option value="">Alle landen</option>${COUNTRIES.map(([c, n]) => `<option value="${c}">${n}</option>`).join('')}</select></div></div><div class="row"><div><label for="business">Voor wie schrijf je?</label><select id="business"><option value="contentscale">ContentScale (SEO/GEO)</option><option value="roofing">Perfect Roofing Team (dakdekker NJ)</option><option value="drain">New Jersey Drain Pro (riool/afvoer NJ)</option><option value="giethoorn">Taxi Amsterdam–Giethoorn</option><option value="other">Anders…</option></select><input id="businessText" placeholder="Wat verkoop je, en waar? Bijv. kapsalon in Utrecht" hidden></div></div><p class="muted"><small>Links gaan alleen naar officiële en neutrale bronnen. Wie verkoopt wat jij verkoopt, is een concurrent: nooit een link en nooit bij naam in de tekst.</small></p><label for="facts">Eigen feiten <small class="muted">(één per regel: prijzen, werkwijze, plaatsen, resultaten. Alleen wat klopt. Een regel met [ ] die je nog niet hebt ingevuld, telt niet mee.)</small></label><textarea id="facts" placeholder=""></textarea><p class="muted"><small>Dit maakt je pagina uniek: wat andere pagina's niet kunnen zeggen. Een punt mag op een eigen feit rusten; dat feit staat dan in de tekst zonder link.</small></p></div>
+<div><label for="country">Land</label><select id="country"><option value="">Alle landen</option>${COUNTRIES.map(([c, n]) => `<option value="${c}">${n}</option>`).join('')}</select></div></div><div class="row"><div><label for="business">Voor wie schrijf je?</label><select id="business"><option value="contentscale">ContentScale (SEO/GEO)</option><option value="roofing">Perfect Roofing Team (dakdekker NJ)</option><option value="drain">New Jersey Drain Pro (riool/afvoer NJ)</option><option value="giethoorn">Taxi Amsterdam–Giethoorn</option><option value="other">Anders…</option></select><input id="businessText" placeholder="Wat verkoop je, en waar? Bijv. kapsalon in Utrecht" hidden></div><div><label for="competitors">Concurrenten</label><select id="competitors"><option value="name">Noemen: hun feiten toegeschreven, link met nofollow</option><option value="avoid">Weglaten: nooit als bron of bij naam</option></select></div></div><p class="muted"><small>Links gaan alleen naar officiële en neutrale bronnen. Wie verkoopt wat jij verkoopt, is een concurrent: nooit een link en nooit bij naam in de tekst.</small></p><label for="facts">Eigen feiten <small class="muted">(één per regel: prijzen, werkwijze, plaatsen, resultaten. Alleen wat klopt. Een regel met [ ] die je nog niet hebt ingevuld, telt niet mee.)</small></label><textarea id="facts" placeholder=""></textarea><p class="muted"><small>Dit maakt je pagina uniek: wat andere pagina's niet kunnen zeggen. Een punt mag op een eigen feit rusten; dat feit staat dan in de tekst zonder link.</small></p></div>
 <h2>1. De antwoorden van de vijf AI-systemen</h2><p class="muted">Plak elk antwoord met de bronnen (ANSWER / RESOURCES), of haal het automatisch op waar een API-sleutel is.</p>
 <div class="card"><strong>Prompt om in elk AI-systeem te plakken</strong> <small>Nieuwe chat, met webzoeken aan. Plak daarna het volledige antwoord met de bronnen hieronder.</small><pre id="researchPrompt"><small>Vul eerst de vraag in.</small></pre><button type="button" class="ghost" id="copyResearch">Kopieer prompt</button></div>
 <p><button type="button" class="ghost" id="fetchAll">Alles ophalen</button> <small id="fetchAllStatus"></small></p><div id="srcNote"></div><div class="grid" id="systems"></div>
@@ -253,7 +255,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1326;border:1px so
 var API='/api/owner/ai-writer',state={points:[],checked:0};
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function $(id){return document.getElementById(id)}
-function base(){return {question:$('q').value.trim(),language:$('lang').value,country:$('country').value.trim(),voice:$('voice').value,business:$('business').value,businessText:$('businessText').value.trim(),facts:$('facts').value}}
+function base(){return {question:$('q').value.trim(),language:$('lang').value,country:$('country').value.trim(),voice:$('voice').value,business:$('business').value,businessText:$('businessText').value.trim(),facts:$('facts').value,competitors:$('competitors').value}}
 // The example in the facts field is a form to fill, never a fact (owner 2026-12-27): per business, with [ ] gaps.
 var FACT_FORM={contentscale:'Voorbeeld (vul in, of wis):\\nEen SEO- en GEO-optimalisatie kost vanaf €[prijs] per pagina en bevat [wat je levert].\\nIk meet merkvermeldingen en URL-citaties per AI-systeem, vóór en na een aanpassing.',
  roofing:'Voorbeeld (vul in, of wis):\\nA roof inspection costs $[price] and includes [what you check].\\nWe work in [towns or counties].',
@@ -300,9 +302,9 @@ document.addEventListener('click',function(e){var b=e.target.closest('button.qUs
 document.addEventListener('click',function(e){var b=e.target.closest('button.qChoice');if(!b)return;$('q').value=b.textContent;if(b.dataset.lang)$('lang').value=b.dataset.lang;save();$('qChoices').innerHTML='';$('qStatus').textContent='';qCheck();researchPrompt()});
 var systems=[],KEY='cs-ai-writer-lab-v1',saved={};
 try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){saved={}}
-function save(){var d={fields:{},answers:{},analysis:saved.analysis||null,written:saved.written||null,checked:saved.checked||null,pool:saved.pool||[],result:saved.result||null,own:saved.own||{},analysisKey:saved.analysisKey||'',analysisQ:saved.analysisQ||'',headQ:saved.headQ||'',me:saved.me||{}};['q','lang','country','writer','external','voice','business','businessText','facts','repairText'].forEach(function(id){d.fields[id]=$(id).value});
+function save(){var d={fields:{},answers:{},analysis:saved.analysis||null,written:saved.written||null,checked:saved.checked||null,pool:saved.pool||[],result:saved.result||null,own:saved.own||{},analysisKey:saved.analysisKey||'',analysisQ:saved.analysisQ||'',headQ:saved.headQ||'',me:saved.me||{}};['q','lang','country','writer','external','voice','business','businessText','facts','repairText','competitors'].forEach(function(id){d.fields[id]=$(id).value});
  systems.forEach(function(s){var t=$('a_'+s.id);if(t)d.answers[s.id]=t.value});saved=d;try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}if(typeof guide==='function'&&$('guide'))setTimeout(guide,0)}
-(function(){var f=saved.fields||{};['q','lang','country','writer','external','voice','business','businessText','facts','repairText'].forEach(function(id){if(f[id]!=null&&f[id]!==''){var el=$(id);
+(function(){var f=saved.fields||{};['q','lang','country','writer','external','voice','business','businessText','facts','repairText','competitors'].forEach(function(id){if(f[id]!=null&&f[id]!==''){var el=$(id);
  if(el.tagName!=='SELECT'||el.querySelector('option[value="'+String(f[id]).replace(/"/g,'')+'"]'))el.value=f[id]}});$('businessText').hidden=$('business').value!=='other';factForm();qCheck();if(f.q)researchPrompt()})();
 document.addEventListener('input',function(e){if(e.target.closest('input,textarea'))save()});
 document.addEventListener('change',function(e){if(e.target.closest('select,input,textarea'))save()});
@@ -324,7 +326,7 @@ document.addEventListener('click',function(e){var b=e.target.closest('button.fet
 // Official sources so far (owner 2026-12-26): warn before the other systems are pasted by hand.
 var srcTimer=null;function srcCheck(){clearTimeout(srcTimer);srcTimer=setTimeout(function(){var b=base(),answers={},n=0;systems.forEach(function(s){var t=$('a_'+s.id);answers[s.id]=t?t.value:'';if(answers[s.id].trim().length>20)n++});
  if(!n||!b.question){$('srcNote').innerHTML='';$('qTool').innerHTML='';return}var own=$('facts').value.trim().length>=15;
- post('/sources',{question:b.question,language:b.language,business:b.business,businessText:b.businessText,answers:answers}).then(function(v){if(!v.success||!v.answers){$('srcNote').innerHTML='';return}
+ post('/sources',{question:b.question,language:b.language,business:b.business,businessText:b.businessText,competitors:b.competitors,answers:answers}).then(function(v){if(!v.success||!v.answers){$('srcNote').innerHTML='';return}
   $('qTool').innerHTML=fitWarn(v)+toolWarn(v,'toolWarnQ');
   $('srcNote').innerHTML=(v.official?'<p><small class="ok">'+v.official+' officiële bron'+(v.official>1?'nen':'')+' in de antwoorden</small> <small>('+esc(v.official_hosts.join(', '))+')</small></p>'
    :own?'<p><small class="muted">Geen officiële bron in de antwoorden; je eigen feiten zijn de bron. Neutrale bronnen tellen mee als ze geen concurrent zijn.</small></p>'
@@ -343,7 +345,7 @@ $('fetchAll').onclick=function(){var ids=systems.filter(function(s){return s.aut
  Promise.all(ids.map(fetchOne)).then(function(){if(ids.length)$('fetchAllStatus').textContent='Klaar'})};
 // The same answers give the same analysis (owner 2026-12-25: "moet ik 50 draaien en elke keer iets anders"): when
 // nothing changed since the last analysis, it stays, and so does everything written for it.
-function answersKey(){var b=base(),a={};systems.forEach(function(s){a[s.id]=$('a_'+s.id).value.trim()});return JSON.stringify([b.question,b.language,b.country,b.business,b.businessText,b.facts.trim(),a])}
+function answersKey(){var b=base(),a={};systems.forEach(function(s){a[s.id]=$('a_'+s.id).value.trim()});return JSON.stringify([b.question,b.language,b.country,b.business,b.businessText,b.facts.trim(),b.competitors,a])}
 var reArmed=null;$('analyse').onclick=function(){if(saved.analysis&&saved.analysisKey===answersKey()){$('analyseStatus').textContent='De antwoorden zijn niet veranderd: de analyse en alles wat is goedgekeurd blijven staan.';return}if((saved.pool||[]).length&&!reArmed){$('analyseStatus').textContent='Opnieuw analyseren begint opnieuw: je geschreven punten passen niet bij nieuwe punten. Klik nogmaals om door te gaan.';reArmed=setTimeout(function(){reArmed=null;$('analyseStatus').textContent=''},6000);return}clearTimeout(reArmed);reArmed=null;var b=base(),answers={};systems.forEach(function(s){answers[s.id]=$('a_'+s.id).value});
  if(!b.question){$('analyseStatus').textContent='Vul eerst de vraag in.';return}$('analyseStatus').textContent='Bezig: punten uit de antwoorden halen…';
  post('/analyse',Object.assign(b,{answers:answers})).then(function(v){if(!v.success){$('analyseStatus').textContent=v.error||'Mislukt';return}
@@ -353,9 +355,9 @@ function showAnalysis(v){
   state.points=v.points;state.checked=v.checked;$('analysis').hidden=false;$('analyseStatus').textContent=v.points.length+' punten uit '+v.checked+' antwoorden'+(v.sourced!=null?' · '+v.sourced+' met een bron':'')+'.';
   $('noSrc').hidden=!v.no_sources;$('noSrc').innerHTML=v.no_sources?'<p class="nof"><strong>Geen enkel punt heeft een bron die je mag gebruiken.</strong> Een externe AI kan dan alleen NOT CONFIRMED schrijven, daarom is er geen prompt. Kies: vul je eigen feiten in en analyseer opnieuw, stel de vraag zonder merk- of toolnaam, of schrijf alle punten als eigen praktijk (zonder bron; cijfers en namen alleen uit je eigen feiten; jij past ze aan).</p><button type="button" id="ownAll">Schrijf alle punten als eigen praktijk</button>':'';
   $('report').innerHTML='<strong>Antwoorden:</strong> '+v.report.map(function(r){return esc(r.label)+': '+(r.status==='OK'?'<span class="ok">ok</span> · '+r.words+' woorden · '+r.sources+' bronnen':r.status==='EMPTY'?'leeg':'<span class="bad">geen antwoord</span> '+esc(r.reason||''))}).join(' · ')+
-   (v.ranking&&v.ranking.length?'<br><small>Rankt in Google (nooit een link, tenzij officieel): '+esc(v.ranking.slice(0,10).join(', '))+'</small>':'')+
-   (v.competitors===undefined?'':v.competitors?(v.competitors.length?'<br><small>Concurrenten (nooit een link, nooit bij naam): '+esc(v.competitors.slice(0,12).join(', '))+'</small>':''):'<br><small class="bad">Concurrenten konden niet worden bepaald: alleen officiële bronnen en je eigen feiten mogen.</small>');
-  $('report').insertAdjacentHTML('beforeend',(v.fits===false?fitWarn(v).replace('id="fitWarn"','id="fitWarnA"'):'')+(v.tool_heavy?toolWarn(v,'toolWarnA'):v.rivals?'<p class="muted" id="rivalInfo"><small>'+v.rivals+' van de '+v.rival_sources+' geciteerde pagina\\'s zijn van concurrenten en vallen weg. Dat is normaal bij dit onderwerp: je punten rusten op officiële en neutrale bronnen'+(v.own_facts?' en je eigen feiten':'')+'.</small></p>':'')+(v.one_site?'<div class="nof" id="oneSite"><strong>'+v.one_site.points+' van de '+v.one_site.sourced+' punten rusten alleen op '+esc(v.one_site.host)+'.</strong> Eén site achter de meeste punten maakt de sectie zwak. Haal antwoorden op van meer AI-systemen, of vul je eigen feiten in.</div>':''));
+   (v.ranking&&v.ranking.length?'<br><small>Rankt in Google ('+(v.named?'mag genoemd en gelinkt met nofollow, feiten toegeschreven':'nooit een link, tenzij officieel')+'): '+esc(v.ranking.slice(0,10).join(', '))+'</small>':'')+
+   (v.competitors===undefined?'':v.competitors?(v.competitors.length?'<br><small>Concurrenten ('+(v.named?'mogen genoemd worden; hun feiten worden aan hen toegeschreven, link met nofollow':'nooit een link, nooit bij naam')+'): '+esc(v.competitors.slice(0,12).join(', '))+'</small>':''):'<br><small class="bad">Concurrenten konden niet worden bepaald: alleen officiële bronnen en je eigen feiten mogen.</small>');
+  $('report').insertAdjacentHTML('beforeend',(v.fits===false?fitWarn(v).replace('id="fitWarn"','id="fitWarnA"'):'')+(v.tool_heavy?toolWarn(v,'toolWarnA'):v.rivals?'<p class="muted" id="rivalInfo"><small>'+v.rivals+' van de '+v.rival_sources+' geciteerde pagina\\'s zijn van concurrenten'+(v.named?': ze tellen mee als bron, toegeschreven aan dat bedrijf.':' en vallen weg. Dat is normaal bij dit onderwerp: je punten rusten op officiële en neutrale bronnen'+(v.own_facts?' en je eigen feiten':'')+'.')+'</small></p>':'')+(v.one_site?'<div class="nof" id="oneSite"><strong>'+v.one_site.points+' van de '+v.one_site.sourced+' punten rusten alleen op '+esc(v.one_site.host)+'.</strong> Eén site achter de meeste punten maakt de sectie zwak. Haal antwoorden op van meer AI-systemen, of vul je eigen feiten in.</div>':''));
   $('brandNote').hidden=!v.brand;$('brandNote').innerHTML=v.brand?'<strong>Je vraag noemt "'+esc(v.brand)+'".</strong> Een merknaam in de vraag trekt de antwoorden naar dat merk en zijn concurrenten, en die naam mag niet op je pagina.'+(v.better_question?'<br>Voorstel: <em>'+esc(v.better_question)+'</em> <button type="button" class="ghost qUse" data-q="'+esc(v.better_question)+'">Gebruik deze vraag</button>':''):'';
   $('followups').hidden=!(v.followups&&v.followups.length);$('followups').innerHTML=(v.followups||[]).length?'<strong>Vervolgvragen</strong> <small class="muted">die zoekers hierna stellen. AI-systemen zoeken die mee; geef elk een eigen sectie (een eigen analyse per vraag).</small><br>'+v.followups.map(function(q){return '<button type="button" class="ghost qUse" data-q="'+esc(q)+'">'+esc(q)+'</button>'}).join(' '):'';
   $('points').querySelector('tbody').innerHTML=v.points.map(function(p){return '<tr><td>'+p.id+'</td><td>'+esc(p.point)+'<br><small>'+p.said.map(function(s){return esc(s.system)+': “'+esc(s.excerpt)+'”'}).join('<br>')+'</small></td><td><strong>'+p.count+'/'+v.checked+'</strong><br><small>'+esc(p.systems.join(', '))+'</small></td><td>'+(p.links.map(function(u){var k=(p.kinds||{})[u];if(k==='own')return '<span class="kind own">eigen feit</span>';return '<a href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">'+esc(u.replace(/^https?:\\/\\/(www\\.)?/,'').slice(0,60))+'</a>'+(k?' <span class="kind '+k+'">'+(k==='official'?'officieel':'neutraal')+'</span>':'')}).join('<br>')||'<span class="bad">geen bron</span>')+'</td></tr>'}).join('');

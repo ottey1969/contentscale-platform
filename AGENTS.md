@@ -12,7 +12,12 @@ These rules come from the owner. They apply to every agent and every change: Cla
 
 ## Content and data (Pre-Write, Growth, Free Growth, Tracker)
 - **No invented data.** Every amount, percentage, statistic or quote needs a source page on which it actually appears, in the same currency. Without one it is left out, not "estimated".
-- **No links to competitors.** Sites that rank for the same query are research only and never a link target. Official and primary sources (government, standards bodies, the vendor itself) are allowed.
+- **Competitors may be named and linked** (owner decision 2026-12-30) when it helps the reader; links to them get `rel="nofollow"`.
+  - A claim **about** a competitor (its price, service, location) needs that competitor's own page as source.
+  - A claim that rests **only** on a competitor's page (or an article that promotes one) is attributed to that company ("según X", "X indica que…"), never stated as a general fact. Official and independent sources (government, standards bodies, the vendor itself) come first.
+  - No ranked "best" list of providers, and never our own business first in such a list; compare on neutral criteria.
+  - Forums, documents and employer rankings (Glassdoor, "best workplaces") are never a source.
+  - Pre-Write: the owner's briefs name competitors by default, client briefs leave them out by default; the form switches it per brief (`competitors`: `name` / `avoid`). The AI Writer Lab (owner only) names them unless a request sends `competitors: 'avoid'`.
 - **Existing page before a new page.** When the site already has a page for the same intent in the same market, the advice is to expand that page. This also applies to price questions ("cost", "wat kost", "precio", "tarifas") about a service page. A page in another market (es., nl., /es/) never forces an expansion. A page without a market marker is the site's default market.
 - **What to do comes first.** A Brief opens with the decision: expand which URL, or create a new page at which slug.
 - **"Geo" means Generative Engine Optimization** in this product. Geotechnical, geology, geography and geospatial are other fields.

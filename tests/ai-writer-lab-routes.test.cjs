@@ -318,11 +318,11 @@ test('no official source: the count says 0, the analysis gives no external promp
     assert.deepEqual(await api(base, '/sources', { question: 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?', answers }), { success: true, answers: 2, sources: 1, official: 0, other: 1, official_hosts: [],
       fits: true, competitors: ['seo-blog.example'], rivals: 1, usable: 0, rival_hosts: ['seo-blog.example'], tool_heavy: true,
       questions: ['hoe zorg ik dat AI-zoekmachines mijn website als bron noemen?', 'waarom noemt ChatGPT mijn website niet als bron?'] }, 'a question that draws tools gets better ones, never one about a tool');
-    const v = await api(base, '/analyse', { question: 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?', language: 'nl', answers });
+    const v = await api(base, '/analyse', { competitors: 'avoid',  question: 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?', language: 'nl', answers });
     assert.equal(v.success, true); assert.equal(v.points.length, 1);
     assert.equal(v.sourced, 0); assert.equal(v.no_sources, true); assert.equal(v.prompt, '', 'no prompt that can only end in NOT CONFIRMED');
     // With an official page among the sources the prompt is there as before.
-    const ok = await api(base, '/analyse', { question: 'hoe optimaliseer ik voor AI Overviews?', language: 'nl', answers: { google_aio: ANSWER('Zorg dat je pagina geïndexeerd is.', [GOOGLE]), chatgpt: ANSWER('Je pagina moet geïndexeerd zijn.', [GOOGLE]) } });
+    const ok = await api(base, '/analyse', { competitors: 'avoid',  question: 'hoe optimaliseer ik voor AI Overviews?', language: 'nl', answers: { google_aio: ANSWER('Zorg dat je pagina geïndexeerd is.', [GOOGLE]), chatgpt: ANSWER('Je pagina moet geïndexeerd zijn.', [GOOGLE]) } });
     assert.equal(ok.no_sources, false); assert.equal(ok.sourced, 1); assert.match(ok.prompt, /Pages you may use: https:\/\/developers\.google\.com/);
     // Own practice for every point at once (up to ten).
     const points = Array.from({ length: 7 }, (_, i) => ({ point: 'Punt ' + (i + 1), count: 2, systems: ['ChatGPT'], said: [], links: [] }));
@@ -340,6 +340,7 @@ test('browser: warning while pasting, no prompt, all points as own practice', { 
     await ctx.addCookies([{ name: SESSION, value: exp + '.' + sign(KEY, exp), url: base }]);
     const p = await ctx.newPage(); const errors = []; p.on('pageerror', e => errors.push(e.message));
     await p.goto(base + '/owner/ai-writer');
+    await p.selectOption('#competitors', 'avoid'); // the old rule, still a choice (owner decision 2026-12-30)
     await p.fill('#q', 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?');
     await p.locator('#a_chatgpt').waitFor();
     await p.fill('#a_google_aio', TOOL_ANSWER('Zorg dat je pagina geïndexeerd is en meet je zichtbaarheid met een tool.'));
@@ -395,7 +396,7 @@ test('competitors and own facts: the blog is out, the own fact is in, no link to
   try {
     const answers = { google_aio: TOOL_ANSWER('Zorg dat je pagina geïndexeerd is en meet je zichtbaarheid met een tool.'), chatgpt: TOOL_ANSWER('Je pagina moet geïndexeerd zijn.') };
     const q = 'hoe meet ik mijn zichtbaarheid in AI-antwoorden beyond content at scale?';
-    const v = await api(base, '/analyse', { question: q, language: 'nl', answers, business: 'contentscale', facts: '- ' + FACT + '\nx' });
+    const v = await api(base, '/analyse', { competitors: 'avoid',  question: q, language: 'nl', answers, business: 'contentscale', facts: '- ' + FACT + '\nx' });
     assert.deepEqual(v.competitors, ['seo-blog.example'], 'the SEO blog sells what ContentScale sells');
     assert.equal(v.own_facts, 1, 'a line of one letter is no fact');
     assert.equal(v.brand, 'Content at Scale'); assert.equal(v.better_question, 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?');
@@ -408,14 +409,14 @@ test('competitors and own facts: the blog is out, the own fact is in, no link to
     const cls = prompts.find(x => /^The business that publishes the page:/.test(x));
     assert.match(cls, /Sites the AI answers cite: seo-blog\.example\./);
     // A roofer: who is a competitor changes with the business.
-    const roof = await api(base, '/analyse', { question: 'hoe vaak moet ik mijn dak laten inspecteren?', language: 'nl', answers, business: 'roofing' });
+    const roof = await api(base, '/analyse', { competitors: 'avoid',  question: 'hoe vaak moet ik mijn dak laten inspecteren?', language: 'nl', answers, business: 'roofing' });
     assert.match(prompts.filter(x => /^The business that publishes the page:/.test(x)).pop(), /Perfect Roofing Team: a roofing contractor in New Jersey/);
     assert.equal(roof.success, true);
-    const other = await api(base, '/analyse', { question: 'hoe vaak knip ik mijn haar?', language: 'nl', answers, business: 'other', businessText: 'Kapsalon in Utrecht' });
+    const other = await api(base, '/analyse', { competitors: 'avoid',  question: 'hoe vaak knip ik mijn haar?', language: 'nl', answers, business: 'other', businessText: 'Kapsalon in Utrecht' });
     assert.match(prompts.filter(x => /^The business that publishes the page:/.test(x)).pop(), /^The business that publishes the page: Kapsalon in Utrecht\./);
     assert.equal(other.success, true);
     // Writing with Gemini: the item on the own fact is approved, and the page shows the fact without a link.
-    const w = await api(base, '/write', { question: v.points.length && 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?', language: 'nl', points: v.points, checked: 2, writer: 'gemini', facts: FACT, business: 'contentscale' });
+    const w = await api(base, '/write', { competitors: 'avoid',  question: v.points.length && 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?', language: 'nl', points: v.points, checked: 2, writer: 'gemini', facts: FACT, business: 'contentscale' });
     assert.equal(w.success, true, w.error);
     assert.equal(w.items[0].kept, true, JSON.stringify(w.items[0].reasons)); assert.equal(w.items[0].own, true);
     assert.match(w.markdown, /Elke week meet ik dezelfde vijftig vragen/);
@@ -444,6 +445,7 @@ test('browser: business, own facts, brand, follow-ups, "Dit doe ik echt"', { ski
     await ctx.addCookies([{ name: SESSION, value: exp + '.' + sign(KEY, exp), url: base }]);
     const p = await ctx.newPage(); const errors = []; p.on('pageerror', e => errors.push(e.message));
     await p.goto(base + '/owner/ai-writer');
+    await p.selectOption('#competitors', 'avoid'); // the old rule, still a choice (owner decision 2026-12-30)
     await p.selectOption('#business', 'other'); assert.equal(await p.locator('#businessText').isVisible(), true);
     await p.selectOption('#business', 'contentscale'); assert.equal(await p.locator('#businessText').isVisible(), false);
     // The example is a form with gaps for this business, never a fact (owner 2026-12-27).
@@ -678,4 +680,18 @@ test('browser: "Wis antwoorden en resultaten" clears answers and results, keeps 
     assert.equal(await p.locator('#a_chatgpt').inputValue(), '', 'still cleared after a reload');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); srv.close(); }
+});
+
+// Owner decision 2026-12-30: by default the lab names competitors; a fact from their page is attributed to them.
+test('by default a competitor page is a source, marked, and the prompt asks to attribute it', async () => {
+  const { app } = server(); const srv = app.listen(0); const base = 'http://127.0.0.1:' + srv.address().port;
+  try {
+    const answers = { google_aio: TOOL_ANSWER('Zorg dat je pagina geïndexeerd is en meet je zichtbaarheid met een tool.'), chatgpt: TOOL_ANSWER('Je pagina moet geïndexeerd zijn.') };
+    const v = await api(base, '/analyse', { question: 'hoe meet ik mijn zichtbaarheid in AI-antwoorden?', language: 'nl', answers, business: 'contentscale' });
+    assert.equal(v.success, true); assert.equal(v.named, true);
+    assert.equal(v.no_sources, false, 'the competitor page is a source now');
+    assert.match(v.prompt, /seo-blog\.example[^\n]* \(competitor page\)/);
+    assert.match(v.prompt, /12\. You may name a company/);
+    assert.doesNotMatch(v.prompt, /12\. Never name a company/);
+  } finally { srv.close(); }
 });

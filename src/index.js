@@ -61733,9 +61733,11 @@ async function _handlePrewriteBriefGeneration(req, res, publicBrief) {
     _pwbNetworkFastLane = _pwbNetworkAuthorized && _pwbSyntheticNetworkTracker;
 
     const _pwbQuality=require('./prewrite-quality.cjs');
-    const { keyword, workingTitle, language, region, searchLocation, manualAioText, manualAiEvidence, intentOverride, recommendationContext, existingSiteHtml, completionFromJobId, pricingSource, desiredSlug, expertInput } = req.body || {};
+    const { keyword, workingTitle, language, region, searchLocation, manualAioText, manualAiEvidence, intentOverride, recommendationContext, existingSiteHtml, completionFromJobId, pricingSource, desiredSlug, expertInput, competitorMode } = req.body || {};
     // Owner 2026-12-14 ("Informatiewinst"): the business's own practice knowledge, optional.
     const _pwbExpert=require('./prewrite-expert-input.cjs'),_pwbExpertInput=_pwbExpert.clean(expertInput);
+    // Owner decision 2026-12-30: competitors may be named and linked (nofollow), their claims attributed; per brief.
+    const _pwbNamed=competitorMode==='name';
     // The page address the owner fixed on the form (Free Pre-Write; Tracker can send desiredSlug too).
     const _pwbDesiredSlug=(()=>{try{return require('./free-prewrite.cjs').normalizeSlug(desiredSlug)||'';}catch(e){return '';}})();
     if (!keyword) return res.status(400).json({ success: false, error: 'keyword required' });
@@ -62406,8 +62408,10 @@ Return ONLY valid JSON, no markdown, no preamble.
       + (publicBrief&&publicBrief.growthContext?require('./growth-free/complete-brief.cjs').promptBlock(publicBrief.growthContext, _pwbOwnPages.find(p=>p.url===publicBrief.targetUrl)?.text):'')
       + _pwbPlacement.serpFormatPrompt(_observedFormats)
       + (()=>{try{_pwbBrands=_pwbQuality.competitorBrands({serpUrls,aiLeads:_pwbAiSourceLeads,competitorTable:[],ownUrl:_pwbOwnOrigin,ordinaryText:_pwbOrdinaryText});}catch(e){_pwbBrands=[];}
-          return '\n\nNEVER NAME THESE COMPANIES OR TOOLS in opening_passage, ai_answer, page_blueprint, definitive_outline, quick_facts, use_cases, paa_questions answers, faq, titles or meta: '
-            +(_pwbBrands.map(b=>b.name).join(', ')||'none listed')+'. They are research only. Do not write "best tools" lists or comparison tables of named competitors; compare criteria instead.'
+          return (_pwbNamed
+            ?'\n\nThese companies or tools sell what this site sells: '+(_pwbBrands.map(b=>b.name).join(', ')||'none listed')+'. You may name them where it helps the reader. A claim that comes from their own page is attributed to them ("según X", "X indica que…"). Never rank them or call one the best, never put this site first in a list of providers; compare on criteria.'
+            :'\n\nNEVER NAME THESE COMPANIES OR TOOLS in opening_passage, ai_answer, page_blueprint, definitive_outline, quick_facts, use_cases, paa_questions answers, faq, titles or meta: '
+            +(_pwbBrands.map(b=>b.name).join(', ')||'none listed')+'. They are research only. Do not write "best tools" lists or comparison tables of named competitors; compare criteria instead.')
             +(_pwbOwnOffers.length?' The answer to which tool or service to use is the site\'s own offer: '+JSON.stringify(_pwbOwnOffers.map(o=>({url:o.url,heading:o.heading})))+'. Put it in the opening and give it its own section.':'');})()
       + (_pwbDesiredSlug?'\nThe owner fixed the page address of a new page: '+_pwbDesiredSlug+' (use it as meta_package.url_slug).':'')
       + '\nKeep the dominant user task first. When the approved intent is transactional and the SERP shows interactive tools, prioritize immediate access to verified functionality above the fold, followed by usage and limitations. If there is no verified offer, flag the dependency instead of promising or inventing a tool. For new pages, use approximately three quarters of the content focus on the dominant intent; complementary advice or conversion can occupy up to about one quarter when useful. This is an editorial guideline; do not force sections, word counts, or changes to successful existing content.'
@@ -63174,7 +63178,7 @@ ${claimsBlock.slice(0,2400)}`;
     }
     // Named competitors in a reader-facing field: that field is repaired by the model with the names forbidden.
     try{const _pwbAiNamed=Object.values(brief.ai_systems_analysis&&typeof brief.ai_systems_analysis==='object'?brief.ai_systems_analysis:{}).flatMap(function(x){return x&&typeof x==='object'?[].concat(x.mentioned_companies||[],x.recommended_companies||[]):[];});_pwbBrands=_pwbQuality.competitorBrands({serpUrls,aiLeads:_pwbAiSourceLeads,competitorTable:brief.competitor_table||[],ownUrl:_pwbOwnOrigin,aiCompanies:_pwbAiNamed,ordinaryText:_pwbOrdinaryText,briefText:_pwbQuality.readerText(brief)});}catch(e){}
-    const _pwbCompetitorKeys=_pwbQuality.competitorFields(brief,_pwbBrands).filter(function(k){return ['opening_passage','page_blueprint','definitive_outline','ai_answer','quick_facts','use_cases','paa_questions','action_plan'].includes(k);});
+    const _pwbCompetitorKeys=_pwbQuality.competitorFields(brief,_pwbBrands).filter(function(k){return ['opening_passage','page_blueprint','definitive_outline','ai_answer','quick_facts','use_cases','paa_questions','action_plan'].includes(k)&&!_pwbNamed;});
     _pwbCompetitorKeys.forEach(function(k){if(!_pwbCanonicalNeeds.includes(k))_pwbCanonicalNeeds.push(k);});
     // Free Growth: the surgical changes on the page, covering the verified topics, are made here when the model left them out.
     const _pwbGrowthCtx=publicBrief&&publicBrief.growthContext&&publicBrief.growthContext.page_url?publicBrief.growthContext:null;
@@ -63725,7 +63729,7 @@ ${sourceText}`;
     const {offers:_offers,..._pwbOfferCoverage}=_pwbOfferResearch;
     brief.offer_research=_pwbOfferCoverage;
     // Last resort after the repair: sentences and outline sections that still name a competitor are removed.
-    const _pwbStillNamed=_pwbQuality.competitorFields(brief,_pwbBrands);
+    const _pwbStillNamed=_pwbNamed?[]:_pwbQuality.competitorFields(brief,_pwbBrands);
     const _pwbScrubbed=_pwbStillNamed.length?_pwbQuality.scrubCompetitorSentences(brief,_pwbBrands):0;
     if(_pwbScrubbed)require('./prewrite-numeric-claims.cjs').refillAfterRemoval(brief);
     brief.competitor_name_check={brands_checked:_pwbBrands.length,repaired_fields:_pwbCompetitorKeys,fields_after_repair:_pwbStillNamed,sentences_removed:_pwbScrubbed};
@@ -63735,6 +63739,7 @@ ${sourceText}`;
     }
     brief.website_evidence={origin:_pwbOwnOrigin||null,pages_read:_pwbOwnPages.map(page=>page.url)};
     brief.expert_input=_pwbExpertInput;
+    brief.competitor_mode=_pwbNamed?'name':'avoid';
     brief.missing_information=_pwbMissingInfo;
     brief.cannibalization_review=_pwbOverlappingPlan&&brief.content_decision.recommended_treatment==='CREATE_NEW_PAGE'
       ?{state:'needs_review',reason:'same_market_create_plan'}:{state:'no_authorized_conflict_observed'};
@@ -64157,7 +64162,7 @@ ${sourceText}`;
       try{
         const _lsMod=require('./prewrite-list-section.cjs');
         const _lsLab=require('./ai-writer-lab.cjs');
-        const _lsTopOfficial=_lsMod.topSources((typeof top10!=='undefined'?top10:[]).map(r=>r&&r.url),brief.link_rivals);
+        const _lsTopOfficial=_lsMod.topSources((typeof top10!=='undefined'?top10:[]).map(r=>r&&r.url),brief.link_rivals,{name:brief.competitor_mode==='name'});
         brief.list_top_sources=_lsTopOfficial.slice(0,5);
         const _lsPoints=_lsMod.withOfficial((require('./prewrite-writer-view.cjs').build(brief,{language}).ai||{}).points||[],
           [..._lsTopOfficial.map(exact_url=>({exact_url,source_type:'official_top10'})),...(typeof _pwbExternalCandidates!=='undefined'?_pwbExternalCandidates:[]).filter(x=>x&&x.source_type==='official_search')],
@@ -64175,7 +64180,7 @@ ${sourceText}`;
           if(_lsPages.length && !skipList){
             _lsStage='generation';
             const generate=async (label,retryIds,locked,feedback)=>{
-              const prompt=_langPrefix(language)+_lsMod.prompt({keyword,language,points:_lsPoints,pages:_lsPages,retryIds,locked,feedback});
+              const prompt=_langPrefix(language)+_lsMod.prompt({keyword,language,points:_lsPoints,pages:_lsPages,retryIds,locked,feedback,competitorUrls:_lsMod.competitorPages(_lsPages,brief,typeof top10!=='undefined'?top10:[])});
               const start=Date.now();
               const _lsRes=await callGeminiWithFallback(geminiKey,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.2,maxOutputTokens:8192,responseMimeType:'application/json',responseSchema:_lsMod.draftSchema,thinkingConfig:{thinkingBudget:0}}},GEMINI_MODEL,'gemini-2.5-flash-lite',2,false);
               if(!_lsRes?.ok)return null;
@@ -64291,7 +64296,7 @@ ${sourceText}`;
             const _edOfficial=(typeof _pwbExternalCandidates!=='undefined'?_pwbExternalCandidates:[]).filter(x=>x&&x.source_type==='official_search').map(x=>x.exact_url);
             const _edCited=(_pwbAiResearch?.observations||[]).flatMap(o=>o&&o.source_urls||[]);
             const _edList=[...new Set([..._edOfficial,..._edCited])].filter(u=>typeof u==='string'&&/^https:\/\//i.test(u)&&!_edHave.has(u)
-              &&!_edLab.isForum(u)&&!_edLab.isDocument(u)&&(_edLab.isOfficialLink(u)||(_edOk&&!_edRival(u)&&(brief.link_rivals.neutral||[]).includes(_edHost(u)))))
+              &&!_edLab.isForum(u)&&!_edLab.isDocument(u)&&!_edLab.isEmployerRanking(u)&&(_edLab.isOfficialLink(u)||brief.competitor_mode==='name'||(_edOk&&!_edRival(u)&&(brief.link_rivals.neutral||[]).includes(_edHost(u)))))
               .map((u,i)=>[u,i]).sort((a,b)=>Number(_edLab.isOfficialLink(b[0]))-Number(_edLab.isOfficialLink(a[0]))||_edLangFit(a[0],language)-_edLangFit(b[0],language)||_edFit(a[0],brief.search_scope?.country)-_edFit(b[0],brief.search_scope?.country)||a[1]-b[1]).map(x=>x[0]).slice(0,10);
             const _edRead=(await Promise.all(_edList.map(async u=>{try{const sc=await readResearchPage(u,8000);return {url:u,text:String(sc&&sc.text||'')}}catch(_e){return null}}))).filter(p=>p&&p.text.trim().length>=200).slice(0,8-_edPages.length);
             _edPages=[..._edPages,..._edRead];
@@ -64503,7 +64508,7 @@ require('./wp-insights.cjs').registerWpInsights(app, pool, { pageTracker: pageTr
 require('./free-link-audit.cjs').registerFreeLinkAudit(app, pool);
 // One generator for the free brief and for the Free Growth complete brief (owner 2026-12-16).
 async function _freeBriefGenerate(context) {
-  const { keyword, language, region, manualAiEvidence, intentOverride, pricingSource, slug, expertInput } = context;
+  const { keyword, language, region, manualAiEvidence, intentOverride, pricingSource, slug, expertInput, competitorMode } = context;
   if(context.replay){
     const usage={provider:'gemini',calls:[],input_tokens:0,billable_output_tokens:0,total_tokens:0,output_tokens:0,thinking_tokens:0};
     const maxInput=Math.max(30000,Number(process.env.PREWRITE_GEMINI_MAX_INPUT_TOKENS||120000));
@@ -64538,7 +64543,7 @@ async function _freeBriefGenerate(context) {
   }
   // Owner 2026-12-10: a refusal of the generator (no Google results, Gemini parse, ...) is raised with its step, not dropped.
   const res = require('./free-prewrite.cjs').generatorResponse();
-  await _handlePrewriteBriefGeneration({ params: {}, query: {}, body: { keyword, language, region, manualAiEvidence, intentOverride, pricingSource, desiredSlug: slug || '', expertInput } }, res, context);
+  await _handlePrewriteBriefGeneration({ params: {}, query: {}, body: { keyword, language, region, manualAiEvidence, intentOverride, pricingSource, desiredSlug: slug || '', expertInput, competitorMode } }, res, context);
   res.check();
 }
 require('./free-prewrite.cjs').registerFreePrewrite(app, pool, {

@@ -207,7 +207,7 @@ function passageIndex(pages, points, retryIds) {
   return {refs,texts};
 }
 
-function prompt({ keyword, language, points, pages, retryIds, locked=[], feedback=[] }) {
+function prompt({ keyword, language, points, pages, retryIds, locked=[], feedback=[], competitorUrls=[] }) {
   const actions = new Set(feedback.filter(f=>f.rule==='unsupported_effect').map(f=>f.point_id));
   const list = (Array.isArray(points) ? points : []).flatMap((p,i)=>{
     const id=i+1;
@@ -237,7 +237,10 @@ function prompt({ keyword, language, points, pages, retryIds, locked=[], feedbac
     + scopeRule + '\n'
     + 'Exactly one complete sentence per text field. No links or source labels in prose. The application adds the separate source line.\n'
     + '2-3 sentences per item. No numbers, prices, opening hours or business names that are not on the page you cite.\n'
-    + 'Write the sentences first, then both headings. The heading uses only facts that its own sentences state: no views, dishes, drinks or activities the sentences do not name.\n\n' + texts;
+    + 'Write the sentences first, then both headings. The heading uses only facts that its own sentences state: no views, dishes, drinks or activities the sentences do not name.\n'
+    // Owner decision 2026-12-30: a competitor page may be a source, attributed to that company.
+    + ((Array.isArray(competitorUrls) && competitorUrls.length) ? 'These pages belong to companies that sell the same: ' + competitorUrls.join(', ') + '. A sentence that rests on one of them names that company or site as the one that says it ("según X", "X indica que…"); never present it as a general fact and never rank companies or call one the best.\n' : '')
+    + '\n' + texts;
 }
 
 // Ten words in a row from a page is a copy (own words, owner 2026-12-18).
@@ -642,8 +645,10 @@ async function retryMissing(reviewed, options, judge, generate) {
 
 // Top-10 pages that may be a source: official pages, and pages the classification calls neutral (no competitor, no forum,
 // no document). The page that ranks first for the question is the first source (owner 2026-12-29: Thuisarts.nl, burn-out).
-function topSources(urls, rivals) {
+function topSources(urls, rivals, { name = false } = {}) {
   const lab = require('./ai-writer-lab.cjs');
+  // Owner decision 2026-12-30: a brief that may name competitors may use their top-10 pages as sources (attributed).
+  if (name) return (Array.isArray(urls) ? urls : []).filter(u => typeof u === 'string' && /^https:\/\//i.test(u) && !lab.isForum(u) && !lab.isDocument(u) && !lab.isEmployerRanking(u));
   const ok = !!(rivals && rivals.ok), comp = ok ? (Array.isArray(rivals.competitors) ? rivals.competitors : []) : [];
   const approved=ok && Array.isArray(rivals.neutral)?new Set(rivals.neutral):null;
   const neutral = u => {
@@ -653,4 +658,15 @@ function topSources(urls, rivals) {
   return (Array.isArray(urls) ? urls : []).filter(u => typeof u === 'string' && /^https:\/\//i.test(u) && (lab.isOfficialLink(u) || neutral(u)));
 }
 
-module.exports = { languageFit, topSources, withOfficial, mergeFeedback, extendPages, fillReadablePages, passageIndex,validCopy,rankingClaim,words,draftSchema, reviewSchema, retryMissing, grounded, review, scopeRule, MAX_PAGES, pagesToRead, prompt, verify, markdown, copies, supported };
+// The pages of the list that belong to a competitor (classified, or ranking in the top 10, not official): their sentences are
+// attributed when the brief may name competitors (owner decision 2026-12-30).
+function competitorPages(pages, brief, top10) {
+  if (!brief || brief.competitor_mode !== 'name') return [];
+  const rivals = brief.link_rivals;
+  const lab = require('./ai-writer-lab.cjs');
+  const host = u => { try { return new URL(u).hostname.toLowerCase().replace(/^www\./, ''); } catch (_e) { return ''; } };
+  const known = [...(rivals && Array.isArray(rivals.competitors) ? rivals.competitors : []), ...(Array.isArray(top10) ? top10 : []).map(r => host(r && r.url))].map(h => String(h || '').toLowerCase()).filter(Boolean);
+  return (Array.isArray(pages) ? pages : []).map(p => p && p.url).filter(u => { const h = host(u); return h && !lab.isOfficialLink(u) && known.some(r => h === r || h.endsWith('.' + r)); });
+}
+
+module.exports = { competitorPages, languageFit, topSources, withOfficial, mergeFeedback, extendPages, fillReadablePages, passageIndex,validCopy,rankingClaim,words,draftSchema, reviewSchema, retryMissing, grounded, review, scopeRule, MAX_PAGES, pagesToRead, prompt, verify, markdown, copies, supported };
