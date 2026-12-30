@@ -10,7 +10,8 @@ function segment(start,end,max=50000){
  return src.slice(a,b);
 }
 const utility=segment('// Canonical utility-page exclusion for CEO page A, Quick Scan page B and Audit20 discovery.','function _audit20Classify(',3500);
-const selector=segment('function _pqsSelectorText(','function _pqsSelectablePage(',19000);
+// 2026-12-30: the selector judges shop product pages too (product-page.cjs); the segment grew.
+const selector=segment('function _pqsSelectorText(','function _pqsSelectablePage(',21000);
 function page(url,title,h1,words){
  return {url,html:'<html><head><title>'+title+'</title></head><body><h1>'+h1+'</h1><p>'+('Our team evaluates the condition of roofing materials, identifies leak sources, and explains practical solutions for property owners. Services cover detailed inspections, flashing improvements, weather protection and maintenance planning. Customers receive advice about the available installation options, project timelines, technical limitations and expected outcomes. We serve residential buildings and commercial locations with specialists who can document the work needed. ').repeat(Math.max(1,Math.ceil((words||40)/90)))+'</p><p>Specific recommendations depend on the roof type, measured damage, weather exposure, local building requirements and available materials.</p></body></html>'};
 }
@@ -26,7 +27,7 @@ const pages=new Map([
 ]);
 function fixture(pagesAvailable=pages){
  const io={pages:[],discoveries:0,scans:[],dbWrites:[],emails:0,audits:0};
- const ctx={URL,JSON,Date,console:{warn(){},log(){},error(){}},process:{env:{}},
+ const ctx={_productPage:require('../src/product-page.cjs'),URL,JSON,Date,console:{warn(){},log(){},error(){}},process:{env:{}},
  _pqsCleanUrl:v=>new URL(v).href,
  _audit20SameHost:(a,b)=>new URL(a).hostname===new URL(b).hostname,
  _audit20Classify:u=>/services/.test(u)?'service':u===home?'homepage':'other',

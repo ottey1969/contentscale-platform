@@ -939,6 +939,8 @@ const rewriterHelpers = require('./rewriter-helpers');
 const _prewriteBriefResearch = require('./prewrite-brief-research.cjs');
 // Pre-Write Brief: same-intent page on this site (expand instead of a competing new URL) and findings for Growth.
 const _prewriteExistingPage = require('./prewrite-existing-page.cjs');
+// Shop product pages are scored on what a buyer needs (owner 2026-12-30).
+const _productPage = require('./product-page.cjs');
 
 // CONTENTSCALE NETWORK SAFE SHELL V1
 // Guarded require: a broken/missing Network module must never prevent the core platform from booting.
@@ -14820,7 +14822,8 @@ app.post('/api/scan/paste', async (req, res) => {
 headCount, footerCount, doctypeCount, htmlTagCount, bodyCount, csNavCount, csBadgeCount,
       internalLinks, externalLinks,
       expertQuoteCount, caseStudyCount, statsFound,
-      hasDirectAnswer, hasTLDR, hasTOC, hasAuthorBio
+      hasDirectAnswer, hasTLDR, hasTOC, hasAuthorBio,
+      product: _productPage.signals(sourceHtml, scanUrl)
     };
 
     const result = computeScore(scanUrl, analysis, []);
@@ -15039,7 +15042,9 @@ res.send(_injectProspectFooter(html,'en'));
 const CONTENTSCORE_SCANNER_VERSION = 'main-content-visibility-2026.09.08';
 // 2026-11-28 (owner): serious faults (no visible H1, noindex, almost no main text) cap the score at 69. New version:
 // scores are compared only within the same scoring_version, so v2 and v3 are never mixed.
-const CONTENTSCORE_SCORING_VERSION = 'graaf-page-type-v3-critical-cap-2026.11.28';
+// 2026-12-30 (owner, shop scans): a product page is scored on what a buyer needs (description, price, availability, brand/SKU,
+// reviews, shipping and returns, images), not on word count or H2s. New version: product scores are never compared with v3.
+const CONTENTSCORE_SCORING_VERSION = 'graaf-page-type-v4-product-2026.12.30';
 const CONTENTSCORE_METHODOLOGY_UPDATED_AT = '2026-11-28';
 const CONTENTSCORE_METHODOLOGY_NOTICE = 'ContentScale updated its scoring methodology on 28 Nov 2026: a page with a serious fault (no visible H1, a noindex tag or almost no main text) scores at most 69. Main content is still isolated from navigation/boilerplate and scoring is page-type aware (since 8 Sep 2026). Scores from earlier methodology versions are not directly comparable; the first score on this version is the new baseline.';
 
@@ -15054,6 +15059,10 @@ try { _graafPath = new URL(scanUrl).pathname || '/'; } catch(e) { try { _graafPa
 const _graafIsHomepage = /^\/(?:[a-z]{2}(?:-[a-z]{2})?)?\/?$/i.test(_graafPath);
 const _graafIsArticleLike = !!analysis.hasArticleSchema || /\/(?:blog|blogs|news|article|articles|guide|guides|insights|resources|learn|knowledge)(?:\/|$)/i.test(_graafPath);
 const _graafIsLongForm = _graafIsArticleLike || Number(analysis.wordCount || 0) >= 900;
+// A product page of a shop (signals from src/product-page.cjs, read from the HTML by the scan routes).
+const _prod = analysis.product && analysis.product.isProduct ? analysis.product : null;
+const _graafIsProduct = !!_prod && !_graafIsHomepage && !_graafIsArticleLike;
+const _prodWords = _graafIsProduct ? Math.max(Number(analysis.wordCount || 0), Number(_prod.descriptionWords || 0)) : 0;
 
 function _normScore(points, possible, target) {
   if (!possible) return 0;
@@ -15062,6 +15071,25 @@ function _normScore(points, possible, target) {
 
 // ── GRAAF / 50 ──
 let gPts = 0, gMax = 0;
+if (_graafIsProduct) {
+  // Product description: enough to choose, no universal word target.
+  gMax += 10;
+  if (_prodWords >= 150) gPts += 10; else if (_prodWords >= 80) gPts += 8; else if (_prodWords >= 40) gPts += 6; else if (_prodWords >= 15) gPts += 3;
+  // Product facts a buyer and a shopping system read: price, currency, availability, brand, SKU/GTIN.
+  gMax += 9;
+  if (_prod.hasPrice) gPts += 3; if (_prod.hasCurrency) gPts += 1; if (_prod.hasAvailability) gPts += 2; if (_prod.hasBrand) gPts += 1; if (_prod.hasSku) gPts += 2;
+  // Proof: reviews and ratings of real buyers.
+  gMax += 8;
+  if ((_prod.reviewCount || 0) >= 5) gPts += 8; else if ((_prod.reviewCount || 0) >= 1) gPts += 6;
+  // Buyer information: shipping and returns.
+  gMax += 8;
+  if (_prod.hasShipping) gPts += 4; if (_prod.hasReturns) gPts += 4;
+  // Presentation: product images and specifications (a list, or a description in prose).
+  gMax += 7;
+  const _im = Math.max(Number(analysis.images || 0), Number(_prod.imageCount || 0));
+  if (_im >= 3) gPts += 4; else if (_im >= 1) gPts += 2;
+  if ((analysis.listItemCount||0) >= 3) gPts += 3; else if ((analysis.listItemCount||0) >= 1 || _prodWords >= 40) gPts += 2;
+} else {
 // Relevant depth: reward useful substance progressively; do not prescribe a universal target.
 gMax += 10;
 if ((analysis.wordCount||0) >= 1200) gPts += 10;
@@ -15097,6 +15125,7 @@ if ((analysis.h2Count||0) >= 3) gPts += 4;
 else if ((analysis.h2Count||0) >= 1) gPts += 2;
 if ((analysis.listItemCount||0) >= 3) gPts += 3;
 else if ((analysis.listItemCount||0) >= 1) gPts += 1;
+}
 let graafScore = _normScore(gPts, gMax, 50);
 
 // ── CRAFT / 30 ──
@@ -15105,9 +15134,12 @@ cMax += 9;
 if (analysis.h1VisibleCount === 1 && !analysis.h1IsGeneric) cPts += 9;
 else if (analysis.h1VisibleCount === 1) cPts += 6;
 else if ((analysis.h1VisibleCount||0) > 1) cPts += 4;
-cMax += 7;
-if ((analysis.h2Count||0) >= 3) cPts += 7;
-else if ((analysis.h2Count||0) >= 1) cPts += 5;
+// Section headings help long pages; a product page needs none.
+if (!_graafIsProduct) {
+  cMax += 7;
+  if ((analysis.h2Count||0) >= 3) cPts += 7;
+  else if ((analysis.h2Count||0) >= 1) cPts += 5;
+}
 // Paragraph readability only when paragraphs exist / metric is meaningful.
 if (Number.isFinite(Number(analysis.avgParagraphLength)) && Number(analysis.avgParagraphLength) > 0) {
   cMax += 5;
@@ -15137,6 +15169,7 @@ tMax += 3; if (analysis.hasCanonical) tPts += 3;
 tMax += 2; if (analysis.hasMetaViewport) tPts += 2;
 tMax += 3; if (analysis.hasSchema || analysis.hasArticleSchema || analysis.hasFAQPageSchema || analysis.hasOrganizationSchema) tPts += 3;
 if (_graafIsArticleLike) { tMax += 2; if (analysis.hasArticleSchema) tPts += 2; }
+if (_graafIsProduct) { tMax += 2; if (_prod.hasProductSchema && _prod.hasOffer) tPts += 2; }
 if (analysis.hasFAQContent) { tMax += 2; if (analysis.hasFAQPageSchema) tPts += 2; }
 if ((analysis.images||0) > 0) {
   tMax += 2;
@@ -15155,7 +15188,8 @@ const _capReasons = [];
 if ((analysis.h1Count||0) === 0) _capReasons.push('NO_H1');
 else if (analysis.h1IsHidden && (analysis.h1VisibleCount||0) === 0) _capReasons.push('H1_HIDDEN');
 if ((analysis.robotsMeta||[]).some(function(x){return /(?:^|[,\s])noindex(?:[,\s]|$)/i.test(String(x&&x.content||''));})) _capReasons.push('NOINDEX');
-if ((analysis.wordCount||0) < 120) _capReasons.push('THIN_CONTENT');
+if (_graafIsProduct) { if (_prodWords < 15) _capReasons.push('NO_PRODUCT_DESCRIPTION'); }
+else if ((analysis.wordCount||0) < 120) _capReasons.push('THIN_CONTENT');
 const SCORE_CAP = 69;
 const totalScore = _capReasons.length ? Math.min(_uncappedScore, SCORE_CAP) : _uncappedScore;
 const quality = totalScore >= 90 ? 'excellent' : totalScore >= 80 ? 'very good' : totalScore >= 70 ? 'good' : totalScore >= 60 ? 'average' : 'needs improvement';
@@ -15174,10 +15208,19 @@ if ((analysis.csNavCount||0) > 1) add({ title: '⚠️ Duplicate Navigation in C
 if ((analysis.csBadgeCount||0) > 1) add({ title: '⚠️ Duplicate Scan Badge', description: `Found ${analysis.csBadgeCount} scan badges.`, priority: 'low', action: 'Remove any copied badge when the template or loader already injects it.', learning: 'Duplicate UI elements add redundant markup without improving page meaning.', target: 'One intended badge' });
 
 // Content depth/evidence.
-if ((analysis.wordCount||0) < 120 && (/\bproducts?\b/i.test(String(analysis.h1Text||'')) || /\/products?(?:[-_\/]|$)/i.test(String(scanUrl||'')))) {
+if (!_graafIsProduct && (analysis.wordCount||0) < 120 && (/\bproducts?\b/i.test(String(analysis.h1Text||'')) || /\/products?(?:[-_\/]|$)/i.test(String(scanUrl||'')))) {
   add({ title: '🚨 Decide Whether This Product Page Should Exist', description: 'The product page contains almost no substantive product information.', priority: 'high', action: 'If products are offered, turn this into a real product/category page with a descriptive H1, product names or categories, useful details and a clear next step. If no product offer exists, remove it from navigation and consolidate or redirect the URL only after confirming the intended destination.', learning: 'An essentially empty commercial URL creates a dead end for visitors and gives search systems no clear product intent to understand.', target: 'A useful, intentional product page — or a deliberate consolidation/removal decision' });
 }
-if ((analysis.wordCount||0) < 120) {
+if (_graafIsProduct) {
+  // Shop product page: what a buyer needs, from the product data and the page (owner 2026-12-30).
+  if (_prodWords < 40) add({ title: '🛍️ Describe the Product', description: `The product description has ${_prodWords} words.`, priority: 'high', action: 'Describe what the product is, what it contains or does, for whom, and its sizes, materials or format — what a buyer needs to choose.', learning: 'Buyers and shopping systems need a description to understand and compare the product.', target: 'A description that answers the buyer\'s questions; no word-count target' });
+  if (!_prod.hasProductSchema) add({ title: '🛠️ Add Product Structured Data', description: 'No Product schema was detected.', priority: 'high', action: 'Add Product schema with name, description, image, brand, SKU and an Offer (price, currency, availability).', learning: 'Product data lets search and shopping systems show price and availability.', target: 'Product + Offer schema' });
+  else if (!_prod.hasPrice) add({ title: '💲 Add the Price to the Product Data', description: 'The product data has no price.', priority: 'high', action: 'Add an Offer with price and priceCurrency to the Product schema.', learning: 'Without a price the product cannot be shown with its price in search or shopping results.', target: 'Offer.price and Offer.priceCurrency' });
+  if (_prod.hasProductSchema && !_prod.hasAvailability) add({ title: '📦 Add Availability', description: 'The product data has no availability.', priority: 'medium', action: 'Add availability (InStock, OutOfStock, PreOrder) to the Offer.', learning: 'Availability is shown in shopping results and tells buyers whether they can order now.', target: 'Offer.availability' });
+  if (_prod.hasProductSchema && (!_prod.hasBrand || !_prod.hasSku)) add({ title: '🏷️ Add Brand and SKU/GTIN', description: 'The product data lacks ' + [!_prod.hasBrand && 'a brand', !_prod.hasSku && 'a SKU or GTIN'].filter(Boolean).join(' and ') + '.', priority: 'low', action: 'Add brand and a SKU, GTIN or MPN to the Product schema.', learning: 'Identifiers let systems match the product across shops.', target: 'brand, sku/gtin' });
+  if (!(_prod.reviewCount > 0)) add({ title: '⭐ Show Customer Reviews', description: 'No reviews or ratings were detected.', priority: 'medium', action: 'Collect and show real customer reviews, and mark them up with AggregateRating/Review.', learning: 'Reviews are the proof a buyer looks for on a product page.', target: 'Real reviews with their rating' });
+  if (!_prod.hasShipping || !_prod.hasReturns) add({ title: '🚚 Show Shipping and Returns', description: 'No ' + [!_prod.hasShipping && 'shipping', !_prod.hasReturns && 'returns'].filter(Boolean).join(' or ') + ' information was detected on the page.', priority: 'medium', action: 'State delivery time, cost and the returns policy on the product page, or link to them.', learning: 'Shipping and returns are the questions that decide a purchase.', target: 'Delivery and returns stated on the page' });
+} else if ((analysis.wordCount||0) < 120) {
   add({ title: '🚨 Very Limited Main Content', description: `Only ${analysis.wordCount||0} words were detected in the main content.`, priority: 'high', action: 'Check that the scanner reached the real main content. If the count is accurate, add the information users need to understand, evaluate, or act on this page — without padding for word count.', learning: 'A page with very little substantive content may not explain its purpose or topic sufficiently for users, search systems, or AI systems.', target: 'Enough relevant main content to satisfy the page intent; no universal word-count target' });
 } else if ((analysis.wordCount||0) < 700) {
   add({ title: '📝 Review Relevant Content Depth', description: `${analysis.wordCount||0} words were detected in the main content.`, priority: 'medium', action: 'Review whether important user questions, differentiators, requirements, process, risks, fees, comparisons, or supporting evidence are missing. Expand only where useful.', learning: 'Coverage should be driven by page intent and information needs rather than a fixed word-count benchmark.', target: 'Comprehensive, useful coverage for this specific page intent' });
@@ -15185,7 +15228,8 @@ if ((analysis.wordCount||0) < 120) {
 if (analysis.hiddenWordCount && analysis.hiddenWordPct >= 20) {
   add({ title: '👁️ Review Important Content Hidden by Default', description: `${analysis.hiddenWordCount} words (${analysis.hiddenWordPct}% of detected text) are hidden or collapsed by default.`, priority: 'medium', action: 'Confirm that important information remains accessible and understandable when collapsed. Do not hide essential context merely to simplify the visual layout.', learning: 'Collapsed content can still be accessible to search systems, but important information should remain easy for users to discover and interact with.', target: 'Important content remains accessible, understandable, and intentionally collapsed only where useful' });
 }
-if ((analysis.statsFound||0) === 0 && (analysis.wordCount||0) >= 120) {
+if (_graafIsProduct) { /* product facts are checked above */ }
+else if ((analysis.statsFound||0) === 0 && (analysis.wordCount||0) >= 120) {
   add({ title: '📈 Strengthen Evidence Where Claims Need Support', description: 'No measurable first-party facts, figures, or statistics were detected in the main content.', priority: 'high', scoreImpact: Math.round((9 / gMax) * 50), action: 'Where the page makes factual, financial, performance, market, or comparative claims, support them with relevant verifiable first-party data or authoritative sources. Do not add statistics just to meet a quota.', learning: 'Specific, attributable evidence strengthens the Accuracy pillar of GRAAF and makes important claims easier to verify.', target: 'Support material factual claims with relevant, attributable evidence' });
 } else if ((analysis.statsFound||0) < 3) {
   add({ title: '📈 Review Evidence Coverage', description: `${analysis.statsFound} measurable data point(s) were detected in the main content.`, priority: 'low', action: 'Check whether other material factual claims would benefit from a source, date, product fact, fee, metric, or other verifiable evidence.', learning: 'Evidence is valuable when it substantiates an important claim; the appropriate amount depends on the page and topic.', target: 'Evidence aligned with the claims being made; no fixed statistic quota' });
@@ -15193,7 +15237,7 @@ if ((analysis.statsFound||0) === 0 && (analysis.wordCount||0) >= 120) {
 if ((analysis.expertQuoteCount||0) === 0 && (analysis.externalLinks||0) === 0 && _graafIsLongForm) {
   add({ title: '💬 Add Authoritative Support Where Appropriate', description: 'No attributed expert/source signals or external supporting links were detected.', priority: 'medium', action: 'For claims that depend on external authority, cite a relevant primary source, regulator, study, standard, or recognized industry authority. Quotes are optional and should be used only when they add value.', learning: 'Clear attribution helps readers and machines distinguish supported claims from unsupported assertions.', target: 'Relevant authoritative support for claims that require it; no quote quota' });
 }
-if ((analysis.caseStudyCount||0) === 0 && (analysis.wordCount||0) >= 120) {
+if (!_graafIsProduct && (analysis.caseStudyCount||0) === 0 && (analysis.wordCount||0) >= 120) {
   const _proofRawGap = (_graafIsHomepage && analysis.hasOrganizationSchema) ? 5 : 8;
   add({ title: _graafIsHomepage ? '📊 Strengthen First-Party Proof / Trust Evidence' : '📊 Strengthen Real-World Proof', description: 'No measurable case-study or real-world outcome evidence was detected.', priority: _graafIsHomepage ? 'high' : 'medium', scoreImpact: Math.round((_proofRawGap / gMax) * 50), action: _graafIsHomepage ? 'Where appropriate, add verifiable trust evidence such as regulatory credentials, platform capabilities, product facts, customer evidence, or documented outcomes.' : 'If the page makes claims about outcomes or experience, support them with a relevant real example, documented result, or other first-party evidence.', learning: 'Specific first-party evidence can demonstrate experience and substantiate claims when it is relevant and verifiable.', target: 'Genuine proof appropriate to the page type; never invent metrics or force a case-study format' });
 }
@@ -15210,7 +15254,7 @@ if (analysis.h1Count === 0) {
 } else if (analysis.h1IsTooLong) {
   add({ title: '📝 Review H1 Clarity', description: `The H1 is ${analysis.h1Length||0} characters long.`, priority: 'low', action: 'Shorten it only if the heading is difficult to scan or contains multiple ideas. Preserve the wording needed to describe the page accurately.', learning: 'Clarity and information hierarchy matter more than hitting a universal H1 character count.', target: 'A concise, descriptive H1 with no fixed character target' });
 }
-if ((analysis.h2Count||0) === 0 && (analysis.wordCount||0) >= 250) {
+if (!_graafIsProduct && (analysis.h2Count||0) === 0 && (analysis.wordCount||0) >= 250) {
   add({ title: '📑 Add Descriptive Section Headings', description: 'No H2 headings were detected in the main content.', priority: 'medium', action: 'Where the page contains distinct topics or steps, separate them with descriptive H2 headings.', learning: 'Section headings make longer content easier to scan and expose the page’s information hierarchy.', target: 'Use H2 headings where distinct content sections genuinely exist; no fixed heading count' });
 } else if ((analysis.h2Count||0) > 0 && (analysis.wordCount||0) >= 900 && (analysis.wordCount||0) / Math.max(1, analysis.h2Count||0) > 450) {
   add({ title: '📑 Review Section Coverage', description: `${analysis.h2Count} H2 headings organize ${analysis.wordCount} words of main content.`, priority: 'low', action: 'Check whether any long section covers multiple distinct subtopics that would benefit from separate descriptive headings.', learning: 'Heading structure should follow real topic boundaries rather than an arbitrary heading quota.', target: 'Descriptive sections aligned with the actual information architecture' });
@@ -15272,7 +15316,7 @@ const finalRecommendations = recommendations.filter((r) => {
   return true;
 });
 if (_capReasons.length && _uncappedScore > SCORE_CAP) {
-  const _capText = { NO_H1: 'no H1 heading', H1_HIDDEN: 'the H1 is hidden', NOINDEX: 'a noindex robots tag keeps the page out of search results', THIN_CONTENT: 'almost no main text' };
+  const _capText = { NO_H1: 'no H1 heading', H1_HIDDEN: 'the H1 is hidden', NOINDEX: 'a noindex robots tag keeps the page out of search results', THIN_CONTENT: 'almost no main text', NO_PRODUCT_DESCRIPTION: 'the product has no description' };
   finalRecommendations.unshift({ title: '⛔ Score capped at 69 until a serious fault is fixed', description: 'Without this fault the page would score ' + _uncappedScore + '/100. Fault: ' + _capReasons.map(function(c){return _capText[c];}).join('; ') + '.', priority: 'high', action: 'Fix the fault(s) above first; the other recommendations matter less until then.', why: 'A page that search engines cannot read, index or understand properly cannot perform well, however good the rest of the page is.', target: 'No serious fault: one visible H1, indexable, real main content' });
 }
 if (!finalRecommendations.length) finalRecommendations.push({ title: '✅ Strong Foundation', description: 'No material gaps were triggered by the current deterministic checks.', priority: 'none', action: 'Validate the page against its actual search intent, competitors, accessibility needs, and current performance data before making changes.', learning: 'A scanner score is a diagnostic aid, not proof that a page should be changed.', target: 'Preserve what performs and improve only evidence-backed gaps' });
@@ -15306,6 +15350,8 @@ const result = {
   recommendations: { all: finalRecommendations, count: finalRecommendations.length },
   scanner_version: CONTENTSCORE_SCANNER_VERSION,
   scoring_version: CONTENTSCORE_SCORING_VERSION,
+  page_type: _graafIsProduct ? 'product' : _graafIsHomepage ? 'homepage' : _graafIsArticleLike ? 'article' : 'general',
+  ...(_graafIsProduct ? { product: _prod } : {}),
   methodology_updated_at: CONTENTSCORE_METHODOLOGY_UPDATED_AT,
   methodology_notice: CONTENTSCORE_METHODOLOGY_NOTICE,
   methodology: {
@@ -15514,6 +15560,7 @@ return result;
                const allEmails=rawHtml.match(emailRegex)||[]; const uniqueEmails=[...new Set(allEmails)].filter(e=>!e.includes('sentry')&&!e.includes('example')&&!e.includes('domain.com')&&!e.includes('@2x'));
                return {wordCount,hiddenWordCount,totalWordCount,hiddenWordPct,h1Count,h1Text,h1Length,h1IsHidden,h1VisibleCount,h1IsGeneric,h1IsTooShort,h1IsTooLong,h2Count,h3Count,listItemCount,avgParagraphLength,metaTitle,metaTitleLength,metaDescription,metaDescriptionLength,hasCanonical,hasMetaViewport,hasArticleSchema,hasFAQPageSchema,hasOrganizationSchema,hasOpenGraph,hasTwitterCard,hasDirectAnswer,hasTLDR,hasTOC,hasAuthorBio,hasFAQContent,images,imagesWithAlt,internalLinks,externalLinks,expertQuoteCount,caseStudyCount,statsFound,extractedEmails:uniqueEmails};
                }, scanUrl);
+               try { analysis.product = _productPage.signals(await page.content(), scanUrl); } catch (e) { /* scored as a general page */ }
                return computeScore(scanUrl, analysis);
                }
                async function scanOneUrlWithBrowser(rawUrl, browser) {
@@ -15989,6 +16036,7 @@ return result;
                const allEmails = [...new Set([...mailtoMatches, ...textMatches])].filter(e => !e.includes('example') && !e.includes('sentry') && !e.includes('wix') && !e.endsWith('.png') && !e.endsWith('.jpg') && !e.endsWith('.svg'));
                extractedEmails = allEmails.slice(0, 3);
                } catch (e) { console.warn('[scan] Email extraction failed:', e.message); }
+               try { analysis.product = _productPage.signals(await page.content(), scanUrl); } catch (e) { /* scored as a general page */ }
                await page.close().catch(()=>{});
                // ── SCORING ──
                var result;
@@ -17186,11 +17234,11 @@ return result;
                  if(!others.length)return '';
                  const L={
                    en:{h:'What I also found on your other pages',intro:function(p,n){return 'Besides the page scanned above, I pre-checked '+p+' more '+(p==1?'page':'pages')+' with the same ContentScore engine and found <b>'+n+' '+(n==1?'improvement':'improvements')+'</b>. Each one costs Google or AI assistants a signal about what the page is for.';},page:'Page',score:'Pre-check ContentScore',words:'Words',found:'What to improve',cta:'This report shows one page in full. I can fix these pages for you, starting with the weakest.',
-                     no_meta_description:'No meta description',no_schema:'No structured data (schema)',no_canonical:'No canonical tag',no_h1:'No H1 heading',multiple_h1:'More than one H1',few_h2:'Fewer than 2 subheadings (H2)',no_title:'No page title',short_title:'Page title too short',long_title:'Page title too long (cut off in Google)',thin_content:'Thin content (under 250 words)'},
+                     no_meta_description:'No meta description',no_schema:'No structured data (schema)',no_canonical:'No canonical tag',no_h1:'No H1 heading',multiple_h1:'More than one H1',few_h2:'Fewer than 2 subheadings (H2)',no_title:'No page title',short_title:'Page title too short',long_title:'Page title too long (cut off in Google)',thin_content:'Thin content (under 250 words)',no_product_schema:'No Product structured data',no_product_price:'No price in the product data',no_reviews:'No customer reviews',no_shipping_returns:'No shipping or returns information',no_product_description:'Product without a description'},
                    nl:{h:'Wat ik ook vond op je andere pagina\'s',intro:function(p,n){return 'Naast de pagina hierboven heb ik nog '+p+' '+(p==1?'pagina':'pagina\'s')+' met dezelfde ContentScore-engine gecontroleerd en <b>'+n+' '+(n==1?'verbeterpunt':'verbeterpunten')+'</b> gevonden. Elk ervan kost Google of AI-assistenten een signaal over waar de pagina over gaat.';},page:'Pagina',score:'ContentScore (voorcheck)',words:'Woorden',found:'Wat beter kan',cta:'Dit rapport toont één pagina volledig. Ik kan deze pagina\'s voor je verbeteren, te beginnen met de zwakste.',
-                     no_meta_description:'Geen meta description',no_schema:'Geen gestructureerde data (schema)',no_canonical:'Geen canonical-tag',no_h1:'Geen H1-kop',multiple_h1:'Meer dan één H1',few_h2:'Minder dan 2 tussenkoppen (H2)',no_title:'Geen paginatitel',short_title:'Paginatitel te kort',long_title:'Paginatitel te lang (afgekapt in Google)',thin_content:'Dunne inhoud (minder dan 250 woorden)'},
+                     no_meta_description:'Geen meta description',no_schema:'Geen gestructureerde data (schema)',no_canonical:'Geen canonical-tag',no_h1:'Geen H1-kop',multiple_h1:'Meer dan één H1',few_h2:'Minder dan 2 tussenkoppen (H2)',no_title:'Geen paginatitel',short_title:'Paginatitel te kort',long_title:'Paginatitel te lang (afgekapt in Google)',thin_content:'Dunne inhoud (minder dan 250 woorden)',no_product_schema:'Geen Product-gestructureerde data',no_product_price:'Geen prijs in de productdata',no_reviews:'Geen klantbeoordelingen',no_shipping_returns:'Geen informatie over verzending of retour',no_product_description:'Product zonder beschrijving'},
                    es:{h:'Lo que también encontré en tus otras páginas',intro:function(p,n){return 'Además de la página analizada arriba, revisé '+p+' '+(p==1?'página más':'páginas más')+' con el mismo motor ContentScore y encontré <b>'+n+' '+(n==1?'mejora':'mejoras')+'</b>. Cada una le quita a Google o a los asistentes de IA una señal sobre de qué trata la página.';},page:'Página',score:'ContentScore (previo)',words:'Palabras',found:'Qué mejorar',cta:'Este informe muestra una página completa. Puedo corregir estas páginas por ti, empezando por la más débil.',
-                     no_meta_description:'Sin meta description',no_schema:'Sin datos estructurados (schema)',no_canonical:'Sin etiqueta canonical',no_h1:'Sin encabezado H1',multiple_h1:'Más de un H1',few_h2:'Menos de 2 subtítulos (H2)',no_title:'Sin título de página',short_title:'Título de página demasiado corto',long_title:'Título demasiado largo (cortado en Google)',thin_content:'Contenido escaso (menos de 250 palabras)'}
+                     no_meta_description:'Sin meta description',no_schema:'Sin datos estructurados (schema)',no_canonical:'Sin etiqueta canonical',no_h1:'Sin encabezado H1',multiple_h1:'Más de un H1',few_h2:'Menos de 2 subtítulos (H2)',no_title:'Sin título de página',short_title:'Título de página demasiado corto',long_title:'Título demasiado largo (cortado en Google)',thin_content:'Contenido escaso (menos de 250 palabras)',no_product_schema:'Sin datos estructurados de producto',no_product_price:'Sin precio en los datos del producto',no_reviews:'Sin reseñas de clientes',no_shipping_returns:'Sin información de envío o devoluciones',no_product_description:'Producto sin descripción'}
                  }[lang];
                  const total=others.reduce(function(n,c){return n+c.issues.length+c.findings.length;},0);
                  const rows=others.map(function(c){var label=String(c.title||'').trim()||c.url;return '<tr><td><b>'+esc(label)+'</b><br><span class="muted" style="overflow-wrap:anywhere">'+esc(c.url)+'</span></td><td><b class="cs-score-pill" style="color:'+(_cs(c)==null?'#94a3b8':_cs(c)<60?'#f87171':_cs(c)<80?'#fbbf24':'#34d399')+'">'+esc(_cs(c)==null?'—':_cs(c)+'/100')+'</b></td><td>'+esc(c.words==null?'—':c.words)+'</td><td><ul style="margin:0;padding-left:18px">'+c.findings.map(function(f){return '<li>'+esc(f)+'</li>';}).join('')+c.issues.map(function(i){return '<li>'+esc(L[i]||i)+'</li>';}).join('')+'</ul></td></tr>';}).join('');
@@ -25508,6 +25556,10 @@ function _pqsSelectorScore(page,homeUrl){
   const path=(u.pathname||'/').toLowerCase(),hay=(path+' '+title+' '+h1).toLowerCase();
   if(!_audit20SameHost(u.href,home.href)||!_pqsSelectorUrlEligible(u.href)||_ceoUtilityPage(u.href,title,h1)||_pqsSelectorLooksArchive(page)||!_pqsPageReadiness(page,u.href).ok)return null;
   if(/(?:privacy|cookie|terms|legal|disclaimer|login|signin|signup|cart|checkout|account)(?:\/|$)/i.test(path))return null;
+  // Shops (owner 2026-12-30, leandrahill.store: a $100 gift card was "the weakest business page"): a gift card has no
+  // content to improve and is never the scanned page; a product page is judged as a product, not by word count or H2s.
+  const product=_productPage.signals(html,u.href);
+  if(product.isGiftCard)return null;
   const informational=/(?:\/blog(?:\/|$)|\/news(?:\/|$)|\/article(?:\/|$)|\/guides?(?:\/|$)|\/resources?(?:\/|$))/i.test(path)||/\b(blog|guide|article|news)\b/i.test(hay);
   let commercial=0;if(/(?:service|services|solution|solutions|product|products|property|properties|development|developments|project|projects|software|platform|consult|repair|roof|clinic|treatment|course|pricing|industry|industries|location|locations)/i.test(hay))commercial+=35;if(/(?:about|company|team|contact|career)/i.test(hay))commercial-=15;if(informational)commercial-=35;
   // CEO first-touch wants an important commercial page with enough real content AND visible improvement potential.
@@ -25522,18 +25574,24 @@ function _pqsSelectorScore(page,homeUrl){
   if(!hasMetaDesc)issues.push('no_meta_description');if(!hasSchema)issues.push('no_schema');if(!hasCanonical)issues.push('no_canonical');
   if(h1Count===0)issues.push('no_h1');else if(h1Count>1)issues.push('multiple_h1');if(h2Count<2)issues.push('few_h2');
   if(!title)issues.push('no_title');else if(title.length<20)issues.push('short_title');else if(title.length>65)issues.push('long_title');
-  if(words<250)issues.push('thin_content');
-  let issueSignals=0;if(!hasMetaDesc)issueSignals+=12;if(!hasSchema)issueSignals+=10;if(!hasCanonical)issueSignals+=6;if(h1Count!==1)issueSignals+=10;if(h2Count<2)issueSignals+=7;if(!title||title.length<20||title.length>65)issueSignals+=6;
+  if(product.isProduct){
+    for(const k of ['few_h2'])if(issues.includes(k))issues.splice(issues.indexOf(k),1);
+    if(!product.hasProductSchema)issues.push('no_product_schema');else if(!product.hasPrice)issues.push('no_product_price');
+    if(!(product.reviewCount>0))issues.push('no_reviews');
+    if(!product.hasShipping||!product.hasReturns)issues.push('no_shipping_returns');
+    if(Math.max(words,product.descriptionWords||0)<40)issues.push('no_product_description');
+  }else if(words<250)issues.push('thin_content');
+  let issueSignals=0;if(!hasMetaDesc)issueSignals+=12;if(!hasSchema)issueSignals+=10;if(!hasCanonical)issueSignals+=6;if(h1Count!==1)issueSignals+=10;if(h2Count<2&&!product.isProduct)issueSignals+=7;if(!title||title.length<20||title.length>65)issueSignals+=6;
   // v216: thin content is an OPPORTUNITY signal for a meaningful commercial page, not an exclusion.
   // Word count alone is never treated as a ranking factor; it is used as evidence that a service/product topic may be underdeveloped.
-  let thinSignal=words<120?38:words<250?34:words<400?25:words<650?12:0;
+  let thinSignal=product.isProduct?(Math.max(words,product.descriptionWords||0)<40?20:0)+(product.hasPrice?0:10)+(product.reviewCount>0?0:6)+(product.hasShipping&&product.hasReturns?0:6):words<120?38:words<250?34:words<400?25:words<650?12:0;
   let specificity=(title.length>=20?8:3)+(h1.length>=12?8:2)+(path!=='/'?8:0);
   const depthSegments=path.split('/').filter(Boolean).length;
   let importance=path==='/'?6:Math.min(16,8+Math.max(0,depthSegments-1)*2); // deeper commercial slugs can be valuable missed opportunities
   let viability=words>=80?8:words>=40?2:-25; // reject near-empty/error-like pages, but allow genuinely thin commercial pages
   const actionable=issueSignals+thinSignal;
   const score=Math.max(0,Math.min(160,commercial+specificity+importance+viability+actionable));
-  const thin=words<400;
+  const thin=product.isProduct?Math.max(words,product.descriptionWords||0)<40:words<400;
   return{url:u.href,score,words,title,h1,issues,commercial_relevance:commercial,thin_content_signal:thin,thin_signal:thinSignal,opportunity_signals:issueSignals,actionable_opportunity:actionable,informational:informational,reason:(commercial>=30?'commercially relevant · ':'')+(thin?('thin/limited coverage ('+words+' words) · '):'')+(issueSignals?'visible improvement signals · ':'')+(path==='/'?'homepage':'specific landing page')};
 }
 async function _pqsSelectBestScanPage(rawUrl,req){
@@ -25554,7 +25612,8 @@ async function _pqsSelectBestScanPage(rawUrl,req){
   const seen=new Set();
   function addCandidate(url,type,source,priority){
     try{
-      const u=new URL(url,homeUrl);u.hash='';
+      // "&amp;" from HTML and tracking parameters do not make another page (live CEO report 2026-12-28).
+      const u=new URL(_productPage.cleanUrl(new URL(String(url||'').replace(/&amp;/gi,'&'),homeUrl).href));u.hash='';
       if(!_audit20SameHost(u.href,homeUrl)||_audit20LooksUtility(u.href)||!_pqsSelectorUrlEligible(u.href))return;
       const key=u.origin+u.pathname.replace(/\/+$/,'')+(u.search||'');
       if(seen.has(key))return;seen.add(key);
@@ -65176,6 +65235,7 @@ function graafAnalyzeHtml(html, pageUrl) {
 function graafScanHtml(html, pageUrl) {
   const analysis = graafAnalyzeHtml(html, pageUrl);
   if (!analysis) return null;
+  try { analysis.product = _productPage.signals(html, pageUrl); } catch (e) { /* general page */ }
   const result = computeScore(pageUrl || 'internal', analysis, []);
   // Normalize return shape so callers can use contentScore, craftScore, etc.
   return {
@@ -65672,6 +65732,7 @@ async function browserScanHtml(html, pageUrl) {
     }, pageUrl || '');
 
     if (!analysis) return null;
+    try { analysis.product = _productPage.signals(html, pageUrl); } catch (e) { /* general page */ }
     const result = computeScore(pageUrl || 'internal', analysis, []);
     return {
       score: result.score,

@@ -42,6 +42,14 @@ const TITLES = {
   '🚨 Duplicate <title> Tags': ['🚨 Dubbele <title>-tags', '🚨 Etiquetas <title> duplicadas'],
   '🚨 Primary H1 Is Hidden': ['🚨 De belangrijkste H1 is verborgen', '🚨 El H1 principal está oculto'],
   '🚨 Very Limited Main Content': ['🚨 Zeer weinig hoofdinhoud', '🚨 Contenido principal muy limitado'],
+  // Shop product pages (owner 2026-12-30).
+  '🛍️ Describe the Product': ['🛍️ Beschrijf het product', '🛍️ Describa el producto'],
+  '🛠️ Add Product Structured Data': ['🛠️ Voeg Product-gestructureerde data toe', '🛠️ Añada datos estructurados de producto'],
+  '💲 Add the Price to the Product Data': ['💲 Zet de prijs in de productdata', '💲 Añada el precio a los datos del producto'],
+  '📦 Add Availability': ['📦 Voeg de beschikbaarheid toe', '📦 Añada la disponibilidad'],
+  '🏷️ Add Brand and SKU/GTIN': ['🏷️ Voeg merk en SKU/GTIN toe', '🏷️ Añada marca y SKU/GTIN'],
+  '⭐ Show Customer Reviews': ['⭐ Toon klantbeoordelingen', '⭐ Muestre reseñas de clientes'],
+  '🚚 Show Shipping and Returns': ['🚚 Toon verzending en retour', '🚚 Muestre envío y devoluciones'],
   '🛠️ Review Article Structured Data': ['🛠️ Controleer de Article-structured data', '🛠️ Revisa los datos estructurados Article'],
   '🛠️ Review FAQ Structured Data': ['🛠️ Controleer de FAQ-structured data', '🛠️ Revisa los datos estructurados FAQ']
 };

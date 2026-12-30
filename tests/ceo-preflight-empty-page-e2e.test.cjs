@@ -17,7 +17,7 @@ const serviceHtml=html('Roof Repair Service','<p>'+words+'</p><p>Our roof repair
 const empty=html('Roof Sealant Product','<div class="price">$29.00</div><button>Add to cart</button><p>SKU: 1234</p>');
 const shell='<!doctype html><html><head><title>Roof Sealant Product</title></head><body><div id="root"></div><script>window.__INITIAL__={}</script></body></html>';
 const scenario=(url,markup)=>({url,html:markup});
-const ctx={URL,JSON,console:{log(){},warn(){},error(){}},
+const ctx={_productPage:require('../src/product-page.cjs'),URL,JSON,console:{log(){},warn(){},error(){}},
  _audit20SameHost:(x,y)=>new URL(x).hostname.replace(/^www\./,'')===new URL(y).hostname.replace(/^www\./,''),
  _pqsSelectorText:x=>String(x||'').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&[a-z0-9#]+;/gi,' ').replace(/\s+/g,' ').trim(),
  _pqsSelectorMeta:(x,t)=>{const m=String(x||'').match(new RegExp('<'+t+'\\b[^>]*>([\\s\\S]*?)<\\/'+t+'>','i'));return m?String(m[1]).replace(/<[^>]+>/g,' ').trim():''},
