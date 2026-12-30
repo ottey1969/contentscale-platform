@@ -48,7 +48,11 @@ function signals(html, url = '') {
   const price = offers.some(o => String(o.price ?? o.lowPrice ?? o.highPrice ?? '').trim() !== '' || spec(o)) || spec(product) || metaPrice;
   const isProduct = !!product || ogProduct || (metaPrice && buy);
   const rating = product && product.aggregateRating || {};
-  const reviewCount = Math.max(Number(rating.reviewCount) || 0, Number(rating.ratingCount) || 0, arr(product && product.review).length);
+  // Review apps (Yotpo, Judge.me, Okendo) publish the rating as a separate block (live 2026-12-30, allbirds.com): every
+  // AggregateRating and Review of the page counts, not only the one on the Product.
+  const ratings = [rating, ...all.filter(n => types(n).includes('AggregateRating'))];
+  const reviewCount = Math.max(0, ...ratings.map(r => Math.max(Number(r && r.reviewCount) || 0, Number(r && r.ratingCount) || 0)),
+    arr(product && product.review).length, all.filter(n => types(n).includes('Review')).length);
   const name = String(product && product.name || (h.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i) || [])[1] || '').replace(/<[^>]+>/g, ' ').trim();
   let path = ''; try { path = decodeURIComponent(new URL(url).pathname); } catch (e) { path = ''; }
   const description = String(product && product.description || '');
