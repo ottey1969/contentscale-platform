@@ -27,7 +27,9 @@ function nodes(data, depth = 0, list = []) {
 }
 
 const GIFT = /\b(?:gift\s*-?\s*cards?|gift\s*certificates?|e-?gift|tarjetas?\s+(?:de\s+)?regalo|vales?\s+(?:de\s+)?regalo|cheques?\s+regalo|cadeau(?:bon|kaart)s?|kadobon|geschenkgutschein|gutschein|carte\s+cadeau)\b/i;
-const SHIPPING = /\b(?:shipping|delivery|dispatch|ships?\s+(?:in|within|to)|env[ií]os?|entrega|verzend\w*|bezorg\w*|levering|lever(?:tijd|ing)|versand|livraison)\b/i;
+// A digital product is delivered by download or e-mail (live 2026-12-30, leandrahill.store: "Download instantly",
+// "delivered directly to your inbox"): that is its delivery information.
+const SHIPPING = /\b(?:shipping|deliver(?:y|ed)|dispatch|ships?\s+(?:in|within|to)|instant(?:ly)?\s+download|download(?:able)?\s+(?:instantly|immediately|now)|download\s+instantly|to\s+your\s+inbox|env[ií]os?|entrega|descarga\s+(?:inmediata|instantánea)|verzend\w*|bezorg\w*|levering|lever(?:tijd|ing)|direct\s+downloaden|versand|sofort\s+herunterladen|livraison|t[ée]l[ée]chargement\s+imm[ée]diat)\b/i;
 const RETURNS = /\b(?:returns?|refunds?|exchanges?|devoluci[oó]n(?:es)?|reembolsos?|cambios|retour\w*|terugsturen|ruil\w*|r[uü]ckgabe|widerruf|remboursement)\b/i;
 const BUY = /\b(?:add\s+to\s+(?:cart|bag|basket)|buy\s+now|a[ñn]adir\s+al\s+carrito|comprar(?:\s+ahora)?|in\s+(?:de\s+)?winkel(?:wagen|mand)|bestel\s+nu|in\s+den\s+warenkorb|ajouter\s+au\s+panier)\b/i;
 
@@ -41,7 +43,9 @@ function signals(html, url = '') {
   const metaPrice = /<meta\b[^>]*property=["'](?:product|og):price:amount["'][^>]*content=["'][\d.,]+["']/i.test(h);
   const text = strip(h);
   const buy = BUY.test(text);
-  const price = offers.some(o => String(o.price ?? o.lowPrice ?? o.highPrice ?? '').trim() !== '' || (o.priceSpecification && o.priceSpecification.price != null)) || metaPrice;
+  // The price in an Offer, or on the Product itself as priceSpecification (Beacons shops).
+  const spec = n => arr(n && n.priceSpecification).some(p => p && p.price != null && String(p.price).trim() !== '');
+  const price = offers.some(o => String(o.price ?? o.lowPrice ?? o.highPrice ?? '').trim() !== '' || spec(o)) || spec(product) || metaPrice;
   const isProduct = !!product || ogProduct || (metaPrice && buy);
   const rating = product && product.aggregateRating || {};
   const reviewCount = Math.max(Number(rating.reviewCount) || 0, Number(rating.ratingCount) || 0, arr(product && product.review).length);
@@ -54,7 +58,7 @@ function signals(html, url = '') {
     hasProductSchema: !!product,
     hasOffer: offers.length > 0,
     hasPrice: price,
-    hasCurrency: offers.some(o => !!(o.priceCurrency || (o.priceSpecification && o.priceSpecification.priceCurrency))),
+    hasCurrency: offers.some(o => !!(o.priceCurrency || arr(o.priceSpecification).some(p => p && p.priceCurrency))) || arr(product && product.priceSpecification).some(p => p && p.priceCurrency),
     hasAvailability: offers.some(o => !!o.availability),
     hasBrand: !!(product && product.brand),
     hasSku: !!(product && (product.sku || product.gtin || product.gtin8 || product.gtin12 || product.gtin13 || product.gtin14 || product.mpn)),

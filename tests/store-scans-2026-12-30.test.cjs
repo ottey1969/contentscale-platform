@@ -100,3 +100,20 @@ test('the scanner, the page choice and the CEO report use the product signals', 
   const pick = src.slice(src.indexOf('async function _pqsSelectBestScanPage('), src.indexOf('async function _pqsSelectBestScanPage(') + 3000);
   assert.match(pick, /_productPage\.cleanUrl\(/);
 });
+
+// Live 2026-12-30 (leandrahill.store is a Beacons shop): a digital kit ("Download instantly", "delivered to your inbox"),
+// the price on the Product as priceSpecification and an Offer without @type, a return policy in the Offer.
+test('a digital product: delivery by download counts, the Beacons price and return policy are read', () => {
+  const ld = [{ '@context': 'schema.org', '@type': 'Product', name: 'Booking Policy Kit', description: 'Get this product delivered directly to your inbox!',
+    image: ['k.webp'], brand: { '@type': 'Brand', name: 'shop' }, priceSpecification: { '@type': 'PriceSpecification', price: '27.00', priceCurrency: 'USD' },
+    offers: { availability: 'schema.org/InStock', hasMerchantReturnPolicy: { returnPolicyCategory: 'schema.org/MerchantReturnNotPermitted' } }, aggregateRating: { '@type': 'AggregateRating', ratingValue: 5, reviewCount: 1 } }];
+  const html = '<html><head><meta property="og:type" content="website"><script type="application/ld+json">' + JSON.stringify(ld) + '</script></head><body><h1>Booking Policy Kit</h1><p>$27</p><button>Buy now</button><p>Download instantly, fill in your details, and start using it today.</p></body></html>';
+  const s = P.signals(html, 'https://shop.example/shop/abc');
+  assert.equal(s.isProduct, true);
+  assert.equal(s.hasPrice, true, 'price on the Product');
+  assert.equal(s.hasCurrency, true);
+  assert.equal(s.hasAvailability, true);
+  assert.equal(s.hasReturns, true);
+  assert.equal(s.hasShipping, true, 'a download is the delivery');
+  assert.equal(s.reviewCount, 1);
+});
