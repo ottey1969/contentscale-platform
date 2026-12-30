@@ -1,4 +1,5 @@
 'use strict';
+const ATTR = require('./competitor-attribution.cjs');
 // AI writing lab (owner 2026-12-25): "ik wil het in owner, losstaand, met het plakken van 5 systemen, automatisch mits api
 // bestaat knop … en ik wil een prompt voor ai die zo duidelijk moet zijn dat er geen misverstand kan ontstaan … de uitkomst
 // moet eigenlijk automatisch en een prompt voor extern zelfde werken".
@@ -440,6 +441,8 @@ const FIX = {
   quantity: 'a number is not in the Passage; copy numbers exactly as in the Passage',
   copied: 'a sentence copies the page; write it in your own words',
   meta: 'a sentence says what "the page" or "the article" says; state the fact itself',
+  competitor_not_attributed: 'the page belongs to a competitor; name that company or its site in the item ("según <company>…", "<company> indica que…") or use another page',
+  competitor_first_person: 'the page belongs to a competitor; never write its claims as your own practice (no I, my, we, our); attribute them to that company',
   own_fact: 'the Passage is not one of the OWN FACTS word for word; copy one own fact exactly',
   short: 'the item is too short; write 2 or 3 full sentences', too_few: 'the item is too short; write 2 or 3 full sentences',
   length: 'a sentence is too long; split it', copy_format: 'a sentence holds a link or markup; plain sentences only', sentence_count: 'write one sentence per sentence',
@@ -506,6 +509,10 @@ function itemCheck(d, { pages, points, question, judged }) {
   if (p && !listedFor(p, src) && !listedAny(points, src)) return { d, kept: false, reasons: ['not_a_listed_page'] };
   d = cutQuote(d, pages);
   if (offPoint(d, points)) return { d, kept: false, reasons: ['off_point'] };
+  // A competitor page is named, never written as our practice (owner 2026-12-30, live run: aviiperu.com unnamed, "En mis
+  // proyectos evalúo…" on leveluperu.com).
+  const rival = ATTR.itemIssue(d, x => arr(points).some(q => q && q.kinds && q.kinds[x] === 'competitor'));
+  if (rival) return { d, kept: false, reasons: [rival] };
   const reasons = [];
   const out = LS.verify({ items: [d] }, { pages, points, keyword: question }, issue => reasons.push(issue));
   return { d, kept: out.items.length > 0, reasons: [...new Set(reasons)] };
@@ -655,4 +662,4 @@ function oneSite(points) {
 // A brief without a website (owner 2026-12-29): someone who starts a site on this topic. Every site that sells a product
 // or service on the topic competes with it; information sites without a sale stay neutral.
 const NEW_SITE_BUSINESS = 'A new website that will publish its own answer to this question and may later offer services on this topic. Every site that sells a product or service on this topic competes with it (practitioners, agencies, coaches, training companies, tools, shops, booking sites); official bodies, research, news, encyclopedias and information sites that sell nothing on the topic do not.';
-module.exports = { NEW_SITE_BUSINESS, isOfficialLink: u => isOfficial(u), isDocument, isForum, isEmployerRanking, oneSite, isDoQuestion, canonical, TOOLISH, rivalShare, OWN_URL, factsOf, ownPage, withOwn, BUSINESSES, businessOf, classifyPrompt, classifyOf, citedHosts, META, sourceStats, dedupePrompt, dedupeOf, tidyItem, judgeAll, ownPrompt, ownOf, compose,  judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
+module.exports = { FIX, NEW_SITE_BUSINESS, isOfficialLink: u => isOfficial(u), isDocument, isForum, isEmployerRanking, oneSite, isDoQuestion, canonical, TOOLISH, rivalShare, OWN_URL, factsOf, ownPage, withOwn, BUSINESSES, businessOf, classifyPrompt, classifyOf, citedHosts, META, sourceStats, dedupePrompt, dedupeOf, tidyItem, judgeAll, ownPrompt, ownOf, compose,  judgePrompt, judgeOf, judgedKeys, quality, repairPrompt, PAGE_CHARS, stripTracking, realign, isQuestion, questionPrompt, questionsOf, SYSTEMS, LANGS, observationsOf, pointsPrompt, pointsOf, writePrompt, parseWritten, check, namedPages, pagesFor, langOf };
