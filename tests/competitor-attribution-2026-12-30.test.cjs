@@ -93,7 +93,9 @@ Fuente: [aviiperu.com](${URL1})`;
     const it = mine.items.find(i => i.id === 1);
     assert.strictEqual(it.kept, false); assert.deepStrictEqual(it.reasons, ['competitor_first_person']);
     const unnamed = await post(body(written('Varias agencias preparan la web y la marca para los asistentes de IA.')));
-    assert.deepStrictEqual(unnamed.items.find(i => i.id === 1).reasons, ['competitor_not_attributed']);
+    // Since 2026-12-30 (one write in Pre-Write) code names an unnamed competitor source itself.
+    const u1 = unnamed.items.find(i => i.id === 1);
+    assert.match(u1.texts[0], /^Según aviiperu\.com, /, JSON.stringify(u1));
     const named = await post(body(written('Según Avii Perú, su equipo prepara la web y la marca para los asistentes de IA.')));
     assert.ok(!named.items.find(i => i.id === 1).reasons.some(r => /^competitor_/.test(r)), 'named: ' + named.items.find(i => i.id === 1).reasons);
   } finally { srv.close(); }

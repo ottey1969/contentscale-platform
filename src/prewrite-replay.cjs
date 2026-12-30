@@ -44,7 +44,7 @@ async function rewrite(previous,{ask,language,keyword,readiness,usage={}}){
      return typeof r==='string'?r:JSON.stringify(r);
    };
    const out=points.length?await E.write({question:keyword,language,points,checked:lab.checked||5,pages:s.pages,facts:lab.facts||[],business:lab.business||'The business that publishes the page',
-     nameCompetitors:lab.named!==false,voice:'general',call,rounds:b.editorial_status==='review_needed'?1:2}):{result:null};
+     nameCompetitors:lab.named!==false,voice:'general',call,promptPageChars:7000,rounds:b.editorial_status==='review_needed'?1:2}):{result:null};
    const added=E.toBrief(out.result,points);
    const open=(out.result?.items||[]).filter(i=>!i.kept&&!i.covered_by);
    s.listFeedback=open.map(i=>({point_id:i.id,sentence:0,rule:(i.reasons||[])[0]||'validation',claim:i.heading||''}));
